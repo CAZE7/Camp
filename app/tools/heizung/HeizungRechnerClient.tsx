@@ -1,7 +1,15 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/NativeSelect';
@@ -14,6 +22,7 @@ import {
   AlertOctagon,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Info,
   Thermometer,
   Snowflake,
@@ -42,6 +51,8 @@ import {
 } from '@/lib/heaterCatalog';
 import { useAppStore } from '@/lib/store';
 import { readSavedVehicleTemplateId, writeSavedVehicleTemplateId } from '@/lib/onboardingPlan';
+import { useDismissableLayer } from '@/components/planner/ui/useDismissableLayer';
+import { useClampedPopoverPosition } from '@/components/planner/ui/useClampedPopoverPosition';
 
 export { DEFAULT_HEATER, HEATER_CATALOG };
 
@@ -55,6 +66,33 @@ const outfit = { className: 'font-outfit' };
 // begründetes `no-heating-demand` statt des früheren Sentinel-Werts 1 W —
 // siehe `lib/heizlast.ts`, Kopfkommentar, Befund 2026-12-15.
 
+// --- Responsive Media Query Hook (lg = 1024px) ---
+const DESKTOP_LG_QUERY = '(min-width: 1024px)';
+
+function subscribeDesktopLg(callback: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mql = window.matchMedia(DESKTOP_LG_QUERY);
+  mql.addEventListener('change', callback);
+  return () => mql.removeEventListener('change', callback);
+}
+
+function getDesktopLgSnapshot() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return true;
+  }
+  return window.matchMedia(DESKTOP_LG_QUERY).matches;
+}
+
+function getDesktopLgServerSnapshot() {
+  return true;
+}
+
+const INFO_HINT_MARGIN = 16;
+const INFO_HINT_OFFSET_Y = 4;
+const INFO_HINT_FALLBACK_WIDTH = 240;
+
 // --- Helper: Info-Tooltip via native <details> (keine JS-Abhängigkeit, keyboard-accessible) ---
 function InfoHint({
   title,
@@ -67,9 +105,116 @@ function InfoHint({
   align?: 'left' | 'right';
   compact?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const closeHint = useCallback(() => {
+    if (detailsRef.current?.open) {
+      detailsRef.current.open = false;
+    }
+    setOpen(false);
+  }, []);
+
+  useDismissableLayer({
+    open,
+    refs: [detailsRef],
+    onDismiss: closeHint,
+    returnFocusTo: summaryRef,
+    restoreFocusPolicy: 'escape-if-inside',
+  });
+
+  const placePanel = useCallback(() => {
+    const summary = summaryRef.current;
+    const panel = panelRef.current;
+    if (!summary || !panel) return;
+
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const summaryRect = summary.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const panelWidth =
+      panelRect.width > 0
+        ? panelRect.width
+        : Math.min(INFO_HINT_FALLBACK_WIDTH, Math.max(0, viewportWidth - INFO_HINT_MARGIN * 2));
+    const panelHeight = panelRect.height;
+
+    const preferredLeft = align === 'right' ? summaryRect.right - panelWidth : summaryRect.left;
+    const maxLeft = Math.max(INFO_HINT_MARGIN, viewportWidth - panelWidth - INFO_HINT_MARGIN);
+    const left = Math.round(Math.min(Math.max(preferredLeft, INFO_HINT_MARGIN), maxLeft));
+
+    let topEdge = INFO_HINT_MARGIN;
+    const header = document.querySelector<HTMLElement>('header');
+    if (header) {
+      const headerRect = header.getBoundingClientRect();
+      if (
+        headerRect.height > 0 &&
+        headerRect.top <= 0 &&
+        headerRect.bottom > 0 &&
+        headerRect.bottom < viewportHeight / 2
+      ) {
+        topEdge = Math.max(topEdge, Math.round(headerRect.bottom) + 8);
+      }
+    }
+
+    let bottomEdge = viewportHeight - INFO_HINT_MARGIN;
+    const bottomNav = document.querySelector<HTMLElement>('nav[data-mobile-bottom-nav]');
+    if (bottomNav) {
+      const navRect = bottomNav.getBoundingClientRect();
+      if (navRect.height > 0 && navRect.top > 0 && navRect.top < viewportHeight) {
+        bottomEdge = Math.min(bottomEdge, Math.round(navRect.top) - INFO_HINT_MARGIN);
+      }
+    }
+    const summaryBar = document.querySelector<HTMLElement>('[data-testid="heizung-mobile-summary-bar"]');
+    if (summaryBar) {
+      const barRect = summaryBar.getBoundingClientRect();
+      if (barRect.height > 0 && barRect.top >= summaryRect.bottom && barRect.top < viewportHeight) {
+        bottomEdge = Math.min(bottomEdge, Math.round(barRect.top) - INFO_HINT_MARGIN);
+      }
+    }
+
+    const topBelow = summaryRect.bottom + INFO_HINT_OFFSET_Y;
+    const topAbove = summaryRect.top - INFO_HINT_OFFSET_Y - panelHeight;
+    let top: number;
+    if (topBelow + panelHeight <= bottomEdge) {
+      top = topBelow;
+    } else if (topAbove >= topEdge) {
+      top = topAbove;
+    } else {
+      const spaceBelow = bottomEdge - topBelow;
+      const spaceAbove = summaryRect.top - INFO_HINT_OFFSET_Y - topEdge;
+      const rawTop = spaceAbove > spaceBelow ? topAbove : topBelow;
+      const maxTop = Math.max(topEdge, bottomEdge - panelHeight);
+      top = Math.min(Math.max(rawTop, topEdge), maxTop);
+    }
+
+    panel.style.left = `${left}px`;
+    panel.style.top = `${Math.round(top)}px`;
+  }, [align]);
+
+  useClampedPopoverPosition({
+    open,
+    onPosition: placePanel,
+    observeScroll: true,
+    resizeObserverTargetRef: panelRef,
+  });
+
+  useLayoutEffect(() => {
+    if (!open && panelRef.current) {
+      panelRef.current.style.left = '';
+      panelRef.current.style.top = '';
+    }
+  }, [open]);
+
   return (
-    <details className="group relative inline-block shrink-0 align-middle">
+    <details
+      ref={detailsRef}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group relative inline-block shrink-0 align-middle"
+    >
       <summary
+        ref={summaryRef}
         className={cn(
           'group/info-trigger inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden',
           compact && '-my-2 -mr-2'
@@ -77,14 +222,15 @@ function InfoHint({
         aria-label={`Erklärung zu ${title}`}
         title={title}
       >
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-rule bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-control-border bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
           <Info className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
       </summary>
       <div
+        ref={panelRef}
         className={cn(
-          'absolute top-full z-popover mt-1 w-60 max-w-[calc(100vw-3rem)] border border-rule bg-bone p-3 text-xs leading-relaxed text-ink-soft shadow-lg',
-          align === 'right' ? 'right-0' : 'left-0'
+          'z-popover w-60 max-w-[calc(100vw-2rem)] border border-rule bg-bone p-3 text-xs leading-relaxed text-ink-soft shadow-lg',
+          open ? 'fixed' : cn('absolute top-full mt-1', align === 'right' ? 'right-0' : 'left-0')
         )}
       >
         <p className="mb-1 font-semibold text-ink">{title}</p>
@@ -95,11 +241,24 @@ function InfoHint({
 }
 
 // --- Section-Anchor ---
-function SectionAnchor({ id, label, icon }: { id: string; label: string; icon: React.ReactNode }) {
+function SectionAnchor({
+  id,
+  label,
+  icon,
+  className,
+}: {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  className?: string;
+}) {
   return (
     <a
       href={`#${id}`}
-      className="flex min-h-11 items-center gap-1.5 border border-rule bg-bone px-2.5 py-2 text-xs font-medium text-ink hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+      className={cn(
+        'flex min-h-11 items-center gap-1.5 border border-control-border bg-bone px-2.5 py-2 text-xs font-medium text-ink hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none',
+        className
+      )}
     >
       <span aria-hidden="true" className="text-copper">
         {icon}
@@ -244,6 +403,7 @@ function HeaterSelection({
  */
 function BoundedField({
   id,
+  label,
   unit,
   bounds,
   labelForRange,
@@ -251,6 +411,7 @@ function BoundedField({
   onValueChange,
 }: {
   id: string;
+  label: React.ReactNode;
   unit: string;
   bounds: { min: number; max: number };
   labelForRange: string;
@@ -260,26 +421,31 @@ function BoundedField({
   const message = fieldIssue(value, labelForRange, bounds, unit);
 
   return (
-    <div className="relative">
-      <DecimalInput
-        id={id}
-        min={bounds.min}
-        max={bounds.max}
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-        className="h-11 w-24 border-control-border bg-paper pr-9 text-center text-lg font-semibold text-ink"
-        aria-describedby={message ? `${id}-fehler` : `${id}-einheit`}
-        aria-invalid={message ? true : undefined}
-      />
-      <span
-        id={`${id}-einheit`}
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
-      >
-        {unit}
-      </span>
+    <div>
+      <div className="flex items-center justify-between gap-3">
+        {label}
+        <div className="relative shrink-0">
+          <DecimalInput
+            id={id}
+            min={bounds.min}
+            max={bounds.max}
+            value={value}
+            onChange={(event) => onValueChange(event.target.value)}
+            className="h-11 w-24 border-control-border bg-paper pr-9 text-center text-lg font-semibold text-ink"
+            aria-describedby={message ? `${id}-fehler` : `${id}-einheit`}
+            aria-invalid={message ? true : undefined}
+          />
+          <span
+            id={`${id}-einheit`}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
+          >
+            {unit}
+          </span>
+        </div>
+      </div>
       {message && (
-        <p id={`${id}-fehler`} role="alert" className="absolute top-full right-0 mt-1 text-xs text-signal">
+        <p id={`${id}-fehler`} role="alert" className="mt-1.5 text-xs text-signal">
           {message}
         </p>
       )}
@@ -310,19 +476,19 @@ function TemperatureInputs({
           </legend>
           <p className="mt-1 px-4 text-sm text-ink-soft">Gemütliche Innenraum-Temperatur.</p>
           <CardContent className="mt-4 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
-                Innentemperatur
-              </Label>
-              <BoundedField
-                id="temp-inside"
-                unit="°C"
-                bounds={HEIZUNG_BOUNDS.tempInsideC}
-                labelForRange="Die Wunsch-Temperatur"
-                value={tempInside}
-                onValueChange={setTempInside}
-              />
-            </div>
+            <BoundedField
+              id="temp-inside"
+              label={
+                <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
+                  Innentemperatur
+                </Label>
+              }
+              unit="°C"
+              bounds={HEIZUNG_BOUNDS.tempInsideC}
+              labelForRange="Die Wunsch-Temperatur"
+              value={tempInside}
+              onValueChange={setTempInside}
+            />
             <StepperSlider
               min={HEIZUNG_BOUNDS.tempInsideC.min}
               max={HEIZUNG_BOUNDS.tempInsideC.max}
@@ -345,19 +511,19 @@ function TemperatureInputs({
           </legend>
           <p className="mt-1 px-4 text-sm text-ink-soft">Extremwert für den Auslegungsfall.</p>
           <CardContent className="mt-4 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
-                Außentemperatur
-              </Label>
-              <BoundedField
-                id="temp-outside"
-                unit="°C"
-                bounds={HEIZUNG_BOUNDS.tempOutsideC}
-                labelForRange="Die Außen-Temperatur"
-                value={tempOutside}
-                onValueChange={setTempOutside}
-              />
-            </div>
+            <BoundedField
+              id="temp-outside"
+              label={
+                <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
+                  Außentemperatur
+                </Label>
+              }
+              unit="°C"
+              bounds={HEIZUNG_BOUNDS.tempOutsideC}
+              labelForRange="Die Außen-Temperatur"
+              value={tempOutside}
+              onValueChange={setTempOutside}
+            />
             <StepperSlider
               min={HEIZUNG_BOUNDS.tempOutsideC.min}
               max={HEIZUNG_BOUNDS.tempOutsideC.max}
@@ -411,8 +577,8 @@ function InsulationInputs({
                 onClick={() => setInsulationThickness(val)}
                 aria-pressed={active}
                 className={cn(
-                  'flex h-14 flex-col items-center justify-center gap-0.5 border-rule',
-                  active && 'bg-ink text-paper hover:bg-soot'
+                  'flex h-14 flex-col items-center justify-center gap-0.5',
+                  active && 'bg-ink text-paper hover:bg-ink/90'
                 )}
               >
                 <span className="text-lg leading-none font-semibold">{val}</span>
@@ -466,25 +632,25 @@ function AdvancedParameters({
       <CardContent className="space-y-8">
         {/* Fensterfläche */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Label htmlFor="window-area" className="text-sm font-medium text-ink">
-                Fensterfläche
-              </Label>
-              <InfoHint title="Fensterfläche">
-                Summe aller verglasten Flächen. Faustregel: kleines Heckfenster ≈ 0,3 m², große Seitenscheibe
-                ≈ 0,8 m².
-              </InfoHint>
-            </div>
-            <BoundedField
-              id="window-area"
-              unit="m²"
-              bounds={HEIZUNG_BOUNDS.windowAreaM2}
-              labelForRange="Die Fensterfläche"
-              value={windowArea}
-              onValueChange={setWindowArea}
-            />
-          </div>
+          <BoundedField
+            id="window-area"
+            label={
+              <div className="flex items-center gap-2">
+                <Label htmlFor="window-area" className="text-sm font-medium text-ink">
+                  Fensterfläche
+                </Label>
+                <InfoHint title="Fensterfläche">
+                  Summe aller verglasten Flächen. Faustregel: kleines Heckfenster ≈ 0,3 m², große
+                  Seitenscheibe ≈ 0,8 m².
+                </InfoHint>
+              </div>
+            }
+            unit="m²"
+            bounds={HEIZUNG_BOUNDS.windowAreaM2}
+            labelForRange="Die Fensterfläche"
+            value={windowArea}
+            onValueChange={setWindowArea}
+          />
           <StepperSlider
             min={HEIZUNG_BOUNDS.windowAreaM2.min}
             max={HEIZUNG_BOUNDS.windowAreaM2.max}
@@ -499,28 +665,28 @@ function AdvancedParameters({
 
         {/* Abdeckungsgrad */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="insulation-coverage" className="text-sm font-medium text-ink">
-                  Abdeckungsgrad der Dämmung
-                </Label>
-                <InfoHint title="Abdeckungsgrad">
-                  Wie viel Prozent der Innenwand tatsächlich mit Armaflex belegt sind. 100 % schafft niemand —
-                  Holme, Türrahmen und Fensterausschnitte fressen 10–15 %.
-                </InfoHint>
+          <BoundedField
+            id="insulation-coverage"
+            label={
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="insulation-coverage" className="text-sm font-medium text-ink">
+                    Abdeckungsgrad der Dämmung
+                  </Label>
+                  <InfoHint title="Abdeckungsgrad">
+                    Wie viel Prozent der Innenwand tatsächlich mit Armaflex belegt sind. 100 % schafft niemand
+                    — Holme, Türrahmen und Fensterausschnitte fressen 10–15 %.
+                  </InfoHint>
+                </div>
+                <p className="caption-xs mt-1 text-ink-soft">Realistisch: 80–90 %.</p>
               </div>
-              <p className="caption-xs mt-1 text-ink-soft">Realistisch: 80–90 %.</p>
-            </div>
-            <BoundedField
-              id="insulation-coverage"
-              unit="%"
-              bounds={HEIZUNG_BOUNDS.insulationCoveragePercent}
-              labelForRange="Der Abdeckungsgrad"
-              value={insulationCoverage}
-              onValueChange={setInsulationCoverage}
-            />
-          </div>
+            }
+            unit="%"
+            bounds={HEIZUNG_BOUNDS.insulationCoveragePercent}
+            labelForRange="Der Abdeckungsgrad"
+            value={insulationCoverage}
+            onValueChange={setInsulationCoverage}
+          />
           <StepperSlider
             min={HEIZUNG_BOUNDS.insulationCoveragePercent.min}
             max={HEIZUNG_BOUNDS.insulationCoveragePercent.max}
@@ -536,7 +702,7 @@ function AdvancedParameters({
         {/* Aufheizzuschlag */}
         <div className="flex items-start justify-between gap-4 border-t border-rule pt-4">
           <div className="flex-1">
-            <Label htmlFor="quick-heat" className="text-sm font-semibold text-ink">
+            <Label id="quick-heat-label" htmlFor="quick-heat" className="text-sm font-semibold text-ink">
               Aufheizzuschlag (schnelles Warmwerden)
             </Label>
             <p className="caption-xs mt-1 text-ink-soft">
@@ -554,7 +720,7 @@ function AdvancedParameters({
             id="quick-heat"
             checked={quickHeat}
             onCheckedChange={setQuickHeat}
-            aria-label="Aufheizzuschlag"
+            aria-labelledby="quick-heat-label"
           />
         </div>
       </CardContent>
@@ -729,6 +895,14 @@ function ResultsView({
   recommendedName: string | null;
   handoff: React.ReactNode;
 }) {
+  const isDesktopLg = useSyncExternalStore(
+    subscribeDesktopLg,
+    getDesktopLgSnapshot,
+    getDesktopLgServerSnapshot
+  );
+  const [detailsOverride, setDetailsOverride] = useState<boolean | null>(null);
+  const detailsOpen = detailsOverride ?? !isDesktopLg;
+
   return (
     <Card
       className="scroll-mt-24 gap-0 rounded-none border border-rule bg-bone py-0 shadow-none ring-0"
@@ -778,83 +952,117 @@ function ResultsView({
             {/* Single consolidated planner handoff (visible above the fold at 1280x800) */}
             {handoff}
 
-            {/* 2x2 Metrics Grid */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <Metric label="Oberfläche" value={formatNumberDe(area, 1)} unit="m²" />
-              <Metric label="Volumen" value={formatNumberDe(volume, 1)} unit="m³" />
-              <Metric
-                label="Luftwechsel"
-                value={formatNumberDe(airChangeRate, 2)}
-                unit="/h"
-                hint={
-                  <InfoHint title="Luftwechselrate" align="right" compact>
-                    Wie oft die komplette Innenluft pro Stunde ausgetauscht wird. 0,5 = dicht, 1,0 = viele
-                    Fenster/Ritzen.
-                  </InfoHint>
+            {/* Collapsible Secondary Metrics & Sizing Reference (closed by default on desktop lg+) */}
+            <details
+              data-testid="heizung-details-disclosure"
+              open={detailsOpen}
+              onToggle={(event) => {
+                const nextOpen = event.currentTarget.open;
+                if (nextOpen !== detailsOpen) {
+                  setDetailsOverride(nextOpen);
                 }
-              />
-              <Metric
-                label="U-Wert (Mix)"
-                value={formatNumberDe(U_mix, 2)}
-                unit="W/m²K"
-                hint={
-                  <InfoHint title="U-Wert" align="right" compact>
-                    Wie schnell Wärme durch die Wand verloren geht. 0,5 = sehr gut gedämmt, 2,0 = kaum
-                    gedämmt.
-                  </InfoHint>
-                }
-              />
-            </div>
-
-            {/* Thermal Loss Breakdown */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-paper p-2.5">
-                <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
-                  <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">
-                    Transmission
+              }}
+              className="group/details"
+            >
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 border border-control-border bg-paper px-3 py-2.5 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-ink">
+                    {detailsOpen
+                      ? 'Details & Referenzwerte ausblenden'
+                      : 'Details & Referenzwerte einblenden'}
                   </span>
-                  <InfoHint title="Transmissionswärmeverlust" align="right" compact>
-                    Wärme, die durch Wände, Fenster und Dach verloren geht. Sinkt mit besserer Dämmung.
-                  </InfoHint>
-                </div>
-                <p className="measure text-lg font-semibold text-ink">
-                  {formatNumberDe(Q_trans, 0)}{' '}
-                  <span className="caption-xs font-semibold text-ink-soft">W</span>
-                </p>
-              </div>
-              <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-paper p-2.5">
-                <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
-                  <span className="kicker min-w-0 leading-tight tracking-normal hyphens-auto text-ink-soft">
-                    Lüftungsverlust
+                  <span className="caption-xs mt-0.5 block truncate text-ink-soft">
+                    {formatNumberDe(area, 1)} m² · {formatNumberDe(volume, 1)} m³ ·{' '}
+                    {formatNumberDe(Q_trans, 0)} W Transmission
                   </span>
-                  <InfoHint title="Lüftungswärmeverlust" align="right" compact>
-                    Wärme, die durch Frischluft-Zufuhr und Ritzen entweicht. Steigt mit mehr Fensterfläche.
-                  </InfoHint>
-                </div>
-                <p className="measure text-lg font-semibold text-ink">
-                  {formatNumberDe(Q_luft, 0)}{' '}
-                  <span className="caption-xs font-semibold text-ink-soft">W</span>
-                </p>
-              </div>
-            </div>
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-ink-soft transition-transform group-open/details:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
 
-            {/* Sizing Reference */}
-            <div className="border border-rule bg-paper p-3">
-              <p className="kicker text-ink-soft">Referenzwerte</p>
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-ink-soft">
-                <li>
-                  <strong className="text-ink">≤ 2 200 W:</strong> Ideal für kompakte 2-kW-Standheizungen.
-                </li>
-                <li>
-                  <strong className="text-ink">2 200 – 4 500 W:</strong> Erfordert eine 4-kW-Heizung oder
-                  zusätzliche Isolierung.
-                </li>
-                <li>
-                  <strong className="text-ink">&gt; 4 500 W:</strong> Extrem hoher Bedarf. Überprüfe
-                  Wärmebrücken oder nutze zwei getrennte Heizungen.
-                </li>
-              </ul>
-            </div>
+              <div className="mt-3 space-y-3.5">
+                {/* 2x2 Metrics Grid */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Metric label="Oberfläche" value={formatNumberDe(area, 1)} unit="m²" />
+                  <Metric label="Volumen" value={formatNumberDe(volume, 1)} unit="m³" />
+                  <Metric
+                    label="Luftwechsel"
+                    value={formatNumberDe(airChangeRate, 2)}
+                    unit="/h"
+                    hint={
+                      <InfoHint title="Luftwechselrate" align="left" compact>
+                        Wie oft die komplette Innenluft pro Stunde ausgetauscht wird. 0,5 = dicht, 1,0 = viele
+                        Fenster/Ritzen.
+                      </InfoHint>
+                    }
+                  />
+                  <Metric
+                    label="U-Wert (Mix)"
+                    value={formatNumberDe(U_mix, 2)}
+                    unit="W/m²K"
+                    hint={
+                      <InfoHint title="U-Wert" align="right" compact>
+                        Wie schnell Wärme durch die Wand verloren geht. 0,5 = sehr gut gedämmt, 2,0 = kaum
+                        gedämmt.
+                      </InfoHint>
+                    }
+                  />
+                </div>
+
+                {/* Thermal Loss Breakdown */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-paper p-2.5">
+                    <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
+                      <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">
+                        Transmission
+                      </span>
+                      <InfoHint title="Transmissionswärmeverlust" align="left" compact>
+                        Wärme, die durch Wände, Fenster und Dach verloren geht. Sinkt mit besserer Dämmung.
+                      </InfoHint>
+                    </div>
+                    <p className="measure text-lg font-semibold text-ink">
+                      {formatNumberDe(Q_trans, 0)}{' '}
+                      <span className="caption-xs font-semibold text-ink-soft">W</span>
+                    </p>
+                  </div>
+                  <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-paper p-2.5">
+                    <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
+                      <span className="kicker min-w-0 leading-tight tracking-normal hyphens-auto text-ink-soft">
+                        Lüftungsverlust
+                      </span>
+                      <InfoHint title="Lüftungswärmeverlust" align="right" compact>
+                        Wärme, die durch Frischluft-Zufuhr und Ritzen entweicht. Steigt mit mehr
+                        Fensterfläche.
+                      </InfoHint>
+                    </div>
+                    <p className="measure text-lg font-semibold text-ink">
+                      {formatNumberDe(Q_luft, 0)}{' '}
+                      <span className="caption-xs font-semibold text-ink-soft">W</span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Sizing Reference */}
+                <div className="border border-rule bg-paper p-3">
+                  <p className="kicker text-ink-soft">Referenzwerte</p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-ink-soft">
+                    <li>
+                      <strong className="text-ink">≤ 2.200 W:</strong> Ideal für kompakte 2-kW-Standheizungen.
+                    </li>
+                    <li>
+                      <strong className="text-ink">2.200 – 4.500 W:</strong> Erfordert eine 4-kW-Heizung oder
+                      zusätzliche Isolierung.
+                    </li>
+                    <li>
+                      <strong className="text-ink">&gt; 4.500 W:</strong> Extrem hoher Bedarf. Überprüfe
+                      Wärmebrücken oder nutze zwei getrennte Heizungen.
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </details>
           </>
         )}
       </CardContent>
@@ -903,6 +1111,24 @@ export function HeizungRechnerClient() {
   const [insulationCoverage, setInsulationCoverage] = useState<string>('85');
   const [quickHeat, setQuickHeat] = useState<boolean>(false);
   const [selectedHeaterId, setSelectedHeaterId] = useState<string>(DEFAULT_HEATER.id);
+  const [isResultsVisible, setIsResultsVisible] = useState<boolean>(false);
+  const resultsAsideRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const target = resultsAsideRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsResultsVisible(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
 
   const selectedVehicle = useMemo(
     () => vehicleTemplates.find((v) => v.id === selectedVehicleId) ?? DEFAULT_VEHICLE_TEMPLATE,
@@ -1077,13 +1303,13 @@ export function HeizungRechnerClient() {
       </div>
 
       {/* Two-Column Calculator Layout */}
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] print:grid-cols-1">
         {/* Left Input Column */}
         <div className="min-w-0 space-y-6">
           {/* Non-sticky inline section jump row */}
           <nav
             aria-label="Abschnitte"
-            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2"
+            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2 print:hidden"
           >
             <SectionAnchor id="section-fahrzeug" label="Fahrzeug" icon={<Home className="h-4 w-4" />} />
             <SectionAnchor id="section-heizgeraet" label="Heizgerät" icon={<Flame className="h-4 w-4" />} />
@@ -1094,7 +1320,12 @@ export function HeizungRechnerClient() {
             />
             <SectionAnchor id="section-daemmung" label="Dämmung" icon={<Ruler className="h-4 w-4" />} />
             <SectionAnchor id="section-erweitert" label="Erweitert" icon={<Wind className="h-4 w-4" />} />
-            <SectionAnchor id="section-ergebnis" label="Ergebnis" icon={<Gauge className="h-4 w-4" />} />
+            <SectionAnchor
+              id="section-ergebnis"
+              label="Ergebnis"
+              icon={<Gauge className="h-4 w-4" />}
+              className="lg:hidden"
+            />
           </nav>
 
           <VehicleConfiguration
@@ -1130,12 +1361,37 @@ export function HeizungRechnerClient() {
             tempOutside={tempOutside}
             tempInside={tempInside}
           />
+        </div>
 
-          {/* Mobile & Tablet Sticky Bottom Summary Bar (< lg) */}
-          <div
-            data-testid="heizung-mobile-summary-bar"
-            className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay flex items-center justify-between gap-3 border border-rule bg-bone px-3 py-2 shadow-sm md:bottom-0 lg:hidden"
-          >
+        {/* Right Sticky Live Result Rail */}
+        <aside
+          ref={resultsAsideRef}
+          className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay lg:max-h-[calc(100dvh-var(--site-header-height)-2rem)] lg:overflow-y-auto print:static print:top-auto print:z-auto print:max-h-none print:overflow-visible"
+        >
+          <ResultsView
+            area={area}
+            volume={volume}
+            airChangeRate={airChangeRate}
+            U_mix={U_mix}
+            Q_trans={Q_trans}
+            Q_luft={Q_luft}
+            Q_total={Q_total}
+            selectedHeater={selectedHeater}
+            validation={validation}
+            notice={notice}
+            recommendedName={recommendedHeater?.name ?? null}
+            handoff={handoffNode}
+          />
+        </aside>
+      </div>
+
+      {/* Mobile & Tablet Fixed Bottom Summary Bar (< lg), hidden while #section-ergebnis is visible */}
+      {!isResultsVisible && (
+        <div
+          data-testid="heizung-mobile-summary-bar"
+          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden print:hidden"
+        >
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="flex min-w-0 items-baseline gap-2">
               <span className="measure text-lg font-semibold text-ink">
                 {calc?.ok && !notice ? `${formatNumberDe(Q_total, 0)} W` : '—'}
@@ -1153,25 +1409,7 @@ export function HeizungRechnerClient() {
             </a>
           </div>
         </div>
-
-        {/* Right Sticky Live Result Rail */}
-        <aside className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay">
-          <ResultsView
-            area={area}
-            volume={volume}
-            airChangeRate={airChangeRate}
-            U_mix={U_mix}
-            Q_trans={Q_trans}
-            Q_luft={Q_luft}
-            Q_total={Q_total}
-            selectedHeater={selectedHeater}
-            validation={validation}
-            notice={notice}
-            recommendedName={recommendedHeater?.name ?? null}
-            handoff={handoffNode}
-          />
-        </aside>
-      </div>
+      )}
     </div>
   );
 }

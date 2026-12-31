@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEblRetrofitPlan,
   DEFAULT_EBL_RETROFIT_CONFIG,
+  EBL_BOOSTER_OPTIONS,
+  EBL_CAPACITY_OPTIONS,
+  EBL_INVERTER_OPTIONS,
   EBL_MODELS,
+  EBL_SOLAR_OPTIONS,
   evaluateEblChecklist,
   type EblRetrofitConfig,
 } from './eblRetrofit';
@@ -12,6 +16,7 @@ import { buildPortGraph } from './verify/topology';
 import { computeCableCurrents, getCableCurrents } from './electricalGraph/currentFlow';
 import { calculateEnergyBalance } from './energyBalance';
 import { NODE_DATA_SCHEMA, sanitizeNodeDataBySchema } from './nodeSchema';
+import { isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from './shortCircuit';
 import { SOLAR_FUSE_ISC_FACTOR } from './solar';
 
 describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () => {
@@ -47,7 +52,9 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       const syn002 = report.events.filter((f) => f.ruleId === 'SYN-002-unmodeled-component');
       const topo007 = report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop');
       const topo008 = report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
-      const critical = report.events.filter((f) => f.severity === 'CRITICAL_SAFETY');
+      const critical = report.events.filter(
+        (f) => f.kind === 'VIOLATION' && f.severity === 'CRITICAL_SAFETY'
+      );
 
       expect(syn002, `SYN-002 für ${model.id}`).toEqual([]);
       expect(topo007, `TOPO-007 für ${model.id}`).toEqual([]);
@@ -288,11 +295,12 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(checklist70.find((i) => i.id === 'ac_charger')?.status).toBe('info');
     const plan70 = buildEblRetrofitPlan(cfgNoShore);
     const boosterEdge = plan70.edges.find((e) => e.id === 'e-starter-to-booster-plus');
-    expect(boosterEdge?.data?.crossSection).toBe(50);
+    expect(boosterEdge?.data?.crossSection).toBe(70);
     expect(boosterEdge?.data?.fuseSize).toBe(100);
     const mainEdge = plan70.edges.find((e) => e.id === 'e-house-to-mainfuse');
-    expect(mainEdge?.data?.crossSection).toBe(70);
-    expect(mainEdge?.data?.fuseSize).toBe(100);
+    // 70-A-Booster-Zweig (100 A) erfordert 160-A-Hauptsicherung (160/100 = 1,60:1, 120 mm²) für AMP-005-Selektivität.
+    expect(mainEdge?.data?.crossSection).toBe(120);
+    expect(mainEdge?.data?.fuseSize).toBe(160);
     const eblNode = plan70.nodes.find((n) => n.id === 'ebl-unit');
     expect(eblNode?.data?.acSourceId).toBeUndefined();
 
@@ -560,7 +568,10 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
 
       const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
       expect(
-        report.events.filter((e) => e.severity === 'CRITICAL_SAFETY' || e.severity === 'CODE_VIOLATION'),
+        report.events.filter(
+          (e) =>
+            e.kind === 'VIOLATION' && (e.severity === 'CRITICAL_SAFETY' || e.severity === 'CODE_VIOLATION')
+        ),
         `Sicherheitsverstöße für ${solarWp} Wp`
       ).toEqual([]);
     }
@@ -573,5 +584,87 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(noSolarPlan.nodes.find((n) => n.id === 'ebl-solar')).toBeUndefined();
     expect(noSolarPlan.edges.find((e) => e.id === 'e-solar-to-mppt-plus')).toBeUndefined();
     expect(noSolarPlan.edges.find((e) => e.id === 'e-solar-to-mppt-minus')).toBeUndefined();
+  });
+
+  it('erfüllt AMP-001, AMP-004, AMP-005 und katalogkonforme Sicherungsbauformen über alle EBL-Preset-Kombinationen', () => {
+    const shoreModes = [true, false] as const;
+
+    for (const boosterAmps of EBL_BOOSTER_OPTIONS) {
+      for (const solarWp of EBL_SOLAR_OPTIONS) {
+        for (const inverterWatts of EBL_INVERTER_OPTIONS) {
+          for (const keepShorePower of shoreModes) {
+            for (const lifepo4CapacityAh of EBL_CAPACITY_OPTIONS) {
+              const label = `booster=${boosterAmps}A solar=${solarWp}Wp inv=${inverterWatts}W shore=${String(keepShorePower)} cap=${lifepo4CapacityAh}Ah`;
+              const plan = buildEblRetrofitPlan({
+                ...DEFAULT_EBL_RETROFIT_CONFIG,
+                boosterAmps,
+                solarWp,
+                inverterWatts,
+                keepShorePower,
+                lifepo4CapacityAh,
+              });
+
+              const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+              const amp001 = report.events.filter(
+                (e) => e.ruleId === 'AMP-001-ib-in-iz' && e.kind === 'VIOLATION'
+              );
+              const amp004 = report.events.filter(
+                (e) => e.ruleId === 'AMP-004-breaking-capacity' && e.kind === 'VIOLATION'
+              );
+              const amp005 = report.events.filter(
+                (e) => e.ruleId === 'AMP-005-selectivity' && e.kind === 'VIOLATION'
+              );
+
+              expect(amp001, `AMP-001 für ${label}`).toEqual([]);
+              expect(amp004, `AMP-004 für ${label}`).toEqual([]);
+              expect(amp005, `AMP-005 für ${label}`).toEqual([]);
+
+              const mainFuseNode = plan.nodes.find((n) => n.id === 'ebl-main-fuse');
+              const mainFuseType = mainFuseNode?.data?.fuseType;
+              const mainFuseRating = mainFuseNode?.data?.rating as number;
+              expect(mainFuseType, `ebl-main-fuse fuseType für ${label}`).toBeDefined();
+              expect(
+                isFuseTypeRatedForCurrent(mainFuseType, mainFuseRating),
+                `ebl-main-fuse Nennstrombereich (${String(mainFuseType)} @ ${mainFuseRating}A) für ${label}`
+              ).toBe(true);
+              expect(
+                isFuseTypeRatedForVoltage(mainFuseType, 12.8),
+                `ebl-main-fuse Spannungsbereich für ${label}`
+              ).toBe(true);
+
+              for (const edge of plan.edges) {
+                const fuseType = edge.data?.fuseType;
+                const fuseSize = edge.data?.fuseSize;
+                if (fuseType !== undefined && typeof fuseSize === 'number') {
+                  expect(
+                    isFuseTypeRatedForCurrent(fuseType, fuseSize),
+                    `Kante ${edge.id} (${fuseType} @ ${fuseSize}A) für ${label}`
+                  ).toBe(true);
+                  const voltageV =
+                    edge.data?.edgeDomain === 'Solar'
+                      ? 22.4
+                      : edge.id === 'e-starter-to-booster-plus'
+                        ? 12.6
+                        : 12.8;
+                  expect(
+                    isFuseTypeRatedForVoltage(fuseType, voltageV),
+                    `Kante ${edge.id} Spannung (${fuseType} @ ${voltageV}V) für ${label}`
+                  ).toBe(true);
+                }
+              }
+
+              if (solarWp > 0) {
+                const solarEdge = plan.edges.find((e) => e.id === 'e-solar-to-mppt-plus');
+                expect(solarEdge?.data?.fuseType, `Solar-Sicherung für ${label}`).toBe('ato');
+              }
+
+              // Regel M: 20-A-Lastzweig übersteigt ATO-Abschaltvermögen bei LiFePO4-Ik → fuseType ehrlich ungesetzt
+              const load12vEdge = plan.edges.find((e) => e.id === 'e-ebl-to-load12v-plus');
+              expect(load12vEdge?.data?.fuseType, `20-A-Lastzweig Regel M für ${label}`).toBeUndefined();
+            }
+          }
+        }
+      }
+    }
   });
 });

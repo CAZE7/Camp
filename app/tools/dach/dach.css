@@ -10,6 +10,12 @@
   outline: 2px solid var(--accent-line);
   outline-offset: 2px;
 }
+/* WCAG 2.4.7 / 1.4.11: @xyflow/react setzt outline: none auf .react-flow__node.selectable:focus-visible (0,3,0). */
+.react-flow-wrapper .react-flow__node.selectable:focus-visible {
+  outline: 3px solid var(--oxide);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
 .react-flow-wrapper .react-flow__controls-button:disabled {
   cursor: not-allowed;
   opacity: 0.4;
@@ -44,5 +50,10 @@
     bottom: auto;
     left: auto;
     height: fit-content;
+  }
+  .react-flow-wrapper .react-flow__panel.react-flow__controls.bottom.left {
+    top: 0;
+    left: 0;
+    bottom: auto;
   }
 }

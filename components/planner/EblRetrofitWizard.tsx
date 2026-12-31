@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Sparkles,
   Sun,
+  X,
   Zap,
 } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
@@ -24,6 +25,7 @@ import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
 import { WIRE_COLORS } from '../edges/utils/edgeColors';
+import { formatFixedDe } from '../nodes/formatNumber';
 import { isStarterPlan } from './templates';
 import {
   buildEblOnboardingPlan,
@@ -43,13 +45,6 @@ import {
   type EblSolarWp,
   type EblTrennrelaisMode,
 } from './onboardingPlanBuilder';
-
-export const OPEN_EBL_WIZARD_EVENT = 'open-ebl-wizard';
-
-export function openEblRetrofitWizard(): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(OPEN_EBL_WIZARD_EVENT));
-}
 
 export type EblWizardStep = 1 | 2 | 3 | 4;
 
@@ -503,6 +498,7 @@ export function EblRetrofitWizard({
   const [config, setConfig] = useState<EblRetrofitConfig>(DEFAULT_EBL_RETROFIT_CONFIG);
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [checklistStatusMessage, setChecklistStatusMessage] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousStepRef = useRef<EblWizardStep>(initialStep);
@@ -533,8 +529,19 @@ export function EblRetrofitWizard({
     [summary.checklist]
   );
 
+  const handleClose = useCallback(() => {
+    setActionError(null);
+    onClose();
+  }, [onClose]);
+
+  const goToStep = useCallback((nextStep: EblWizardStep) => {
+    setActionError(null);
+    setStep(nextStep);
+  }, []);
+
   const patchConfig = useCallback(
     (patch: Partial<EblRetrofitConfig>) => {
+      setActionError(null);
       const nextConfig: EblRetrofitConfig = { ...config, ...patch };
       const nextChecklist = buildEblOnboardingPlan(nextConfig).summary.checklist;
       const changedNonBlocking = nextChecklist.filter((nextItem) => {
@@ -567,6 +574,7 @@ export function EblRetrofitWizard({
   };
 
   const handleGenerate = async () => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (
       hasOwnPlan() &&
@@ -580,8 +588,7 @@ export function EblRetrofitWizard({
 
     const applied = applyCustomPlan(builtPlan.nodes, { edges: builtPlan.edges });
     if (!applied) {
-      notifyActionFeedback(
-        'error',
+      setActionError(
         'Der EBL-Plan wurde nicht erzeugt: Der aktuelle Plan enthält fest verdrahtete Leitungen. Löse die Fixierung und versuche es erneut.'
       );
       return;
@@ -600,14 +607,14 @@ export function EblRetrofitWizard({
         ? `EBL-Plan (${summary.eblModel.shortName}) erzeugt — bitte offene Trennrelais-Warnung im Warnzentrum beheben.`
         : `Geprüfter EBL-Umrüstungsplan (${summary.eblModel.shortName} + ${config.lifepo4CapacityAh} Ah LiFePO4) erzeugt.`
     );
-    onClose();
+    handleClose();
     requestAutoFit({ delayMs: 50 });
   };
 
   return (
     <AccessibleDialog
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title="EBL-Umrüstung planen"
       className="max-w-[920px]"
       showClose
@@ -658,7 +665,7 @@ export function EblRetrofitWizard({
                     key={entry.step}
                     type="button"
                     data-testid={`ebl-mobile-step-btn-${entry.step}`}
-                    onClick={() => setStep(entry.step)}
+                    onClick={() => goToStep(entry.step)}
                     aria-label={`Schritt ${entry.step}: ${entry.mobileLabel}`}
                     aria-current={isActive ? 'step' : undefined}
                     className="flex min-h-11 min-w-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -697,7 +704,7 @@ export function EblRetrofitWizard({
                 <button
                   type="button"
                   data-testid={`ebl-step-btn-${entry.step}`}
-                  onClick={() => setStep(entry.step)}
+                  onClick={() => goToStep(entry.step)}
                   aria-current={isActive ? 'step' : undefined}
                   className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
@@ -728,6 +735,30 @@ export function EblRetrofitWizard({
           })}
         </div>
       </nav>
+
+      <div
+        data-testid="ebl-action-error"
+        data-empty={actionError ? 'false' : 'true'}
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        className={actionError ? 'shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5' : ''}
+      >
+        {actionError && (
+          <div className="flex items-start gap-2 border border-l-4 border-border border-l-destructive bg-surface-panel px-3 py-2 text-sm text-foreground">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">{actionError}</span>
+            <button
+              type="button"
+              aria-label="Fehlermeldung schließen"
+              onClick={() => setActionError(null)}
+              className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* 2-Spalten-Hauptbereich */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
@@ -886,7 +917,7 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
                       >
                         <span className="font-mono text-sm">{ah} Ah</span>
-                        <span className="text-[10px]">{((ah * 12.8) / 1000).toFixed(1)} kWh</span>
+                        <span className="text-[10px]">{formatFixedDe((ah * 12.8) / 1000, 1)} kWh</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
@@ -1152,7 +1183,7 @@ export function EblRetrofitWizard({
               <span className="font-semibold text-foreground">{summary.eblModel.shortName}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">
-                {config.lifepo4CapacityAh} Ah ({(summary.batteryEnergyWh / 1000).toFixed(2)} kWh)
+                {config.lifepo4CapacityAh} Ah ({formatFixedDe(summary.batteryEnergyWh / 1000, 2)} kWh)
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">
@@ -1211,7 +1242,7 @@ export function EblRetrofitWizard({
               variant="outline"
               size="sm"
               data-testid="ebl-wizard-back"
-              onClick={() => setStep((s) => (s > 1 ? ((s - 1) as EblWizardStep) : s))}
+              onClick={() => goToStep(step > 1 ? ((step - 1) as EblWizardStep) : step)}
               className="gap-1.5 text-xs sm:text-sm"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -1223,7 +1254,7 @@ export function EblRetrofitWizard({
               variant="ghost"
               size="sm"
               data-testid="ebl-wizard-cancel"
-              onClick={onClose}
+              onClick={handleClose}
               className="text-xs sm:text-sm"
             >
               Abbrechen
@@ -1238,7 +1269,7 @@ export function EblRetrofitWizard({
               variant="outline"
               size="sm"
               data-testid="ebl-wizard-next"
-              onClick={() => setStep((s) => (s < 4 ? ((s + 1) as EblWizardStep) : s))}
+              onClick={() => goToStep(step < 4 ? ((step + 1) as EblWizardStep) : step)}
               className="gap-1.5 bg-primary text-xs text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground sm:bg-surface-raised sm:text-sm sm:text-ink sm:hover:bg-surface-hover sm:hover:text-ink"
             >
               Weiter

@@ -85,7 +85,11 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { LLMS_CALCULATION_DISCLAIMER, VERIFICATION_PASS_NAMES } from '../../lib/seo/llms';
+import {
+  LLMS_CALCULATION_DISCLAIMER,
+  VERIFICATION_PASS_NAMES,
+  findNonTrailingSlashSiteUrls,
+} from '../../lib/seo/llms';
 import {
   CANONICAL_PLANNER_TEMPLATE_IDS,
   EXAMPLE_PLANNER_TEMPLATE_ID,
@@ -246,7 +250,7 @@ export function buildCapabilitiesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'capabilities',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1052,7 +1056,7 @@ export function buildCableSizingTablesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'cable-sizing-tables',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1099,7 +1103,7 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'battery-solar-constants',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1154,7 +1158,7 @@ export function buildHeaterCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'heater-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1194,7 +1198,7 @@ export function buildLadeboosterCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'ladebooster-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1240,6 +1244,8 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'fuseSlots',
     'branchFuseRating',
     'fuseType',
+    'fuseBreakingCapacity',
+    'fuseMaxVoltageV',
     'i2A',
     'hours',
     'hoursPerDay',
@@ -1378,7 +1384,7 @@ export function buildTemplatesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'templates',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1467,7 +1473,7 @@ export function buildVerificationRulesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'verification-rules',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1518,7 +1524,7 @@ export function buildHardwarePresetsDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'hardware-presets',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1562,7 +1568,7 @@ export function buildWaterRulesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'water-rules',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1639,7 +1645,7 @@ export function buildEblRetrofitCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'ebl-retrofit-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1731,9 +1737,10 @@ export function validateExportedDatasets(
       continue;
     }
 
+    const raw = readFileSync(filePath, 'utf8');
     let parsed: unknown;
     try {
-      parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+      parsed = JSON.parse(raw);
     } catch (error) {
       findings.push({
         severity: 'fehler',
@@ -1797,6 +1804,16 @@ export function validateExportedDatasets(
         file: filePath,
         rule: 'data-model-limits',
         message: `modelLimits muss ein nicht-leeres Array sein.`,
+      });
+    }
+
+    const nonTrailingUrls = findNonTrailingSlashSiteUrls(raw);
+    if (nonTrailingUrls.length > 0) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-trailing-slash',
+        message: `Seiten-URL(s) ohne Trailing Slash in /data/${fileName}: ${nonTrailingUrls.join(', ')}`,
       });
     }
 

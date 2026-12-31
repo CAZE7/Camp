@@ -41,6 +41,13 @@
   --color-surface-raised: var(--surface-raised);
   --color-surface-hover: var(--surface-hover);
   --color-surface-sheet: var(--surface-sheet);
+  --color-surface-inverted: var(--surface-inverted);
+  --color-ink-on-inverted: var(--ink-on-inverted);
+  --color-ink-on-inverted-muted: var(--ink-on-inverted-muted);
+  --color-warn-on-inverted: var(--warn-on-inverted);
+  --color-ok-on-inverted: var(--ok-on-inverted);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
   --color-rule-strong: var(--rule-strong);
   --color-sheet-rule: var(--sheet-rule);
   --color-chrome: var(--chrome-surface);
@@ -319,7 +326,7 @@
     --destructive: var(--error);
     --destructive-foreground: #ffffff;
     --border: var(--rule);
-    --input: var(--rule-strong);
+    --input: var(--control-border);
     --ring: var(--oxide);
     --chart-1: var(--oxide);
     --chart-2: var(--ok);
@@ -367,6 +374,11 @@
     --oak: var(--oxide);
     --moss: var(--ok);
     --soot: #1a1d20; /* invertierte Fläche (z. B. Header tone="soot") */
+    --surface-inverted: #1a1d20;
+    --ink-on-inverted: #f4f6f7;
+    --ink-on-inverted-muted: #b8c0c7;
+    --warn-on-inverted: #e3b464;
+    --ok-on-inverted: #79cf9f;
     --signal: var(--error);
 
     /* --- Planer: Semantische Leitungs- & Warn-Kodierung ---
@@ -527,6 +539,7 @@
     --surface-2: var(--surface-raised);
     --accent-line: var(--oxide);
     --border: var(--rule);
+    --input: var(--control-border);
     --control-border: var(--text-low);
     /* Ebenen sind themenunabhängig — hier nur gespiegelt, damit der
        Token-Guard beide Blöcke prüfen kann (keine dunkle Sonderregel). */
@@ -545,6 +558,11 @@
     --primary-foreground: var(--on-signal);
     --destructive-foreground: var(--surface-canvas);
     --soot: #101214;
+    --surface-inverted: #101214;
+    --ink-on-inverted: #e8ebee;
+    --ink-on-inverted-muted: #a6adb3;
+    --warn-on-inverted: #e5b45b;
+    --ok-on-inverted: #6fcf97;
 
     /* Canvas & Leitungen: Signal-Farben bleiben Signalfarben — auf dunklem
        Grund heller, damit sie ≥ 3:1 (grafisches Objekt) zur Fläche halten.
@@ -685,6 +703,24 @@
   @media (width < 48rem) {
     html:has(nav[data-mobile-bottom-nav]) {
       scroll-padding-bottom: calc(var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1rem);
+    }
+  }
+
+  /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente auf
+     /tools/heizung/ unterhalb von lg (64rem) über der festen
+     Heizungs-Zusammenfassungsleiste (~61 px) — mobil (< 48rem) zusätzlich
+     zur festen MobileBottomNav. */
+  @media (width < 64rem) {
+    html:has([data-testid='heizung-mobile-summary-bar']) {
+      scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px) + 1rem);
+    }
+  }
+
+  @media (width < 48rem) {
+    html:has(nav[data-mobile-bottom-nav]):has([data-testid='heizung-mobile-summary-bar']) {
+      scroll-padding-bottom: calc(
+        var(--mobile-bottom-nav-height) + 4rem + env(safe-area-inset-bottom, 0px) + 1rem
+      );
     }
   }
 
@@ -1301,5 +1337,164 @@ summary:active {
     inset: auto 1.5rem max(1.5rem, env(safe-area-inset-bottom)) auto;
     width: min(36rem, calc(100% - 3rem));
     margin-inline: 0;
+  }
+}
+
+/* ==========================================================================
+   SHARED PRINT STYLES — Light-Paper Tokens & Clean Pagination
+   ==========================================================================
+   Stellt alle Ratgeber, Checklisten, Beispiele und Einzelrechner im Druck
+   auf helles Papier und dunkle Tinte um — auch bei aktivem `.dark`-Theme.
+   Der kombinierte Selektor lässt `tokensBySelector(':root' | '.dark')` in
+   `lib/designTokens.test.ts` unangetastet; die Planer-Druckregeln in
+   `app/planer/planner.css` bleiben isoliert und unverändert.
+   ========================================================================== */
+@media print {
+  :root,
+  html.dark,
+  :root[data-theme='dark-engineering'] {
+    color-scheme: light;
+
+    /* 1 · Helle Papierflächen (sparsamer Tintenverbrauch) */
+    --surface-canvas: #ffffff;
+    --surface-panel: #fafafa;
+    --surface-raised: #ffffff;
+    --surface-hover: #f4f4f5;
+    --surface-page: #ffffff;
+    --surface-sheet: #ffffff;
+    --surface-drawing: #ffffff;
+    --surface-0: #ffffff;
+    --surface-1: #fafafa;
+    --surface-2: #ffffff;
+    --surface-inverted: #f4f4f5;
+    --soot: #f4f4f5;
+    --ink-on-inverted: #16181a;
+    --ink-on-inverted-muted: #3d434a;
+    --warn-on-inverted: #8a5a0a;
+    --ok-on-inverted: #1e6b4f;
+
+    /* 2 · Klare graue Trenn- und Rahmenlinien */
+    --rule: #cfd4d8;
+    --rule-strong: #9aa2aa;
+    --sheet-rule: #cfd4d8;
+    --border: var(--rule);
+    --control-border: #5c646b;
+    --input: var(--control-border);
+
+    /* 3 · Kontrastreiche dunkle Tinte (≥ 7:1 auf #ffffff / #fafafa) */
+    --text-high: #16181a;
+    --text-med: #3d434a;
+    --text-low: #525960;
+    --oxide: #8a3d1d;
+    --accent-line: var(--oxide);
+    --moss: #1e6b4f;
+    --signal: #b3261e;
+    --on-signal: #ffffff;
+    --primary: var(--oxide);
+    --primary-foreground: var(--on-signal);
+    --destructive-foreground: #ffffff;
+
+    /* 4 · Hinweis- und Warnkarten ohne dunkle Flächenfüllung */
+    --warn-critical: #b3261e;
+    --warn-critical-bg: #ffffff;
+    --warn-critical-border: #b3261e;
+    --warn-warning: #8a5a0a;
+    --warn-warning-bg: #ffffff;
+    --warn-warning-border: #8a5a0a;
+    --warn-info: var(--text-med);
+    --warn-info-bg: #fafafa;
+    --warn-info-border: var(--rule-strong);
+
+    /* 5 · Planer- und Canvas-Rückfallwerte auf helles Papier */
+    --canvas-bg: #ffffff;
+    --de-surface-0: #ffffff;
+    --de-rule-strong: #9aa2aa;
+  }
+
+  html,
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-high);
+  }
+
+  html:not(:has(.planner-shell)),
+  body:not(:has(.planner-shell)) {
+    min-height: 0;
+    height: auto;
+  }
+
+  /* Status-Utilities (über @theme inline direkt an --ok/--warn/--error gebunden)
+     auf drucktaugliche dunkle Tinte umstellen, ohne AP-2-Tokenzählung zu stören */
+  .text-moss,
+  .text-ok {
+    color: var(--moss);
+  }
+
+  .text-signal,
+  .text-error {
+    color: var(--signal);
+  }
+
+  .text-warn,
+  .text-warn-warning {
+    color: var(--warn-warning);
+  }
+
+  .border-signal {
+    border-color: var(--signal);
+  }
+
+  /* Nicht druckbare schwebende Overlays und Einwilligungsbanner ausblenden */
+  .analytics-consent,
+  .chat-window,
+  .assistant-launcher-button,
+  .chat-window-launcher,
+  .assistant-load-error {
+    display: none !important;
+  }
+
+  /* Volle Lesebreite und keine abgeschnittenen Scroll-Container im Druck */
+  .container-page {
+    max-width: none;
+    padding-inline: 0;
+    padding-block: 0;
+  }
+
+  .prose-measure {
+    max-width: none;
+  }
+
+  [role='group'][tabindex='0'].overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  /* Saubere Seitenumbrüche ohne verwaiste Überschriften oder zerrissene Blöcke */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  table,
+  tr,
+  figure,
+  blockquote,
+  pre,
+  li,
+  [data-slot='card'],
+  .warn-card,
+  .node-card,
+  .aw-tone,
+  .aw-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

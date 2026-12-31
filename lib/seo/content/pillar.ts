@@ -276,13 +276,13 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
   title: 'Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan',
   absoluteTitle: true,
   description:
-    'Der Weg durch die Camper-Elektrik: Verbrauch ermitteln, Kabel und Sicherungen auslegen, Batterie und Solar dimensionieren — mit Rechnern und Normbezug.',
+    'Camper-Elektrik für 12V, 24V & 48V planen: 6 Elektro-Rechner, 8 Schaltplan-Vorlagen, Kabelquerschnitte (1,5–185 mm²), LiFePO4, Solar & DIN VDE 0100-721.',
   h1: 'Camper-Elektrik planen',
   lead: 'Eine Elektrik im Camper wird nicht gezeichnet, sondern gerechnet: Erst der Verbrauch, dann die Leitung, dann die Absicherung — und am Ende der Plan, aus dem die Stückliste fällt. Diese Seite ist der Wegweiser durch die einzelnen Schritte.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   itemList: itemListFromSections(CAMPER_ELEKTRIK_SECTIONS),
   sections: CAMPER_ELEKTRIK_SECTIONS,
   faq: [

@@ -650,4 +650,159 @@ describe('circuitTable', () => {
     expect(csv).toContain('E9;Kühlbox;');
     expect(csv).toContain('\r\n;Leselampe;');
   });
+
+  it('reports dailyAh = 0 for shore-only consumer230v rows while preserving watts, hoursPerDay, currentA, and totalWatts', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'led1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'LED', watts: 12.8, hours: 2 },
+      },
+      {
+        id: 'shore1',
+        type: 'shorePower',
+        position: { x: 0, y: 200 },
+        data: { label: 'Landstrom', systemForm: 'TN-S' },
+      },
+      {
+        id: 'heater230',
+        type: 'consumer230v',
+        position: { x: 200, y: 200 },
+        data: { label: 'Heizlüfter', watts: 2000, hours: 2 },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-dc',
+        source: 'bat1',
+        target: 'led1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' as const, crossSection: 1.5, length: 2, fuseSize: 5, fuseType: 'ato' },
+      },
+      {
+        id: 'e-ac',
+        source: 'shore1',
+        target: 'heater230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'AC_230V' as const,
+          crossSection: 2.5,
+          length: 3,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb' as const, characteristic: 'B' as const, poles: 2 as const },
+        },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, edges, { season: 'summer', plannerErrors: [] });
+    const heaterRow = table.rows.find((row) => row.consumerNodeId === 'heater230');
+    const ledRow = table.rows.find((row) => row.consumerNodeId === 'led1');
+
+    expect(heaterRow).toBeDefined();
+    expect(heaterRow?.dailyAh).toBe(0);
+    expect(heaterRow?.watts).toBe(2000);
+    expect(heaterRow?.hoursPerDay).toBe(2);
+    expect(heaterRow?.currentA).toBeGreaterThan(8);
+    expect(ledRow?.dailyAh).toBeCloseTo(2.0, 2);
+    expect(table.totals.totalDailyAh).toBeCloseTo(2.0, 2);
+    expect(table.totals.totalWatts).toBeCloseTo(2012.8, 1);
+  });
+
+  it('keeps inverter-fed and ATS-with-inverter 230 V rows in dailyAh while excluding shore-only ATS rows', () => {
+    const baseNodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      { id: 'shore1', type: 'shorePower', position: { x: 0, y: 120 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        position: { x: 0, y: 240 },
+        data: { label: 'WR', continuousPower: 1500, efficiency: 90 },
+      },
+      {
+        id: 'ats1',
+        type: 'transferSwitch',
+        position: { x: 150, y: 180 },
+        data: { label: 'ATS', interlocked: true, transferSwitchAmps: 16 },
+      },
+      {
+        id: 'sock1',
+        type: 'consumer230v',
+        position: { x: 300, y: 180 },
+        data: { label: 'Steckdose', watts: 900, hours: 1 },
+      },
+    ];
+
+    const atsWithInv = deriveCircuitTable(
+      baseNodes,
+      [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e2',
+          source: 'inv1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_inv_in',
+          data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'sock1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2, fuseSize: 16 },
+        },
+      ],
+      { season: 'summer', plannerErrors: [] }
+    );
+    expect(atsWithInv.rows.find((r) => r.consumerNodeId === 'sock1')?.dailyAh).toBeCloseTo(
+      900 / 0.9 / 12.8,
+      2
+    );
+
+    const atsShoreOnly = deriveCircuitTable(
+      baseNodes,
+      [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'sock1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2, fuseSize: 16 },
+        },
+      ],
+      { season: 'summer', plannerErrors: [] }
+    );
+    expect(atsShoreOnly.rows.find((r) => r.consumerNodeId === 'sock1')?.dailyAh).toBe(0);
+  });
 });

@@ -7,20 +7,23 @@ import {
   hasSmartAlternatorControlSignal,
 } from '../../../lib/alternator';
 import {
+  hasImplausibleSolarIsc,
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
   SOLAR_DESIGN_MIN_TEMPERATURE_C,
   solarArrayTopologyOf,
+  solarImpOf,
+  solarIscOf,
+  solarPanelsOf,
 } from '../../../lib/solar'; // ELE-007
-import { chemistriesParallelSafe } from '../../../lib/autoWire/primitives'; // AUTO-003
+import {
+  batteryVoltagesCompatible,
+  chemistriesParallelSafe,
+  nominalVoltageOfBattery,
+} from '../../../lib/autoWire/primitives'; // AUTO-003
 import { isHouseBattery, reachesHouseBattery } from '../../../lib/autoWire/validation'; // TOPO-002
 import type { VerificationReport } from '../../../lib/verify';
 
-import {
-  hasAcConverterTransferSwitchScope,
-  hasExplicitAcConverterField,
-  isAcConverterNodeType,
-  isCombiAcConverterData,
-} from '../../../lib/domain/acConverter';
+import { isAcConverterNodeType } from '../../../lib/domain/acConverter';
 import { getSystemVoltage } from '../utils/voltage';
 import { isInverterLoadCategory, sizeInverter } from '../../../lib/inverterSizing';
 import { getBaseBatteryVoltage } from '../../../lib/vde-standards';
@@ -45,7 +48,6 @@ import type { AutoWireConflict, AutoWireReport } from '../../../lib/autoWire/con
 // Stelle wie alle anderen Modellwert-Texte — keine zweite Implementierung.
 import { diagnosticText } from '../../../lib/safeText';
 import { allowedPoleForNode, handlePolarity } from '../../../lib/domain/connectionPolicy';
-import { edgeDomainOf } from '../../../lib/domain/handleDomains';
 import { isRouteLocked } from '../../../lib/electricalGraph/intent';
 import { useCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 
@@ -598,11 +600,10 @@ export function useLiveValidation(
       });
     });
 
-    // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien (AUTO-003) ---
-    // Auto-Wire legt AGM ‖ Gel nicht mehr auf die Schiene, aber Nutzer-Kanten
-    // sind weiterhin frei ziehbar: plus↔plus / minus↔minus zwischen Batterien
-    // ist eine Parallelschaltung — bei unterschiedlichen Chemien mit
-    // verschiedenen Ladeschlussspannungen lädt ein Partner dauerüber/unter.
+    // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien oder -Spannungen (AUTO-003) ---
+    // Auto-Wire legt AGM ‖ Gel und 12 V ‖ 24 V nicht auf die Schiene, aber
+    // bestehende/importierte Pläne können solche Kanten enthalten:
+    // plus↔plus / minus↔minus zwischen Batterien ist eine Parallelschaltung.
     edges.forEach((edge) => {
       const sourceNode = nodeMap.get(edge.source);
       const targetNode = nodeMap.get(edge.target);
@@ -613,24 +614,72 @@ export function useLiveValidation(
       const tMinus = edge.targetHandle?.includes('minus') ?? false;
       const isParallel = (sPlus && tPlus) || (sMinus && tMinus);
       if (!isParallel) return; // plus↔minus = Serienfall, dafür gibt es A3
-      if (chemistriesParallelSafe(sourceNode, targetNode)) return;
-      warnings.push({
-        id: `battery-parallel-chemistry-${edge.id}`,
-        category: 'safety',
-        type: 'critical',
-        title: 'Batterie-Chemien nicht parallel-sicher',
-        focusId: edge.id,
-        focusType: 'edge',
-        ruleId: 'AUTO-003-parallel-chemistry',
-        measuredValue: `${nodeField(sourceNode, 'chemistry', '?')} ‖ ${nodeField(targetNode, 'chemistry', '?')}`,
-        expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
-        unit: '',
-        source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
-        message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${nodeField(sourceNode, 'chemistry', '?')}) und „${nodeLabel(targetNode, 'Batterie')}“ (${nodeField(targetNode, 'chemistry', '?')}) sind parallel geschaltet. Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Verbindung oder verwende identische Chemien.`,
-      });
+      if (!chemistriesParallelSafe(sourceNode, targetNode)) {
+        warnings.push({
+          id: `battery-parallel-chemistry-${edge.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-Chemien nicht parallel-sicher',
+          focusId: edge.id,
+          focusType: 'edge',
+          ruleId: 'AUTO-003-parallel-chemistry',
+          measuredValue: `${nodeField(sourceNode, 'chemistry', '?')} ‖ ${nodeField(targetNode, 'chemistry', '?')}`,
+          expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
+          unit: '',
+          source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
+          message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${nodeField(sourceNode, 'chemistry', '?')}) und „${nodeLabel(targetNode, 'Batterie')}“ (${nodeField(targetNode, 'chemistry', '?')}) sind parallel geschaltet. Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Verbindung oder verwende identische Chemien.`,
+        });
+      }
+      if (!batteryVoltagesCompatible(sourceNode, targetNode)) {
+        const vSource = nominalVoltageOfBattery(sourceNode);
+        const vTarget = nominalVoltageOfBattery(targetNode);
+        warnings.push({
+          id: `battery-parallel-voltage-${edge.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterien mit unterschiedlicher Nennspannung parallel geschaltet',
+          focusId: edge.id,
+          focusType: 'edge',
+          ruleId: 'AUTO-003-parallel-voltage',
+          measuredValue: `${vSource} V ‖ ${vTarget} V`,
+          expectedValue: 'identische Nennspannung (z. B. 12,8 V ‖ 12,8 V)',
+          unit: 'V',
+          source: 'Modell: Parallelschaltung erfordert identische Nennspannung (Toleranz ±0,01 V)',
+          message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${vSource} V) und „${nodeLabel(targetNode, 'Batterie')}“ (${vTarget} V) haben unterschiedliche Nennspannungen und sind parallel geschaltet. Dabei fließen unkontrollierte Ausgleichsströme mit Kurzschluss- und Brandgefahr. Trenne die Verbindung oder verwende Batterien mit gleicher Nennspannung.`,
+        });
+      }
     });
 
     // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
+    // Vorab: physikalische Plausibilität jedes Solarmoduls prüfen (gespeicherter Isc < Imp).
+    for (const panel of solarPanelsOf(nodes)) {
+      if (!hasImplausibleSolarIsc(panel)) continue;
+      const rawIsc = Number((panel.data as Record<string, unknown> | undefined)?.isc || 0);
+      const imp = Number(solarImpOf(panel));
+      const fallbackIsc = Number(solarIscOf(panel));
+      const rawIscText = rawIsc.toFixed(1).replace('.', ',');
+      const impText = imp.toFixed(1).replace('.', ',');
+      const fallbackIscText = fallbackIsc.toFixed(1).replace('.', ',');
+      warnings.push({
+        id: `solar-isc-implausible-${panel.id}`,
+        category: 'estimation',
+        type: 'warning',
+        title: 'Kurzschlussstrom des Solarmoduls unplausibel — Datenblatt prüfen',
+        focusId: panel.id,
+        focusType: 'node',
+        ruleId: 'ELE-007-isc-implausible',
+        measuredValue: `${rawIscText} A (unter Betriebsstrom ${impText} A)`,
+        expectedValue: `mindestens ${impText} A (Ersatzwert ${fallbackIscText} A)`,
+        unit: 'A',
+        source:
+          'Physikalische Plausibilitätsgrenze: Kurzschlussstrom ist bei Solarmodulen stets größer als der Betriebsstrom; konservativer Ersatzwert 1,25 × Betriebsstrom',
+        message: `Warnung: Am Solarmodul „${nodeLabel(
+          panel,
+          'Solarmodul'
+        )}“ ist ein Kurzschlussstrom von ${rawIscText} A eingetragen, der unter dem Betriebsstrom von ${impText} A liegt. Das ist physikalisch nicht möglich (z. B. nach einer Leistungsänderung ohne neue Modulwerte). Für Kabel, Sicherung und Laderegler wird daher konservativ mit ${fallbackIscText} A gerechnet. Bitte die Modulwerte anhand des Datenblatts im Inspektor prüfen.`,
+      });
+    }
+
     // Polaritätsbewusste NsMp-Topologie einmal pro Planlauf bestimmen.
     const solarTopology = solarArrayTopologyOf(nodes, edges);
 
@@ -1209,464 +1258,10 @@ export function useLiveValidation(
       }
     }
 
-    // --- Rule ATS / AC-INPUT: Netzvorrangschaltung & Kombi-Landstrom-Limit ---
-    // Nutzt ausschließlich die Ströme aus `currentModel` (`getCableCurrents`)
-    // und die normalisierten Bauteilgrenzen aus `resolveComponentConstraints`.
-    const nodeById = new Map(nodes.map((node) => [node.id, node]));
-    const isAcEdge = (edge: Edge<CableEdgeData>): boolean => {
-      if (edge.data?.edgeDomain === 'AC_230V') return true;
-      const sourceNode = nodeById.get(edge.source);
-      const targetNode = nodeById.get(edge.target);
-      return (
-        edgeDomainOf(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle) === 'AC_230V'
-      );
-    };
-    const isInverterAcInEdge = (edge: Edge<CableEdgeData>, inverterId: string): boolean =>
-      edge.target === inverterId && edge.targetHandle === 'ac_in';
-    const hasRuleWarningForNode = (ruleId: string, nodeId: string): boolean =>
-      warnings.some((warning) => warning.ruleId === ruleId && warning.focusId === nodeId);
-
-    for (const ts of nodes.filter((node) => node.type === 'transferSwitch')) {
-      if (hasRuleWarningForNode('AMP-008-transfer-switch-ampacity', ts.id)) continue;
-      const constraints = resolveComponentConstraints({
-        type: ts.type,
-        data: ts.data as Record<string, unknown>,
-      });
-      const limitA = constraints.continuousCurrent;
-      const rejected = constraints.rejectedInputs?.find((entry) => entry.key === 'transferSwitchAmps');
-      const label = nodeLabel(ts, 'Netzvorrangschaltung');
-
-      if (limitA === undefined) {
-        warnings.push({
-          id: `transfer-switch-rating-unknown-${ts.id}`,
-          category: 'estimation',
-          type: 'info',
-          status: 'incomplete',
-          unverified: true,
-          title: 'Nennstrom der Netzvorrangschaltung nicht prüfbar',
-          focusId: ts.id,
-          focusType: 'node',
-          ruleId: 'AMP-008-transfer-switch-ampacity',
-          measuredValue: rejected ? `ungültige Eingabe (${rejected.raw})` : 'nicht angegeben',
-          expectedValue: 'Dauerstrom (A) eintragen',
-          unit: 'A',
-          source: 'Regel M: fehlender oder ungültiger Transferschalter-Nennstrom ⇒ ungeprüft',
-          remedy:
-            'Zulässigen Dauerstrom (z. B. 16 A oder 32 A) im Inspektor der Netzvorrangschaltung eintragen.',
-          message: `Hinweis: An der Netzvorrangschaltung „${label}“ fehlt ein gültiger Nennstrom (transferSwitchAmps) — die AC-Belastbarkeit ist ungeprüft.`,
-        });
-        continue;
-      }
-
-      const acEdges = edges.filter(
-        (edge) => (edge.source === ts.id || edge.target === ts.id) && isAcEdge(edge)
-      );
-      if (acEdges.length === 0) continue;
-      const outgoing = acEdges.filter((edge) => edge.source === ts.id || edge.sourceHandle === 'ac_out');
-      const relevant = outgoing.length > 0 ? outgoing : acEdges;
-      const currents = relevant.map((edge) => currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null);
-
-      if (currents.some((value) => value === null)) {
-        warnings.push({
-          id: `transfer-switch-current-unknown-${ts.id}`,
-          category: 'estimation',
-          type: 'info',
-          status: 'incomplete',
-          unverified: true,
-          title: 'AC-Strom an der Netzvorrangschaltung nicht bestimmbar',
-          focusId: ts.id,
-          focusType: 'node',
-          ruleId: 'AMP-008-transfer-switch-ampacity',
-          measuredValue: 'unbestimmt',
-          expectedValue: `max. ${limitA} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents)',
-          remedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
-          message: `Hinweis: Der AC-Durchleitungsstrom an „${label}“ ist nicht bestimmbar — Prüfung gegen ${limitA} A nicht möglich.`,
-        });
-        continue;
-      }
-
-      const passThroughA =
-        outgoing.length > 0
-          ? currents.reduce<number>((sum, value) => sum + (value ?? 0), 0)
-          : Math.max(...currents.map((value) => value ?? 0));
-
-      if (passThroughA > limitA + 1e-9) {
-        warnings.push({
-          id: `transfer-switch-overload-${ts.id}`,
-          category: 'safety',
-          type: 'critical',
-          title: 'Netzvorrangschaltung überlastet',
-          focusId: ts.id,
-          focusType: 'node',
-          ruleId: 'AMP-008-transfer-switch-ampacity',
-          measuredValue: `${passThroughA.toFixed(1)} A`,
-          expectedValue: `max. ${limitA} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents) vs. transferSwitchAmps',
-          remedy: `Netzvorrangschaltung mit mindestens ${Math.ceil(passThroughA)} A wählen oder 230-V-Last auf ≤ ${limitA} A begrenzen.`,
-          message: `Kritisch: Die Netzvorrangschaltung „${label}“ führt ${passThroughA.toFixed(1)} A AC-Durchleitungsstrom, erlaubt aber nur ${limitA} A Dauerstrom.`,
-        });
-      }
-    }
-
-    for (const inverter of acConverters) {
-      const isPowerstation = inverter.type === 'powerstation';
-      const combiName = isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter';
-      const combiLocative = isPowerstation ? 'an der Powerstation' : 'am Kombi-Wechselrichter';
-      const combiLocativeCap = isPowerstation ? 'An der Powerstation' : 'Am Kombi-Wechselrichter';
-      const inspectorName = isPowerstation ? 'Powerstation-Inspektor' : 'Wechselrichter-Inspektor';
-      const inverterData = inverter.data as Record<string, unknown> | undefined;
-      const constraints = resolveComponentConstraints({
-        type: inverter.type,
-        data: inverterData,
-      });
-      const label = nodeLabel(inverter, isPowerstation ? 'Powerstation' : 'Wechselrichter');
-      const acEdges = edges.filter(
-        (edge) => (edge.source === inverter.id || edge.target === inverter.id) && isAcEdge(edge)
-      );
-      const acInEdges = acEdges.filter((edge) => isInverterAcInEdge(edge, inverter.id));
-      const acOutEdges = acEdges.filter((edge) => !isInverterAcInEdge(edge, inverter.id));
-
-      const hasAtsScope = hasAcConverterTransferSwitchScope(inverterData);
-
-      if (hasAtsScope && !hasRuleWarningForNode('AMP-008-transfer-switch-ampacity', inverter.id)) {
-        const atsLimitA = constraints.transferSwitchCurrent;
-        const rejectedAts = constraints.rejectedInputs?.find((entry) => entry.key === 'transferSwitchAmps');
-        if (atsLimitA === undefined) {
-          warnings.push({
-            id: `inverter-ats-rating-unknown-${inverter.id}`,
-            category: 'estimation',
-            type: 'info',
-            status: 'incomplete',
-            unverified: true,
-            title: `Transferschalter-Nennstrom ${combiLocative} nicht prüfbar`,
-            focusId: inverter.id,
-            focusType: 'node',
-            ruleId: 'AMP-008-transfer-switch-ampacity',
-            measuredValue: rejectedAts ? `ungültige Eingabe (${rejectedAts.raw})` : 'nicht angegeben',
-            expectedValue: 'Transferschalter-Nennstrom (A) eintragen',
-            unit: 'A',
-            source: 'Regel M: fehlender oder ungültiger Transferschalter-Nennstrom ⇒ ungeprüft',
-            remedy: `Transferschalter-Nennstrom (z. B. 16 A oder 32 A) im ${inspectorName} eintragen.`,
-            message: `Hinweis: ${combiLocativeCap} „${label}“ fehlt ein gültiger Transferschalter-Nennstrom (transferSwitchAmps) — die ATS-Belastbarkeit ist ungeprüft.`,
-          });
-        } else if (acEdges.length > 0) {
-          const allCurrents = acEdges.map(
-            (edge) => currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null
-          );
-          if (allCurrents.some((value) => value === null)) {
-            warnings.push({
-              id: `inverter-ats-current-unknown-${inverter.id}`,
-              category: 'estimation',
-              type: 'info',
-              status: 'incomplete',
-              unverified: true,
-              title: `AC-Strom ${combiLocative} nicht bestimmbar`,
-              focusId: inverter.id,
-              focusType: 'node',
-              ruleId: 'AMP-008-transfer-switch-ampacity',
-              measuredValue: 'unbestimmt',
-              expectedValue: `max. ${atsLimitA} A`,
-              unit: 'A',
-              source: 'Topologie-Strommodell (getCableCurrents)',
-              remedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
-              message: `Hinweis: Der AC-Strom ${combiLocative} „${label}“ ist nicht bestimmbar — Prüfung gegen ${atsLimitA} A ATS-Nennstrom nicht möglich.`,
-            });
-          } else {
-            const acInA = acInEdges.reduce(
-              (sum, edge) => sum + (currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? 0),
-              0
-            );
-            const acOutA = acOutEdges.reduce(
-              (sum, edge) => sum + (currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? 0),
-              0
-            );
-            const effectiveA = Math.max(acInA, acOutA);
-            if (effectiveA > atsLimitA + 1e-9) {
-              warnings.push({
-                id: `inverter-ats-overload-${inverter.id}`,
-                category: 'safety',
-                type: 'critical',
-                title: isPowerstation
-                  ? 'Transferschalter in der Powerstation überlastet'
-                  : 'Transferschalter im Kombi-Wechselrichter überlastet',
-                focusId: inverter.id,
-                focusType: 'node',
-                ruleId: 'AMP-008-transfer-switch-ampacity',
-                measuredValue: `${effectiveA.toFixed(1)} A`,
-                expectedValue: `max. ${atsLimitA} A`,
-                unit: 'A',
-                source: 'Topologie-Strommodell (getCableCurrents) vs. transferSwitchAmps',
-                remedy: `${combiName} mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
-                message: `Kritisch: Der integrierte Transferschalter von „${label}“ wird mit ${effectiveA.toFixed(1)} A belastet, erlaubt aber nur ${atsLimitA} A.`,
-              });
-            }
-          }
-        }
-      }
-
-      const hasRawInputLimit = hasExplicitAcConverterField(inverterData?.acInputLimitAmps);
-      const isCombi = isCombiAcConverterData(inverterData);
-      const hasInputLimitScope = hasRawInputLimit || (isCombi && acInEdges.length > 0);
-
-      if (hasInputLimitScope && !hasRuleWarningForNode('AMP-009-ac-input-limit', inverter.id)) {
-        const inputLimitA = constraints.acInputLimitCurrent;
-        const rejectedLimit = constraints.rejectedInputs?.find((entry) => entry.key === 'acInputLimitAmps');
-        if (inputLimitA === undefined) {
-          warnings.push({
-            id: `inverter-ac-input-limit-unknown-${inverter.id}`,
-            category: 'estimation',
-            type: 'info',
-            status: 'incomplete',
-            unverified: true,
-            title: `AC-Eingangslimit ${combiLocative} nicht prüfbar`,
-            focusId: inverter.id,
-            focusType: 'node',
-            ruleId: 'AMP-009-ac-input-limit',
-            measuredValue: rejectedLimit ? `ungültige Eingabe (${rejectedLimit.raw})` : 'nicht angegeben',
-            expectedValue: 'AC-Eingangslimit (A) eintragen',
-            unit: 'A',
-            source: 'Regel M: fehlendes oder ungültiges AC-Eingangslimit ⇒ ungeprüft',
-            remedy: `AC-Eingangslimit (z. B. 16 A) im ${inspectorName} eintragen.`,
-            message: `Hinweis: ${combiLocativeCap} „${label}“ fehlt ein gültiges AC-Eingangslimit (acInputLimitAmps) — der Landstrom-Eingang ist ungeprüft.`,
-          });
-        } else if (acInEdges.length > 0) {
-          const inCurrents = acInEdges.map(
-            (edge) => currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null
-          );
-          if (inCurrents.some((value) => value === null)) {
-            warnings.push({
-              id: `inverter-ac-input-current-unknown-${inverter.id}`,
-              category: 'estimation',
-              type: 'info',
-              status: 'incomplete',
-              unverified: true,
-              title: `AC-Eingangsstrom ${combiLocative} nicht bestimmbar`,
-              focusId: inverter.id,
-              focusType: 'node',
-              ruleId: 'AMP-009-ac-input-limit',
-              measuredValue: 'unbestimmt',
-              expectedValue: `max. ${inputLimitA} A`,
-              unit: 'A',
-              source: 'Topologie-Strommodell (getCableCurrents)',
-              remedy: 'Leistung (W) aller nachgelagerten 230-V-Verbraucher eintragen.',
-              message: `Hinweis: Der AC-Eingangsstrom an „${label}“ ist nicht bestimmbar — Prüfung gegen ${inputLimitA} A AC-Eingangslimit nicht möglich.`,
-            });
-          } else {
-            const acInA = inCurrents.reduce<number>((sum, value) => sum + (value ?? 0), 0);
-            if (acInA > inputLimitA + 1e-9) {
-              warnings.push({
-                id: `inverter-ac-input-overload-${inverter.id}`,
-                category: 'safety',
-                type: 'critical',
-                title: 'AC-Eingangslimit überschritten',
-                focusId: inverter.id,
-                focusType: 'node',
-                ruleId: 'AMP-009-ac-input-limit',
-                measuredValue: `${acInA.toFixed(1)} A`,
-                expectedValue: `max. ${inputLimitA} A`,
-                unit: 'A',
-                source: 'Topologie-Strommodell (getCableCurrents) vs. acInputLimitAmps',
-                remedy: `230-V-Durchleitungslast oder integrierten Ladestrom reduzieren, sodass der Landstrom-Eingang ≤ ${inputLimitA} A bleibt.`,
-                message: `Kritisch: Der Landstrom-Eingang von „${label}“ zieht ${acInA.toFixed(1)} A (Durchleitung + Ladegerät) und überschreitet das AC-Eingangslimit von ${inputLimitA} A.`,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    // --- Rule AMP-010 / AMP-011: DC-Sammelschienen & Batterie-Shunts ---
-    const isDcOrSolarEdge = (edge: Edge<CableEdgeData>): boolean => {
-      const domain =
-        edge.data?.edgeDomain ??
-        edgeDomainOf(
-          nodeById.get(edge.source)?.type,
-          nodeById.get(edge.target)?.type,
-          edge.sourceHandle,
-          edge.targetHandle
-        );
-      return domain === 'DC_12V' || domain === 'Solar';
-    };
-
-    for (const busbar of nodes.filter((node) => node.type === 'busbar')) {
-      if (hasRuleWarningForNode('AMP-010-busbar-ampacity', busbar.id)) continue;
-      const constraints = resolveComponentConstraints({
-        type: busbar.type,
-        data: busbar.data as Record<string, unknown>,
-      });
-      const limitA = constraints.continuousCurrent;
-      const rejected = constraints.rejectedInputs?.find((entry) => entry.key === 'rating');
-      const label = nodeLabel(busbar, 'Sammelschiene');
-
-      if (limitA === undefined) {
-        warnings.push({
-          id: `busbar-rating-unknown-${busbar.id}`,
-          category: 'estimation',
-          type: 'info',
-          status: 'incomplete',
-          unverified: true,
-          title: 'Nennstrom der Sammelschiene nicht prüfbar',
-          focusId: busbar.id,
-          focusType: 'node',
-          ruleId: 'AMP-010-busbar-ampacity',
-          measuredValue: rejected ? `ungültige Eingabe (${rejected.raw})` : 'nicht angegeben',
-          expectedValue: 'Dauerstrom (A) eintragen',
-          unit: 'A',
-          source: 'Regel M: fehlender oder ungültiger Sammelschienen-Nennstrom ⇒ ungeprüft',
-          remedy:
-            'Zulässigen Dauerstrom laut Datenblatt (z. B. 250 A) im Inspektor der Sammelschiene eintragen.',
-          message: `Hinweis: An der Sammelschiene „${label}“ fehlt ein gültiger Dauerstrom (rating) — die DC-Belastbarkeit ist ungeprüft.`,
-        });
-        continue;
-      }
-
-      const dcEdges = edges.filter(
-        (edge) => (edge.source === busbar.id || edge.target === busbar.id) && isDcOrSolarEdge(edge)
-      );
-      if (dcEdges.length === 0) continue;
-
-      const currents = dcEdges.map((edge) => ({
-        edge,
-        current: currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null,
-      }));
-      if (currents.some((entry) => entry.current === null)) {
-        warnings.push({
-          id: `busbar-current-unknown-${busbar.id}`,
-          category: 'estimation',
-          type: 'info',
-          status: 'incomplete',
-          unverified: true,
-          title: 'DC-Strom an der Sammelschiene nicht bestimmbar',
-          focusId: busbar.id,
-          focusType: 'node',
-          ruleId: 'AMP-010-busbar-ampacity',
-          measuredValue: 'unbestimmt',
-          expectedValue: `max. ${limitA} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents)',
-          remedy: 'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
-          message: `Hinweis: Der DC-Betriebsstrom an der Sammelschiene „${label}“ ist nicht bestimmbar — Prüfung gegen ${limitA} A nicht möglich.`,
-        });
-        continue;
-      }
-
-      const incomingSum = currents
-        .filter((entry) => entry.edge.target === busbar.id)
-        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
-      const outgoingSum = currents
-        .filter((entry) => entry.edge.source === busbar.id)
-        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
-      const busbarCurrentA = Math.max(incomingSum, outgoingSum);
-
-      if (busbarCurrentA > limitA + 1e-9) {
-        warnings.push({
-          id: `busbar-overload-${busbar.id}`,
-          category: 'safety',
-          type: 'critical',
-          title: 'Sammelschiene überlastet',
-          focusId: busbar.id,
-          focusType: 'node',
-          ruleId: 'AMP-010-busbar-ampacity',
-          measuredValue: `${busbarCurrentA.toFixed(1)} A`,
-          expectedValue: `max. ${limitA} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents) vs. Sammelschienen-Nennstrom',
-          remedy: `Sammelschiene mit mindestens ${Math.ceil(busbarCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${limitA} A begrenzen.`,
-          message: `Kritisch: Die Sammelschiene „${label}“ führt ${busbarCurrentA.toFixed(1)} A Dauerstrom und überschreitet ihren Nennstrom von ${limitA} A.`,
-        });
-      }
-    }
-
-    for (const shunt of nodes.filter((node) => node.type === 'shunt')) {
-      if (hasRuleWarningForNode('AMP-011-shunt-ampacity', shunt.id)) continue;
-      const constraints = resolveComponentConstraints({
-        type: shunt.type,
-        data: shunt.data as Record<string, unknown>,
-      });
-      const limitA = constraints.continuousCurrent;
-      const rejected = constraints.rejectedInputs?.find((entry) => entry.key === 'rating');
-      const label = nodeLabel(shunt, 'Batteriemonitor (Shunt)');
-
-      if (limitA === undefined) {
-        warnings.push({
-          id: `shunt-rating-unknown-${shunt.id}`,
-          category: 'estimation',
-          type: 'info',
-          status: 'incomplete',
-          unverified: true,
-          title: 'Nennstrom des Batterie-Shunts nicht prüfbar',
-          focusId: shunt.id,
-          focusType: 'node',
-          ruleId: 'AMP-011-shunt-ampacity',
-          measuredValue: rejected ? `ungültige Eingabe (${rejected.raw})` : 'nicht angegeben',
-          expectedValue: 'Dauerstrom (A) eintragen',
-          unit: 'A',
-          source: 'Regel M: fehlender oder ungültiger Shunt-Nennstrom ⇒ ungeprüft',
-          remedy: 'Zulässigen Dauerstrom laut Datenblatt (z. B. 500 A) im Inspektor des Shunts eintragen.',
-          message: `Hinweis: Am Batteriemonitor (Shunt) „${label}“ fehlt ein gültiger Dauerstrom (rating) — die DC-Belastbarkeit ist ungeprüft.`,
-        });
-        continue;
-      }
-
-      const dcEdges = edges.filter(
-        (edge) => (edge.source === shunt.id || edge.target === shunt.id) && isDcOrSolarEdge(edge)
-      );
-      if (dcEdges.length === 0) continue;
-
-      const currents = dcEdges.map((edge) => ({
-        edge,
-        current: currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null,
-      }));
-      if (currents.some((entry) => entry.current === null)) {
-        warnings.push({
-          id: `shunt-current-unknown-${shunt.id}`,
-          category: 'estimation',
-          type: 'info',
-          status: 'incomplete',
-          unverified: true,
-          title: 'Batteriestrom am Shunt nicht bestimmbar',
-          focusId: shunt.id,
-          focusType: 'node',
-          ruleId: 'AMP-011-shunt-ampacity',
-          measuredValue: 'unbestimmt',
-          expectedValue: `max. ${limitA} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents)',
-          remedy: 'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
-          message: `Hinweis: Der Batteriestrom am Shunt „${label}“ ist nicht bestimmbar — Prüfung gegen ${limitA} A nicht möglich.`,
-        });
-        continue;
-      }
-
-      const batterySideSum = currents
-        .filter((entry) => entry.edge.target === shunt.id)
-        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
-      const loadSideSum = currents
-        .filter((entry) => entry.edge.source === shunt.id)
-        .reduce((sum, entry) => sum + (entry.current ?? 0), 0);
-      const shuntCurrentA = Math.max(batterySideSum, loadSideSum);
-
-      if (shuntCurrentA > limitA + 1e-9) {
-        warnings.push({
-          id: `shunt-overload-${shunt.id}`,
-          category: 'safety',
-          type: 'critical',
-          title: 'Batterie-Shunt überlastet',
-          focusId: shunt.id,
-          focusType: 'node',
-          ruleId: 'AMP-011-shunt-ampacity',
-          measuredValue: `${shuntCurrentA.toFixed(1)} A`,
-          expectedValue: `max. ${limitA} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents) vs. Shunt-Nennstrom',
-          remedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${limitA} A begrenzen.`,
-          message: `Kritisch: Der Batteriemonitor (Shunt) „${label}“ führt ${shuntCurrentA.toFixed(1)} A Dauerstrom und überschreitet seinen Nennstrom von ${limitA} A.`,
-        });
-      }
-    }
+    // --- Rules AMP-008 bis AMP-011: ATS, AC-Eingangslimit, Sammelschienen & Batterie-Shunts ---
+    // Werden zentral in `lib/verify/ampacity.ts` (`checkTransferSwitchAmpacity`,
+    // `checkAcInputLimitAmpacity`, `checkBusbarAmpacity`, `checkShuntAmpacity`)
+    // geprüft und oben über `verificationWarnings(report)` in `warnings` eingespeist (Regel M).
 
     // --- Rule AMP-012: Powerstation 12-V-DC-Ausgang ---
     // Wird zentral in `lib/verify/ampacity.ts` (`checkPowerstationDcOutAmpacity`)
@@ -1832,6 +1427,7 @@ export function useLiveValidation(
             : undefined;
 
         const boosterInputCurrentsA: number[] = [];
+        const unresolvableBoosters: string[] = [];
         for (const charger of connectedBoosters) {
           const cData = charger.data as Record<string, unknown> | undefined;
           const rawAmps = cData?.amps;
@@ -1839,13 +1435,18 @@ export function useLiveValidation(
             typeof rawAmps === 'number' && Number.isFinite(rawAmps) && rawAmps > 0 ? rawAmps : 0;
           if (outputAmps <= 0) continue;
           const efficiency = typeof cData?.efficiency === 'number' ? cData.efficiency : null;
-          const { vIn, vOut } = resolveDcdcSideVoltages(
+          const sideVoltages = resolveDcdcSideVoltages(
             charger.id,
             nodes,
             edges,
             sysVoltage,
             dcIslandsForAlternator
           );
+          if (!sideVoltages) {
+            unresolvableBoosters.push(nodeLabel(charger, 'Ladebooster'));
+            continue;
+          }
+          const { vIn, vOut } = sideVoltages;
           boosterInputCurrentsA.push(calculateBoosterInputCurrent({ outputAmps, efficiency, vIn, vOut }));
         }
 
@@ -1866,6 +1467,25 @@ export function useLiveValidation(
             remedy:
               'Trage im Inspektor der Starterbatterie den Nennstrom der Lichtmaschine (z. B. 150 A) ein, um die Auslastung zu prüfen.',
             message: `Hinweis: An „${starterName}“ ist ein Ladebooster angeschlossen, aber der Lichtmaschinen-Nennstrom ist nicht eingetragen. Ohne diese Angabe kann die Lichtmaschinen-Auslastung nicht geprüft werden.`,
+          });
+        } else if (unresolvableBoosters.length > 0) {
+          warnings.push({
+            id: `alternator-voltage-ambiguous-${starter.id}`,
+            category: 'estimation',
+            type: 'info',
+            status: 'incomplete',
+            unverified: true,
+            title: 'Lichtmaschinen-Auslastung nicht prüfbar (Batteriespannung unklar)',
+            focusId: starter.id,
+            focusType: 'node',
+            ruleId: 'ALT-001-alternator-voltage-ambiguous',
+            measuredValue: 'unbestimmt',
+            expectedValue: 'eindeutige Ein- und Ausgangsspannung am Ladebooster',
+            unit: '',
+            source: 'DC-Spannungsinseln (Eingangs- und Ausgangsspannung am Ladebooster)',
+            remedy:
+              'Widersprüchliche Batteriespannungen beheben oder für mehrere Batterien eine Bank-Topologie (Parallel/Serie) festlegen.',
+            message: `Hinweis: Die Lichtmaschinen-Auslastung an „${starterName}“ kann nicht berechnet werden, weil die Batteriespannung an ${unresolvableBoosters.map((name) => `„${name}“`).join(', ')} nicht eindeutig ist (Spannungskonflikt oder nicht festgelegte Bank-Topologie).`,
           });
         } else if (boosterInputCurrentsA.length > 0) {
           const stats = calculateAlternatorUtilization({

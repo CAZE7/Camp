@@ -1,15 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-import { addComponent, autoWire, dismissOnboarding, openMenubar } from './helpers';
+import { addComponent, autoWire, dismissOnboarding, openMenubar, openPlanner } from './helpers';
 
-async function expandLadeboosterSources(page: Page): Promise<void> {
-  const sources = page.locator('details#vergleich-quellen');
-  const isOpen = await sources.evaluate((el: HTMLDetailsElement) => el.open);
-  if (!isOpen) {
-    await sources.locator('summary').click();
+async function expandLadeboosterDisclosures(page: Page): Promise<void> {
+  for (const selector of ['details#vergleich-foren', 'details#vergleich-quellen']) {
+    const disclosure = page.locator(selector);
+    const isOpen = await disclosure.evaluate((el: HTMLDetailsElement) => el.open);
+    if (!isOpen) {
+      await disclosure.locator('summary').click();
+    }
+    await expect(disclosure).toHaveAttribute('open', '');
   }
-  await expect(sources).toHaveAttribute('open', '');
 }
 
 /**
@@ -53,7 +55,7 @@ for (const { path, name } of PAGES) {
     await page.waitForLoadState('networkidle');
 
     if (path === '/camper-elektrik/ladebooster/') {
-      await expandLadeboosterSources(page);
+      await expandLadeboosterDisclosures(page);
     }
 
     const builder = new AxeBuilder({ page }).withTags([
@@ -253,6 +255,16 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expect(templateMenu).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(templateMenu).toBeHidden();
+
+    // EBL-Assistent über das Vorlagenmenü öffnen und per Escape schließen: Fokus kehrt zu action-templates zurück
+    await templateTrigger.click();
+    await expect(templateMenu).toBeVisible();
+    await templateMenu.getByTestId('toolbar-template-ebl-wizard').click();
+    const eblDialog = page.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+    await expect(eblDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(eblDialog).toBeHidden();
+    await expect(templateTrigger).toBeFocused();
 
     // 2. PlannerMenubar (Roving tabIndex, Pfeiltasten auf Leiste & im offenen Dropdown)
     const menubar = page.getByRole('menubar', { name: 'Hauptmenü des Planers' });
@@ -636,7 +648,7 @@ test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
     await page.goto('/camper-elektrik/ladebooster/');
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
-    await expandLadeboosterSources(page);
+    await expandLadeboosterDisclosures(page);
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -1023,6 +1035,109 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
     });
   }
 
+  const HEIZUNG_BOTTOM_BAR_VIEWPORTS = [
+    { name: 'Reflow 320x568', width: 320, height: 568, project: 'mobile-375' },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375' },
+    { name: 'Tablet 768x1024', width: 768, height: 1024, project: 'tablet-768' },
+    { name: 'Tablet 1020x700', width: 1020, height: 700, project: 'tablet-768' },
+  ] as const;
+
+  for (const vp of HEIZUNG_BOTTOM_BAR_VIEWPORTS) {
+    test(`Tab-Navigation auf /tools/heizung/ wird bei ${vp.name} nicht von heizung-mobile-summary-bar verdeckt`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== vp.project,
+        `Heizungs-Summary-Bar-Prüfung für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+      );
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+      await expect(page.getByTestId('heizung-mobile-summary-bar')).toBeVisible();
+
+      const firstMainFocusable = page
+        .locator('#main')
+        .locator(
+          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex="-1"])'
+        )
+        .first();
+      await firstMainFocusable.focus();
+
+      const obscured: Array<{ label: string; bottom: number; barTop: number }> = [];
+      let checked = 0;
+
+      for (let step = 0; step < 120; step += 1) {
+        const info = await page.evaluate(() => {
+          const active = document.activeElement;
+          const bar = document.querySelector('[data-testid="heizung-mobile-summary-bar"]');
+          const nav = document.querySelector('nav[data-mobile-bottom-nav]');
+          if (!active || active === document.body || active === document.documentElement) {
+            return { done: true, skip: false, bottom: 0, barTop: 0, label: '' };
+          }
+          if (!bar) {
+            return { done: true, skip: false, bottom: 0, barTop: 0, label: '' };
+          }
+          if (bar.contains(active) || nav?.contains(active)) {
+            return { done: false, skip: true, bottom: 0, barTop: 0, label: '' };
+          }
+          const barRect = bar.getBoundingClientRect();
+          if (barRect.width === 0 || barRect.height === 0) {
+            return { done: true, skip: false, bottom: 0, barTop: 0, label: '' };
+          }
+          const rect = active.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) {
+            return { done: false, skip: true, bottom: 0, barTop: 0, label: '' };
+          }
+          const label =
+            active.getAttribute('aria-label') || active.textContent?.trim().slice(0, 60) || active.tagName;
+          return {
+            done: false,
+            skip: false,
+            bottom: rect.bottom,
+            barTop: barRect.top,
+            label,
+          };
+        });
+
+        if (info.done) break;
+        if (!info.skip) {
+          checked += 1;
+          if (info.bottom > info.barTop + 0.5) {
+            obscured.push({ label: info.label, bottom: info.bottom, barTop: info.barTop });
+          }
+        }
+        await page.keyboard.press('Tab');
+      }
+
+      expect(checked).toBeGreaterThan(0);
+      expect(
+        obscured,
+        obscured
+          .map((o) => `${o.label}: bottom=${o.bottom.toFixed(1)} > barTop=${o.barTop.toFixed(1)}`)
+          .join('\n')
+      ).toEqual([]);
+    });
+  }
+
+  test('setzt auf /tools/heizung/ am Desktop (1280x800) kein scrollPaddingBottom', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Desktop-Prüfung für scrollPaddingBottom läuft gezielt im Projekt desktop-1440.'
+    );
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/tools/heizung/', { waitUntil: 'load' });
+    await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+    const scrollPaddingBottom = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingBottom
+    );
+    expect(scrollPaddingBottom).toBe('auto');
+  });
+
   test('Mobilnavigation schließt mit Escape und gibt Fokus an den Menü-Toggle zurück', async ({ page }) => {
     const width = page.viewportSize()?.width ?? 0;
     test.skip(width >= 768, 'Mobilnavigation ist nur unter 768 px (md) aktiv.');
@@ -1127,18 +1242,56 @@ test.describe('axe & Tastatur: CustomPresetManagerModal', () => {
       ).toEqual([]);
     };
 
+    const isMobile = width < 768;
+    const mobileNav = modal.getByTestId('custom-preset-mobile-nav');
+    const listPane = modal.getByTestId('custom-preset-list-pane');
+    const editorPane = modal.getByTestId('custom-preset-editor-pane');
+
+    if (isMobile) {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await expect(mobileNav).toBeVisible();
+      await expect(editorPane).toBeVisible();
+      await expect(listPane).toBeHidden();
+      // Single-pane mobile editor must have adequate scroll height inside AccessibleDialog (375x667)
+      const editorScrollBox = await modal.getByTestId('custom-preset-editor-scroll').boundingBox();
+      expect(editorScrollBox).not.toBeNull();
+      expect(editorScrollBox!.height).toBeGreaterThanOrEqual(240);
+    } else {
+      await expect(mobileNav).toBeHidden();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeVisible();
+    }
+
     // Empty state axe check
     await expectNoBlockingModalAxe();
 
-    // Populate two presets and verify listbox semantics + arrow-key navigation
+    // Populate two presets and verify German comma decimal input + listbox semantics + arrow-key navigation
     await page.getByTestId('custom-preset-label').fill('Alpha 280Ah');
+    const voltageInput = modal.getByLabel('Nennspannung (V)');
+    await voltageInput.fill('12,8');
     await page.getByTestId('custom-preset-save').click();
     await expect(modal.getByRole('status')).toContainText('gespeichert');
 
+    if (isMobile) {
+      await modal.getByTestId('custom-preset-mobile-tab-list').click();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeHidden();
+    }
+
     await page.getByTestId('custom-preset-new').click();
+    if (isMobile) {
+      await expect(editorPane).toBeVisible();
+      await expect(listPane).toBeHidden();
+    }
     await page.getByTestId('custom-preset-label').fill('Beta 100Ah');
     await page.getByTestId('custom-preset-save').click();
     await expect(modal.getByRole('status')).toContainText('gespeichert');
+
+    if (isMobile) {
+      await modal.getByTestId('custom-preset-mobile-back').click();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeHidden();
+    }
 
     const listbox = modal.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
     await expect(listbox).toBeVisible();
@@ -1170,6 +1323,12 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
     const dock = page.getByTestId('dach-mobile-dock');
     await expect(dock).toBeVisible({ timeout: 30_000 });
 
+    const canvasWrapper = page.locator('.react-flow-wrapper');
+    const controls = page.locator('.react-flow__controls');
+    await expect(canvasWrapper).not.toHaveAttribute('inert', /.*/);
+    await expect(canvasWrapper).not.toHaveAttribute('aria-hidden', 'true');
+    await expect(controls).toBeVisible();
+
     const componentsBtn = dock.getByRole('button', { name: /Bauteile/i });
     const editorBtn = dock.getByRole('button', { name: /Anpassen/i });
     const handoffBtn = dock.getByRole('button', { name: /\d+ W/i });
@@ -1187,6 +1346,11 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
     await expect(componentsBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
     await expect(sheet).toBeFocused();
 
+    // Canvas ist inert und aria-hidden, Zoom-Controls sind ausgeblendet
+    await expect(canvasWrapper).toHaveAttribute('inert', '');
+    await expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');
+    await expect(controls).toHaveCount(0);
+
     const triggerPrecedesSheet = await dock.evaluate(() => {
       const sheetEl = document.querySelector('[data-testid="dach-mobile-sheet"]');
       const firstBtn = document.querySelector('[data-testid="dach-mobile-dock"] button');
@@ -1199,10 +1363,22 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
     await page.keyboard.press('Tab');
     await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
-    // Axe-Check mit geöffnetem Mobile-Sheet
+    // Keine verdeckten Canvas-Steuerelemente dürfen Fokus erhalten (WCAG 2.2 SC 2.4.11)
+    const focusableCanvasControls = await page.evaluate(() => {
+      const wrapper = document.querySelector('.react-flow-wrapper');
+      if (!wrapper) return -1;
+      const buttons = Array.from(wrapper.querySelectorAll<HTMLElement>('.react-flow__controls button'));
+      return buttons.filter((btn) => {
+        btn.focus();
+        return document.activeElement === btn;
+      }).length;
+    });
+    expect(focusableCanvasControls).toBe(0);
+
+    // Axe-Check mit geöffnetem Mobile-Sheet (inkl. target-size ohne .react-flow__controls auszuschließen)
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .exclude('.react-flow')
+      .exclude('.react-flow__renderer')
       .analyze();
     const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
     expect(
@@ -1215,36 +1391,241 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
         .join('\n')
     ).toEqual([]);
 
+    const targetSizeResults = await new AxeBuilder({ page }).withRules(['target-size']).analyze();
+    expect(targetSizeResults.violations).toEqual([]);
+
     // 2. Tab-Wechsel zu Anpassen: Fokus wechselt erneut ins Sheet, Escape kehrt zu Anpassen zurück
     await editorBtn.click();
     await expect(editorBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
     await expect(componentsBtn).not.toHaveAttribute('aria-controls', /.+/);
     await expect(sheet).toBeFocused();
+    await expect(canvasWrapper).toHaveAttribute('inert', '');
+    await expect(controls).toHaveCount(0);
 
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
     await expect(editorBtn).toBeFocused();
+    await expect(canvasWrapper).not.toHaveAttribute('inert', /.*/);
+    await expect(canvasWrapper).not.toHaveAttribute('aria-hidden', 'true');
+    await expect(controls).toBeVisible();
+
+    // Nach Schließen sind alle 4 Canvas-Controls wieder ≥ 44×44 px groß (WCAG 2.2 SC 2.5.8)
+    const restoredButtons = controls.locator('button');
+    await expect(restoredButtons).toHaveCount(4);
+    for (let i = 0; i < 4; i += 1) {
+      const box = await restoredButtons.nth(i).boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
 
     // 3. Schließen-Button und addNode stellen Fokus jeweils auf Bauteile zurück
     await componentsBtn.click();
     await expect(sheet).toBeFocused();
+    await expect(controls).toHaveCount(0);
     await sheet.getByRole('button', { name: 'Unteres Panel schließen' }).click();
     await expect(sheet).toBeHidden();
     await expect(componentsBtn).toBeFocused();
+    await expect(controls).toBeVisible();
 
     await componentsBtn.click();
     await expect(sheet).toBeFocused();
     await sheet.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }).click();
     await expect(sheet).toBeHidden();
     await expect(componentsBtn).toBeFocused();
+    await expect(controls).toBeVisible();
 
     // Handoff-Tab öffnet ohne hängende aria-controls auf den anderen Buttons
     await handoffBtn.click();
     await expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
     await expect(sheet).toBeFocused();
+    await expect(canvasWrapper).toHaveAttribute('inert', '');
+    await expect(controls).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(handoffBtn).toBeFocused();
+    await expect(canvasWrapper).not.toHaveAttribute('inert', /.*/);
+    await expect(controls).toBeVisible();
   });
+
+  test('Dach-Planer Mobile-Sheet sperrt verdeckte Canvas-Controls auch bei 320×568 und 375×812 (WCAG 2.2 SC 2.5.8 & 2.4.11)', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 1024, 'Das Dach-Planer Mobile-Sheet ist nur unter 1024 px aktiv.');
+
+    for (const viewport of [
+      { width: 320, height: 568 },
+      { width: 375, height: 812 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/tools/dach/');
+      const dock = page.getByTestId('dach-mobile-dock');
+      await expect(dock).toBeVisible({ timeout: 30_000 });
+
+      const canvasWrapper = page.locator('.react-flow-wrapper');
+      const controls = page.locator('.react-flow__controls');
+      await expect(controls).toBeVisible();
+
+      await dock.getByRole('button', { name: /Bauteile/i }).click();
+      const sheet = page.getByTestId('dach-mobile-sheet');
+      await expect(sheet).toBeVisible();
+      await expect(canvasWrapper).toHaveAttribute('inert', '');
+      await expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');
+      await expect(controls).toHaveCount(0);
+
+      // Kein Element im inerten Canvas-Wrapper darf Fokus erhalten
+      const canvasReceivedFocus = await page.evaluate(() => {
+        const wrapper = document.querySelector('.react-flow-wrapper');
+        if (!wrapper) return true;
+        const focusables = wrapper.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        for (const el of focusables) {
+          el.focus();
+          if (wrapper.contains(document.activeElement)) {
+            return true;
+          }
+        }
+        return false;
+      });
+      expect(canvasReceivedFocus).toBe(false);
+
+      // Keine axe target-size Verstöße ohne Ausschluss von .react-flow__controls
+      const targetSizeResults = await new AxeBuilder({ page }).withRules(['target-size']).analyze();
+      expect(targetSizeResults.violations).toEqual([]);
+
+      // Schließen stellt 44×44 px Controls wieder her
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+      await expect(canvasWrapper).not.toHaveAttribute('inert', /.*/);
+      await expect(controls).toBeVisible();
+      const buttons = controls.locator('button');
+      await expect(buttons).toHaveCount(4);
+      for (let i = 0; i < 4; i += 1) {
+        const box = await buttons.nth(i).boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
+});
+
+test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () => {
+  test('Hinweis- und Überlappungslisten behalten Listensemantik innerhalb von role="alert" ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    await page.goto('/tools/dach/');
+    await expect(page.locator('body')).not.toBeEmpty();
+    await page.waitForLoadState('networkidle');
+
+    const width = page.viewportSize()?.width ?? 0;
+
+    // Dreimaliges Hinzufügen eines Solarpanels erzeugt sowohl Überlappungen
+    // als auch eine Überschreitung der rechten Safe-Zone-Kante.
+    for (let i = 0; i < 3; i += 1) {
+      if (width < 1024) {
+        const dock = page.getByTestId('dach-mobile-dock');
+        await expect(dock).toBeVisible({ timeout: 30_000 });
+        await dock.getByRole('button', { name: /Bauteile/i }).click();
+        const sheet = page.getByTestId('dach-mobile-sheet');
+        await expect(sheet).toBeVisible();
+        await sheet.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+        await expect(sheet).toBeHidden();
+      } else {
+        await page.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+      }
+    }
+
+    const aside = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    const alerts = aside.getByRole('alert');
+    await expect(alerts).toHaveCount(2);
+
+    const criticalAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Hinweise' }),
+    });
+    const overlapAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Überlappung' }),
+    });
+
+    await expect(criticalAlert).toHaveCount(1);
+    await expect(overlapAlert).toHaveCount(1);
+
+    for (const alertRegion of [criticalAlert, overlapAlert]) {
+      const list = alertRegion.getByRole('list');
+      await expect(list).toHaveCount(1);
+      await expect(list).not.toHaveAttribute('role', 'alert');
+      expect(await list.getByRole('listitem').count()).toBeGreaterThanOrEqual(1);
+    }
+
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+
+    expect(
+      blocking,
+      blocking
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+              .map((n) => String(n.target).slice(0, 120))
+              .join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
+  });
+});
+
+test.describe('WCAG 2.2 SC 2.4.7 & SC 1.4.11: Dach-Planer Tastaturfokus auf Canvas-Nodes', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Auswählbare Dach-Nodes zeigen bei Tastaturfokus einen sichtbaren Fokusring (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+      const selectableNode = page.locator('.react-flow-wrapper .react-flow__node.selectable').first();
+      await expect(selectableNode).toBeVisible({ timeout: 30_000 });
+
+      let reachedSelectableNode = false;
+      for (let step = 0; step < 80; step += 1) {
+        await page.keyboard.press('Tab');
+        reachedSelectableNode = await page.evaluate(
+          () => document.activeElement?.matches('.react-flow__node.selectable') ?? false
+        );
+        if (reachedSelectableNode) break;
+      }
+
+      expect(reachedSelectableNode, `Kein auswählbarer Dach-Node per Tab erreichbar (${colorScheme})`).toBe(
+        true
+      );
+
+      const focusStyle = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el) return null;
+        const style = window.getComputedStyle(el);
+        return {
+          matchesSelectable: el.matches('.react-flow__node.selectable'),
+          matchesFocusVisible: el.matches(':focus-visible'),
+          outlineStyle: style.outlineStyle,
+          outlineWidthPx: Number.parseFloat(style.outlineWidth),
+        };
+      });
+
+      expect(focusStyle).not.toBeNull();
+      expect(
+        focusStyle?.matchesSelectable,
+        `Fokussiertes Element ist kein .react-flow__node.selectable (${colorScheme})`
+      ).toBe(true);
+      expect(focusStyle?.matchesFocusVisible, `Dach-Node :focus-visible inaktiv (${colorScheme})`).toBe(true);
+      expect(focusStyle?.outlineStyle, `Dach-Node fehlender Fokusring (${colorScheme})`).toBe('solid');
+      expect(
+        focusStyle?.outlineWidthPx ?? 0,
+        `Dach-Node Fokusring zu schmal (${colorScheme})`
+      ).toBeGreaterThanOrEqual(3);
+    });
+  }
 });
 
 test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
@@ -1473,4 +1854,584 @@ test.describe('Reflow bei 320x640 (WCAG 2.2 SC 1.4.10): CalculatorShell & Sizing
       expect(metrics.arrowWidth!).toBeGreaterThanOrEqual(15.5);
     });
   }
+});
+
+test.describe('Reflow bei 320x568 und 375x812 (WCAG 2.2 SC 1.4.10): Heizlast-Rechner InfoHint-Popovers', () => {
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 812 },
+  ] as const) {
+    test(`alle sechs InfoHint-Popovers bleiben bei ${viewport.width}x${viewport.height} im Viewport ohne Überlauf`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'mobile-375',
+        'Mobile InfoHint-Reflow-Prüfung läuft einmalig im mobilen Projekt.'
+      );
+
+      await page.setViewportSize(viewport);
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      const infoHints = page.locator('details:has(> summary[aria-label^="Erklärung zu "])');
+      await expect(infoHints).toHaveCount(6);
+
+      for (let i = 0; i < 6; i += 1) {
+        const hint = infoHints.nth(i);
+        const summary = hint.locator('> summary');
+        const panel = hint.locator('> div');
+        const label = (await summary.getAttribute('aria-label')) ?? `InfoHint #${i + 1}`;
+
+        await summary.scrollIntoViewIfNeeded();
+        await summary.click();
+        await expect(hint, `${label}: details sollte geöffnet sein`).toHaveAttribute('open', '');
+        await expect(panel, `${label}: Popover-Panel sollte sichtbar sein`).toBeVisible();
+
+        const metrics = await panel.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const doc = document.documentElement;
+          return {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            scrollWidth: doc.scrollWidth,
+            clientWidth: doc.clientWidth,
+          };
+        });
+
+        expect(metrics.left, `${label}: links abgeschnitten (${metrics.left}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.right,
+          `${label}: rechts abgeschnitten (${metrics.right}px > ${viewport.width}px)`
+        ).toBeLessThanOrEqual(viewport.width + 0.5);
+        expect(metrics.top, `${label}: oben abgeschnitten (${metrics.top}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.bottom,
+          `${label}: unten abgeschnitten (${metrics.bottom}px > ${viewport.height}px)`
+        ).toBeLessThanOrEqual(viewport.height + 0.5);
+        expect(
+          metrics.scrollWidth,
+          `${label}: horizontaler Dokumentüberlauf (${metrics.scrollWidth}px > ${metrics.clientWidth}px)`
+        ).toBeLessThanOrEqual(metrics.clientWidth);
+
+        await page.keyboard.press('Escape');
+        await expect(hint, `${label}: Escape sollte Popover schließen`).not.toHaveAttribute('open', '');
+        await expect(summary, `${label}: Fokus sollte nach Escape auf summary zurückkehren`).toBeFocused();
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 1.4.11: Formular-Bedienkanten im Planer (≥ 3:1 Kontrast)', () => {
+  async function measureBorderContrast(
+    page: Page,
+    selector: string
+  ): Promise<{
+    borderColor: string;
+    innerBg: string;
+    outerBg: string;
+    ratioVsInner: number;
+    ratioVsOuter: number;
+  }> {
+    return page.evaluate((sel) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el) throw new Error(`Element nicht gefunden: ${sel}`);
+
+      type Rgba = { r: number; g: number; b: number; a: number };
+
+      const parseColor = (raw: string): Rgba => {
+        const match = raw.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+        if (!match) throw new Error(`Unbekanntes Farbformat: ${raw}`);
+        return {
+          r: Number(match[1]),
+          g: Number(match[2]),
+          b: Number(match[3]),
+          a: match[4] !== undefined ? Number(match[4]) : 1,
+        };
+      };
+
+      const blendOver = (fg: Rgba, bg: Rgba): Rgba => {
+        const a = fg.a + bg.a * (1 - fg.a);
+        if (a === 0) return { r: 255, g: 255, b: 255, a: 0 };
+        return {
+          r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+          g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+          b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+          a,
+        };
+      };
+
+      const effectiveBackground = (start: HTMLElement | null): Rgba => {
+        const layers: Rgba[] = [];
+        let cur: HTMLElement | null = start;
+        while (cur) {
+          const bg = parseColor(window.getComputedStyle(cur).backgroundColor);
+          if (bg.a > 0) {
+            layers.push(bg);
+            if (bg.a >= 0.999) break;
+          }
+          cur = cur.parentElement;
+        }
+        let acc: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+        for (let i = layers.length - 1; i >= 0; i -= 1) {
+          const layer = layers[i];
+          if (layer) acc = blendOver(layer, acc);
+        }
+        return acc;
+      };
+
+      const luminance = (c: Rgba): number => {
+        const channel = (v: number) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+      };
+
+      const contrast = (a: Rgba, b: Rgba): number => {
+        const la = luminance(a);
+        const lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      };
+
+      const style = window.getComputedStyle(el);
+      const borderRaw = parseColor(style.borderTopColor);
+      const innerBg = effectiveBackground(el);
+      const outerBg = effectiveBackground(el.parentElement);
+      const borderOnInner = blendOver(borderRaw, innerBg);
+      const borderOnOuter = blendOver(borderRaw, outerBg);
+
+      return {
+        borderColor: style.borderTopColor,
+        innerBg: `rgb(${Math.round(innerBg.r)}, ${Math.round(innerBg.g)}, ${Math.round(innerBg.b)})`,
+        outerBg: `rgb(${Math.round(outerBg.r)}, ${Math.round(outerBg.g)}, ${Math.round(outerBg.b)})`,
+        ratioVsInner: contrast(borderOnInner, innerBg),
+        ratioVsOuter: contrast(borderOnOuter, outerBg),
+      };
+    }, selector);
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Formular-Rahmen auf /planer/?plan=default erreichen ≥ 3:1 Kontrast (${colorScheme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop-1440',
+        'Desktop-Inspektor und Sidebar werden im Desktop-Projekt bei 1280x800 geprüft.'
+      );
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/planer/?plan=default', { waitUntil: 'load' });
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+        timeout: 30_000,
+      });
+
+      // Onboarding-Dialog schließen, ohne den geladenen Standardplan zu leeren
+      const dialog = page.getByRole('dialog');
+      if ((await dialog.count()) > 0 && (await dialog.first().isVisible())) {
+        await dialog.first().getByRole('button', { name: 'Dialog schließen' }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+
+      // Falls der rechte Inspector eingeklappt ist, aufklappen
+      const vehicleSelect = page.getByTestId('inspector-vehicle-select');
+      if (!(await vehicleSelect.isVisible().catch(() => false))) {
+        const expandInspector = page.locator('button[aria-controls="inspector-panel"]');
+        if (await expandInspector.isVisible().catch(() => false)) {
+          await expandInspector.click();
+        }
+      }
+
+      // 1. Sidebar-Suchfeld, Hersteller-Filter und Fahrzeug-Auswahl im Idle-Inspektor
+      for (const control of [
+        { label: 'sidebar-search', selector: '[data-testid="sidebar-search"]' },
+        { label: 'sidebar-brand-select', selector: '[data-testid="sidebar-brand-select"]' },
+        { label: 'inspector-vehicle-select', selector: '[data-testid="inspector-vehicle-select"]' },
+      ]) {
+        await expect(page.locator(control.selector)).toBeVisible();
+        const m = await measureBorderContrast(page, control.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+
+      // 2. Bauteil auswählen -> Bezeichnungsfeld im Inspector prüfen
+      const firstNode = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first();
+      await expect(firstNode).toBeVisible();
+      await firstNode.click({ force: true });
+
+      const labelInput = page.locator('[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]');
+      await expect(labelInput).toBeVisible();
+      const labelMetrics = await measureBorderContrast(
+        page,
+        '[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]'
+      );
+      expect(
+        labelMetrics.ratioVsOuter,
+        `[${colorScheme}] Node-Bezeichnung Rahmen (${labelMetrics.borderColor}) gegen Umfeld (${labelMetrics.outerBg})`
+      ).toBeGreaterThanOrEqual(3);
+
+      // 3. Leitung auswählen -> RadioCardOption (Verbindlichkeit: unselektiert + selektiert)
+      const firstEdge = page.locator('.react-flow__edge-interaction').first();
+      await expect(firstEdge).toBeAttached();
+      await firstEdge.dispatchEvent('click');
+
+      const routingSectionToggle = page
+        .getByTestId('inspector-panel')
+        .getByText('Automatik & Routing')
+        .first();
+      await expect(routingSectionToggle).toBeVisible();
+      await routingSectionToggle.click();
+
+      const intentSelected = page.locator('[data-testid^="edge-intent-"][aria-checked="true"]').first();
+      const intentUnselected = page.locator('[data-testid^="edge-intent-"][aria-checked="false"]').first();
+      await expect(intentSelected).toBeVisible();
+      await expect(intentUnselected).toBeVisible();
+
+      for (const radio of [
+        {
+          label: 'edge-intent (selektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="true"]',
+        },
+        {
+          label: 'edge-intent (unselektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="false"]',
+        },
+      ]) {
+        const m = await measureBorderContrast(page, radio.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 3.3.1 / 1.4.10: BoundedField-Fehlermeldungen auf /tools/heizung/ ohne Überlappung', () => {
+  const BOUNDED_FIELDS = [
+    { id: 'temp-inside', label: 'Innentemperatur', invalidValue: '999' },
+    { id: 'temp-outside', label: 'Außentemperatur', invalidValue: '999' },
+    { id: 'window-area', label: 'Fensterfläche', invalidValue: '99' },
+    { id: 'insulation-coverage', label: 'Abdeckungsgrad der Dämmung', invalidValue: '999' },
+  ] as const;
+
+  const VIEWPORTS = [
+    { name: 'Desktop 1280x800', width: 1280, height: 800, project: 'desktop-1440' },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375' },
+    { name: 'Reflow 320x568', width: 320, height: 568, project: 'mobile-375' },
+  ] as const;
+
+  for (const vp of VIEWPORTS) {
+    test(`alle vier BoundedField-Fehlermeldungen überlappen bei ${vp.name} keinen StepperSlider und erzeugen keinen Überlauf`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== vp.project,
+        `BoundedField-Überlappungsprüfung für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+      );
+
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      for (const field of BOUNDED_FIELDS) {
+        const input = page.locator(`#${field.id}`);
+        await input.scrollIntoViewIfNeeded();
+        await input.fill(field.invalidValue);
+
+        const alert = page.locator(`#${field.id}-fehler`);
+        await expect(alert, `#${field.id}-fehler sollte sichtbar sein`).toBeVisible();
+        await expect(alert).toHaveAttribute('role', 'alert');
+        await expect(input).toHaveAttribute('aria-describedby', `${field.id}-fehler`);
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+
+        const position = await alert.evaluate((el) => window.getComputedStyle(el).position);
+        expect(position, `#${field.id}-fehler darf nicht absolut positioniert sein`).not.toBe('absolute');
+
+        const sliderContainer = page.locator(`div:has(> button[aria-label="${field.label} verringern"])`);
+        await expect(sliderContainer).toBeVisible();
+
+        const alertBox = await alert.boundingBox();
+        const sliderBox = await sliderContainer.boundingBox();
+        expect(alertBox, `#${field.id}-fehler ohne BoundingBox`).not.toBeNull();
+        expect(sliderBox, `StepperSlider für ${field.label} ohne BoundingBox`).not.toBeNull();
+
+        const overlaps =
+          alertBox!.x < sliderBox!.x + sliderBox!.width &&
+          alertBox!.x + alertBox!.width > sliderBox!.x &&
+          alertBox!.y < sliderBox!.y + sliderBox!.height &&
+          alertBox!.y + alertBox!.height > sliderBox!.y;
+        expect(
+          overlaps,
+          `${vp.name}: #${field.id}-fehler (${JSON.stringify(alertBox)}) überlappt StepperSlider (${JSON.stringify(sliderBox)})`
+        ).toBe(false);
+        expect(
+          alertBox!.y + alertBox!.height,
+          `${vp.name}: #${field.id}-fehler sollte oberhalb des StepperSliders enden`
+        ).toBeLessThanOrEqual(sliderBox!.y + 0.5);
+
+        const overflow = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        expect(
+          overflow.scrollWidth,
+          `${vp.name}: #${field.id}-fehler verursacht horizontalen Überlauf (${overflow.scrollWidth}px > ${overflow.clientWidth}px)`
+        ).toBeLessThanOrEqual(overflow.clientWidth);
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 2.5.3: Label in Name für kompakte Werkzeugleiste (1024x768)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`action-autowire erfüllt label-content-name-mismatch bei 1024x768 (${colorScheme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop-1440',
+        'Kompakt-Desktop-Prüfung (1024x768) läuft einmal im Desktop-Projekt.'
+      );
+
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await openPlanner(page);
+
+      const autowire = page.getByTestId('action-autowire');
+      await expect(autowire).toBeVisible();
+      await expect(autowire.locator('.tb-label--kurz')).toBeVisible();
+      await expect(autowire.locator('.tb-label--kurz')).toHaveText('Verbinden');
+      await expect(autowire.locator('.tb-label--mittel')).toBeHidden();
+
+      const enabledResults = await new AxeBuilder({ page })
+        .include('[data-testid="action-autowire"]')
+        .withRules(['label-content-name-mismatch'])
+        .analyze();
+      expect(
+        enabledResults.violations,
+        `[${colorScheme}] Aktiv: ${enabledResults.violations.map((v) => `${v.id}: ${v.help}`).join('\n')}`
+      ).toEqual([]);
+
+      await page.getByTestId('viewmode-water').click();
+      await expect(autowire).toBeDisabled();
+      await expect(autowire.locator('.tb-label--kurz')).toBeVisible();
+
+      const disabledResults = await new AxeBuilder({ page })
+        .include('[data-testid="action-autowire"]')
+        .withRules(['label-content-name-mismatch'])
+        .analyze();
+      expect(
+        disabledResults.violations,
+        `[${colorScheme}] Gesperrt (Wasser): ${disabledResults.violations.map((v) => `${v.id}: ${v.help}`).join('\n')}`
+      ).toEqual([]);
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 2.5.8: Breadcrumbs Target Size im gescrollten Zustand', () => {
+  const BREADCRUMB_ROUTES = [
+    '/rechner/ladebooster/',
+    '/rechner/batteriekapazitaet/',
+    '/beispiele/wochenend-camper/',
+  ] as const;
+
+  const VIEWPORTS = [
+    { name: 'Desktop 1280x800', width: 1280, height: 800, project: 'desktop-1440', minHeight: 24 },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375', minHeight: 44 },
+  ] as const;
+
+  for (const vp of VIEWPORTS) {
+    for (const route of BREADCRUMB_ROUTES) {
+      test(`${route} erfüllt wcag22aa target-size bei ${vp.name} (scrollY = 10)`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== vp.project,
+          `Breadcrumbs target-size für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+        );
+
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto(route, { waitUntil: 'load' });
+        await expect(page.locator('body')).not.toBeEmpty();
+
+        const breadcrumbNav = page.getByRole('navigation', { name: 'Pfad' });
+        await expect(breadcrumbNav).toBeVisible();
+
+        const visibleLinks = breadcrumbNav.locator('a:visible');
+        const linkCount = await visibleLinks.count();
+        expect(linkCount, `${route} (${vp.name}): sichtbare Breadcrumb-Links erwartet`).toBeGreaterThan(0);
+
+        for (let i = 0; i < linkCount; i += 1) {
+          const box = await visibleLinks.nth(i).boundingBox();
+          expect(box, `${route} (${vp.name}): Link #${i} ohne BoundingBox`).not.toBeNull();
+          expect(
+            box!.width,
+            `${route} (${vp.name}): Breadcrumb-Link #${i} schmaler als 24px (${box!.width}px)`
+          ).toBeGreaterThanOrEqual(24);
+          expect(
+            box!.height,
+            `${route} (${vp.name}): Breadcrumb-Link #${i} niedriger als ${vp.minHeight}px (${box!.height}px)`
+          ).toBeGreaterThanOrEqual(vp.minHeight);
+        }
+
+        await page.evaluate(() => window.scrollTo(0, 10));
+        await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThanOrEqual(10);
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag22aa'])
+          .withRules(['target-size'])
+          .analyze();
+        const targetSizeViolations = results.violations.filter((v) => v.id === 'target-size');
+
+        expect(
+          targetSizeViolations,
+          targetSizeViolations
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => `${String(n.target).slice(0, 120)}: ${n.failureSummary ?? ''}`)
+                  .join('\n  → ')}`
+            )
+            .join('\n')
+        ).toEqual([]);
+      });
+    }
+  }
+});
+
+test.describe('WCAG 2.2 SC 2.5.8: Kabelplan-Desktop-Tabelle hält 960 px Mindestbreite und 172 px für Verbindung', () => {
+  const VIEWPORTS = [
+    { name: '1280x800', width: 1280, height: 800 },
+    { name: '1024x768', width: 1024, height: 768 },
+  ] as const;
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const vp of VIEWPORTS) {
+      test(`Kabelplan erfüllt target-size und Verbindung >= 172 px bei ${vp.name} (${colorScheme})`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== 'desktop-1440',
+          'Kabelplan-Desktop-Tabellenprüfung läuft gezielt im Projekt desktop-1440.'
+        );
+
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto('/planer/', { waitUntil: 'load' });
+        await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+        const dialog = page.getByRole('dialog');
+        await dialog
+          .first()
+          .waitFor({ state: 'visible', timeout: 8_000 })
+          .catch(() => undefined);
+        if ((await dialog.count()) > 0) {
+          await dialog.getByRole('button', { name: 'Dialog schließen' }).click();
+        }
+        await expect(
+          page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first()
+        ).toBeVisible({ timeout: 15_000 });
+
+        await page.getByTestId('action-kabelplan').click();
+        const drawer = page.getByTestId('kabelplan-drawer');
+        await expect(drawer).toBeVisible();
+
+        const table = drawer.getByRole('table', { name: 'Kabelplan' });
+        await expect(table).toBeVisible();
+
+        const scrollContainer = drawer.getByTestId('kabelplan-scroll-container');
+        const scrollMetrics = await scrollContainer.evaluate((el) => ({
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }));
+        expect(scrollMetrics.scrollWidth).toBeGreaterThanOrEqual(960);
+
+        const tableBox = await table.boundingBox();
+        expect(tableBox, 'Kabelplan-Tabelle ohne BoundingBox').not.toBeNull();
+        expect(tableBox!.width).toBeGreaterThanOrEqual(960);
+
+        const connectionHeader = table.getByRole('columnheader', { name: /Verbindung/ });
+        const connectionBox = await connectionHeader.boundingBox();
+        expect(connectionBox, 'Verbindung-Spaltenkopf ohne BoundingBox').not.toBeNull();
+        expect(connectionBox!.width).toBeGreaterThanOrEqual(172);
+
+        const pageOverflow = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        expect(
+          pageOverflow.scrollWidth,
+          `Seitenüberlauf bei ${vp.name} (${colorScheme}): ${pageOverflow.scrollWidth}px > ${pageOverflow.clientWidth}px`
+        ).toBeLessThanOrEqual(pageOverflow.clientWidth);
+
+        const pageWcag22Results = await new AxeBuilder({ page })
+          .withTags(['wcag22aa'])
+          .exclude('.react-flow')
+          .analyze();
+
+        const targetSizeViolations = pageWcag22Results.violations.filter((v) => v.id === 'target-size');
+        expect(
+          targetSizeViolations,
+          targetSizeViolations
+            .map((v) => `${v.id}: ${v.nodes.map((n) => n.failureSummary ?? String(n.target)).join(' | ')}`)
+            .join('\n')
+        ).toEqual([]);
+
+        const drawerResults = await new AxeBuilder({ page })
+          .include('[data-testid="kabelplan-drawer"]')
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+
+        const blocking = drawerResults.violations.filter(
+          (v) => v.impact === 'critical' || v.impact === 'serious'
+        );
+        expect(
+          blocking,
+          blocking
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => String(n.target).slice(0, 120))
+                  .join('\n  → ')}`
+            )
+            .join('\n')
+        ).toEqual([]);
+      });
+    }
+  }
+});
+
+test.describe('WCAG 2.2 SC 2.5.3: Heizlast-Rechner Aufheizzuschlag-Schalter trägt volles Label im Accessible Name', () => {
+  test('role="switch" auf /tools/heizung/ nutzt aria-labelledby statt gekürztem aria-label', async ({
+    page,
+  }) => {
+    await page.goto('/tools/heizung/', { waitUntil: 'load' });
+    await expect(page.locator('body')).not.toBeEmpty();
+
+    const quickHeatSwitch = page.getByRole('switch', {
+      name: 'Aufheizzuschlag (schnelles Warmwerden)',
+      exact: true,
+    });
+    await expect(quickHeatSwitch).toBeVisible();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-labelledby', 'quick-heat-label');
+    await expect(quickHeatSwitch).not.toHaveAttribute('aria-label');
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'false');
+
+    const quickHeatLabel = page.locator('label#quick-heat-label');
+    await expect(quickHeatLabel).toHaveText('Aufheizzuschlag (schnelles Warmwerden)');
+    await quickHeatLabel.click();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'true');
+  });
 });

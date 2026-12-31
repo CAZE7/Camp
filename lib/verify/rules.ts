@@ -27,6 +27,8 @@
  * die Einschränkung in `limitation`.
  */
 
+import { EBL_TRENNRELAIS_MODES } from '../domain/electroblock';
+import { RCD_SELECTIVITY_RATIO_HEURISTIC } from './physics';
 import {
   VERIFICATION_PROFILES,
   type InstallationContext,
@@ -68,6 +70,9 @@ export interface RuleSpec {
 
 const ALL_CONTEXTS: readonly InstallationContext[] = ['VEHICLE', 'MARINE', 'STATIONARY'];
 const CRAFT_CONTEXTS: readonly InstallationContext[] = ['VEHICLE', 'MARINE'];
+const PASSING_EBL_TRENNRELAIS_MODES = EBL_TRENNRELAIS_MODES.filter((mode) => mode !== 'active')
+  .map((mode) => `'${mode}'`)
+  .join(', ');
 
 /**
  * Die vollständige Regelmatrix. Reihenfolge = Pass-Reihenfolge; innerhalb
@@ -314,9 +319,9 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
-    formalTest: '∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl)) ⇒ ¬∃ booster ∈ DC_DC',
+    formalTest: `∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl) ∧ trennrelaisMode = 'active') ⇒ ¬∃ booster ∈ DC_DC (trennrelaisMode ∈ {${PASSING_EBL_TRENNRELAIS_MODES}} bestehen)`,
     abortCriterion:
-      'Aktives internes EBL-Trennrelais bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)',
+      "Aktives internes EBL-Trennrelais (trennrelaisMode = 'active', nicht stillgelegt/eingeschleift) bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)",
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
@@ -414,14 +419,16 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     clause: null,
     provenance: 'VERIFIED_DATASHEET',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
-    abortCriterion: '∃ Schutzorgan mit U_max,DC < U_sys ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
+    formalTest:
+      '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ (fuseType gesetzt ⇒ isFuseTypeRatedForCurrent(fuseType, I_n)) ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
+    abortCriterion:
+      '∃ Schutzorgan mit U_max,DC < U_sys ∨ (fuseType gesetzt ∧ ¬isFuseTypeRatedForCurrent(fuseType, I_n)) ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Datenblattwerte des konkreten Produkts (`fuseBreakingCapacity`, `fuseMaxVoltageV`) schlagen die Tabelle.',
+      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Explizite Datenblattwerte (`fuseBreakingCapacity`, `fuseMaxVoltageV`) umgehen die Katalog-Nennstromprüfung nur, wenn `fuseType` zuvor geleert wurde.',
   },
   {
     id: 'AMP-005-selectivity',
@@ -593,7 +600,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 4,
     title: 'Spannungsfall einer Leitung',
     requirement:
-      'Der Spannungsfall einer Leitung darf das Budget ihrer Lastklasse nicht überschreiten (Ladekreise/Sensorik 1 %, Standard 3 %).',
+      'Der Spannungsfall einer Leitung darf das Budget ihrer Lastklasse bzw. Domäne nicht überschreiten (DC: Ladekreise/Sensorik 1 %, Standard 3 %; 230 V AC: 2 %).',
     standard: 'CAMP-Planungsvorgabe ΔU-Budget (DIN VDE 0298-4 enthält keine Spannungsfall-Grenzwerte)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
@@ -605,14 +612,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Die Grenzwerte 1 %/3 % sind Planungsvorgaben (fachüblich), keine Normzitate; ρ(T) wird mit der Leiter-Betriebstemperatur gerechnet.',
+      'Die Grenzwerte 1 %/3 % (DC) bzw. 2 % (230 V AC) sind Planungsvorgaben (fachüblich), keine Normzitate; ρ(T) wird mit der Leiter-Betriebstemperatur gerechnet.',
   },
   {
     id: 'VDR-002-voltage-drop-path',
     pass: 4,
     title: 'Spannungsfall über den Gesamtpfad',
     requirement:
-      'Der kumulierte Spannungsfall von der Quelle bis zum Verbraucher darf das Budget nicht reißen.',
+      'Der kumulierte Spannungsfall von der Quelle bis zum Verbraucher oder Wandlereingang darf das Budget nicht reißen (DC: Ladekreise/Sensorik 1 %, Standard 3 %; 230 V AC: 2 %).',
     standard: 'CAMP-Planungsvorgabe ΔU-Budget',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
@@ -654,21 +661,21 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 5,
     title: 'Querschnitt der Masseanbindung',
     requirement:
-      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; ein im 230-V-Fahrzeug-/Bootsplan platzierter Massepunkt muss angeschlossen sein.',
+      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; jeder 230-V-Fahrzeug- oder Bootsplan erfordert einen platzierten und angeschlossenen Massepunkt.',
     standard: 'CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
     formalTest:
-      '(Massepunkt vorhanden ∧ AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
+      '(AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massepunkt ∧ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
     abortCriterion:
-      'Unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
+      'Fehlender oder unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Fehlt ein Massepunkt komplett, weist NET-003 den PE-Anschluss zur Karosserie als nicht überprüfbar aus.',
+      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Bei 230-V-Anlagen im Fahrzeug oder Boot schlägt ein fehlender Massepunkt bereits in GND-001 fehl; NET-003 weist zusätzlich den realen PE-Übergangswiderstand und die Abnahme vor Ort als nicht überprüfbar aus.',
   },
   {
     id: 'RCD-001-rcd-deviation',
@@ -700,13 +707,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'AC-Insel mit Halbleiterquelle ⇒ residualType ∈ {B} ∨ gerätespezifischer Nachweis',
-    abortCriterion: 'Wechselrichter-Insel mit RCD Typ AC/A → FAIL (CRITICAL_SAFETY)',
+    abortCriterion:
+      'Wechselrichter-Insel mit RCD Typ AC → FAIL (CRITICAL_SAFETY); nicht belegter Typ A/F oder fehlende Typangabe → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: CRAFT_CONTEXTS,
     limitation:
-      'Die Zuordnung „Insel ⇒ glatte Gleichfehlerströme möglich“ ist eine konservative Modellannahme. Liegt ein Herstellernachweis („erzeugt keine glatten Gleichfehlerströme“) vor, ist Typ A zulässig — das Feld dafür ist nicht modelliert.',
+      'Die Zuordnung „Insel ⇒ glatte Gleichfehlerströme möglich“ ist eine konservative Modellannahme. Das Feld `rcdProofNoSmoothDc` ist am Wechselrichter-Knoten modelliert und erlaubt einen integrierten RCD Typ A oder F mit Herstellernachweis („erzeugt keine glatten Gleichfehlerströme“); ohne Nachweis oder bei Typ A/F auf AC-Leitungen bleibt der Befund UNVERIFIABLE.',
   },
   {
     id: 'RCD-003-rcd-position',
@@ -758,13 +766,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'Z_s(Leitung) + Z_vorgelagert ≤ (2/3)·U_0/I_a',
-    abortCriterion: 'Verdikt `fail` der AC-Bewertung → FAIL (CRITICAL_SAFETY); fehlende Daten → UNPROVABLE',
+    abortCriterion:
+      'Verdikt `fail` oder `breaking-capacity-fail` sowie DC-Sicherung auf 230-V-AC-Leitung → FAIL (CRITICAL_SAFETY); fehlendes Schutzorgan, fehlende Daten, `inverter-limited`, `borderline` oder Annahme-Warnung (`breaking-capacity-reach` / `descriptorAssumed`) → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Die vorgelagerte Netzimpedanz ist eine deklarierte Annahme (0,8 Ω bzw. Niederimpedanz-Grenze 0,15 Ω); ein Messwert vor Ort schlägt sie. Wechselrichter-Ausgänge sind elektronisch strombegrenzt und werden als `inverter-limited` geführt, nicht als bestanden.',
+      'Ohne Angabe ist die vorgelagerte Netzimpedanz eine deklarierte Annahme (0,8 Ω bzw. Niederimpedanz-Grenze 0,15 Ω); ein deklarierter `prospectiveIkA`-Messwert an der Einspeisung überschreibt beide Annahmen (`U_0 / prospectiveIkA`). Wechselrichter-Ausgänge sind elektronisch strombegrenzt und werden als `inverter-limited` (UNVERIFIABLE) geführt, nicht als bestanden.',
   },
   {
     id: 'RCD-006-rcd-selectivity',
@@ -772,19 +781,17 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     title: 'Selektivität der RCD-Kaskade',
     requirement:
       'Bei zwei RCDs in Reihe soll der vorgelagerte selektiv (zeitverzögert) und mindestens dreimal so unempfindlich sein.',
-    standard: 'Fachpraxis RCD-Selektivität (Verhältnis 3:1)',
+    standard: `Fachpraxis RCD-Selektivität (Verhältnis ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1)`,
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: 'upstream.selective = true ∨ IΔn,upstream ≥ 3 · IΔn,downstream',
-    abortCriterion:
-      '∃ RCD-Paar ohne Selektivität (nicht selektiv und Verhältnis < 3) → FAIL (CODE_VIOLATION)',
+    formalTest: `upstream.selective = true ∧ IΔn,upstream ≥ ${RCD_SELECTIVITY_RATIO_HEURISTIC} · IΔn,downstream`,
+    abortCriterion: `∃ RCD-Paar ohne Selektivität (nicht selektiv oder Verhältnis < ${RCD_SELECTIVITY_RATIO_HEURISTIC}) → FAIL (CODE_VIOLATION)`,
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
-    limitation:
-      'Das 3:1-Verhältnis ist Fachpraxis (nicht normbelegt); die Norm fordert die Herstellerprüfung.',
+    limitation: `Das ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1-Verhältnis ist Fachpraxis (nicht normbelegt); die Norm fordert die Herstellerprüfung.`,
   },
   {
     id: 'NET-001-pen-forbidden',

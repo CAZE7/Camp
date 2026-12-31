@@ -25,6 +25,7 @@ import {
   HARDWARE_PRESET_MANUFACTURERS,
   HARDWARE_PRESET_MANUFACTURER_ALIASES,
   HARDWARE_PRESET_NODE_TYPES,
+  PRESET_MANAGED_KEYS_BY_TYPE as DOMAIN_PRESET_MANAGED_KEYS_BY_TYPE,
 } from '../../lib/domain/hardwarePresetMetadata';
 import { internalResistanceMilliOhmOf } from '../../lib/shortCircuit';
 import { verificationOptions } from '../../lib/verify/context';
@@ -52,7 +53,7 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
   });
 
   it('hält Hersteller, Knotentypen und Labels exakt synchron mit lib/domain/hardwarePresetMetadata', () => {
-    expect(HARDWARE_PRESETS).toHaveLength(105);
+    expect(HARDWARE_PRESETS).toHaveLength(103);
 
     const liveManufacturers = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.manufacturer));
     const canonicalManufacturers = new Set<string>(HARDWARE_PRESET_MANUFACTURERS);
@@ -84,6 +85,70 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       seenLabels.add(label);
     }
     expect(duplicateLabels, `Doppelte Preset-Labels gefunden: ${duplicateLabels.join(', ')}`).toEqual([]);
+
+    // Keine doppelten elektrischen Signaturen (Hersteller, Typ, Spannungen, elektrische Daten).
+    // Dokumentierte Ausnahme: SmartShunt 500A (ohne Display) vs. BMV-712 Smart (mit Runddisplay)
+    // sind zwei verschiedene Victron-Produkte, deren Shunt-Datenmodell nur `rating: 500` erfasst.
+    const ALLOWED_SHARED_ELECTRICAL_PAIRS = new Set([
+      'victron-bmv-712-smart-500a <-> victron-smartshunt-500a',
+    ]);
+    const METADATA_KEYS = new Set(['presetId', 'manufacturer', 'model']);
+    const seenElectricalSignatures = new Map<string, string>();
+    const duplicateElectricalSignatures: string[] = [];
+    for (const preset of HARDWARE_PRESETS) {
+      const voltages = [...(preset.supportedVoltages ?? [])].sort((a, b) => a - b);
+      const electricalEntries = Object.entries(preset.data)
+        .filter(([key]) => !METADATA_KEYS.has(key))
+        .sort(([a], [b]) => a.localeCompare(b));
+      const signature = JSON.stringify([preset.manufacturer, preset.type, voltages, electricalEntries]);
+      const existingId = seenElectricalSignatures.get(signature);
+      if (existingId) {
+        const pairKey = [existingId, preset.id].sort().join(' <-> ');
+        if (!ALLOWED_SHARED_ELECTRICAL_PAIRS.has(pairKey)) {
+          duplicateElectricalSignatures.push(pairKey);
+        }
+      } else {
+        seenElectricalSignatures.set(signature, preset.id);
+      }
+    }
+    expect(
+      duplicateElectricalSignatures,
+      `Doppelte elektrische Preset-Signaturen gefunden: ${duplicateElectricalSignatures.join(', ')}`
+    ).toEqual([]);
+
+    // Keine normalisierten Produktfamilien-Kollisionen innerhalb verwandter Typen (z. B. busbar vs. fusedBusbar)
+    const RELATED_TYPE_GROUP: Readonly<Record<string, string>> = {
+      busbar: 'dc-distribution',
+      fusedBusbar: 'dc-distribution',
+    };
+    const normalizeProductFamily = (model: string): string =>
+      model
+        .toLowerCase()
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const seenProductFamilies = new Map<string, string>();
+    const duplicateProductFamilies: string[] = [];
+    for (const preset of HARDWARE_PRESETS) {
+      const typeGroup = RELATED_TYPE_GROUP[preset.type] ?? preset.type;
+      const voltages = [...(preset.supportedVoltages ?? [])].sort((a, b) => a - b);
+      const familyKey = JSON.stringify([
+        preset.manufacturer,
+        typeGroup,
+        normalizeProductFamily(preset.model),
+        voltages,
+      ]);
+      const existingId = seenProductFamilies.get(familyKey);
+      if (existingId) {
+        duplicateProductFamilies.push(`${existingId} <-> ${preset.id}`);
+      } else {
+        seenProductFamilies.set(familyKey, preset.id);
+      }
+    }
+    expect(
+      duplicateProductFamilies,
+      `Doppelte Produktfamilien-Presets gefunden: ${duplicateProductFamilies.join(', ')}`
+    ).toEqual([]);
   });
 
   it('löst die entfernte Duplikat-ID bluesea-m-series-6006-300a rückwärtskompatibel auf blue-sea-m-series-6006 auf', () => {
@@ -108,6 +173,32 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     const comparison = compareNodeToPreset(legacySavedNode);
     expect(comparison.hasPresetId).toBe(true);
     expect(comparison.preset?.id).toBe('blue-sea-m-series-6006');
+    expect(comparison.isModified).toBe(false);
+  });
+
+  it('löst die entfernte Duplikat-ID ective-us-12-12a rückwärtskompatibel auf ective-us-12-ats auf', () => {
+    expect(HARDWARE_PRESETS.some((preset) => preset.id === 'ective-us-12-12a')).toBe(false);
+
+    const canonical = getHardwarePreset('ective-us-12-ats');
+    const viaRetiredAlias = getHardwarePreset('ective-us-12-12a');
+    expect(canonical).toBeDefined();
+    expect(canonical?.manufacturer).toBe('Ective');
+    expect(viaRetiredAlias).toBe(canonical);
+
+    const legacySavedNode = {
+      type: 'transferSwitch',
+      data: {
+        label: 'Ective US 12 (12A ATS)',
+        presetId: 'ective-us-12-12a',
+        manufacturer: 'Ective',
+        model: 'US 12 (230V / 12A ATS)',
+        transferSwitchAmps: 12,
+        interlocked: true,
+      },
+    };
+    const comparison = compareNodeToPreset(legacySavedNode);
+    expect(comparison.hasPresetId).toBe(true);
+    expect(comparison.preset?.id).toBe('ective-us-12-ats');
     expect(comparison.isModified).toBe(false);
   });
 
@@ -239,15 +330,27 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       expect(preset.supportedVoltages?.length, `${preset.id}: supportedVoltages leer`).toBeGreaterThan(0);
     }
 
-    const lynx = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-1000');
-    expect(lynx?.data).toMatchObject({
+    expect(HARDWARE_PRESETS.some((p) => p.id === 'victron-lynx-distributor-1000')).toBe(false);
+    const lynxLegacy = getHardwarePreset('victron-lynx-distributor-1000');
+    expect(lynxLegacy?.type).toBe('busbar');
+    expect(lynxLegacy?.data).toMatchObject({
       role: 'dual',
       rating: 1000,
       fused: true,
       fuseSlots: 4,
       fuseType: 'mega',
     });
-    expect(lynx?.supportedVoltages).toEqual([12, 24]);
+    expect(lynxLegacy?.supportedVoltages).toEqual([12, 24]);
+    const legacyLynxComparison = compareNodeToPreset({
+      type: 'busbar',
+      data: {
+        label: 'Victron Lynx Distributor (1000A)',
+        ...lynxLegacy!.data,
+      },
+    });
+    expect(legacyLynxComparison.hasPresetId).toBe(true);
+    expect(legacyLynxComparison.preset?.id).toBe('victron-lynx-distributor-1000');
+    expect(legacyLynxComparison.isModified).toBe(false);
 
     const lynxM10 = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-m10');
     expect(lynxM10?.supportedVoltages).toEqual([12, 24]);
@@ -635,9 +738,47 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
         ).toBe(true);
       }
     }
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.solar).toContain('voltage');
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.powerstation).toContain('watts');
     expect(USER_OWNED_PRESET_SWAP_KEYS.has('role')).toBe(false);
     expect(isUserOwnedPresetSwapKey('battery', 'role')).toBe(true);
     expect(isUserOwnedPresetSwapKey('busbar', 'role')).toBe(false);
+  });
+
+  it('löscht Legacy-Alias voltage beim Solar-Preset-Wechsel', () => {
+    const solarPreset = getHardwarePresetById('victron-bluesolar-115w-mono')!;
+    const legacySolarData: Record<string, unknown> = {
+      label: 'Solarpanel',
+      watts: 200,
+      voltage: 22,
+      designator: 'PV-1',
+    };
+
+    const patch = buildHardwarePresetPatch(solarPreset, legacySolarData);
+
+    expect('voltage' in patch).toBe(true);
+    expect(patch.voltage).toBeUndefined();
+    expect(patch.vmp).toBe(solarPreset.data.vmp);
+    expect(patch.watts).toBe(solarPreset.data.watts);
+    expect(patch.presetId).toBe(solarPreset.id);
+  });
+
+  it('löscht Legacy-Alias watts beim Powerstation-Preset-Wechsel', () => {
+    const powerstationPreset = getHardwarePresetById('ecoflow-delta-2-max')!;
+    const legacyPowerstationData: Record<string, unknown> = {
+      label: 'Powerstation',
+      capacityWh: 1000,
+      watts: 1200,
+      designator: 'PS-1',
+    };
+
+    const patch = buildHardwarePresetPatch(powerstationPreset, legacyPowerstationData);
+
+    expect('watts' in patch).toBe(true);
+    expect(patch.watts).toBeUndefined();
+    expect(patch.continuousPower).toBe(powerstationPreset.data.continuousPower);
+    expect(patch.capacityWh).toBe(powerstationPreset.data.capacityWh);
+    expect(patch.presetId).toBe(powerstationPreset.id);
   });
 
   it('löscht veraltete BMS-Felder beim Wechsel von LiFePO4 auf AGM und bewahrt Nutzerfelder', () => {
@@ -980,7 +1121,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
   });
 
   it('aktualisiert busbar role beim Preset-Wechsel, trennt inkompatible Kanten im Store und meldet keinen Drift', () => {
-    const dualBusbar = getHardwarePresetById('victron-lynx-distributor-1000')!;
+    const dualBusbar = getHardwarePresetById('blue-sea-dualbus-plus-150a')!;
     const negativeBusbar = getHardwarePresetById('bluesea-2301-busbar-150a')!;
 
     // 1. Wechsel von positiver Standard-Sammelschiene auf zweipoliges Preset bewahrt benutzerdefiniertes Label
@@ -1039,6 +1180,148 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect(compareNodeToPreset(updatedBus).isModified).toBe(false);
   });
 
+  it('platziert blue-sea-dualbus-plus-150a mit role dual und zweipoliger Beschreibung', () => {
+    const dualBusPlus = getHardwarePresetById('blue-sea-dualbus-plus-150a')!;
+    expect(dualBusPlus.data.role).toBe('dual');
+    expect(dualBusPlus.description).toMatch(/zweipolig/i);
+    expect(dualBusPlus.specsSummary).toContain('Zweipolig (+/-)');
+
+    usePlannerStore.setState({ viewMode: 'electric', nodes: [], edges: [] });
+    usePlannerStore
+      .getState()
+      .addNode(dualBusPlus.type, dualBusPlus.label, { x: 100, y: 100 }, undefined, dualBusPlus.data);
+
+    const placed = usePlannerStore.getState().nodes.find((n) => n.type === 'busbar')!;
+    expect(placed).toBeDefined();
+    expect(placed.data.role).toBe('dual');
+    expect(placed.data.rating).toBe(150);
+    expect(compareNodeToPreset(placed).isModified).toBe(false);
+  });
+
+  it('bewahrt bestehende Polarität bei polungsneutralen Sammelschienen-Presets (PowerBar 600A) und fällt sonst auf positive zurück', () => {
+    const powerBar = getHardwarePresetById('blue-sea-powerbar-600a')!;
+    const dualBusPlus = getHardwarePresetById('blue-sea-dualbus-plus-150a')!;
+
+    // 1. Positive Sammelschiene -> PowerBar 600A behält positive, kein Drift
+    const posData: Record<string, unknown> = { label: 'Plus-Schiene', role: 'positive', rating: 250 };
+    const posPatch = buildHardwarePresetPatch(powerBar, posData);
+    expect(posPatch.role).toBe('positive');
+    expect(posPatch.rating).toBe(600);
+    expect(compareNodeToPreset({ type: 'busbar', data: { ...posData, ...posPatch } }).isModified).toBe(false);
+
+    // 2. Negative Sammelschiene im Store -> PowerBar 600A behält negative, kein Drift, Minus-Kabel bleiben intakt
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12.8 },
+        },
+        {
+          id: 'bus-neg',
+          type: 'busbar',
+          position: { x: 240, y: 0 },
+          data: { label: 'Minus-Schiene', role: 'negative', rating: 250 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-minus',
+          source: 'bat-1',
+          target: 'bus-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1 },
+        },
+      ],
+    });
+
+    const negNode = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-neg')!;
+    const negPatch = buildHardwarePresetPatch(powerBar, negNode.data as Record<string, unknown>);
+    expect(negPatch.role).toBe('negative');
+    usePlannerStore.getState().updateNodeData('bus-neg', negPatch);
+
+    const updatedNeg = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-neg')!;
+    expect(updatedNeg.data.role).toBe('negative');
+    expect(updatedNeg.data.rating).toBe(600);
+    expect(usePlannerStore.getState().edges).toHaveLength(1);
+    expect(usePlannerStore.getState().edges[0]?.id).toBe('e-minus');
+    expect(compareNodeToPreset(updatedNeg).isModified).toBe(false);
+
+    // 3. Zweipolige Sammelschiene -> PowerBar 600A behält dual, kein Drift
+    const dualToPowerBar = buildHardwarePresetPatch(powerBar, {
+      label: 'Verteiler',
+      role: 'dual',
+      rating: 150,
+    });
+    expect(dualToPowerBar.role).toBe('dual');
+    expect(
+      compareNodeToPreset({
+        type: 'busbar',
+        data: { label: 'Verteiler', role: 'dual', rating: 150, ...dualToPowerBar },
+      }).isModified
+    ).toBe(false);
+
+    // 4. Unbeschriftete Sammelschiene ohne role -> PowerBar 600A fällt auf positive zurück (nie undefined/unknown)
+    const unlabeledPatch = buildHardwarePresetPatch(powerBar, { label: 'Sammelschiene', rating: 250 });
+    expect(unlabeledPatch.role).toBe('positive');
+    expect(
+      compareNodeToPreset({
+        type: 'busbar',
+        data: { label: 'Sammelschiene', rating: 250, ...unlabeledPatch },
+      }).isModified
+    ).toBe(false);
+
+    // 5. Wechsel auf Blue Sea DualBus Plus 150A setzt role: 'dual' und behält gültige Leitungen auf beiden Polen
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12.8 },
+        },
+        {
+          id: 'bus-dual',
+          type: 'busbar',
+          position: { x: 240, y: 0 },
+          data: { label: 'Sammelschiene', role: 'positive', rating: 250 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-plus',
+          source: 'bat-1',
+          target: 'bus-dual',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1 },
+        },
+        {
+          id: 'e-minus',
+          source: 'bat-1',
+          target: 'bus-dual',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1 },
+        },
+      ],
+    });
+
+    const targetBus = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-dual')!;
+    const toDualPatch = buildHardwarePresetPatch(dualBusPlus, targetBus.data as Record<string, unknown>);
+    expect(toDualPatch.role).toBe('dual');
+    usePlannerStore.getState().updateNodeData('bus-dual', toDualPatch);
+
+    const updatedDual = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-dual')!;
+    expect(updatedDual.data.role).toBe('dual');
+    expect(usePlannerStore.getState().edges).toHaveLength(2);
+    expect(compareNodeToPreset(updatedDual).isModified).toBe(false);
+  });
+
   it('löscht veraltete RCD-/Spannungs-, Sicherungs-i2A- und Landstrom-Felder beim Modellwechsel', () => {
     // 1. Wechselrichter mit hasRcd/rcdType/rcdProofNoSmoothDc/systemVoltageV -> reiner Wechselrichter ohne RCD
     const phoenix = getHardwarePresetById('victron-phoenix-12-500')!;
@@ -1085,5 +1368,116 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect(shorePatch.acCurrentA).toBeUndefined();
     expect('prospectiveIkA' in shorePatch).toBe(true);
     expect(shorePatch.prospectiveIkA).toBeUndefined();
+  });
+
+  it('re-exportiert PRESET_MANAGED_KEYS_BY_TYPE identisch aus lib/domain/hardwarePresetMetadata', () => {
+    expect(PRESET_MANAGED_KEYS_BY_TYPE).toBe(DOMAIN_PRESET_MANAGED_KEYS_BY_TYPE);
+  });
+
+  it('lässt hasTransferSwitch bei allen reinen Wechselrichter-Presets nach addNode ungesetzt', () => {
+    const pureInverters = HARDWARE_PRESETS.filter(
+      (preset) => preset.type === 'inverter' && preset.data.hasTransferSwitch === undefined
+    );
+    expect(pureInverters.length).toBeGreaterThan(0);
+
+    for (const preset of pureInverters) {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+      usePlannerStore
+        .getState()
+        .addNode(
+          preset.type,
+          preset.label,
+          { x: 100, y: 100 },
+          typeof preset.data.watts === 'number' ? preset.data.watts : undefined,
+          preset.data
+        );
+      const placed = usePlannerStore.getState().nodes[0]!;
+      const patch = buildHardwarePresetPatch(preset);
+      expect(
+        placed.data.hasTransferSwitch,
+        `${preset.id}: addNode darf kein hasTransferSwitch injizieren`
+      ).toBeUndefined();
+      expect(patch.hasTransferSwitch).toBeUndefined();
+    }
+  });
+
+  it('Parität: addNode und buildHardwarePresetPatch liefern für alle HARDWARE_PRESETS und Custom-Presets identische verwaltete Felder', () => {
+    const customSolar = createCustomPreset([], {
+      type: 'solar',
+      manufacturer: 'CustomSolar',
+      model: 'CS-400',
+      data: { watts: 400, vmp: 31.2, voc: 37.5, isc: 13.5 },
+    }).created;
+    const customPureInverter = createCustomPreset([], {
+      type: 'inverter',
+      manufacturer: 'CustomInv',
+      model: 'CI-500',
+      data: { watts: 500, continuousPower: 500, efficiency: 90 },
+    }).created;
+    const customFusedBusbar = createCustomPreset([], {
+      type: 'fusedBusbar',
+      manufacturer: 'CustomDist',
+      model: 'FB-500',
+      data: { rating: 500, slot1Rating: 200, slot1FuseType: 'mega' },
+    }).created;
+    const customElectroblock = createCustomPreset([], {
+      type: 'electroblock',
+      manufacturer: 'CustomEBL',
+      model: 'EBL-18',
+      data: { eblModel: 'CustomEBL EBL-18', amps: 18, hasInternalTrennrelais: true },
+    }).created;
+    const customBusbarWithoutRole = createCustomPreset([], {
+      type: 'busbar',
+      manufacturer: 'CustomBus',
+      model: 'Minus-Schiene 600A',
+      data: { rating: 600 },
+    }).created;
+
+    const allPresets = [
+      ...HARDWARE_PRESETS,
+      customSolar,
+      customPureInverter,
+      customFusedBusbar,
+      customElectroblock,
+      customBusbarWithoutRole,
+    ];
+
+    for (const preset of allPresets) {
+      usePlannerStore.setState({
+        viewMode: preset.mode,
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+
+      usePlannerStore
+        .getState()
+        .addNode(
+          preset.type,
+          preset.label,
+          { x: 100, y: 100 },
+          typeof preset.data.watts === 'number' ? preset.data.watts : undefined,
+          preset.data
+        );
+
+      const placedList =
+        preset.mode === 'water' ? usePlannerStore.getState().waterNodes : usePlannerStore.getState().nodes;
+      const placedData = placedList[0]!.data as Record<string, unknown>;
+      const patch = buildHardwarePresetPatch(preset) as Record<string, unknown>;
+
+      for (const managedKey of PRESET_MANAGED_KEYS_BY_TYPE[preset.type]) {
+        expect(
+          placedData[managedKey],
+          `${preset.id} (${preset.type}).${managedKey}: addNode vs buildHardwarePresetPatch`
+        ).toEqual(patch[managedKey]);
+      }
+    }
   });
 });

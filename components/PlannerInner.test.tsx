@@ -117,8 +117,23 @@ vi.mock('./planner/ui/PlannerPhoneShell', () => ({
   // keine Ansicht. Der Stub hält denselben Vertrag.
   // Die echte Ebene rendert NUR die Ansicht — den Meldungsplatz nicht mehr
   // (er liegt einmal in der Hülle). Der Stub hält denselben Vertrag.
-  PlannerPhoneLayer: ({ view }: { view: string }) => (
-    <div data-testid="planner-phone-view" data-phone-view={view} />
+  PlannerPhoneLayer: ({
+    view,
+    onOpenCatalog,
+    onOpenDetail,
+  }: {
+    view: string;
+    onOpenCatalog?: () => void;
+    onOpenDetail?: () => void;
+  }) => (
+    <div data-testid="planner-phone-view" data-phone-view={view}>
+      <button type="button" data-testid="mock-phone-open-catalog" onClick={() => onOpenCatalog?.()}>
+        Katalog öffnen
+      </button>
+      <button type="button" data-testid="mock-phone-open-detail" onClick={() => onOpenDetail?.()}>
+        Eigenschaften öffnen
+      </button>
+    </div>
   ),
   PlannerPhoneMessageBar: ({ entryMessage }: { entryMessage: unknown }) => (
     <div data-testid="planner-phone-message" data-entry={entryMessage ? 'yes' : 'no'} />
@@ -280,6 +295,7 @@ describe('PlannerInner — responsives Layout', () => {
     plannerState.selectedEdges = [];
     plannerState.nodes = [];
     plannerState.waterNodes = [];
+    plannerState.readOnlyShare = false;
     plannerState.viewMode = 'electric';
     plannerState.planView = 'detail';
     plannerState.lastCanvasView = 'detail';
@@ -641,6 +657,73 @@ describe('PlannerInner — responsives Layout', () => {
     focusSpy.mockRestore();
     search.remove();
   });
+
+  it.each(['single-line', 'circuits'] as const)(
+    'ignoriert openPhoneCatalog und planner-open-catalog in %s ohne leeres Sidebar-Blatt oder inertes Canvas',
+    (nonDetailView) => {
+      viewportMock.phone = true;
+      plannerState.viewMode = 'electric';
+      plannerState.planView = nonDetailView;
+
+      render(<PlannerInner />);
+
+      // In der Bauteile-Ansicht darf openPhoneCatalog kein leeres Sidebar-Blatt öffnen.
+      fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+      expect(setSidebarOpen).not.toHaveBeenCalled();
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-sidebar-slot')).toHaveClass('hidden');
+      expect(screen.getByTestId('planner-phone-view')).toBeInTheDocument();
+
+      // In der Schaltplan-Ansicht darf planner-open-catalog die Zeichenfläche nicht inert setzen.
+      fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+      expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent('planner-open-catalog'));
+      });
+
+      expect(setSidebarOpen).not.toHaveBeenCalled();
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-sidebar-slot')).toHaveClass('hidden');
+      expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+    }
+  );
+
+  it.each(['single-line', 'circuits'] as const)(
+    'schließt ein offenes Handy-Katalogblatt beim Wechsel von detail nach %s sofort',
+    (nonDetailView) => {
+      viewportMock.phone = true;
+      plannerState.viewMode = 'electric';
+      plannerState.planView = 'detail';
+
+      const { rerender } = render(<PlannerInner />);
+
+      fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+      expect(setSidebarOpen).toHaveBeenCalledWith(true);
+      expect(shell()).toHaveAttribute('data-active-tab', 'sidebar');
+      expect(shell()).toHaveAttribute('data-panel-open', 'true');
+      expect(screen.queryByTestId('planner-phone-view')).not.toBeInTheDocument();
+
+      // Ansicht verliert Paletten-Fähigkeit -> Blatt schließt sofort und Ansicht kehrt zurück.
+      plannerState.planView = nonDetailView;
+      rerender(<PlannerInner />);
+
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-sidebar-slot')).toHaveClass('hidden');
+      expect(screen.getByTestId('planner-phone-view')).toBeInTheDocument();
+
+      // Rückkehr in den Detailplan öffnet das zuvor geschlossene Blatt nicht wieder.
+      plannerState.planView = 'detail';
+      rerender(<PlannerInner />);
+
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-phone-view')).toBeInTheDocument();
+    }
+  );
 });
 
 /**
@@ -1339,6 +1422,21 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     }
   });
 
+  it('verankert den Fokusmodus-Ausstieg im Arbeitsbereich (planner-workspace)', () => {
+    plannerState.focusMode = true;
+    try {
+      render(<PlannerInner />);
+      const workspace = screen.getByTestId('planner-workspace');
+      const exitButton = screen.getByTestId('focus-mode-exit');
+      expect(workspace).toContainElement(exitButton);
+
+      fireEvent.click(exitButton);
+      expect(setFocusMode).toHaveBeenCalledWith(false);
+    } finally {
+      plannerState.focusMode = false;
+    }
+  });
+
   it('rendert den Kabelplan auf dem Handy als Vollflächen-Blatt und hält die Zeichenfläche inert', () => {
     viewportMock.phone = true;
     plannerState.isKabelplanOpen = true;
@@ -1697,5 +1795,104 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
       canvasTarget.remove();
       dialog.remove();
     }
+  });
+});
+
+describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.readOnlyShare = false;
+    plannerState.isInspectorOpen = false;
+    plannerState.isSidebarOpen = false;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.selectedEdges = [];
+    plannerState.nodes = [{ id: 'bat-1' }];
+    plannerState.edges = [];
+  });
+
+  afterEach(() => {
+    viewportMock.phone = false;
+  });
+
+  it('schließt das Handy-Eigenschaften-Blatt per Escape ohne Auswahlverlust und weicht offenen Modalen aus', () => {
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByTestId('mock-phone-open-detail'));
+    const inspector = screen.getByTestId('inspector-panel');
+    expect(inspector.className).toContain('max-md:flex');
+
+    setInspectorOpen.mockClear();
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    // Ein offener Modaldialog über dem Blatt hat Vorrang.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      const modalEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => {
+        modal.dispatchEvent(modalEsc);
+      });
+      expect(inspector.className).toContain('max-md:flex');
+      expect(modalEsc.defaultPrevented).toBe(false);
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+    } finally {
+      modal.remove();
+    }
+
+    // Erstes Escape schließt nur das Eigenschaften-Blatt und behält die Auswahl.
+    const sheetEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      inspector.dispatchEvent(sheetEsc);
+    });
+    expect(sheetEsc.defaultPrevented).toBe(true);
+    expect(inspector.className).toContain('max-md:hidden');
+    expect(setInspectorOpen).toHaveBeenCalledWith(false);
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+
+    // Zweites Escape auf der Zeichenfläche hebt die Auswahl auf.
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(setSelectedNodes).toHaveBeenCalledWith([]);
+    expect(setSelectedEdges).toHaveBeenCalledWith([]);
+  });
+
+  it('schließt das Handy-Bauteile-Blatt per Escape ohne Auswahlverlust und ignoriert Außenklicks', () => {
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+    const sidebarSlot = screen.getByTestId('planner-sidebar-slot');
+    expect(sidebarSlot.className).toContain('max-md:flex');
+
+    setInspectorOpen.mockClear();
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    // Außenklicks dürfen in-flow Handy-Blätter nicht schließen.
+    fireEvent.pointerDown(document.body);
+    expect(sidebarSlot.className).toContain('max-md:flex');
+
+    // Escape schließt nur das Katalog-Blatt und lässt die Auswahl unverändert.
+    const sheetEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      sidebarSlot.dispatchEvent(sheetEsc);
+    });
+    expect(sheetEsc.defaultPrevented).toBe(true);
+    expect(sidebarSlot.className).toContain('hidden md:flex');
+    expect(setInspectorOpen).not.toHaveBeenCalled();
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
   });
 });

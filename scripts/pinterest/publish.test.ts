@@ -241,7 +241,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     });
     expect(genCode).toBe(0);
     expect(genErrors).toEqual([]);
-    expect(genLogs[0]).toContain('6 boards, 43 pins');
+    expect(genLogs[0]).toContain('6 boards, 55 pins');
 
     // --check passes on freshly generated file
     const checkLogs: string[] = [];
@@ -287,7 +287,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(dryOutput.plan.valid).toBe(true);
     expect(dryOutput.plan.issues).toEqual([]);
     expect(dryOutput.plan.boards).toHaveLength(6);
-    expect(dryOutput.plan.pinsToPublish.length + dryOutput.plan.deferredPins.length).toBe(43);
+    expect(dryOutput.plan.pinsToPublish.length + dryOutput.plan.deferredPins.length).toBe(55);
     expect(dryOutput.plan.planDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 
@@ -314,7 +314,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     });
     expect(genCode).toBe(0);
     expect(genErrors).toEqual([]);
-    expect(genLogs[0]).toContain('6 boards, 43 pins');
+    expect(genLogs[0]).toContain('6 boards, 55 pins');
 
     // --csv --check passes on freshly generated CSV
     const checkOkLogs: string[] = [];
@@ -338,7 +338,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(driftErrors[0]).toContain('out of date');
     expect(driftErrors[0]).toContain('--csv');
 
-    // --csv --stdout emits header and 43 rows
+    // --csv --stdout emits header and 55 rows
     const stdoutLogs: string[] = [];
     const stdoutCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--stdout'], {
       log: (l) => stdoutLogs.push(l),
@@ -349,7 +349,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(stdoutLines[0]).toBe(
       'Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords'
     );
-    expect(stdoutLines).toHaveLength(44);
+    expect(stdoutLines).toHaveLength(56);
 
     // Checked-in CSV artifact at DEFAULT_DACH_CSV_PATH stays synchronized
     const repoCsvErrors: string[] = [];
@@ -360,7 +360,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(repoCsvCode).toBe(0);
     expect(repoCsvErrors).toEqual([]);
     const checkedInCsvRows = readFileSync(DEFAULT_DACH_CSV_PATH, 'utf8').trimEnd().split('\n');
-    expect(checkedInCsvRows).toHaveLength(44);
+    expect(checkedInCsvRows).toHaveLength(56);
     for (const row of checkedInCsvRows.slice(1)) {
       expect(row.endsWith(',,')).toBe(false);
     }
@@ -389,7 +389,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(scheduledErrors).toEqual([]);
 
     const lines = (scheduledLogs[0] ?? '').split('\n');
-    expect(lines).toHaveLength(44);
+    expect(lines).toHaveLength(56);
     expect(lines[1]).toContain(',2026-05-01T09:00:00,');
     expect(lines[14]).toContain(',2026-05-14T09:00:00,');
     expect(lines[15]).toContain(',2026-05-16T09:00:00,');

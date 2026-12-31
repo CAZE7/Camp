@@ -33,9 +33,9 @@ import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { labelOfNode } from './graph';
 import { RCD_SELECTIVITY_RATIO_HEURISTIC } from './physics';
-import { sortedCables, upstreamChain } from './pathSearch';
+import { cachedUpstreamChain, portGraphFor, sortedCables } from './pathSearch';
 import { checkAcModelScope } from './acScope';
-import { buildPortGraph, type PortGraph } from './topology';
+import type { PortGraph } from './topology';
 import type {
   AuditEvent,
   AuditEventDetails,
@@ -304,6 +304,27 @@ export interface AcProtectionChain {
 /** Pfadschlüssel für deterministische Sortierung. */
 const pathSortKey = (path: AcProtectionPath): string => path.nodeIds.join('>') || path.cableIds.join('>');
 
+/** Eindeutiger Schlüssel eines AC-Versorgungspfads für die Deduplizierung. */
+const pathDedupeKey = (path: AcProtectionPath): string =>
+  `${path.nodeIds.join('>')}::${path.cableIds.join(',')}`;
+
+function dedupeAcSupplyPaths(paths: readonly AcProtectionPath[]): AcProtectionPath[] {
+  const byKey = new Map<string, AcProtectionPath>();
+  for (const path of paths) {
+    const key = pathDedupeKey(path);
+    if (!byKey.has(key)) byKey.set(key, path);
+  }
+  return [...byKey.values()].sort(
+    (a, b) =>
+      pathSortKey(a).localeCompare(pathSortKey(b)) || a.cableIds.join(',').localeCompare(b.cableIds.join(','))
+  );
+}
+
+function isAcOutputConverterComponent(context: PassContext, nodeId: string): boolean {
+  const behavior = context.graph.components.get(nodeId)?.behavior;
+  return behavior?.kind === 'CONVERTER' && behavior.outputDomain === 'AC_LV';
+}
+
 /**
  * Knoten → Ports: Der Walk arbeitet auf dem Port-Graphen (dieselbe
  * Durchführungsdefinition wie die übrige Engine), braucht aber die
@@ -343,6 +364,15 @@ function acSupplyPaths(
   const paths: AcProtectionPath[] = [];
   const MAX_AC_PATHS = 64;
   const isLoad = (nodeId: string): boolean => context.graph.components.get(nodeId)?.behavior.kind === 'LOAD';
+  const combiTransferSwitchIds = new Set<string>();
+  for (const node of context.nodes) {
+    if (
+      isAcOutputConverterComponent(context, node.id) &&
+      (node.data as { hasTransferSwitch?: unknown } | undefined)?.hasTransferSwitch === true
+    ) {
+      combiTransferSwitchIds.add(node.id);
+    }
+  }
 
   const walk = (
     currentNode: string,
@@ -353,6 +383,14 @@ function acSupplyPaths(
     residuals: number[]
   ): void => {
     if (paths.length >= MAX_AC_PATHS) return;
+    if (isAcOutputConverterComponent(context, currentNode) && entryPort?.handleId === 'ac_in') {
+      // Ein AC-Ausgangswandler (Wechselrichter/Powerstation) ist am Eingang
+      // `ac_in` ein Verbraucher bzw. Pass-Through-Eingang — niemals eine
+      // eigene AC-Quelle für vorgelagerte Leitungen.
+      return;
+    }
+    let onlyAcInPorts = false;
+    let outgoingResiduals = residuals;
     if (sourceIds.has(currentNode)) {
       const rcds = supplyHasIntegratedRcd.has(currentNode)
         ? [...residuals, MAX_RCD_RESIDUAL_CURRENT_A]
@@ -363,17 +401,23 @@ function acSupplyPaths(
         rcdResidualCurrentsA: rcds,
         reachesSource: true,
       });
-      return;
+      if (!combiTransferSwitchIds.has(currentNode)) return;
+      // Kombi-Wechselrichter / Powerstation mit integriertem Transfer-Switch:
+      // zusätzlich zum Inselpfad die vorgelagerte Einspeisung über `ac_in`
+      // verfolgen (Netz-Durchschleifbetrieb).
+      onlyAcInPorts = true;
+      outgoingResiduals = rcds;
     }
     // Nur der eigene Startknoten darf „blind" für den Anschluss sein; jede
     // weitere Last beendet den Weg (ein Verbraucher leitet nicht weiter).
-    if (currentNode !== startNodeId && isLoad(currentNode)) return;
+    if (!onlyAcInPorts && currentNode !== startNodeId && isLoad(currentNode)) return;
     const isInterlockedAts = isInterlockedTransferSwitchComponent(context, currentNode);
     const entryInput = isInterlockedAts && entryPort ? transferSwitchInputHandleOf(entryPort) : null;
     const ports = portsByNode.get(currentNode) ?? [];
     for (const portKeyValue of ports) {
       const port = portGraph.ports.get(portKeyValue);
       if (!port) continue;
+      if (onlyAcInPorts && port.handleId !== 'ac_in') continue;
       if (entryInput !== null) {
         const exitInput = transferSwitchInputHandleOf(port);
         if (exitInput !== null && exitInput !== entryInput) continue;
@@ -399,7 +443,7 @@ function acSupplyPaths(
           nextVisited,
           [...nodeIds, nextNodeId],
           [...cableIds, cable.edgeId],
-          [...residuals, ...rcdResiduals]
+          [...outgoingResiduals, ...rcdResiduals]
         );
       }
     }
@@ -415,7 +459,7 @@ function acSupplyPaths(
  * Verbraucher — und ausgewertet, ob ein FI auf DIESEM Pfad liegt.
  */
 export function analyseAcProtectionChains(context: PassContext): AcProtectionChain[] {
-  const portGraph = buildPortGraph(context.graph);
+  const portGraph = portGraphFor(context);
   const portsByNode = buildPortsByNode(portGraph);
   const supplies = acSupplies(context);
   const sourceIds = new Set(supplies.map((supply) => supply.nodeId));
@@ -656,7 +700,7 @@ function discoverInverterAcIslands(context: PassContext): InverterAcIsland[] {
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   if (inverters.length === 0) return [];
 
-  const portGraph = buildPortGraph(context.graph);
+  const portGraph = portGraphFor(context);
   const loads = new Set(acLoadNodes(context));
   const islands: InverterAcIsland[] = [];
 
@@ -913,6 +957,7 @@ interface AcSupplyPathInput {
   supplyProspectiveIkA: number | undefined;
   upstreamRcd: boolean;
   upstreamCableLoopOhm: number;
+  incompleteUpstreamCableIds: readonly string[];
 }
 
 function acTripVerdictRank(verdict: AcTripVerdict): number {
@@ -981,21 +1026,36 @@ function pathHasValidRcd(rcdResidualCurrentsA: readonly number[]): boolean {
   );
 }
 
-function pathUpstreamCableLoopOhm(context: PassContext, cableIds: readonly string[]): number {
+interface UpstreamCableLoopResult {
+  ohm: number;
+  incompleteCableIds: string[];
+}
+
+function pathUpstreamCableLoopOhm(
+  context: PassContext,
+  cableIds: readonly string[]
+): UpstreamCableLoopResult {
   let pathOhm = 0;
+  const incompleteCableIds: string[] = [];
   for (const upstreamEdgeId of cableIds) {
     const upstreamCable = context.graph.cableById.get(upstreamEdgeId);
-    if (
-      upstreamCable &&
+    const hasLength =
+      upstreamCable !== undefined &&
       upstreamCable.lengthM !== null &&
-      upstreamCable.lengthM > 0 &&
+      Number.isFinite(upstreamCable.lengthM) &&
+      upstreamCable.lengthM > 0;
+    const hasCrossSection =
+      upstreamCable !== undefined &&
       upstreamCable.crossSectionMm2 !== null &&
-      upstreamCable.crossSectionMm2 > 0
-    ) {
-      pathOhm += cableLoopContributionOhm(upstreamCable.lengthM, upstreamCable.crossSectionMm2);
+      Number.isFinite(upstreamCable.crossSectionMm2) &&
+      upstreamCable.crossSectionMm2 > 0;
+    if (hasLength && hasCrossSection) {
+      pathOhm += cableLoopContributionOhm(upstreamCable.lengthM!, upstreamCable.crossSectionMm2!);
+    } else if (!incompleteCableIds.includes(upstreamEdgeId)) {
+      incompleteCableIds.push(upstreamEdgeId);
     }
   }
-  return pathOhm;
+  return { ohm: pathOhm, incompleteCableIds };
 }
 
 export function checkLoopImpedance(context: PassContext): CheckResult {
@@ -1004,7 +1064,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
   if (acCables.length === 0) return passedCheck(ruleId, 0);
 
   const nodeById = new Map(context.nodes.map((node) => [node.id, node]));
-  const portGraph = buildPortGraph(context.graph);
+  const portGraph = portGraphFor(context);
   const portsByNode = buildPortsByNode(portGraph);
   const supplies = acSupplies(context);
   const sourceIds = new Set(supplies.map((supply) => supply.nodeId));
@@ -1027,41 +1087,43 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
     const supplyPaths =
       sourceIds.size === 0
         ? []
-        : acSupplyPaths(
-            context,
-            portGraph,
-            portsByNode,
-            cable.from.nodeId,
-            sourceIds,
-            integratedRcdSupplies,
-            cable.edgeId,
-            cable.from
-          );
-    const pathInputs: AcSupplyPathInput[] =
-      supplyPaths.length > 0
-        ? supplyPaths.map((path) => {
-            const terminalNodeId = path.nodeIds[path.nodeIds.length - 1];
-            const terminalNode = terminalNodeId !== undefined ? nodeById.get(terminalNodeId) : undefined;
-            const terminalNodeType =
-              terminalNode?.type ??
-              (terminalNodeId !== undefined
-                ? context.graph.components.get(terminalNodeId)?.nodeType
-                : undefined);
-            return {
-              sourceKind: acSourceKindOf(terminalNodeType),
-              supplyProspectiveIkA: prospectiveIkOf(terminalNode?.data),
-              upstreamRcd: pathHasValidRcd(path.rcdResidualCurrentsA),
-              upstreamCableLoopOhm: pathUpstreamCableLoopOhm(context, path.cableIds),
-            };
-          })
-        : [
-            {
-              sourceKind: acSourceKindOf(cable.from.nodeType),
-              supplyProspectiveIkA: prospectiveIkOf(nodeById.get(cable.from.nodeId)?.data),
-              upstreamRcd: false,
-              upstreamCableLoopOhm: 0,
-            },
-          ];
+        : dedupeAcSupplyPaths([
+            ...acSupplyPaths(
+              context,
+              portGraph,
+              portsByNode,
+              cable.from.nodeId,
+              sourceIds,
+              integratedRcdSupplies,
+              cable.edgeId,
+              cable.from
+            ),
+            ...acSupplyPaths(
+              context,
+              portGraph,
+              portsByNode,
+              cable.to.nodeId,
+              sourceIds,
+              integratedRcdSupplies,
+              cable.edgeId,
+              cable.to
+            ),
+          ]);
+    const pathInputs: AcSupplyPathInput[] = supplyPaths.map((path) => {
+      const terminalNodeId = path.nodeIds[path.nodeIds.length - 1];
+      const terminalNode = terminalNodeId !== undefined ? nodeById.get(terminalNodeId) : undefined;
+      const terminalNodeType =
+        terminalNode?.type ??
+        (terminalNodeId !== undefined ? context.graph.components.get(terminalNodeId)?.nodeType : undefined);
+      const upstreamLoop = pathUpstreamCableLoopOhm(context, path.cableIds);
+      return {
+        sourceKind: acSourceKindOf(terminalNodeType),
+        supplyProspectiveIkA: prospectiveIkOf(terminalNode?.data),
+        upstreamRcd: pathHasValidRcd(path.rcdResidualCurrentsA),
+        upstreamCableLoopOhm: upstreamLoop.ohm,
+        incompleteUpstreamCableIds: upstreamLoop.incompleteCableIds,
+      };
+    });
 
     for (const placement of withProtection) {
       const device = placement.device;
@@ -1080,8 +1142,47 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
         );
         continue;
       }
-      const assessments = pathInputs.map((input) =>
-        evaluateAcEdgeProtection({
+      if (pathInputs.length === 0) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Abschaltbedingung auf Leitung ${cable.edgeId} nicht entscheidbar: keine erreichbare 230-V-AC-Quelle auf einem Versorgungspfad gefunden.`,
+            autoFixRemedy:
+              '230-V-Leitung mit einer Landstrom-Einspeisung oder einem Wechselrichter verbinden, damit Schleifenimpedanz und Abschaltvermögen geprüft werden können.',
+          })
+        );
+        continue;
+      }
+      const assessments = pathInputs.map((input): AcTripAssessment => {
+        if (input.sourceKind === 'unknown') {
+          const cableLoopOhm =
+            cable.lengthM !== null &&
+            Number.isFinite(cable.lengthM) &&
+            cable.lengthM > 0 &&
+            cable.crossSectionMm2 !== null &&
+            Number.isFinite(cable.crossSectionMm2) &&
+            cable.crossSectionMm2 > 0
+              ? cableLoopContributionOhm(cable.lengthM, cable.crossSectionMm2)
+              : 0;
+          return {
+            verdict: 'not-modeled',
+            iaA: null,
+            zsMaxOhm: null,
+            cableLoopOhm,
+            zsEstimateOhm: null,
+            descriptor: null,
+            prospectiveIkA: null,
+            prospectiveIkUpperBoundA: null,
+            prospectiveIkSource: null,
+            limitation: undefined,
+            descriptorAssumed: false,
+            reason:
+              'Art der 230-V-AC-Quelle auf dem Versorgungspfad ist unbekannt — Schleifenimpedanz und Abschaltvermögen sind nicht bewertbar (UNKNOWN).',
+          };
+        }
+        const result = evaluateAcEdgeProtection({
           ratedCurrentA: device.ratedCurrentA > 0 ? device.ratedCurrentA : undefined,
           descriptor,
           lengthM: cable.lengthM ?? undefined,
@@ -1090,8 +1191,28 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
           upstreamRcd: input.upstreamRcd,
           supplyProspectiveIkA: input.supplyProspectiveIkA,
           upstreamCableLoopOhm: input.upstreamCableLoopOhm,
-        })
-      );
+        });
+        if (input.incompleteUpstreamCableIds.length === 0) return result;
+        const preserveVerdict =
+          result.verdict === 'inverter-limited' ||
+          result.verdict === 'fail' ||
+          (result.verdict === 'breaking-capacity-fail' && result.prospectiveIkSource === 'declared');
+        if (preserveVerdict) return result;
+        return {
+          verdict: 'not-modeled',
+          iaA: null,
+          zsMaxOhm: null,
+          cableLoopOhm: result.cableLoopOhm,
+          zsEstimateOhm: null,
+          descriptor: null,
+          prospectiveIkA: null,
+          prospectiveIkUpperBoundA: null,
+          prospectiveIkSource: null,
+          limitation: undefined,
+          descriptorAssumed: false,
+          reason: `Vorgelagerte AC-Zuleitung(en) ${input.incompleteUpstreamCableIds.join(', ')} ohne vollständige Länge oder Querschnitt — Schleifenimpedanz und Abschaltbedingung sind nicht bewertbar (UNKNOWN).`,
+        };
+      });
       const assessment = pickStrictestAcAssessment(assessments);
       if (assessment.verdict === 'fail' || assessment.verdict === 'breaking-capacity-fail') {
         const isBreakingFail = assessment.verdict === 'breaking-capacity-fail';
@@ -1125,7 +1246,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
           autoFixRemedy:
             assessment.limitation === 'breaking-capacity-reach'
               ? 'Mit dem Versorgungsnetzbetreiber abgestimmten Messwert (prospektiver Kurzschlussstrom) eintragen.'
-              : 'Länge, Querschnitt und Schutzorgan-Datenblatt (Charakteristik, I_cn) der 230-V-Leitung vollständig eintragen.',
+              : 'Länge, Querschnitt und Schutzorgan-Datenblatt (Charakteristik, I_cn) der 230-V-Leitung sowie vorgelagerter AC-Zuleitungen vollständig eintragen.',
         })
       );
     }
@@ -1158,7 +1279,6 @@ export function prospectiveIkOf(data: Record<string, unknown> | undefined): numb
 
 export function checkRcdSelectivity(context: PassContext): CheckResult {
   const ruleId = 'RCD-006-rcd-selectivity' as const;
-  const portGraph = buildPortGraph(context.graph);
   const events: AuditEvent[] = [];
   let evaluated = 0;
 
@@ -1167,7 +1287,7 @@ export function checkRcdSelectivity(context: PassContext): CheckResult {
     const downstreamRcds = cable.protections.filter(isRcdPlacement);
     if (downstreamRcds.length === 0) continue;
 
-    const chain = upstreamChain(context.graph, portGraph, cable);
+    const chain = cachedUpstreamChain(context, cable);
     const upstreamRcds = chain.devices
       .filter((entry): entry is typeof entry & { placement: RcdPlacement } => isRcdPlacement(entry.placement))
       .sort((a, b) => {
@@ -1219,7 +1339,6 @@ export function checkChassisBond(context: PassContext): CheckResult {
       .filter((component) => component.behavior.kind === 'REFERENCE')
       .map((component) => component.nodeId)
   );
-  if (groundNodes.size === 0) return passedCheck(ruleId, 0);
 
   const isCraftOrVehicle = context.options.context === 'VEHICLE' || context.options.context === 'MARINE';
   const acSources = [...context.graph.components.values()]
@@ -1230,6 +1349,31 @@ export function checkChassisBond(context: PassContext): CheckResult {
     )
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   const requiresChassisBond = isCraftOrVehicle && acSources.length > 0;
+
+  if (groundNodes.size === 0) {
+    if (!requiresChassisBond) return passedCheck(ruleId, 0);
+    const sourceLabels = acSources.map((source) => labelOfNode(context.graph, source.nodeId)).join(', ');
+    const message = `230-V-Anlage (${sourceLabels}) ohne Massepunkt: Im Plan existiert kein Massepunkt für die vorgeschriebene Anbindung an die Fahrzeug- bzw. Bootsmasse.`;
+    return checkOrNotApplicable(
+      ruleId,
+      [
+        auditEvent({
+          ruleId,
+          entity: { kind: 'system', id: 'chassis-bond' },
+          severity: 'CODE_VIOLATION',
+          calculatedValue: 0,
+          allowedLimit: CHASSIS_BOND_MIN_MM2,
+          unit: 'mm²',
+          message,
+          autoFixRemedy: `Massepunkt-Knoten im Plan platzieren und mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² an den gemeinsamen Minus-/PE-Potentialausgleich anbinden.`,
+          counterexample: acSources.map(
+            (source) => `${labelOfNode(context.graph, source.nodeId)} (ohne Massepunkt)`
+          ),
+        }),
+      ],
+      1
+    );
+  }
 
   const bondCables = sortedCables(context.graph).filter(
     (cable) => groundNodes.has(cable.from.nodeId) || groundNodes.has(cable.to.nodeId)

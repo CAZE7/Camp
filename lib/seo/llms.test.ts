@@ -17,12 +17,14 @@ import { HEATER_CATALOG } from '../heaterCatalog';
 import { LADEBOOSTER_DEVICE_CLASS_THRESHOLDS } from '../ladeboosterSizing';
 import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { siteUrl } from '../site';
+import { SOLAR_REGIONS } from '../solarIrradiance';
 import { vehicleTemplates } from '../vehicleTemplates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../verify/acScope';
 import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
 import { WATER_RULE_IDS } from '../water/rules';
 import { CONTENT_PAGES } from './content';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
+import { UEBER_12V_PLANER_CONTENT } from './content/ueber-12v-planer';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
   nonIndexablePages,
@@ -43,6 +45,7 @@ import {
   generateLlmsTopicBundles,
   generateLlmsTxt,
   generatePageMarkdownFiles,
+  LLMS_DATA_DATASETS,
   LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
   LLMS_INTENT_ROUTING_HEADING,
   LLMS_STATIC_TOOLS_HEADING,
@@ -506,7 +509,7 @@ describe('generateLlmsTopicBundles', () => {
     }
   });
 
-  it('bündelt in /llms-tools.txt Flaggschiff-Werkzeuge, Rechner, Datensätze und alle 39 Prüfregeln', () => {
+  it('bündelt in /llms-tools.txt Flaggschiff-Werkzeuge, Rechner, Methodik (/ueber-12v-planer/), Datensätze und alle 39 Prüfregeln', () => {
     const tools = generateLlmsToolsTxt('');
     expect(tools).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(tools).toContain(`- **URL:** ${siteUrl('/', '')}`);
@@ -515,9 +518,32 @@ describe('generateLlmsTopicBundles', () => {
     expect(tools).toContain(`- **URL:** ${siteUrl('/tools/dach/', '')}`);
     expect(tools).toContain(`- **URL:** ${siteUrl('/tools/heizung/', '')}`);
     expect(tools).toContain(`- **URL:** ${siteUrl('/rechner/', '')}`);
+    expect(tools).toContain(`- **URL:** ${siteUrl('/ueber-12v-planer/', '')}`);
+    expect(tools).toContain(`## ${UEBER_12V_PLANER_CONTENT.h1}`);
     expect(tools).toContain(`### Elektrische Prüfregeln (${RULE_MATRIX.length} Checks in 5 Passes)`);
     for (const ruleId of RULE_IDS) {
       expect(tools, `Regel-ID ${ruleId} fehlt in llms-tools.txt`).toContain(`\`${ruleId}\``);
+    }
+  });
+
+  it('verlinkt auf /ueber-12v-planer/ sichtbar /data/capabilities.json, alle 10 JSON-Datensätze, /llms.txt und alle 5 Themenpakete', () => {
+    const linkHrefs = new Set(
+      UEBER_12V_PLANER_CONTENT.sections.flatMap((section) => (section.links ?? []).map((link) => link.href))
+    );
+    expect(linkHrefs.has('/data/capabilities.json')).toBe(true);
+    for (const dataset of LLMS_DATA_DATASETS) {
+      expect(
+        linkHrefs.has(`/data/${dataset.file}`),
+        `Datensatz-Link /data/${dataset.file} fehlt in UEBER_12V_PLANER_CONTENT`
+      ).toBe(true);
+    }
+    expect(linkHrefs.has('/llms.txt')).toBe(true);
+    expect(linkHrefs.has('/llms-full.txt')).toBe(true);
+    for (const bundle of LLMS_TOPIC_BUNDLES) {
+      expect(
+        linkHrefs.has(bundle.path),
+        `Themenpaket-Link ${bundle.path} fehlt in UEBER_12V_PLANER_CONTENT`
+      ).toBe(true);
     }
   });
 
@@ -733,21 +759,22 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       }
     }
 
-    const dcIslandsCapability = PLANNER_CAPABILITIES.find((entry) => entry.id === 'dc-voltage-islands');
-    const regionalSolarCapability = PLANNER_CAPABILITIES.find(
-      (entry) => entry.id === 'regional-solar-energy-balance'
-    );
-    expect(dcIslandsCapability, 'dc-voltage-islands fehlt in PLANNER_CAPABILITIES').toBeDefined();
-    expect(
-      regionalSolarCapability,
-      'regional-solar-energy-balance fehlt in PLANNER_CAPABILITIES'
-    ).toBeDefined();
+    const requiredCapabilityIds = [
+      'dc-voltage-islands',
+      'regional-solar-energy-balance',
+      'readonly-forum-sharing',
+      'project-library-recovery',
+      'circuit-table-view',
+      'guided-autofix-review',
+    ] as const;
 
-    for (const capability of [dcIslandsCapability!, regionalSolarCapability!]) {
-      expect(planerInventory!.webApplication!.features).toContain(capability.manifestLabel);
-      expect(planerMd!.content).toContain(capability.staticDescription);
-      expect(llmsFull).toContain(capability.staticDescription);
-      expect(llms).toContain(capability.intentKeyword!);
+    for (const id of requiredCapabilityIds) {
+      const capability = PLANNER_CAPABILITIES.find((entry) => entry.id === id);
+      expect(capability, `${id} fehlt in PLANNER_CAPABILITIES`).toBeDefined();
+      expect(planerInventory!.webApplication!.features).toContain(capability!.manifestLabel);
+      expect(planerMd!.content).toContain(capability!.staticDescription);
+      expect(llmsFull).toContain(capability!.staticDescription);
+      expect(llms).toContain(capability!.intentKeyword!);
     }
 
     expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
@@ -1013,8 +1040,8 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       }
     }
 
-    expect(totalComponentRows).toBe(88);
-    expect(totalWiringRows).toBe(98);
+    expect(totalComponentRows).toBe(95);
+    expect(totalWiringRows).toBe(105);
   });
 
   it('enthält in keinem LLMs-Paket oder per-Route-Markdown leere Überschriften ohne Inhalt', () => {
@@ -1114,6 +1141,13 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     }
     expect(ladeboosterFeatures).toContain('60–70 A');
     expect(ladeboosterFeatures).toContain('100–120 A');
+
+    // 3b. WebApplication-Fähigkeiten des Solar-Rechners spiegeln alle 5 SOLAR_REGIONS und 12-Monats-Flachdachkurven
+    const solarFeatures = webApplicationForCalculator('solaranlage').features.join('\n');
+    for (const region of SOLAR_REGIONS) {
+      expect(solarFeatures, `Solarregion "${region.label}" fehlt in inventory.ts`).toContain(region.label);
+    }
+    expect(solarFeatures).toContain('12-Monats-Flachdach');
 
     // 4. Startseiten-Toolkarte deckt 12 V, 24 V, 48 V und 230 V ab; /rechner/-Zusammenfassung nennt alle 8 Rechner
     const schaltplanCard = HOME_TOOLS[0];

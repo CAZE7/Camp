@@ -1,6 +1,11 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
-import { resolveConsumer230vEfficiency } from '../../../lib/domain/converterEfficiency';
+import {
+  createShoreOnlyAcContext,
+  isShoreOnlyConsumer230v,
+  resolveConsumer230vEfficiency,
+  type ShoreOnlyAcContext,
+} from '../../../lib/domain/converterEfficiency';
 import { resolveFusedBusbarPlusSlotForEdge } from '../../../lib/domain/fusedBusbar';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { getEdgeDomain } from '../../../lib/electrical';
@@ -10,6 +15,7 @@ import type { PlannerError } from '../../../lib/planner/plannerError';
 import { nodeLabelOf } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designators';
+import { formatDeNumber } from '../../nodes/formatNumber';
 import { traceCircuit } from './circuitTrace';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -163,7 +169,8 @@ function computeDailyAh(
   nodes: readonly Node[],
   edges: readonly Edge[],
   sysVoltage: number,
-  season: 'summer' | 'winter'
+  season: 'summer' | 'winter',
+  shoreAcContext: ShoreOnlyAcContext
 ): { watts: number; hoursPerDay: number; dailyAh: number } {
   const data = node.data as { watts?: unknown; hours?: unknown } | undefined;
   const watts = Math.max(0, Number(data?.watts) || 0);
@@ -172,6 +179,9 @@ function computeDailyAh(
     return { watts, hoursPerDay, dailyAh: 0 };
   }
   if (node.type === 'consumer230v') {
+    if (isShoreOnlyConsumer230v(node.id, nodes, edges, shoreAcContext)) {
+      return { watts, hoursPerDay, dailyAh: 0 };
+    }
     const inverterEff = resolveConsumer230vEfficiency(node, nodes, edges).fraction;
     const ah = ((watts / sysVoltage) * hoursPerDay) / inverterEff;
     return { watts, hoursPerDay, dailyAh: Math.round(ah * 100) / 100 };
@@ -233,6 +243,7 @@ export function deriveCircuitTable(
   const plannerErrors = options?.plannerErrors ?? [];
   const sysVoltage = getSystemVoltage(nodes as Node[]);
   const currentModel = getCableCurrents(nodes, edges);
+  const shoreAcContext = createShoreOnlyAcContext(nodes, edges);
   const nodeById = new Map<string, Node>(nodes.map((node) => [node.id, node]));
   const designators = designatorMapFor(nodes.map((node) => ({ id: node.id, type: node.type ?? null })));
 
@@ -307,7 +318,8 @@ export function deriveCircuitTable(
       nodes as Node[],
       edges as Edge[],
       sysVoltage,
-      season
+      season,
+      shoreAcContext
     );
 
     // Status anhand der direkten Kanten + Verbraucher-Knoten (nicht des gesamten
@@ -433,11 +445,6 @@ function escapeCsvCell(value: string | number | null | undefined): string {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
-}
-
-function formatDeNumber(value: number | null, decimals = 1): string {
-  if (value === null || !Number.isFinite(value)) return '';
-  return Number.isInteger(value) ? String(value) : value.toFixed(decimals).replace('.', ',');
 }
 
 /**

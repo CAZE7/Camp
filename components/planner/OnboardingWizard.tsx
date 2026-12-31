@@ -1,7 +1,7 @@
 'use client';
 
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2, Cpu } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Cpu, X } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
@@ -179,6 +179,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const [sources, setSources] = useState<Record<string, boolean>>(() => initialHandoffSeed.sources);
   const [consumers, setConsumers] = useState<Record<string, boolean>>(() => initialHandoffSeed.consumers);
   const [inverterEnabled, setInverterEnabled] = useState<boolean>(() => initialHandoffSeed.inverterEnabled);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusKeyRef = useRef(`${view}-${step}`);
@@ -218,6 +219,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
    * (Nachtest 2026-10-16: Vorher löste genau das „Plan wird geleert“ aus).
    */
   const dismiss = useCallback(() => {
+    setActionError(null);
     setHasOnboarded(true);
     onComplete?.('dismiss');
   }, [onComplete, setHasOnboarded]);
@@ -234,6 +236,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const startEmpty = async () => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
     if (
       hasOwnPlan() &&
@@ -251,6 +254,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleApplyTemplate = async (templateId: string) => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (
       hasOwnPlan() &&
@@ -262,8 +266,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     const applied = applyTemplate(templateId, { vehicleTemplateId });
     if (!applied) {
-      notifyActionFeedback(
-        'error',
+      setActionError(
         'Die Vorlage wurde nicht geladen: Der aktuelle Plan enthält fest verdrahtete Leitungen. Siehe Warnungen — oder löse die Fixierung und lade erneut.'
       );
       return;
@@ -288,6 +291,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleBuildCustomPlan = async () => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (shouldUseStarterFallback) {
       await handleStartWithStarter();
@@ -303,8 +307,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     const applied = applyCustomPlan(builtPlan.nodes, { vehicleTemplateId });
     if (!applied) {
-      notifyActionFeedback(
-        'error',
+      setActionError(
         'Der Schaltplan wurde nicht erstellt: Der aktuelle Plan enthält fest verdrahtete Leitungen. Siehe Warnungen — oder löse die Fixierung und starte erneut.'
       );
       return;
@@ -330,16 +333,19 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleSkipVehicle = () => {
+    setActionError(null);
     setVehicleTemplateId(null);
     setStep(2);
   };
 
   const handleNextStep = () => {
+    setActionError(null);
     if (step === 1) setStep(2);
     else if (step === 2) setStep(3);
   };
 
   const handlePreviousStep = () => {
+    setActionError(null);
     if (step === 3) setStep(2);
     else if (step === 2) setStep(1);
   };
@@ -391,6 +397,30 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       closeOnBackdrop
     >
       <div
+        data-testid="onboarding-action-error"
+        data-empty={actionError ? 'false' : 'true'}
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        className={actionError ? 'shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5' : ''}
+      >
+        {actionError && (
+          <div className="flex items-start gap-2 border border-l-4 border-border border-l-destructive bg-surface-panel px-3 py-2 text-sm text-foreground">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">{actionError}</span>
+            <button
+              type="button"
+              aria-label="Fehlermeldung schließen"
+              onClick={() => setActionError(null)}
+              className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div
         data-testid="onboarding-scroll-body"
         tabIndex={0}
         role="region"
@@ -416,7 +446,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                   >
                     <button
                       type="button"
-                      onClick={() => setStep(entry.step)}
+                      onClick={() => {
+                        setActionError(null);
+                        setStep(entry.step);
+                      }}
                       aria-current={isActive ? 'step' : undefined}
                       className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:gap-2"
                     >
@@ -490,7 +523,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                     </h4>
                     <RadioCardGroup<SystemVoltage>
                       value={systemVoltage}
-                      onChange={setSystemVoltage}
+                      onChange={(nextVoltage) => {
+                        setActionError(null);
+                        setSystemVoltage(nextVoltage);
+                      }}
                       aria-labelledby="onboarding-voltage-title"
                       data-testid="onboarding-voltage-grid"
                       className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
@@ -593,7 +629,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             type="button"
                             aria-pressed={isSelected}
                             data-testid={`vehicle-card-${vehicle.id}`}
-                            onClick={() => setVehicleTemplateId(isSelected ? null : vehicle.id)}
+                            onClick={() => {
+                              setActionError(null);
+                              setVehicleTemplateId(isSelected ? null : vehicle.id);
+                            }}
                             className={`relative flex min-h-11 flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                               isSelected
                                 ? 'border-2 border-primary bg-primary/8'
@@ -670,9 +709,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                                   type="checkbox"
                                   className="h-4 w-4 shrink-0 rounded accent-primary"
                                   checked={checked}
-                                  onChange={(event) =>
-                                    setSources({ ...sources, [source.id]: event.target.checked })
-                                  }
+                                  onChange={(event) => {
+                                    setActionError(null);
+                                    setSources({ ...sources, [source.id]: event.target.checked });
+                                  }}
                                 />
                                 <span>{source.label}</span>
                               </label>
@@ -699,7 +739,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             type="checkbox"
                             className="mt-0.5 h-4 w-4 shrink-0 rounded accent-primary"
                             checked={inverterEnabled}
-                            onChange={(event) => setInverterEnabled(event.target.checked)}
+                            onChange={(event) => {
+                              setActionError(null);
+                              setInverterEnabled(event.target.checked);
+                            }}
                           />
                           <span className="flex flex-col gap-0.5">
                             <span>230-V-Wechselrichter ({voltageOption.defaultInverterW} W)</span>
@@ -753,9 +796,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                                 type="checkbox"
                                 className="h-4 w-4 shrink-0 rounded accent-primary"
                                 checked={checked}
-                                onChange={(event) =>
-                                  setConsumers({ ...consumers, [consumer.id]: event.target.checked })
-                                }
+                                onChange={(event) => {
+                                  setActionError(null);
+                                  setConsumers({ ...consumers, [consumer.id]: event.target.checked });
+                                }}
                               />
                               <span>{consumer.label}</span>
                             </label>
@@ -897,7 +941,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                         </h4>
                         <dl className="divide-y divide-border text-sm">
                           <div className="flex items-center justify-between gap-3 py-2">
-                            <dt className="text-muted-foreground">Batterie → Busbar (Hauptstrang)</dt>
+                            <dt className="text-muted-foreground">Batterie → Sammelschiene (Hauptstrang)</dt>
                             <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
                               {formatRunMetersDe(cableRuns.backboneM)} m
                             </dd>
@@ -928,7 +972,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                           )}
                           {showInverterCable && (
                             <div className="flex items-center justify-between gap-3 py-2">
-                              <dt className="text-muted-foreground">Wechselrichter → Busbar</dt>
+                              <dt className="text-muted-foreground">Wechselrichter → Sammelschiene</dt>
                               <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
                                 {formatRunMetersDe(cableRuns.inverterToBusbarM)} m
                               </dd>
@@ -950,7 +994,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                               {summary.vehicleTemplate.brand} {summary.vehicleTemplate.model}{' '}
                               {summary.vehicleTemplate.version}
                             </strong>{' '}
-                            — bleibt im Plan für späteres Auto-Wire gespeichert.
+                            — bleibt im Plan für die spätere automatische Verkabelung gespeichert.
                           </p>
                         ) : (
                           <p>
@@ -1032,7 +1076,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setView('templates')}
+                onClick={() => {
+                  setActionError(null);
+                  setView('templates');
+                }}
                 className="min-h-11 px-1 text-xs text-primary hover:text-primary"
               >
                 Feste Vorlagen ansehen
@@ -1057,7 +1104,14 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
           </Button>
         )}
         {view === 'templates' && (
-          <Button variant="outline" onClick={() => setView('wizard')} className="min-h-11 gap-1.5">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setActionError(null);
+              setView('wizard');
+            }}
+            className="min-h-11 gap-1.5"
+          >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Zurück zur Konfiguration
           </Button>

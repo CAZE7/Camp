@@ -1173,6 +1173,324 @@
       "alt": "Spickzettel 230-V-Landstrom im Camper: CEE 16 A IP44, 30-mA-FI, 3-adrige Leitung L/N/PE, Leitungsschutzschalter B16/B10 und Erstprüfung durch Elektrofachkraft",
       "caption": "230-V-Landstrom im Camper: Einspeisung, FI-Schutz, Schutzleiter und Prüfung.",
       "pinDescription": "230-V-Anlage im Camper verstehen: CEE-16-A-Einspeisung (IP44), 30-mA-FI, Schutzleiterquerschnitt (3G2,5), LS-Abschaltbedingung und Erstprüfung nach DIN VDE 0100-721 — 12v-planer.de."
+    },
+    {
+      "id": "guide-camper-elektrik-fahrplan",
+      "filename": "guide-camper-elektrik-fahrplan.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/",
+      "eyebrow": "12V-PLANER · GESAMTFAHRPLAN",
+      "title": "Camper-Elektrik in 8 Schritten",
+      "subtitle": "Erst Verbrauch rechnen, dann Leitungen, Batterie und Ladung — damit nichts zweimal gebaut wird.",
+      "badge": "VOM WH-BEDARF ZUM SCHALTPLAN",
+      "table": {
+        "headers": ["Schritt", "Was du in dieser Stufe festlegst"],
+        "rows": [
+          ["01 · Verbrauch", "Alle Geräte mit Watt × Stunden/Tag -> Tagesbedarf in Wh"],
+          ["02 · Spannung", "12 V für kleine Anlagen, 24 V ab ~1500–2000 W Last"],
+          ["03–04 · Kabel", "Querschnitt (<= 3 % Fall) & Pol-Sicherung nach Leitung"],
+          ["05 · Batterie", "Tagesbedarf × Autarkietage / Entladetiefe (DoD)"],
+          ["06 · Ladung", "Solar (MPPT), Ladebooster (Euro 6) & Landstrom planen"],
+          ["07–08 · Plan", "230 V mit FI (Fachkraft) · Schaltplan prüfen vor Zuschnitt"]
+        ]
+      },
+      "noteTitle": "REIHENFOLGE SCHLÄGT BAUCHGEFÜHL",
+      "note": "Jede Stufe liefert die Eingabe für die nächste — der 12V-Planer prüft Spannungsfall, Sicherung und Stückliste mit.",
+      "ctaLabel": "Kompletter Leitfaden: 12v-planer.de",
+      "alt": "Spickzettel Camper-Elektrik planen in 8 Schritten: Tagesverbrauch in Wh, 12 V oder 24 V, Kabelquerschnitt und Pol-Sicherung, Batterie, Ladung, 230 V und geprüfter Schaltplan",
+      "caption": "Die 8-Schritte-Reihenfolge für deine Camper-Elektrik vom Tagesbedarf bis zum Schaltplan.",
+      "pinDescription": "Camper-Elektrik in 8 Schritten richtig planen: erst Tagesverbrauch in Wh, dann 12 V/24 V, Kabelquerschnitt (<= 3 %), Absicherung, Batterie, Solar/Booster und geprüfter Schaltplan — 12v-planer.de."
+    },
+    {
+      "id": "guide-batterie-dimensionieren",
+      "filename": "guide-batterie-dimensionieren.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/batterie/",
+      "eyebrow": "12V-PLANER · AUFBAUBATTERIE",
+      "title": "Camper-Batterie: Nutzbare Ah",
+      "subtitle": "Nutzbare Kapazität je 100 Ah nach Chemie, Peukert-Exponent und Autarkietage im 12V-Planer-Modell.",
+      "badge": "DOD · PEUKERT · AUTARKIE",
+      "table": {
+        "headers": ["Chemie", "DoD", "Je 100 Ah", "Peukert"],
+        "rows": [
+          ["LiFePO4", "90 %", "90 Ah", "1,05"],
+          ["AGM", "50 %", "50 Ah", "1,12"],
+          ["Gel", "50 %", "50 Ah", "1,15"],
+          ["Nassblei", "30 %", "30 Ah", "1,15–1,25"]
+        ]
+      },
+      "noteTitle": "AUTARKIE & BEISPIELRECHNUNG",
+      "note": "Nutzbar = Nennkapazität × DoD · 1000 Wh / 1 Tag (12 V) brauchen ca. 95 Ah LiFePO4 — für Reisen mit Solar meist 2–3 Tage.",
+      "ctaLabel": "Batterie-Guide & Rechner: 12v-planer.de",
+      "alt": "Spickzettel Camper-Batterie dimensionieren: nutzbare Kapazität je 100 Ah für LiFePO4 (90 Ah, Peukert 1,05), AGM (50 Ah, 1,12), Gel (50 Ah, 1,15) und Nassblei (30 Ah)",
+      "caption": "Nutzbare Batteriekapazität, Entladetiefe (DoD) und Peukert-Exponent je Chemie.",
+      "pinDescription": "Camper-Batterie richtig dimensionieren: Entladetiefe (LiFePO4 90 %, AGM/Gel 50 %, Nassblei 30 %), Peukert-Exponent, Entladeschlussspannung und Autarkietage berechnen — 12v-planer.de."
+    },
+    {
+      "id": "guide-stromverbrauch-tabelle",
+      "filename": "guide-stromverbrauch-tabelle.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/stromverbrauch/",
+      "eyebrow": "12V-PLANER · STROMVERBRAUCH",
+      "title": "12-V-Stromverbrauch im Camper",
+      "subtitle": "Beispielhaushalt für einen Kastenwagen (12 V) mit Watt, Laufzeit und Tagesenergie in Wh.",
+      "badge": "FORMEL: E = U × I × t",
+      "table": {
+        "headers": ["Verbraucher", "Leistung", "Dauer/Tag", "Energie"],
+        "rows": [
+          ["Kühlbox (40 l)", "45 W (3,75A)", "10 h", "450 Wh"],
+          ["Standheizung Gebl.", "35 W (2,9A)", "8 h", "280 Wh"],
+          ["Laptop (12-V-NT)", "65 W (5,4A)", "4 h", "260 Wh"],
+          ["LED-Beleuchtung", "12 W (1,0A)", "5 h", "60 Wh"],
+          ["Wasserpumpe", "60 W (5,0A)", "0,4 h", "24 Wh"],
+          ["Summe (Beispiel)", "—", "ca. 90 Ah", "1074 Wh"]
+        ]
+      },
+      "noteTitle": "VOM TAGESBEDARF ZUR BATTERIE",
+      "note": "E = U × I × t (P × t): Für 2 autarke Tage im Beispiel (2148 Wh) reichen bei 12 V und 90 % DoD etwa 200 Ah LiFePO4.",
+      "ctaLabel": "Verbrauchs-Tabelle: 12v-planer.de",
+      "alt": "Tabelle 12-V-Stromverbrauch im Camper mit Beispielwerten: Kühlbox 450 Wh, Standheizung Gebläse 280 Wh, Laptop 260 Wh, LED 60 Wh, Wasserpumpe 24 Wh, Summe 1074 Wh pro Tag",
+      "caption": "Typische 12-V-Verbraucher im Camper mit Watt, Stunden und 1074 Wh Tagesbedarf.",
+      "pinDescription": "Stromverbrauch im Camper berechnen: Beispieltabelle für 12-V-Verbraucher (Kühlbox 450 Wh, Standheizung 280 Wh, Laptop 260 Wh, Summe 1074 Wh/Tag) mit Formel E = U × I × t — 12v-planer.de."
+    },
+    {
+      "id": "guide-laden-im-camper",
+      "filename": "guide-laden-im-camper.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/laden/",
+      "eyebrow": "12V-PLANER · LADEKONZEPT",
+      "title": "Bordbatterie im Camper laden",
+      "subtitle": "Drei Ladewege im Zusammenspiel sowie wann ein Ladebooster statt Trennrelais nötig ist.",
+      "badge": "BOOSTER · LANDSTROM · SOLAR",
+      "table": {
+        "headers": ["Ladeweg", "Einsatz, Leistung & Regel"],
+        "rows": [
+          ["Lichtmaschine", "DC-DC-Booster (30–50 A): Pflicht bei Euro 6 & LiFePO4"],
+          ["Trennrelais", "Unreguliert — nur bei klassischer Lima & AGM ausreichend"],
+          ["Landstrom 230 V", "CEE + 30-mA-FI + LS · Ladegerät passend zur Chemie"],
+          ["Solar (MPPT)", "Autark im Stand · Sommer stark, Winter oft zu wenig"],
+          ["Standby-Charger", "Erhält Starterbatterie im Stand (LiFePO4: geregelt)"]
+        ]
+      },
+      "noteTitle": "ABSICHERUNG & FACHKRAFT",
+      "note": "Jeder Ladeweg wird polnah nach Leitungsquerschnitt abgesichert — die 230-V-Landstromanlage errichtet und prüft eine Elektrofachkraft.",
+      "ctaLabel": "Lade-Guide lesen: 12v-planer.de",
+      "alt": "Spickzettel Bordbatterie im Camper laden: drei Ladewege über Lichtmaschine mit Ladebooster, 230-V-Landstrom mit FI/LS und Solar mit MPPT sowie Trennrelais-Regel",
+      "caption": "Die drei Ladewege im Camper und wann ein Ladebooster statt Trennrelais nötig ist.",
+      "pinDescription": "Bordbatterie im Camper richtig laden: Lichtmaschine mit Ladebooster vs. Trennrelais, 230-V-Landstrom (CEE, FI, Ladegerät), Solar mit MPPT und Standby-Charger im Überblick — 12v-planer.de."
+    },
+    {
+      "id": "guide-spannungsabfall-12v",
+      "filename": "guide-spannungsabfall-12v.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/spannungsabfall/",
+      "eyebrow": "12V-PLANER · SPANNUNGSFALL",
+      "title": "Spannungsabfall 12 V: Tabelle",
+      "subtitle": "Modellrechnung für 10 A über 5 m einfache Länge (Kupfer 20 °C) — Planungsgrenze 3 % (0,36 V).",
+      "badge": "10 A · 5 M · HIN- & RÜCKWEG",
+      "table": {
+        "headers": ["Querschnitt", "Fall (V)", "Fall (%)", "Bewertung"],
+        "rows": [
+          ["1,5 mm²", "1,15 V", "9,58 %", "Krit. > 4 %"],
+          ["2,5 mm²", "0,69 V", "5,75 %", "Krit. > 4 %"],
+          ["4,0 mm²", "0,43 V", "3,59 %", "Hoch > 3 %"],
+          ["6,0 mm²", "0,29 V", "2,39 %", "OK <= 3 %"],
+          ["10,0 mm²", "0,17 V", "1,44 %", "Gut <= 2 %"],
+          ["16,0 mm²", "0,11 V", "0,90 %", "Ziel <= 1 %"]
+        ]
+      },
+      "noteTitle": "FORMEL & GRENZWERTE BEI 12 V",
+      "note": "dU = (I × 2 × L) / (58 × A) — 3 % (0,36 V) ist Planungsgrenze; für Kühlbox & Laderegler besser <= 2 % (0,24 V) planen.",
+      "ctaLabel": "Spannungsfall-Guide: 12v-planer.de",
+      "alt": "Tabelle Spannungsabfall bei 12 V für 10 A über 5 m einfache Länge: 1,5 mm² verliert 9,58 %, 2,5 mm² 5,75 %, 4 mm² 3,59 %, 6 mm² 2,39 % (OK), 10 mm² 1,44 % und 16 mm² 0,90 %",
+      "caption": "12-V-Spannungsabfall bei 10 A über 5 m je Querschnitt und die 3-%-Planungsgrenze.",
+      "pinDescription": "Spannungsabfall bei 12 V berechnen: Tabelle für 10 A über 5 m einfache Länge (1,5 bis 16 mm²), Formel mit Faktor 2 für Hin- und Rückleitung sowie 3-%-Planungsgrenze (0,36 V) — 12v-planer.de."
+    },
+    {
+      "id": "guide-agm-gel-camper",
+      "filename": "guide-agm-gel-camper.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/agm/",
+      "eyebrow": "12V-PLANER · AGM & GEL",
+      "title": "AGM & Gel im Camper: Grenzen",
+      "subtitle": "50 % Entladetiefe, Peukert-Verlust bei 40 A, Gewicht und Kälte-Laden ehrlich eingeordnet.",
+      "badge": "50 % DOD · PEUKERT 1,12 / 1,15",
+      "table": {
+        "headers": ["Kenngröße", "AGM / Gel im 12-V-Modell"],
+        "rows": [
+          ["Entladetiefe", "50 % DoD -> aus 100 Ah sind 50 Ah bei 5 A nutzbar"],
+          ["Peukert (40 A)", "Nur 77,9 % entnehmbar -> 39,0 Ah nutzbar aus 100 Ah"],
+          ["AGM vs. Gel", "Peukert 1,12 vs. 1,15 · Gel sensibler bei Ladespannung"],
+          ["1000 Wh / 1 Tag", "Ca. 167 Ah Nennkapazität nötig (~30 kg je 100 Ah)"],
+          ["Kälte & Laden", "Lädt auch unter 0 °C, braucht volle Kennlinie & Zeit"]
+        ]
+      },
+      "noteTitle": "WANN AGM SINNVOLL BLEIBT",
+      "note": "Für Wochenend-Camper mit Landstrom ist AGM robust und günstig — bei hoher Last oder wenig Zuladung rechnet sich LiFePO4.",
+      "ctaLabel": "AGM- & Gel-Guide: 12v-planer.de",
+      "alt": "Spickzettel AGM und Gel im Camper: 50 % Entladetiefe, Peukert-Effekt bei 40 A (39,0 Ah nutzbar aus 100 Ah), Gewicht ca. 30 kg je 100 Ah und Kälte-Ladeverhalten",
+      "caption": "AGM und Gel im Camper: 50 % DoD, Peukert-Effekt bei 40 A und Kälte-Laden.",
+      "pinDescription": "AGM und Gel im Camper ehrlich planen: 50 % Entladetiefe, Peukert-Effekt bei 40 A (nur 39,0 Ah nutzbar aus 100 Ah), Gewicht, Ladekennlinie bei Kälte und Vergleich zu LiFePO4 — 12v-planer.de."
+    },
+    {
+      "id": "guide-wechselrichter-12v",
+      "filename": "guide-wechselrichter-12v.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/wechselrichter/",
+      "eyebrow": "12V-PLANER · WECHSELRICHTER",
+      "title": "12-V-Wechselrichter: Kabel",
+      "subtitle": "Eingangsstrom (Wirkungsgrad 0,85, Entladeschluss 12,0 V) und Zuleitung über 1,5 m je Leistung.",
+      "badge": "1,5 M ZULEITUNG · 12 V",
+      "table": {
+        "headers": ["Leistung", "DC-Strom", "Querschnitt", "Sicherung"],
+        "rows": [
+          ["500 W", "49 A", "25,0 mm²", "50 A"],
+          ["1000 W", "98 A", "70,0 mm²", "100 A"],
+          ["2000 W", "196 A", "185,0 mm²", "200 A"],
+          ["3000 W", "294 A", "> Normreihe", "24 V nötig"]
+        ]
+      },
+      "noteTitle": "EINGANGSSTROM & POL-SICHERUNG",
+      "note": "Strom = Leistung / (0,85 × 12,0 V) — Zuleitung extrem kurz halten, direkt am Batteriepol absichern und bei Pause ausschalten.",
+      "ctaLabel": "Wechselrichter-Guide: 12v-planer.de",
+      "alt": "Tabelle 12-V-Wechselrichter Zuleitung über 1,5 m: 500 W zieht 49 A (25 mm², 50 A), 1000 W zieht 98 A (70 mm², 100 A), 2000 W zieht 196 A (185 mm², 200 A), 3000 W erfordert 24 V",
+      "caption": "Eingangsstrom, Kabelquerschnitt (1,5 m) und Sicherung für 500 W bis 3000 W bei 12 V.",
+      "pinDescription": "12-V-Wechselrichter im Camper auslegen: Eingangsstrom bei 0,85 Wirkungsgrad und 12,0 V, Kabelquerschnitt über 1,5 m (25 bis 185 mm²), Sicherung am Batteriepol und Grenze ab 3000 W — 12v-planer.de."
+    },
+    {
+      "id": "guide-schaltplan-programme",
+      "filename": "guide-schaltplan-programme.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/schaltplan-programme/",
+      "eyebrow": "12V-PLANER · TOOL-VERGLEICH",
+      "title": "Camper-Schaltplan: 5 Tools",
+      "subtitle": "Sachlicher Funktionsvergleich kostenloser Programme für Camper-Elektrik und Schaltpläne.",
+      "badge": "KOSTENLOSE PROGRAMME IM VERGLEICH",
+      "table": {
+        "headers": ["Programm", "Plattform, Kabelrechnung & Stärke"],
+        "rows": [
+          ["12V-Planer", "Browser · rechnet Kabel (VDE) & Sicherung · DE, kein Konto"],
+          ["VoltPlan", "Browser · rechnet Kabel (3 %) & Sicherung · Herstellerkatalog"],
+          ["OCIP", "Browser · nur Spannungsfall · freier Stromlauf & DC-Check"],
+          ["draw.io", "Web / Desktop · keine Rechnung · freie Übersicht (SVG/PDF)"],
+          ["KiCad", "Desktop · keine Kfz-Rechnung · Open Source für Platinen/EDA"]
+        ]
+      },
+      "noteTitle": "FAUSTREGEL FÜR DIE WAHL",
+      "note": "Rechnen & planen -> 12V-Planer oder VoltPlan · frei zeichnen -> OCIP / draw.io · 230-V-Abnahme bleibt Sache der Elektrofachkraft.",
+      "ctaLabel": "Kompletter Vergleich: 12v-planer.de",
+      "alt": "Funktionsvergleich kostenloser Camper-Schaltplan-Programme: 12V-Planer (Browser, VDE-Rechnung), VoltPlan (Herstellerkatalog), OCIP (DC-Check), draw.io (Diagramme) und KiCad (Elektronik)",
+      "caption": "Kostenlose Schaltplan-Programme für den Camper im sachlichen Vergleich.",
+      "pinDescription": "Kostenlose Camper-Schaltplan-Programme im Vergleich: 12V-Planer, VoltPlan, OCIP Stromlaufplaner, draw.io und KiCad nach Plattform, automatischer Kabelberechnung und Einsatzbereich — 12v-planer.de."
+    },
+    {
+      "id": "guide-netzvorrangschaltung-230v",
+      "filename": "guide-netzvorrangschaltung-230v.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/netzvorrangschaltung/",
+      "eyebrow": "12V-PLANER · 230 V NVS",
+      "title": "Netzvorrangschaltung (NVS) im Camper",
+      "subtitle": "230-V-Schutzwerte (0,8 Ohm Vorimpedanz) und 12-V-Wechselrichter-Zuleitung (1,5 m, 0,85, 12,0 V).",
+      "badge": "230 V AC + 12 V DC · VDE",
+      "table": {
+        "headers": ["Bereich / Stufe", "Kabel, Auslösestrom & Sicherung"],
+        "rows": [
+          ["230 V · LS B10", "3G1,5 · PE 1,5 mm² · Ia 50 A · Zs 3,07 Ohm"],
+          ["230 V · LS B16", "3G2,5 · PE 2,5 mm² · Ia 80 A · Zs 1,92 Ohm"],
+          ["230 V · LS C16", "3G2,5 · PE 2,5 mm² · Ia 160 A · Zs 0,96 Ohm"],
+          ["WR 600 W (1,5 m)", "59 A DC · 25 mm² · 60 A Sicherung"],
+          ["WR 1000 W (1,5 m)", "98 A DC · 70 mm² · 100 A Sicherung"],
+          ["WR 2000 W (1,5 m)", "196 A DC · 185 mm² · 200 A Sicherung"]
+        ]
+      },
+      "noteTitle": "TOPOLOGIE & VDE-GRENZE",
+      "note": "Ladegerät / EBL immer vor der NVS abzweigen (keine Selbstladung). 230-V-Errichtung und Prüfung nach DIN VDE 0100-721 und 0100-600 durch Elektrofachkraft.",
+      "ctaLabel": "NVS-Ratgeber & Vorlage: 12v-planer.de",
+      "alt": "Spickzettel Netzvorrangschaltung (NVS) im Camper: 230-V-Schutzwerte für B10 (3G1,5, Ia 50 A, Zs 3,07 Ohm), B16 (3G2,5, Ia 80 A, Zs 1,92 Ohm), C16 (3G2,5, Ia 160 A, Zs 0,96 Ohm) sowie 12-V-Wechselrichter-Zuleitung über 1,5 m für 600 W, 1000 W und 2000 W",
+      "caption": "230-V-Schutzwerte, 12-V-Wechselrichter-Kabel (1,5 m) und Ladegerät-vor-NVS-Regel auf einen Blick.",
+      "pinDescription": "Netzvorrangschaltung (NVS) im Camper sicher planen: 230-V-Schutzwerte (B10 3G1,5, B16/C16 3G2,5, Ia und max. Zs bei 0,8 Ohm), 12-V-Wechselrichter-Kabel (600–2000 W über 1,5 m), Ladegerät vor NVS und DIN VDE 0100-721/-600 — 12v-planer.de."
+    },
+    {
+      "id": "guide-ebl-integration-lifepo4",
+      "filename": "guide-ebl-integration-lifepo4.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/ebl-integration/",
+      "eyebrow": "12V-PLANER · EBL-UMBAU",
+      "title": "EBL im Wohnmobil: LiFePO4 & Kabel",
+      "subtitle": "12-V-Nachrüstkabel (Derating 0,7, max. 3 % Spannungsfall) für Booster, MPPT und EBL-Verteilung.",
+      "badge": "12 V DC · DERATING 0,7",
+      "table": {
+        "headers": ["Pfad (12 V)", "Querschnitt", "Fall (%)", "Sicherung"],
+        "rows": [
+          ["Booster 30 A (4 m)", "16 mm²", "2,16 %", "30 A"],
+          ["Booster 45 A (4 m)", "25 mm²", "2,07 %", "50 A"],
+          ["Booster 50 A (6 m)", "35 mm²", "2,46 %", "50 A"],
+          ["MPPT 20 A (1,5 m)", "4 mm²", "2,16 %", "20 A"],
+          ["MPPT 30 A (2 m)", "10 mm²", "1,72 %", "30 A"],
+          ["Busbar/EBL 40 A (1 m)", "16 mm²", "0,72 %", "40 A"]
+        ]
+      },
+      "noteTitle": "POLSICHERUNG, SHUNT & 230 V",
+      "note": "Hauptsicherung max. 20 cm ab Batteriepol setzen, alle Lasten und Ladewege über einen zentralen Smart Shunt führen. 230-V-Arbeiten nur durch Elektrofachkraft.",
+      "ctaLabel": "EBL-Leitfaden & Vorlage: 12v-planer.de",
+      "alt": "Spickzettel EBL im Wohnmobil auf LiFePO4 umrüsten: 12-V-Kabelquerschnitte mit Derating 0,7 für Booster 30 A (4 m, 16 mm², 2,16 %, 30 A), 45 A (4 m, 25 mm², 2,07 %, 50 A), 50 A (6 m, 35 mm², 2,46 %, 50 A), MPPT 20 A (1,5 m, 4 mm²), MPPT 30 A (2 m, 10 mm²) und Busbar zu EBL 40 A (1 m, 16 mm²)",
+      "caption": "12-V-Kabelquerschnitte, 20-cm-Polsicherung und zentraler Smart Shunt für den EBL-Umbau.",
+      "pinDescription": "Elektroblock (Schaudt EBL, CBE DS300) auf LiFePO4, Ladebooster und Solar umrüsten: 12-V-Kabeltabelle (Derating 0,7, max. 3 % Spannungsfall), 20-cm-Polsicherung, zentraler Smart Shunt und 230-V-Fachkraftgrenze — 12v-planer.de."
+    },
+    {
+      "id": "tool-camper-schaltplan-planer",
+      "filename": "tool-camper-schaltplan-planer.png",
+      "layout": "cheatsheet",
+      "route": "/planer/",
+      "eyebrow": "12V-PLANER · INTERAKTIVES TOOL",
+      "title": "Camper-Schaltplan kostenlos zeichnen",
+      "subtitle": "12 V, 24 V und 48 V direkt im Browser planen — ohne Anmeldung, lokal gespeichert und VDE-geprüft.",
+      "badge": "12 V / 24 V / 48 V · BROWSER",
+      "table": {
+        "headers": ["Schritt", "Funktion im 12V-Planer"],
+        "rows": [
+          ["01 · Start", "Frei starten oder eine von 8 fertigen Vorlagen laden"],
+          ["02 · Bauteile", "Batterie, Solar-MPPT, Booster, WR, EBL & Verbraucher setzen"],
+          ["03 · Auto-Wire", "Leitungen automatisch verdrahten lassen (DC & 230 V AC)"],
+          ["04 · Rechnung", "Querschnitt, Spannungsfall <= 3 % und Sicherung live prüfen"],
+          ["05 · Export", "Stückliste (BOM), Kabelplan, PNG/SVG-Export & Projektdatei"]
+        ]
+      },
+      "noteTitle": "OHNE KONTO & LOKAL IM BROWSER",
+      "note": "Alle Pläne bleiben lokal in deinem Browser. Planungshilfe nach technischen Richtwerten — 230-V-Abnahme bleibt Sache der Elektrofachkraft.",
+      "ctaLabel": "Direkt im Browser starten: 12v-planer.de/planer/",
+      "alt": "Übersicht 12V-Planer Schaltplan-Tool im Browser für 12 V, 24 V und 48 V: 8 Vorlagen, Bauteile, automatische Verdrahtung, Live-Prüfung von Kabelquerschnitt und Sicherung sowie Stücklisten-Export ohne Anmeldung",
+      "caption": "Der kostenlose 12V-, 24V- und 48V-Schaltplan-Planer im Browser auf einen Blick.",
+      "pinDescription": "Camper-Schaltplan kostenlos im Browser zeichnen (12 V, 24 V und 48 V): 8 fertige Vorlagen, automatische Verdrahtung, Live-Berechnung von Kabelquerschnitt, Spannungsfall und Sicherungen sowie Stückliste ohne Konto — 12v-planer.de."
+    },
+    {
+      "id": "hub-beispiel-schaltplaene",
+      "filename": "hub-beispiel-schaltplaene.png",
+      "layout": "cheatsheet",
+      "route": "/beispiele/",
+      "eyebrow": "12V-PLANER · 8 VORLAGEN",
+      "title": "8 fertige Camper-Schaltpläne",
+      "subtitle": "Praxisnahe Vorlagen von 12 V bis 48 V — direkt im Browser öffnen, anpassen und nachrechnen.",
+      "badge": "8 INTERAKTIVE BEISPIEL-SETUPS",
+      "table": {
+        "headers": ["Vorlage", "Spannung & typischer Aufbau"],
+        "rows": [
+          ["Wochenend-Camper", "12 V · 100 Ah AGM, Verteiler, ohne 230-V-Netz"],
+          ["Autarker Kastenwagen", "12 V · 100 Ah LiFePO4, 200 W Solar, 30 A Booster, 500 W WR"],
+          ["Großes Autark-Setup", "12 V · 200 Ah LiFePO4, 400 W Solar, Landstrom, Heizung"],
+          ["Autark 24 V", "24 V · 200 Ah (25,6 V), 400 W Solar, 1200-W-WR"],
+          ["Expedition 48 V", "48 V · 100 Ah (51,2 V), 800 W Solar, 2000-W-WR"],
+          ["230 V mit NVS", "12 V + 230 V · Landstrom, Ladegerät vor NVS, 600 W WR"],
+          ["EBL-Nachrüstung", "12 V · Schaudt/CBE EBL, 200 Ah LiFePO4, Smart Shunt"],
+          ["Powerstation Hybrid", "12 V · 2048 Wh Powerstation, 200 W Solar, 800 W Charger"]
+        ]
+      },
+      "noteTitle": "EIN KLICK IN DEN PLANER",
+      "note": "Jede Vorlage enthält geprüfte Querschnitte, Sicherungen und Stückliste — lässt sich direkt auf dein Fahrzeug anpassen.",
+      "ctaLabel": "Alle 8 Vorlagen ansehen: 12v-planer.de/beispiele/",
+      "alt": "Übersicht aller 8 interaktiven Camper-Schaltplan-Vorlagen auf 12v-planer.de: Wochenend-Camper, Autarker Kastenwagen, Großes Autark-Setup, Autark 24 V, Expedition 48 V, 230 V mit NVS, EBL-Nachrüstung und Powerstation Hybrid",
+      "caption": "Alle 8 interaktiven Camper-Schaltplan-Vorlagen von 12 V bis 48 V im Überblick.",
+      "pinDescription": "8 fertige Camper-Schaltplan-Vorlagen zum Öffnen und Anpassen: Wochenend-Camper, Autarker Kastenwagen, Großes Autark-Setup, Autark 24 V, Expedition 48 V, 230 V mit NVS, EBL-Nachrüstung und Powerstation Hybrid — 12v-planer.de."
     }
   ]
 }

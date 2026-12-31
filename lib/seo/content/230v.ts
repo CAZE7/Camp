@@ -48,7 +48,7 @@ export const AC_230V_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.7,
-  contentRevision: '2026-11',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'einspeisung',

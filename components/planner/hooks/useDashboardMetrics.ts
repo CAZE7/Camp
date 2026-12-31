@@ -6,12 +6,15 @@ import {
   type ChargerNodeData,
   type InverterNodeData,
 } from '@/components/nodes/types';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { type Node, type Edge } from '@xyflow/react';
 import { getSystemVoltage } from '../utils/voltage';
 import { isAcConverterNodeType, readAcConverterChargerAmps } from '../../../lib/domain/acConverter';
 import {
   converterEfficiencyFraction,
+  createShoreOnlyAcContext,
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+  isShoreOnlyConsumer230v,
   resolveConsumer230vEfficiency,
 } from '../../../lib/domain/converterEfficiency';
 import { VDE_SOLAR_VMP_VOLTAGE, VDE_CHARGE_DERATING_FACTOR } from '@/lib/vde-standards';
@@ -67,6 +70,8 @@ export interface BaseDashboardMetricsResult {
   hasDirectBatteryToConsumer: boolean;
   solarNodesCount: number;
   systemVoltage: number;
+  hasAmbiguousTopology: boolean;
+  hasMixedVoltages: boolean;
 }
 
 export interface DashboardMetricsResult extends BaseDashboardMetricsResult {
@@ -150,6 +155,7 @@ function computeBaseDashboardMetrics(
 
   const houseBankSummary = summarizeHouseBankCapacity(nodes, {
     averageSystemCurrentA: dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0,
+    referenceVoltageV: sysVoltage,
   });
   const batteryStats = computeBatteryStats(nodes, dailyConsumptionAh, sysVoltage, houseBankSummary);
   const usableCapacityAh = batteryStats.usableCapacityAh;
@@ -188,6 +194,8 @@ function computeBaseDashboardMetrics(
       hasDirectBatteryToConsumer,
       solarNodesCount: categories.solarNodes.length,
       systemVoltage: sysVoltage,
+      hasAmbiguousTopology: batteryStats.hasAmbiguousTopology,
+      hasMixedVoltages: batteryStats.hasMixedVoltages,
     },
     precomputed: {
       isWinter,
@@ -195,8 +203,12 @@ function computeBaseDashboardMetrics(
       battery: {
         nominalCapacityAh: batteryStats.nominalCapacityAh,
         usableCapacityAh: batteryStats.usableCapacityAh,
+        nominalEnergyWh: batteryStats.nominalEnergyWh,
+        usableEnergyWh: batteryStats.usableEnergyWh,
         effectiveDod: batteryStats.effectiveDod,
         batterySummary: batteryStats.batterySummary,
+        hasAmbiguousTopology: batteryStats.hasAmbiguousTopology,
+        hasMixedVoltages: batteryStats.hasMixedVoltages,
       },
     },
   };
@@ -358,6 +370,7 @@ export function useDashboardMetrics(
                     n.data?.peukertExponent !== prev.data?.peukertExponent ||
                     n.data?.efficiency !== prev.data?.efficiency ||
                     n.data?.acSourceId !== prev.data?.acSourceId ||
+                    n.data?.interlocked !== prev.data?.interlocked ||
                     n.data?.voltage !== prev.data?.voltage ||
                     n.data?.vmp !== prev.data?.vmp ||
                     n.data?.continuousPower !== prev.data?.continuousPower ||
@@ -618,9 +631,15 @@ function calculateDailyConsumption(
   let maxAcHours = 0;
   let rawAcConsumersWh = 0;
   let acConsumersAh = 0;
+  let shoreAcConsumersWh = 0;
+  const shoreAcContext = createShoreOnlyAcContext(allNodes, edges);
   for (const n of consumers230v) {
     const w = readNonNegativeNumber((n.data as ConsumerNodeData | undefined)?.watts);
     const h = readNonNegativeNumber((n.data as ConsumerNodeData | undefined)?.hours);
+    if (isShoreOnlyConsumer230v(n.id, allNodes, edges, shoreAcContext)) {
+      shoreAcConsumersWh += w * h;
+      continue;
+    }
     if (w > 0 && h > maxAcHours) {
       maxAcHours = h;
     }
@@ -703,6 +722,7 @@ function calculateDailyConsumption(
       dcConsumersWh: dcConsumersAh * sysVoltage,
       acConsumersAh,
       acConsumersWh,
+      shoreAcConsumersWh,
       inverterIdleAh,
       inverterIdleWh: inverterIdleAh * sysVoltage,
       waterLoadsAh,
@@ -834,7 +854,7 @@ function calculateChargingTime(
     // „0–100 %" lädt die NENNkapazität. Die nutzbare (DoD-reduzierte)
     // Kapazität gilt für die Autarkie, nicht für den Ladehub.
     const chargingTime = (nominalCapacityAh / totalChargerAmps) * VDE_CHARGE_DERATING_FACTOR;
-    chargingTimeStr = `${chargingTime.toFixed(1)} Stunden`;
+    chargingTimeStr = `${formatFixedDe(chargingTime, 1)} Stunden`;
   } else if (chargers.length > 0 || solarNodesCount > 0 || calculatedSolarWatts > 0) {
     chargingTimeStr = '0 Ladeleistung';
   }

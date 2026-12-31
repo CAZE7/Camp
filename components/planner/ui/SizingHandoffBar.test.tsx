@@ -597,4 +597,135 @@ describe('SizingHandoffBar (inverter handoff)', () => {
       powerstationTarget: 'discrete',
     });
   });
+
+  it('shows German datasheet reset notice when upgrading a preset solar panel to a different wattage and hides it when unchanged', () => {
+    const presetSolarNodes: PlannerFlowNode[] = [
+      {
+        id: 'sol-1',
+        type: 'solar' as const,
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron BlueSolar 115W Mono',
+          presetId: 'victron-bluesolar-115w-mono',
+          watts: 115,
+          vmp: 19.0,
+          amps: 6.04,
+          voc: 23.32,
+          isc: 6.61,
+          tempCoefficient: -0.0035,
+        },
+      },
+    ];
+
+    const { rerender } = render(
+      <SizingHandoffBar
+        handoff={{
+          solar: {
+            recommendedPeakWatts: 400,
+            panelWatts: 200,
+            panelCount: 2,
+            expectedChargeCurrentA: 25,
+            winterDesign: false,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={presetSolarNodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const notice = screen.getByTestId('sizing-handoff-datasheet-reset');
+    expect(notice).toHaveTextContent('Modell-Datenblattwerte');
+    expect(notice).toHaveTextContent('Solarmodul (Victron BlueSolar 115W Mono)');
+
+    // Same wattage re-apply keeps datasheet values -> no reset notice
+    rerender(
+      <SizingHandoffBar
+        handoff={{
+          solar: {
+            recommendedPeakWatts: 115,
+            panelWatts: 115,
+            panelCount: 1,
+            expectedChargeCurrentA: 8,
+            winterDesign: false,
+            updatedAt: 1001,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={presetSolarNodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('sizing-handoff-datasheet-reset')).not.toBeInTheDocument();
+  });
+
+  it('lists affected preset battery, inverter, and voltage-converted components in the datasheet reset notice', () => {
+    const presetNodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Liontron LX Smart BMS 12,8V 100Ah',
+          presetId: 'liontron-lx-smart-12-100',
+          manufacturer: 'Liontron',
+          model: 'LX Smart BMS 12,8V 100Ah LiFePO4',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          role: 'house',
+        },
+      },
+      {
+        id: 'inv-1',
+        type: 'inverter' as const,
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'Victron MultiPlus 12/1600/70',
+          presetId: 'victron-multiplus-12-1600-70',
+          manufacturer: 'Victron Energy',
+          model: 'MultiPlus 12/1600/70-16',
+          continuousPower: 1300,
+          surgePower: 2800,
+          nominalVoltage: 12,
+        },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          battery: {
+            recommendedNominalAh: 100,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 24,
+            chargeCurrentA: 40,
+            dailyEnergyWh: 2400,
+            autonomyDays: 2,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={presetNodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    // Under keep-schematic (12.8 V), 100 Ah @ 24 V scales to 190 Ah -> battery changes, inverter untouched
+    const noticeKeep = screen.getByTestId('sizing-handoff-datasheet-reset');
+    expect(noticeKeep).toHaveTextContent('Aufbaubatterie (Liontron LX Smart BMS 12,8V 100Ah)');
+    expect(noticeKeep).not.toHaveTextContent('Wechselrichter');
+
+    // Switching to apply-handoff (24 V conversion) also flags the preset 12 V inverter
+    fireEvent.click(screen.getByTestId('voltage-policy-apply'));
+    const noticeConvert = screen.getByTestId('sizing-handoff-datasheet-reset');
+    expect(noticeConvert).toHaveTextContent(
+      'Aufbaubatterie (Liontron LX Smart BMS 12,8V 100Ah) und Wechselrichter (Victron MultiPlus 12/1600/70)'
+    );
+  });
 });

@@ -1,5 +1,7 @@
 import type { CustomHardwarePreset } from '../../../lib/domain/customPresets';
+import { WATER_VERIFICATION_SCOPE_SHORT } from '../../../lib/water/verificationScope';
 import type { PlannerState } from '../../../store/slices/types';
+import type { ValidationWarning } from '../hooks/useLiveValidation';
 import type { PlannerValidationState } from '../hooks/usePlannerValidation';
 import {
   buildBom,
@@ -9,7 +11,12 @@ import {
   type ForumMarkdownWarning,
 } from './bom';
 import { buildDomainWarnings } from './domainWarnings';
-import { assessRelease, DOCUMENT_STATUS_LABEL, type ReleaseAssessment } from './releaseStatus';
+import {
+  assessRelease,
+  DOCUMENT_STATUS_LABEL,
+  isBlockingFinding,
+  type ReleaseAssessment,
+} from './releaseStatus';
 import {
   verificationReportFor,
   verificationSummary,
@@ -43,6 +50,8 @@ export interface PlanExportSnapshot {
   warnings: ForumMarkdownWarning[];
   componentCount: number;
   empty: boolean;
+  projectComponentCount: number;
+  projectEmpty: boolean;
   viewMode: 'electric' | 'water';
   planFingerprint: string;
   hasCriticalFindings: boolean;
@@ -50,7 +59,7 @@ export interface PlanExportSnapshot {
 
 function buildWaterDraftAssessment(
   componentCount: number,
-  warnings: ReadonlyArray<{ type: 'critical' | 'warning' | 'info' }>
+  warnings: readonly ValidationWarning[]
 ): ReleaseAssessment {
   let critical = 0;
   let warning = 0;
@@ -62,13 +71,19 @@ function buildWaterDraftAssessment(
   }
   const total = critical + warning + info;
   const empty = componentCount === 0;
+  const criticalMessages = Array.from(
+    new Set(warnings.filter(isBlockingFinding).map((item) => item.message))
+  );
+  const explanation = empty
+    ? 'Der Wasserplan ist leer. Es gibt nichts zu dokumentieren.'
+    : criticalMessages.length > 0
+      ? `${criticalMessages.length} ${criticalMessages.length === 1 ? 'kritischer Befund' : 'kritische Befunde'} im Wasserplan — bitte vor der Umsetzung prüfen. ${WATER_VERIFICATION_SCOPE_SHORT}`
+      : WATER_VERIFICATION_SCOPE_SHORT;
   return {
     status: 'entwurf',
     label: DOCUMENT_STATUS_LABEL.entwurf,
-    explanation: empty
-      ? 'Der Wasserplan ist leer. Es gibt nichts zu dokumentieren.'
-      : 'Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.',
-    blockers: [],
+    explanation,
+    blockers: empty ? [] : criticalMessages,
     openPoints: total,
     counts: { critical, warning, info, total },
     canExportDocument: !empty,
@@ -98,6 +113,8 @@ export function buildPlanExportSnapshot(
     month: energyBalanceMonth,
   };
   const viewMode: 'electric' | 'water' = state.viewMode === 'water' ? 'water' : 'electric';
+  const projectComponentCount = nodes.length + waterNodes.length;
+  const projectEmpty = projectComponentCount === 0;
 
   if (viewMode === 'water') {
     const bom = buildBom({ nodes: [], edges: [], waterNodes, waterEdges, customPresets });
@@ -122,9 +139,11 @@ export function buildPlanExportSnapshot(
       warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
       componentCount,
       empty,
+      projectComponentCount,
+      projectEmpty,
       viewMode,
       planFingerprint: 'kein-planstand',
-      hasCriticalFindings: false,
+      hasCriticalFindings: !empty && assessment.blockers.length > 0,
     };
   }
 
@@ -157,6 +176,8 @@ export function buildPlanExportSnapshot(
     warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
     componentCount,
     empty,
+    projectComponentCount,
+    projectEmpty,
     viewMode,
     planFingerprint: assessment.planFingerprintHash ?? 'kein-planstand',
     hasCriticalFindings: !assessment.canExportDocument && !empty,

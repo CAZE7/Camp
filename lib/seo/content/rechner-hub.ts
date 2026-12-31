@@ -115,13 +115,13 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
   title: 'Rechner für Camper-Elektrik, Solar und Heizlast',
   absoluteTitle: true,
   description:
-    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster, Heizlast und Dach.',
+    '8 kostenlose Camper-Rechner für 12V, 24V & 48V: Kabelquerschnitt (1,5–185 mm²), Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster & Heizlast.',
   h1: 'Rechner für den Camper-Ausbau',
   lead: 'Acht Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Ladebooster und Wechselrichter bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   itemList: itemListFromSections(
     RECHNER_HUB_SECTIONS.filter((section) => section.id === 'elektrik' || section.id === 'waerme-und-dach'),
     (link) => link.href !== '/camper-elektrik/spannungsabfall/'

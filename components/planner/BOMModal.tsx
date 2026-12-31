@@ -4,6 +4,8 @@ import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectActiveProjectTitle, useProjectLibraryStore } from '../../store/useProjectLibraryStore';
+import { WATER_VERIFICATION_SCOPE_SHORT } from '../../lib/water/verificationScope';
 import type { PlanView } from '../../store/slices/types';
 import { ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
 import { verificationReportFor } from './utils/verificationWarnings';
@@ -70,6 +72,7 @@ const PRINT_REPORT_CIRCUITS_MESSAGE =
 export function BOMModal() {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<BomSnapshot | null>(null);
+  const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
   const bomData = snapshot?.bom ?? EMPTY_BOM;
   // AUDIT T1 (react-hooks/immutability): Zustände stehen über dem Effekt.
   // M6-4: Fehlerursache sichtbar machen statt stillem catch.
@@ -353,15 +356,17 @@ export function BOMModal() {
       return;
     }
 
+    const resolvedProjectName = activeProjectTitle?.trim() || '12V-Planer';
     const html = buildPrintReportHtml({
       bom: snapshot.bom,
       summary: snapshot.summary,
       assessment,
       generatedAt: formatReportTimestamp(new Date()),
-      projectName: '12V-Planer',
+      projectName: resolvedProjectName,
       planImage,
       planImageError,
       planViewMode: capturedViewMode,
+      waterWarnings: capturedViewMode === 'water' ? snapshot.warnings : undefined,
     });
     setReportBusy(false);
     if (!openPrintReport(html, printWindow)) {
@@ -838,7 +843,7 @@ export function BOMModal() {
         <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
           {generatedTimestamp ? `Stand: ${generatedTimestamp} · ` : ''}
           {isWater
-            ? 'Planungshilfe ohne fachliche Hydraulikprüfung — Druck, Durchfluss, Leitungsquerschnitte und Trinkwasserhygiene bitte nach Herstellerangaben selbst auslegen und prüfen.'
+            ? WATER_VERIFICATION_SCOPE_SHORT
             : 'Planungshilfe nach technischen Richtwerten — ersetzt vor Inbetriebnahme (insbesondere bei 230 V nach DIN VDE 0100-721 und Lithium-Hochstromkreisen) keine Prüfung durch eine Elektrofachkraft.'}
         </p>
       </div>
@@ -875,7 +880,7 @@ export function BOMModal() {
               value={copyFallbackText || forumMarkdown}
               rows={4}
               onFocus={(e) => e.currentTarget.select()}
-              className="mt-1 w-full rounded border border-border bg-card p-2 font-mono text-xs"
+              className="mt-1 w-full rounded border border-control-border bg-card p-2 font-mono text-xs"
             />
           </div>
         )}

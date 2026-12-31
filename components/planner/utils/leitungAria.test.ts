@@ -1,8 +1,12 @@
 import type { Edge, Node } from '@xyflow/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as currentFlow from '../../../lib/electricalGraph/currentFlow';
+import * as solar from '../../../lib/solar';
+import * as vdeStandards from '../../../lib/vde-standards';
 import {
   LEITUNG_ROLLENBESCHREIBUNG,
+  applyLeitungAria,
   leitungName,
   routeStatusDetailsFor,
   withLeitungAria,
@@ -144,5 +148,177 @@ describe('withLeitungAria', () => {
     });
     expect(engstelle).not.toBe(basis);
     expect(engstelle.ariaLabel).toContain('Engstelle: reduzierte Bauteil-Reserve');
+  });
+});
+
+describe('applyLeitungAria', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('ruft getCableCurrents und getSystemVoltage höchstens einmal pro Durchlauf auf und überspringt solarArrayTopologyOf ohne Solar-Kanten', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Licht', watts: 60 },
+      },
+      {
+        id: 'c2',
+        type: 'consumer',
+        position: { x: 200, y: 120 },
+        data: { label: 'Kühlbox', watts: 120 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 400, y: 0 },
+        data: { label: 'Wechselrichter', power: 1000 },
+      },
+    ];
+    const edges: Edge[] = [
+      kante({
+        id: 'e-dc-1',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 4, length: 2 },
+      }),
+      kante({
+        id: 'e-dc-2',
+        source: 'bat',
+        target: 'c2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3 },
+      }),
+      kante({
+        id: 'e-ac',
+        source: 'inv',
+        target: 'c2',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 4 },
+        selected: true,
+      }),
+    ];
+    const routes = new Map([
+      ['e-dc-2', { length: 250, tightMarginUsed: true, fallbackHitsObstacles: false }],
+    ]);
+
+    // Strommodell vorwärmen, damit nur die Aufrufe von applyLeitungAria gezählt werden
+    // (ein kalter computeCableCurrents-Lauf ruft intern zusätzlich getSystemVoltage auf).
+    currentFlow.getCableCurrents(nodes, edges);
+
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+    const voltageSpy = vi.spyOn(vdeStandards, 'getSystemVoltage');
+    const solarSpy = vi.spyOn(solar, 'solarArrayTopologyOf');
+
+    const batched = applyLeitungAria(edges, { nodes, edges, routes, viewMode: 'electric' });
+
+    expect(currentsSpy).toHaveBeenCalledTimes(1);
+    expect(voltageSpy).toHaveBeenCalledTimes(1);
+    expect(solarSpy).not.toHaveBeenCalled();
+
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const perEdge = edges.map((edge) =>
+      withLeitungAria(edge, {
+        nodes,
+        nodeById,
+        edges,
+        route: routes.get(edge.id),
+        viewMode: 'electric',
+      })
+    );
+    expect(batched.map((edge) => edge.ariaLabel)).toEqual(perEdge.map((edge) => edge.ariaLabel));
+    expect(batched.map((edge) => edge.domAttributes)).toEqual(perEdge.map((edge) => edge.domAttributes));
+  });
+
+  it('berechnet solarArrayTopologyOf bei mehreren Solar-Kanten höchstens einmal und liefert identische Labels', () => {
+    const nodes: Node[] = [
+      {
+        id: 'pv-1',
+        type: 'solar',
+        position: { x: 0, y: 0 },
+        data: { label: 'Solar 1', watts: 200, vmp: 18, voc: 22 },
+      },
+      {
+        id: 'pv-2',
+        type: 'solar',
+        position: { x: 0, y: 120 },
+        data: { label: 'Solar 2', watts: 200, vmp: 18, voc: 22 },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController',
+        position: { x: 250, y: 60 },
+        data: { label: 'MPPT' },
+      },
+    ];
+    const edges: Edge[] = [
+      kante({
+        id: 'e-pv-1',
+        source: 'pv-1',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_in',
+        data: { crossSection: 6, length: 4 },
+      }),
+      kante({
+        id: 'e-pv-2',
+        source: 'pv-2',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_in',
+        data: { length: 5 },
+      }),
+    ];
+
+    currentFlow.getCableCurrents(nodes, edges);
+
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+    const voltageSpy = vi.spyOn(vdeStandards, 'getSystemVoltage');
+    const solarSpy = vi.spyOn(solar, 'solarArrayTopologyOf');
+
+    const batched = applyLeitungAria(edges, { nodes, edges, viewMode: 'electric' });
+
+    expect(currentsSpy).toHaveBeenCalledTimes(1);
+    expect(voltageSpy).toHaveBeenCalledTimes(1);
+    // Wenn getCableCurrents bereits eine aufgelöste Vmp liefert, ist kein zusätzlicher
+    // solarArrayTopologyOf-Aufruf nötig (höchstens 1 Aufruf pro Durchlauf).
+    expect(solarSpy.mock.calls.length).toBeLessThanOrEqual(1);
+
+    const perEdge = edges.map((edge) => withLeitungAria(edge, { nodes, edges, viewMode: 'electric' }));
+    expect(batched.map((edge) => edge.ariaLabel)).toEqual(perEdge.map((edge) => edge.ariaLabel));
+    expect(batched.map((edge) => edge.domAttributes)).toEqual(perEdge.map((edge) => edge.domAttributes));
+  });
+
+  it('überspringt elektrische Berechnungen im Wasser-Modus und bei leerer Kantenliste', () => {
+    const nodes: Node[] = [{ id: 'sink-1', type: 'sink', position: { x: 0, y: 0 }, data: {} }];
+    const waterEdges: Edge[] = [
+      kante({ id: 'w1', type: 'waterPipe', source: 'sink-1', target: 'tank', data: { length: 1.5 } }),
+    ];
+
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+    const voltageSpy = vi.spyOn(vdeStandards, 'getSystemVoltage');
+    const solarSpy = vi.spyOn(solar, 'solarArrayTopologyOf');
+
+    const empty: Edge[] = [];
+    expect(applyLeitungAria(empty, { nodes, edges: empty, viewMode: 'electric' })).toBe(empty);
+
+    const waterResult = applyLeitungAria(waterEdges, { nodes, edges: waterEdges, viewMode: 'water' });
+    expect(waterResult[0]?.ariaLabel).toBe('Abwasser-Rohr, 1,5 Meter');
+    expect(attribute(waterResult[0]!)['aria-roledescription']).toBe(LEITUNG_ROLLENBESCHREIBUNG);
+    expect(currentsSpy).not.toHaveBeenCalled();
+    expect(voltageSpy).not.toHaveBeenCalled();
+    expect(solarSpy).not.toHaveBeenCalled();
   });
 });

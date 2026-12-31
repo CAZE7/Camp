@@ -27,6 +27,7 @@ import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
 import {
   CALCULATOR_DEEP_LINKS,
+  findNonTrailingSlashSiteUrls,
   LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
   LLMS_INTENT_ROUTING_HEADING,
   LLMS_STATIC_TOOLS_HEADING,
@@ -657,6 +658,7 @@ export function checkStructuredData(
     expectedDateModified?: string;
     forbidDateModified?: boolean;
     expectedDatasetUrls?: readonly string[];
+    forbidDataCatalog?: boolean;
     expectedItemListCount?: number;
     expectedSoftwareHelpUrls?: readonly string[];
     expectedPotentialActionUrlTemplate?: string;
@@ -713,7 +715,7 @@ export function checkStructuredData(
         ? [value]
         : [];
   });
-  const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person', 'DataCatalog']);
+  const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
   const citationAllowedOrigins = new Set([options.origin, ...NORM_PUBLISHER_ORIGINS]);
   const licenseAllowedOrigins = new Set([options.origin, ...LICENSE_ALLOWED_ORIGINS]);
@@ -1064,8 +1066,23 @@ export function checkStructuredData(
   }
 
   const dataCatalogs = nodes.filter((node) => node['@type'] === 'DataCatalog');
-  if (options.expectedDatasetUrls && options.expectedDatasetUrls.length > 0 && dataCatalogs.length === 0) {
-    add('fehler', 'json-ld-datacatalog', 'Kein DataCatalog-Knoten im JSON-LD gefunden.');
+  if (options.forbidDataCatalog && dataCatalogs.length > 0) {
+    add(
+      'fehler',
+      'json-ld-datacatalog',
+      `Unerwarteter DataCatalog-Knoten (${dataCatalogs.length}) auf einer Nicht-Katalog-Route.`
+    );
+  }
+  if (options.expectedDatasetUrls && options.expectedDatasetUrls.length > 0) {
+    if (dataCatalogs.length === 0) {
+      add('fehler', 'json-ld-datacatalog', 'Kein DataCatalog-Knoten im JSON-LD gefunden.');
+    } else if (dataCatalogs.length > 1) {
+      add(
+        'fehler',
+        'json-ld-datacatalog',
+        `${dataCatalogs.length} DataCatalog-Knoten im JSON-LD gefunden (erwartet: genau 1).`
+      );
+    }
   }
   for (const node of dataCatalogs) {
     const isNonEmptyString = (val: unknown): val is string =>
@@ -2003,6 +2020,153 @@ export function checkLlmsArtifact(
       });
     }
   }
+  const nonTrailingUrls = findNonTrailingSlashSiteUrls(actual);
+  if (nonTrailingUrls.length > 0) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-trailing-slash',
+      message: `Seiten-URL(s) ohne Trailing Slash in ${file}: ${nonTrailingUrls.join(', ')}`,
+    });
+  }
+  return findings;
+}
+
+/**
+ * Prüft Favicon, Apple-Touch-Icon, Web-App-Manifest und App-Icons im Export.
+ */
+export function checkAppIconsAndManifest(options: {
+  rootFile: string;
+  rootHtml: string;
+  manifestFile: string;
+  manifestRaw: string | null;
+  exportPaths: readonly string[];
+  basePath?: string;
+}): Finding[] {
+  const findings: Finding[] = [];
+  const exportSet = new Set(options.exportPaths);
+  const base = (options.basePath ?? '').replace(/\/+$/, '');
+  const headEnd = options.rootHtml.toLowerCase().indexOf('</head>');
+  const head = options.rootHtml.slice(0, headEnd === -1 ? options.rootHtml.length : headEnd);
+
+  const requiredAssets = [
+    '/favicon.ico',
+    '/icon.svg',
+    '/apple-icon.png',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/manifest.webmanifest',
+  ];
+  for (const asset of requiredAssets) {
+    if (!exportSet.has(asset)) {
+      findings.push({
+        severity: 'fehler',
+        file: options.rootFile,
+        rule: 'app-icon-asset-fehlt',
+        message: `Icon-/Manifest-Datei ${asset} fehlt im Export.`,
+      });
+    }
+  }
+
+  const iconLinks = linkHrefs(head, 'icon');
+  if (!iconLinks.some((href) => href.includes('icon.svg'))) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'icon-svg-verweis',
+      message: 'SVG-Favicon (<link rel="icon" href="...icon.svg">) fehlt im <head>.',
+    });
+  }
+  if (!iconLinks.some((href) => href.includes('favicon.ico'))) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'favicon-ico-verweis',
+      message: 'ICO-Favicon (<link rel="icon" href="...favicon.ico">) fehlt im <head>.',
+    });
+  }
+  if (linkHrefs(head, 'apple-touch-icon').length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'apple-touch-icon',
+      message: 'Apple-Touch-Icon (<link rel="apple-touch-icon">) fehlt im <head>.',
+    });
+  }
+  const manifestLinks = linkHrefs(head, 'manifest');
+  if (manifestLinks.length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'manifest-link',
+      message: 'Web-App-Manifest-Verweis (<link rel="manifest">) fehlt im <head>.',
+    });
+  }
+
+  if (options.manifestRaw === null) {
+    return findings;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(options.manifestRaw);
+  } catch (error) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-json',
+      message: `manifest.webmanifest ist kein gültiges JSON: ${error instanceof Error ? error.message : String(error)}`,
+    });
+    return findings;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-json',
+      message: 'manifest.webmanifest muss ein JSON-Objekt sein.',
+    });
+    return findings;
+  }
+
+  const record = parsed as Record<string, unknown>;
+  if (typeof record['start_url'] !== 'string' || !record['start_url'].endsWith('/')) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-start-url',
+      message: `manifest.webmanifest start_url muss auf "/" enden (gefunden: ${JSON.stringify(record['start_url'])}).`,
+    });
+  }
+
+  const icons = Array.isArray(record['icons']) ? record['icons'] : [];
+  if (icons.length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-icons',
+      message: 'manifest.webmanifest enthält keine icons-Einträge.',
+    });
+  } else {
+    for (const icon of icons) {
+      if (!icon || typeof icon !== 'object') continue;
+      const src = (icon as Record<string, unknown>)['src'];
+      if (typeof src !== 'string') continue;
+      const withoutQuery = src.split(/[?#]/)[0] ?? src;
+      const normalized =
+        base && withoutQuery.startsWith(`${base}/`) ? withoutQuery.slice(base.length) : withoutQuery;
+      if (!exportSet.has(normalized)) {
+        findings.push({
+          severity: 'fehler',
+          file: options.manifestFile,
+          rule: 'manifest-icon-ziel',
+          message: `Manifest-Icon ${src} verweist auf fehlende Export-Datei ${normalized}.`,
+        });
+      }
+    }
+  }
+
   return findings;
 }
 
@@ -2300,6 +2464,7 @@ export const FORBIDDEN_EDITORIAL_MARKERS = ['[Erfahrung]', '[PRÜFEN]'] as const
 const STALE_12V_24V_ONLY_PATTERNS: readonly RegExp[] = [
   /\b12\s*-?\s*V-?\s+(?:und|oder)\s+24\s*-?\s*V(?![^.\n]{0,20}\b48\s*-?\s*V)/gi,
   /\b12\s*V\s*\/\s*24\s*V(?!\s*\/\s*48\s*V)/gi,
+  /\b12\s*-?\s*V-?\s+(?:und|oder)\s+230\s*-?\s*V-?Anlage(?:n)?\b(?![^.\n]{0,20}\b(?:24|48)\s*-?\s*V)/gi,
 ];
 
 const STALE_THREE_TEMPLATE_PATTERNS: readonly RegExp[] = [

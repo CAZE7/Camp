@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { CONTENT_PAGES } from '@/lib/seo/content';
+import { AUSAUS_DOKUMENTATION_CONTENT } from '@/lib/seo/content/ausbau-dokumentation';
 import { NORM_CATALOG } from '@/lib/seo/normCatalog';
 import { ELECTRICAL_CALCULATOR_DEEP_LINKS, toolDeepLinkTemplateUrl } from '@/lib/seo/toolDeepLinks';
 import type { SeoPageContent } from '@/lib/seo/types';
@@ -310,9 +311,55 @@ describe('SeoPage', () => {
     };
     render(<SeoPage page={mitErfahrung} />);
 
-    const aside = screen.getByRole('complementary', { name: 'Praxiserfahrung' });
+    const aside = screen.getByRole('complementary', { name: 'Praxiserfahrung: Praxisabschnitt' });
     expect(aside).toHaveTextContent('Praxiserfahrung');
     expect(aside).toHaveTextContent('Ein Foto je Kabelkanal vor dem Verkleiden spart spätere Suche.');
+  });
+
+  it('vergibt auf Seiten mit mehreren experience-Callouts eindeutige Landmark-Namen je Abschnitt', () => {
+    render(<SeoPage page={AUSAUS_DOKUMENTATION_CONTENT} />);
+
+    const asides = screen.getAllByRole('complementary');
+    expect(asides).toHaveLength(2);
+    const labels = asides.map((aside) => aside.getAttribute('aria-label'));
+    expect(labels).toEqual([
+      'Praxiserfahrung: Warum den Ausbau dokumentieren?',
+      'Praxiserfahrung: Typische Fehler bei der Dokumentation',
+    ]);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('fällt bei leerer Überschrift auf Praxiserfahrung zurück und unterscheidet doppelte Überschriften', () => {
+    const mitSonderfaellen: SeoPageContent = {
+      ...SEITE,
+      sections: [
+        {
+          id: 'leer',
+          heading: '   ',
+          callout: { tone: 'experience', text: 'Hinweis ohne Überschrift.' },
+        },
+        {
+          id: 'doppelt-1',
+          heading: 'Kabelverlegung',
+          callout: { tone: 'experience', text: 'Erste Erfahrung zur Verlegung.' },
+        },
+        {
+          id: 'doppelt-2',
+          heading: 'Kabelverlegung',
+          callout: { tone: 'experience', text: 'Zweite Erfahrung zur Verlegung.' },
+        },
+      ],
+    };
+    render(<SeoPage page={mitSonderfaellen} />);
+
+    const asides = screen.getAllByRole('complementary');
+    const labels = asides.map((aside) => aside.getAttribute('aria-label'));
+    expect(labels).toEqual([
+      'Praxiserfahrung',
+      'Praxiserfahrung: Kabelverlegung (1)',
+      'Praxiserfahrung: Kabelverlegung (2)',
+    ]);
+    expect(new Set(labels).size).toBe(labels.length);
   });
 
   it('rendert primäre Norm-Links im TrustBlock mit nofollow und gibt citation im TechArticle-JSON-LD aus', () => {
@@ -475,5 +522,37 @@ describe('SeoPage', () => {
     expect(() => render(<SeoPage page={mitRechner} />)).toThrow(
       /verlangt Rechner „spannungsabfall“.*calculatorSlots/
     );
+  });
+
+  it('zeigt Autor und Stand (Aktualisierungsdatum) im Seitenkopf auf allen /rechner/-Seiten', () => {
+    const rechnerSeite: SeoPageContent = {
+      ...SEITE,
+      path: '/rechner/batteriekapazitaet/',
+      kind: 'rechner',
+      contentRevision: '2026-12',
+    };
+
+    render(<SeoPage page={rechnerSeite} />);
+
+    const main = screen.getByRole('main');
+    const header = main.querySelector('header');
+    expect(header).not.toBeNull();
+    const authorLink = within(header!).getByRole('link', { name: 'Jonas Rieckhoff' });
+    expect(authorLink).toHaveAttribute('href', '/ueber-12v-planer#autor');
+    expect(authorLink).toHaveAttribute('rel', 'author');
+    const time = header!.querySelector('time');
+    expect(time).not.toBeNull();
+    expect(time).toHaveAttribute('datetime', '2026-12');
+    expect(time).toHaveTextContent('2026-12');
+  });
+
+  it('zeigt Autor/Stand-Leiste im Seitenkopf nur auf /rechner/-Seiten, nicht auf regulären Artikeln', () => {
+    render(<SeoPage page={SEITE} />);
+
+    const main = screen.getByRole('main');
+    const header = main.querySelector('header');
+    expect(header).not.toBeNull();
+    expect(header!.querySelector('a[rel="author"]')).toBeNull();
+    expect(header!.querySelector('time')).toBeNull();
   });
 });

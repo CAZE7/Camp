@@ -103,6 +103,116 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
       ],
     },
     {
+      id: 'datensaetze',
+      heading: 'Maschinenlesbare Datensätze und LLMs-Dateien',
+      body: [
+        'Alle Referenztabellen, Konstanten, Kataloge und Prüfregeln von 12v-planer.de stehen nicht nur im Fließtext, sondern auch als statische JSON-Datensätze unter /data/ bereit — direkt abrufbar für eigene Prüfungen, Tabellenkalkulationen oder KI-Assistenten. Den zentralen Einstieg mit allen Rechner-Spezifikationen, Wertebereichen und Verweisen liefert [capabilities.json](/data/capabilities.json).',
+        'Für Sprachmodelle und automatisierte Auswertungen bündelt 12v-planer.de zusätzlich eine kompakte Übersicht unter [llms.txt](/llms.txt), die vollständige Gesamtausgabe unter [llms-full.txt](/llms-full.txt) sowie fünf begrenzte Themenpakete (jeweils unter 250 KB) für Werkzeuge, Elektrik-Grundlagen, Laden & Fahrzeuge, Schaltplan-Beispiele und Ausbau.',
+      ],
+      links: [
+        {
+          href: '/data/capabilities.json',
+          label: 'Rechner-Spezifikationen & Übersicht (capabilities.json)',
+          description:
+            'Alle Rechner, Eingabeparameter, Einheiten, gültige Wertebereiche, Formeln, Modellgrenzen und Verweise auf alle JSON-Datensätze.',
+        },
+        {
+          href: '/data/cable-sizing-tables.json',
+          label: 'Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)',
+          description:
+            'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, 0,7-Derating, Sicherungszuordnung, Häufungsfaktoren und 12-V-, 24-V- sowie 48-V-Referenztabellen.',
+        },
+        {
+          href: '/data/battery-solar-constants.json',
+          label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
+          description:
+            'Entladetiefen, Peukert-Exponenten, regionale 12-Monats-Solar-Flachdachkurven, MPP-Spannung und Wechselrichter-Faktoren.',
+        },
+        {
+          href: '/data/heater-catalog.json',
+          label: 'Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)',
+          description:
+            'Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), U-Werte und Heizlast-Formeln.',
+        },
+        {
+          href: '/data/ladebooster-catalog.json',
+          label: 'Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)',
+          description:
+            'Neun verglichene DC-DC-Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen und Hersteller-Links.',
+        },
+        {
+          href: '/data/templates.json',
+          label: 'Schaltplan-Vorlagen (templates.json)',
+          description:
+            'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie Bauteil- und Leitungszusammenfassungen.',
+        },
+        {
+          href: '/data/verification-rules.json',
+          label: 'Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)',
+          description:
+            'Alle deterministischen Prüfregeln des Planers über fünf Prüfdurchläufe mit Normbezügen, Herkunft, Schweregraden und Modellgrenzen.',
+        },
+        {
+          href: '/data/hardware-presets.json',
+          label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
+          description:
+            'Kuratierte Herstellerdatenblatt-Presets realer Camper-Komponenten aus der Bauteil-Registry.',
+        },
+        {
+          href: '/data/water-rules.json',
+          label: 'Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)',
+          description:
+            'Deterministische Hydraulik- und Winterfestigkeitsregeln des Wasserplaners samt Rohr-Innendurchmessern und Abwasserverhältnis.',
+        },
+        {
+          href: '/data/ebl-retrofit-catalog.json',
+          label: 'EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)',
+          description:
+            'Serien-Elektroblöcke (Schaudt, CBE, Nordelettronica) mit Serien-Ladeströmen, Nachrüstoptionen und Herstellerhandbuch-Hinweisen.',
+        },
+        {
+          href: '/llms.txt',
+          label: 'LLMs-Index (llms.txt)',
+          description:
+            'Kompaktes Routenverzeichnis mit Rechengrundlagen, Deep-Links, Datensatz-Katalog und Verweisen auf alle Themenpakete.',
+        },
+        {
+          href: '/llms-full.txt',
+          label: 'Vollständige Gesamtausgabe (llms-full.txt)',
+          description: 'Gesamte Textausgabe aller Wissensseiten, Tabellen, Formeln und häufigen Fragen.',
+        },
+        {
+          href: '/llms-tools.txt',
+          label: 'Themenpaket Werkzeuge & Rechner (llms-tools.txt)',
+          description:
+            'Flaggschiff-Werkzeuge, Einzelrechner, Methodik (Über 12V-Planer), JSON-Datensätze und Prüfregeln.',
+        },
+        {
+          href: '/llms-elektrik.txt',
+          label: 'Themenpaket Camper-Elektrik Grundlagen (llms-elektrik.txt)',
+          description:
+            'Kabelquerschnitt, Spannungsabfall, Sicherungen, Batterie, Solar, Wechselrichter und 230 V.',
+        },
+        {
+          href: '/llms-elektrik-praxis.txt',
+          label: 'Themenpaket Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)',
+          description:
+            'Ladebooster, EBL-Integration, Stromverbrauch, 12-V-Kühlschrank, Fehler und Fahrzeug-Guides.',
+        },
+        {
+          href: '/llms-beispiele.txt',
+          label: 'Themenpaket Schaltplan-Beispiele (llms-beispiele.txt)',
+          description: 'Fertige 12-V-, 24-V- und 48-V-Schaltplan-Beispiele mit Bauteil- und Leitungslisten.',
+        },
+        {
+          href: '/llms-ausbau.txt',
+          label: 'Themenpaket Heizung, Dach & Ausbau (llms-ausbau.txt)',
+          description:
+            'Heizung & Dämmung, Ausbau-Guides, Wohnmobilzulassung sowie Dach- und Heizlast-Werkzeuge.',
+        },
+      ],
+    },
+    {
       id: 'grenzen',
       heading: 'Grenzen',
       list: {
@@ -119,8 +229,8 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
       id: 'autor',
       heading: 'Autor: Jonas Rieckhoff',
       body: [
-        'Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.',
-        'Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.',
+        'Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Gemeinsam mit meinem Vater habe ich zuerst einen VW T6 ausgebaut, aktuell bauen wir einen Mercedes Sprinter aus — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.',
+        'Aus diesen Ausbauten entstand auch die Motivation für 12v-planer.de: „Das mit dem Strom ist so kompliziert – das muss auch einfacher gehen.“ Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeden Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.',
       ],
     },
     {

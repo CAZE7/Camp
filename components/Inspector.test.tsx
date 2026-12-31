@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+import { ConfirmDialogHost, type ConfirmDialogOptions } from './ui/ConfirmDialog';
 import { addCustomPresetToLibrary, resetCustomPresetsCacheForTests } from './sidebar/useCustomPresets';
 import { loadCustomPresets } from '../lib/domain/customPresets';
 import { CUSTOM_PRESETS_STORAGE_KEY } from '../lib/storageKeys';
@@ -14,7 +16,7 @@ import { type CableEdgeData } from './edges/CableEdge';
 // ConfirmDialogHost, also wird der Rückfrage-Aufruf selbst beobachtet. Die
 // übrigen Exporte bleiben erhalten.
 const { rückfrage } = vi.hoisted(() => ({
-  rückfrage: vi.fn((_meldung: string) => Promise.resolve(false)),
+  rückfrage: vi.fn((_meldung: string, _options?: ConfirmDialogOptions) => Promise.resolve(false)),
 }));
 vi.mock('./ui/ConfirmDialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ui/ConfirmDialog')>()),
@@ -340,9 +342,10 @@ describe('Inspector Component', () => {
       fireEvent.click(deleteButton);
 
       await waitFor(() => expect(rückfrage).toHaveBeenCalledTimes(1));
-      expect(rückfrage).toHaveBeenLastCalledWith(
+      expect(rückfrage.mock.calls[0]?.[0]).toBe(
         '5 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
       );
+      expect(typeof rückfrage.mock.calls[0]?.[1]?.returnFocusOnConfirm).toBe('function');
       expect(onDelete).not.toHaveBeenCalled();
 
       fireEvent.click(deleteButton);
@@ -1369,6 +1372,63 @@ describe('Inspector Component', () => {
       });
     });
 
+    it('reicht edges und dcIslandModel an InverterInspector weiter, sodass eine 24-V-Sekundärinsel korrekt berechnet wird', () => {
+      const bat12: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '12V Hauptbank',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'bank-12',
+          bankTopology: 'single',
+        },
+      };
+      const bat24: PlannerFlowNode = {
+        id: 'bat-24',
+        type: 'battery',
+        position: { x: 0, y: 160 },
+        data: {
+          label: '24V Sekundärbank',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+          bankId: 'bank-24',
+          bankTopology: 'single',
+        },
+      };
+      const inverterNode: PlannerFlowNode = {
+        id: 'inv-24',
+        type: 'inverter',
+        position: { x: 260, y: 160 },
+        data: { label: 'Wechselrichter 2400W', continuousPower: 2400, watts: 2400 },
+      };
+
+      render(
+        <Inspector
+          selectedNode={inverterNode}
+          nodes={[bat12, bat24, inverterNode]}
+          edges={[
+            {
+              id: 'e-bat24-inv',
+              source: 'bat-24',
+              sourceHandle: 'plus',
+              target: 'inv-24',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V' },
+            },
+          ]}
+        />
+      );
+
+      expect(
+        screen.getByText(/DC-Eingangsstrom ≈ 117,6 A \(bei 25,6 V Systemspannung\)/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+    });
+
     it('vermeidet tote aria-controls-Referenzen, unmountet role="listbox" bei leerer Suche und meldet Status über role="status"', () => {
       const battery12v: PlannerFlowNode = {
         id: 'bat-aria',
@@ -1750,6 +1810,135 @@ describe('Inspector Component', () => {
         <Inspector selectedNode={conflictFuse} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />
       );
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Fokus-Wiederherstellung nach Lösch-Bestätigung (WCAG 2.2 SC 2.4.3)', () => {
+    const sampleNode: PlannerFlowNode = {
+      id: 'cons-light',
+      type: 'consumer',
+      position: { x: 0, y: 0 },
+      data: { label: 'Innenbeleuchtung', watts: 20 },
+    };
+
+    const sampleEdge: Edge<CableEdgeData> = {
+      id: 'edge-light',
+      source: 'bat-1',
+      target: 'cons-light',
+      type: 'cable',
+      data: { length: 2.5 },
+    };
+
+    async function enableRealConfirmDialog() {
+      const actual = await vi.importActual<typeof import('./ui/ConfirmDialog')>('./ui/ConfirmDialog');
+      rückfrage.mockImplementation((message, options) => actual.requestConfirm(message, options));
+    }
+
+    it('moves focus to a surviving Inspector control after confirming node deletion and restores delete button on cancel', async () => {
+      await enableRealConfirmDialog();
+
+      function NodeDeleteHarness() {
+        const [selected, setSelected] = useState<PlannerFlowNode | null>(sampleNode);
+        return (
+          <main id="main" tabIndex={-1}>
+            <Inspector
+              selectedNode={selected}
+              nodes={selected ? [selected] : []}
+              onDelete={() => setSelected(null)}
+            />
+            <ConfirmDialogHost />
+          </main>
+        );
+      }
+
+      render(<NodeDeleteHarness />);
+      const deleteButton = screen.getByRole('button', { name: /^Löschen$/ });
+      deleteButton.focus();
+      fireEvent.click(deleteButton);
+
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(deleteButton).toHaveFocus();
+
+      fireEvent.click(deleteButton);
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Kein Element ausgewählt')).toBeInTheDocument();
+        const inspectorPanel = document.querySelector<HTMLElement>('.de-inspector');
+        expect(inspectorPanel).not.toBeNull();
+        expect(document.activeElement).not.toBe(document.body);
+        expect(inspectorPanel?.contains(document.activeElement)).toBe(true);
+      });
+    });
+
+    it('moves focus to div.de-inspector after confirming edge deletion in water mode where EmptySelection has no interactive controls', async () => {
+      await enableRealConfirmDialog();
+
+      function EdgeDeleteHarness() {
+        const [selected, setSelected] = useState<Edge<CableEdgeData> | null>(sampleEdge);
+        return (
+          <main id="main" tabIndex={-1}>
+            <Inspector
+              selectedEdge={selected}
+              viewMode="water"
+              onChangeLength={mockOnChangeLength}
+              onDelete={() => setSelected(null)}
+            />
+            <ConfirmDialogHost />
+          </main>
+        );
+      }
+
+      render(<EdgeDeleteHarness />);
+      const deleteButton = screen.getByRole('button', { name: /^Löschen$/ });
+      deleteButton.focus();
+      fireEvent.click(deleteButton);
+
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Kein Element ausgewählt')).toBeInTheDocument();
+        const inspectorPanel = document.querySelector<HTMLElement>('.de-inspector');
+        expect(inspectorPanel).toHaveFocus();
+      });
+    });
+
+    it('moves focus into the surviving Inspector panel after confirming multi-selection deletion', async () => {
+      await enableRealConfirmDialog();
+
+      function MultiDeleteHarness() {
+        const [count, setCount] = useState(2);
+        return (
+          <main id="main" tabIndex={-1}>
+            <Inspector
+              selectedNode={count > 0 ? sampleNode : null}
+              selectedNodesCount={count}
+              selectedEdgesCount={count > 0 ? 1 : 0}
+              onDelete={() => setCount(0)}
+            />
+            <ConfirmDialogHost />
+          </main>
+        );
+      }
+
+      render(<MultiDeleteHarness />);
+      const deleteButton = screen.getByTestId('inspector-multi-delete');
+      deleteButton.focus();
+      fireEvent.click(deleteButton);
+
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Kein Element ausgewählt')).toBeInTheDocument();
+        const inspectorPanel = document.querySelector<HTMLElement>('.de-inspector');
+        expect(document.activeElement).not.toBe(document.body);
+        expect(inspectorPanel?.contains(document.activeElement)).toBe(true);
+      });
     });
   });
 });

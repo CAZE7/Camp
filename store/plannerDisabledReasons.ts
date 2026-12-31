@@ -72,6 +72,8 @@ export interface PlannerDisabledReasons {
   paste: string | undefined;
   /** Auswahl löschen (Bearbeiten-Menü). */
   deleteSelection: string | undefined;
+  /** Auswahl-Details öffnen (Handy-Werkzeugleiste `phone-open-detail`, auch schreibgeschützt/Einlinien erlaubt). */
+  inspectSelection: string | undefined;
   /** Ausrichten (Bearbeiten-Menü, benötigt >= 2 Bauteile). */
   align: string | undefined;
   /** Verteilen (Bearbeiten-Menü, benötigt >= 3 Bauteile). */
@@ -251,6 +253,8 @@ export function resolvePlannerDisabledReasons(
         ? PLANNER_DISABLED_COPY.noSelectionReason
         : undefined;
 
+  const inspectSelection = !hasSelection ? PLANNER_DISABLED_COPY.noSelectionReason : undefined;
+
   const align = readOnlyShare
     ? PLANNER_DISABLED_COPY.readOnlyReason
     : isCircuitsView
@@ -302,6 +306,7 @@ export function resolvePlannerDisabledReasons(
     graphEditHint,
     paste,
     deleteSelection,
+    inspectSelection,
     align,
     distribute,
     componentPalette,

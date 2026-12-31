@@ -16,6 +16,7 @@ import {
 import { type MockBaseEdgeProps } from '../../test-helpers/reactflowMocks'; // AUDIT T1
 import * as batteryBank from '../../lib/electricalGraph/batteryBank';
 import * as currentFlow from '../../lib/electricalGraph/currentFlow';
+import { resolveEffectiveDcEdgeProtection } from '../../lib/domain/fusedBusbar';
 
 /**
  * Typisierter Helfer für den `useReactFlow`-Mock (M6-7): Die Tests brauchen
@@ -764,6 +765,302 @@ describe('collectEdgeErrors — AUDIT ELE-003/008', () => {
       totalDropPercentage: 1,
     });
     expect(errors.some((err) => err.ruleId === 'fuse-too-large')).toBe(true);
+  });
+
+  it('prüft AC_230V-Sicherungen auch bei isPlus = false (z. B. ac_out an transferSwitch / powerstation)', () => {
+    // Zu großer LS-Schalter
+    const tooLarge = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: { length: 2, crossSection: 1.5, edgeDomain: 'AC_230V', fuseSize: 40 },
+      I: 10,
+      maxFuse: 10,
+      crossSection: 1.5,
+      isPlus: false,
+      sourceNodeType: 'transferSwitch',
+      targetNodeType: 'consumer230v',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+    expect(tooLarge.some((err) => err.ruleId === 'fuse-too-large')).toBe(true);
+
+    // Zu kleiner LS-Schalter
+    const tooSmall = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: { length: 2, crossSection: 2.5, edgeDomain: 'AC_230V', fuseSize: 6 },
+      I: 10,
+      maxFuse: 16,
+      crossSection: 2.5,
+      isPlus: false,
+      sourceNodeType: 'powerstation',
+      targetNodeType: 'consumer230v',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+    expect(tooSmall.some((err) => err.ruleId === 'fuse-below-minimum')).toBe(true);
+
+    // Nicht-Normquerschnitt oberhalb des Modellrands -> fuse-undetermined (info), kein fuse-too-large
+    const limit240 = fuseLimitForInstalledCrossSection(240);
+    const undetermined = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: { length: 2, crossSection: 240, edgeDomain: 'AC_230V', fuseSize: 250 },
+      I: 16,
+      maxFuse: limit240.status === 'modelCapped' ? limit240.maxFuse : 0,
+      conservativeMaxFuse: limit240.conservativeMaxFuse,
+      crossSection: 240,
+      isPlus: false,
+      sourceNodeType: 'transferSwitch',
+      targetNodeType: 'consumer230v',
+      length: 2,
+      totalDropPercentage: 0.5,
+    });
+    expect(undetermined.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    expect(undetermined.find((err) => err.ruleId === 'fuse-undetermined')?.severity).toBe('info');
+
+    // Kein Normquerschnitt absicherbar ohne fuseSize -> fuse-no-recommendation
+    const noRec = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: { length: 2, crossSection: 0.5, edgeDomain: 'AC_230V' },
+      I: 10,
+      maxFuse: 0,
+      conservativeMaxFuse: 0,
+      crossSection: 0.5,
+      isPlus: false,
+      sourceNodeType: 'transferSwitch',
+      targetNodeType: 'consumer230v',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+    expect(noRec.some((err) => err.ruleId === 'fuse-no-recommendation')).toBe(true);
+
+    // Fehlende AC-Sicherung auf Normquerschnitt: KEIN fuse-missing / main-fuse-distance / fuse-offset-missing
+    const noFuse = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: { length: 2, crossSection: 2.5, edgeDomain: 'AC_230V' },
+      I: 10,
+      maxFuse: 16,
+      crossSection: 2.5,
+      isPlus: false,
+      sourceNodeType: 'powerstation',
+      targetNodeType: 'consumer230v',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+    expect(noFuse.some((err) => err.ruleId === 'fuse-missing')).toBe(false);
+    expect(noFuse.some((err) => err.ruleId === 'main-fuse-distance')).toBe(false);
+    expect(noFuse.some((err) => err.ruleId === 'fuse-offset-missing')).toBe(false);
+
+    // DC-Minus-Rückleitung (isPlus = false, DC_12V) überspringt weiterhin Sicherungsprüfungen
+    const dcMinus = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 2, crossSection: 1.5, edgeDomain: 'DC_12V', fuseSize: 40 },
+      I: 10,
+      maxFuse: 10,
+      crossSection: 1.5,
+      isPlus: false,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 2,
+      totalDropPercentage: 1,
+    });
+    expect(dcMinus.some((err) => err.ruleId === 'fuse-too-large')).toBe(false);
+    expect(dcMinus.some((err) => err.ruleId === 'fuse-missing')).toBe(false);
+  });
+});
+
+describe('CableEdge — AC_230V-Sicherungsprüfung an ac_out-Klemmen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    act(() => {
+      clearCableRoutes();
+      usePlannerStore.setState({ nodes: [], edges: [] });
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      clearCableRoutes();
+      usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
+    });
+  });
+
+  it('zeigt Canvas-Fehlermeldungen für über- und unterdimensionierte AC-Sicherungen ab transferSwitch (ac_out)', () => {
+    const buildPlan = (edgeData: CableEdgeData) => {
+      const planNodes: Node[] = [
+        { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: {} },
+        {
+          id: 'ats',
+          type: 'transferSwitch',
+          position: { x: 200, y: 0 },
+          data: { transferSwitchAmps: 16, interlocked: true },
+        },
+        { id: 'load', type: 'consumer230v', position: { x: 400, y: 0 }, data: { watts: 2300 } },
+      ];
+      const planEdges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-shore-ats',
+          source: 'shore',
+          target: 'ats',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          type: 'cableEdge',
+          data: { length: 2, crossSection: 2.5, edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e-ats-load',
+          source: 'ats',
+          target: 'load',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: edgeData,
+        },
+      ];
+      mockReactFlow({
+        getNode: vi.fn((id: string) => planNodes.find((n) => n.id === id) ?? null),
+        getNodes: vi.fn().mockReturnValue(planNodes),
+      });
+      act(() => {
+        usePlannerStore.setState({ nodes: planNodes, edges: planEdges });
+      });
+    };
+
+    const oversizedData: CableEdgeData = {
+      length: 2,
+      crossSection: 1.5,
+      fuseSize: 40,
+      edgeDomain: 'AC_230V',
+    };
+    buildPlan(oversizedData);
+    const oversizedView = renderEdge(
+      <CableEdge
+        id="e-ats-load"
+        source="ats"
+        target="load"
+        sourceX={200}
+        sourceY={0}
+        targetX={400}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="ac_out"
+        targetHandle="plus"
+        data={oversizedData}
+        selected={true}
+      />
+    );
+    expect(oversizedView.getByText('Sicherung zu groß!')).toBeInTheDocument();
+    oversizedView.unmount();
+
+    const undersizedData: CableEdgeData = {
+      length: 2,
+      crossSection: 2.5,
+      fuseSize: 6,
+      edgeDomain: 'AC_230V',
+    };
+    buildPlan(undersizedData);
+    const undersizedView = renderEdge(
+      <CableEdge
+        id="e-ats-load"
+        source="ats"
+        target="load"
+        sourceX={200}
+        sourceY={0}
+        targetX={400}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="ac_out"
+        targetHandle="plus"
+        data={undersizedData}
+        selected={true}
+      />
+    );
+    expect(undersizedView.getByText(/Sicherung zu klein \(6A < 10A Last\)!/)).toBeInTheDocument();
+  });
+
+  it('zeigt Canvas-Fehlermeldungen für über- und unterdimensionierte AC-Sicherungen ab powerstation (ac_out)', () => {
+    const buildPlan = (edgeData: CableEdgeData) => {
+      const planNodes: Node[] = [
+        {
+          id: 'ps',
+          type: 'powerstation',
+          position: { x: 0, y: 0 },
+          data: { watts: 2400, acOutputWatts: 2400 },
+        },
+        { id: 'load', type: 'consumer230v', position: { x: 250, y: 0 }, data: { watts: 2300 } },
+      ];
+      const planEdges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-ps-load',
+          source: 'ps',
+          target: 'load',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: edgeData,
+        },
+      ];
+      mockReactFlow({
+        getNode: vi.fn((id: string) => planNodes.find((n) => n.id === id) ?? null),
+        getNodes: vi.fn().mockReturnValue(planNodes),
+      });
+      act(() => {
+        usePlannerStore.setState({ nodes: planNodes, edges: planEdges });
+      });
+    };
+
+    const oversizedData: CableEdgeData = {
+      length: 2,
+      crossSection: 1.5,
+      fuseSize: 40,
+      edgeDomain: 'AC_230V',
+    };
+    buildPlan(oversizedData);
+    const oversizedView = renderEdge(
+      <CableEdge
+        id="e-ps-load"
+        source="ps"
+        target="load"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="ac_out"
+        targetHandle="plus"
+        data={oversizedData}
+        selected={true}
+      />
+    );
+    expect(oversizedView.getByText('Sicherung zu groß!')).toBeInTheDocument();
+    oversizedView.unmount();
+
+    const undersizedData: CableEdgeData = {
+      length: 2,
+      crossSection: 2.5,
+      fuseSize: 6,
+      edgeDomain: 'AC_230V',
+    };
+    buildPlan(undersizedData);
+    const undersizedView = renderEdge(
+      <CableEdge
+        id="e-ps-load"
+        source="ps"
+        target="load"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="ac_out"
+        targetHandle="plus"
+        data={undersizedData}
+        selected={true}
+      />
+    );
+    expect(undersizedView.getByText(/Sicherung zu klein \(6A < 10A Last\)!/)).toBeInTheDocument();
   });
 });
 
@@ -1538,6 +1835,218 @@ describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
     });
   });
 
+  it('macht Segment-Griffe per Tastatur als ARIA-Slider bedienbar (Arrow 16 px, Shift+Arrow 64 px, Home, Escape, Fokus-Erhalt)', () => {
+    const uWaypoints = [
+      { x: 176, y: 320 },
+      { x: 176, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ];
+    mockReactFlow({
+      getNode: vi.fn(),
+      getNodes: vi.fn().mockReturnValue([]),
+      screenToFlowPosition: vi.fn(({ x, y }: { x: number; y: number }) => ({ x, y })),
+      getViewport: vi.fn().mockReturnValue({ x: 0, y: 0, zoom: 1 }),
+    });
+    act(() => {
+      usePlannerStore.setState({
+        readOnlyShare: false,
+        planView: 'detail',
+        historyPast: [],
+        historyFuture: [],
+        edges: [
+          {
+            id: 'e-kbd',
+            source: 'b1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' },
+          },
+        ],
+      });
+      publishCableRoutes(
+        new Map([
+          [
+            'e-kbd',
+            {
+              path: 'M 176 320 L 176 368 L 496 368 L 496 320',
+              waypoints: uWaypoints,
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 416,
+              bends: 2,
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+
+    const baseEdgeProps = {
+      id: 'e-kbd',
+      source: 'b1',
+      target: 'c1',
+      sourceX: 176,
+      sourceY: 320,
+      targetX: 496,
+      targetY: 320,
+      sourcePosition: Position.Bottom,
+      targetPosition: Position.Bottom,
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      selected: true,
+      data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' as const },
+    };
+
+    const parentKeyDownSpy = vi.fn();
+    const { getByTestId, queryByTestId } = render(
+      <div onKeyDown={parentKeyDownSpy}>
+        <svg>
+          <CableEdge {...baseEdgeProps} />
+        </svg>
+      </div>
+    );
+
+    const leftHandle = getByTestId('cable-segment-handle-0');
+    const bottomHandle = getByTestId('cable-segment-handle-1');
+
+    // ARIA-Slider-Semantik auf vertikalem (horizontal verschiebbarem) und horizontalem (vertikal verschiebbarem) Segment
+    expect(leftHandle).toHaveAttribute('tabindex', '0');
+    expect(leftHandle).toHaveAttribute('role', 'slider');
+    expect(leftHandle).toHaveAttribute('aria-orientation', 'horizontal');
+    expect(leftHandle).toHaveAttribute('aria-label', 'Segment 1 von 3 horizontal verschieben');
+    expect(leftHandle).toHaveAttribute('aria-valuenow', '176');
+    expect(leftHandle).toHaveAttribute('aria-valuetext', 'X-Position 176 Pixel');
+    expect(Number(leftHandle.getAttribute('aria-valuemin'))).toBeLessThan(176);
+    expect(Number(leftHandle.getAttribute('aria-valuemax'))).toBeGreaterThan(176);
+
+    expect(bottomHandle).toHaveAttribute('tabindex', '0');
+    expect(bottomHandle).toHaveAttribute('role', 'slider');
+    expect(bottomHandle).toHaveAttribute('aria-orientation', 'vertical');
+    expect(bottomHandle).toHaveAttribute('aria-label', 'Segment 2 von 3 vertikal verschieben');
+    expect(bottomHandle).toHaveAttribute('aria-valuenow', '368');
+    expect(bottomHandle).toHaveAttribute('aria-valuetext', 'Y-Position 368 Pixel');
+
+    // ArrowDown bewegt horizontales Segment um 16 px nach unten und stoppt Propagation
+    act(() => {
+      bottomHandle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      );
+    });
+    expect(parentKeyDownSpy).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().edges[0]?.data?.lockedWaypoints).toEqual([
+      { x: 176, y: 320 },
+      { x: 176, y: 384 },
+      { x: 496, y: 384 },
+      { x: 496, y: 320 },
+    ]);
+
+    // Shift+ArrowUp bewegt um 64 px (4 × 16 px) nach oben
+    act(() => {
+      bottomHandle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true, cancelable: true })
+      );
+    });
+    expect(parentKeyDownSpy).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().edges[0]?.data?.lockedWaypoints).toEqual([
+      { x: 176, y: 320 },
+      { x: 176, y: 304 },
+      { x: 496, y: 304 },
+      { x: 496, y: 320 },
+    ]);
+
+    // Home setzt fixierten Verlauf wieder auf Automatik zurück
+    act(() => {
+      bottomHandle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })
+      );
+    });
+    expect(parentKeyDownSpy).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().edges[0]?.data?.intent).toBeUndefined();
+    expect(usePlannerStore.getState().edges[0]?.data?.locked).toBe(false);
+    expect(usePlannerStore.getState().edges[0]?.data?.autoWired).toBe(true);
+    expect(usePlannerStore.getState().edges[0]?.data?.lockedWaypoints).toBeUndefined();
+
+    // Fokus-Erhalt bei Index-Verschiebung nach Stub-Einfügung am ersten Segment (0 -> 1)
+    act(() => {
+      leftHandle.focus();
+    });
+    expect(document.activeElement).toBe(leftHandle);
+    act(() => {
+      leftHandle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })
+      );
+    });
+    const shiftedWaypoints = usePlannerStore.getState().edges[0]?.data?.lockedWaypoints;
+    expect(shiftedWaypoints).toEqual([
+      { x: 176, y: 320 },
+      { x: 160, y: 320 },
+      { x: 160, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ]);
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'e-kbd',
+            {
+              path: 'M 176 320 L 160 320 L 160 368 L 496 368 L 496 320',
+              waypoints: shiftedWaypoints!,
+              labelX: 328,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 432,
+              bends: 3,
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+    const shiftedHandle = getByTestId('cable-segment-handle-1');
+    expect(shiftedHandle).toHaveAttribute('data-orientation', 'vertical');
+    expect(document.activeElement).toBe(shiftedHandle);
+
+    // Escape ohne aktiven Drag nimmt Fokus vom Griff
+    act(() => {
+      shiftedHandle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(parentKeyDownSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(shiftedHandle);
+
+    // Escape während eines aktiven Pointer-Drags bricht den Drag ab
+    act(() => {
+      shiftedHandle.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 160, clientY: 344 })
+      );
+    });
+    expect(getByTestId('cable-segment-drag-ghost')).toBeInTheDocument();
+    act(() => {
+      shiftedHandle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(queryByTestId('cable-segment-drag-ghost')).toBeNull();
+
+    // single-line blendet Segment-Griffe aus
+    act(() => {
+      usePlannerStore.setState({ planView: 'single-line' });
+    });
+    expect(queryByTestId('cable-segment-handle-1')).toBeNull();
+    act(() => {
+      usePlannerStore.setState({ planView: 'detail' });
+    });
+  });
+
   it('bewertet eine 12-V-Starterleitung (6 m, 16 mm², 71,11 A) im 51,2-V-Aufbauplan mit 7,66 % Spannungsfall und 50 mm² Empfehlung', () => {
     const nodes: Node[] = [
       {
@@ -1620,5 +2129,374 @@ describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
     expect(baseEdge.getAttribute('style') ?? '').toContain('8 6');
     expect(container.innerHTML).toContain('50 mm²');
     expect(container.textContent).toContain('7,7% > 3%');
+  });
+});
+
+describe('CableEdge — fusedBusbar Slot-Schutz (geteilter Domänen-Resolver)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    act(() => {
+      clearCableRoutes();
+      usePlannerStore.setState({ nodes: [], edges: [] });
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      clearCableRoutes();
+      usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
+    });
+  });
+
+  it.each([
+    { sourceType: 'mpptController', sourceHandle: 'plus', label: 'MPPT' },
+    { sourceType: 'dcdcCharger', sourceHandle: 'dc_out_plus', label: 'Ladebooster' },
+    { sourceType: 'acBatteryCharger', sourceHandle: 'dc_out_plus', label: 'AC-Ladegerät' },
+    { sourceType: 'charger', sourceHandle: 'plus', label: 'Ladegerät' },
+  ] as const)(
+    'meldet keinen fuse-missing-Fehler für $sourceType → fusedBusbar slot-N-plus ohne edge.data.fuseSize',
+    ({ sourceType, sourceHandle, label }) => {
+      const chargerNode: Node = {
+        id: 'src-1',
+        type: sourceType,
+        position: { x: 0, y: 0 },
+        data: { label, amps: 30 },
+      };
+      const busbarNode: Node = {
+        id: 'dist-1',
+        type: 'fusedBusbar',
+        position: { x: 300, y: 0 },
+        data: {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot2Rating: 50,
+          slot2FuseType: 'mega',
+        },
+      };
+      const batteryNode: Node = {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 600, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 200, nominalVoltage: 12.8 },
+      };
+      const nodes = [chargerNode, busbarNode, batteryNode];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-charger-dist',
+          source: 'src-1',
+          target: 'dist-1',
+          sourceHandle,
+          targetHandle: 'slot-2-plus',
+          data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-dist-bat',
+          source: 'dist-1',
+          target: 'bat-1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 0.5, crossSection: 50, fuseSize: 150, fuseOffset: 0.1, edgeDomain: 'DC_12V' },
+        },
+      ];
+
+      // 1. Direkter collectEdgeErrors-Check mit geteiltem Domänen-Resolver
+      const effectiveProtection = resolveEffectiveDcEdgeProtection(edges[0]!, chargerNode, busbarNode);
+      const directErrors = collectEdgeErrors({
+        edgeDomain: 'DC_12V',
+        data: edges[0]!.data,
+        I: 30,
+        maxFuse: 60,
+        conservativeMaxFuse: 60,
+        crossSection: 16,
+        isPlus: true,
+        sourceNodeType: sourceType,
+        targetNodeType: 'fusedBusbar',
+        length: 1,
+        totalDropPercentage: 0.5,
+        effectiveProtection,
+      });
+      expect(directErrors.filter((e) => e.ruleId === 'fuse-missing')).toEqual([]);
+
+      // 2. Gerendertes CableEdge zeigt den Slot-Badge und keinen "Sicherung fehlt!"-Chip
+      act(() => {
+        usePlannerStore.setState({ nodes, edges, electricalRevision: 1 });
+      });
+      mockReactFlow({
+        getNode: vi.fn((nodeId: string) => nodes.find((n) => n.id === nodeId)),
+        getNodes: vi.fn(() => nodes),
+        screenToFlowPosition: vi.fn((p: { x: number; y: number }) => p),
+      });
+
+      const { container } = renderEdge(
+        <CableEdge
+          id="e-charger-dist"
+          source="src-1"
+          target="dist-1"
+          sourceX={100}
+          sourceY={40}
+          targetX={300}
+          targetY={40}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          sourceHandle={sourceHandle}
+          targetHandle="slot-2-plus"
+          data={edges[0]!.data}
+          selected={true}
+        />
+      );
+
+      expect(container.textContent).not.toContain('Sicherung fehlt!');
+      expect(container.textContent).toContain('50A Sicherung (Slot 2)');
+    }
+  );
+
+  it('rendert Slot-Badge auf abgehenden fusedBusbar-Leitungen und prüft fuse-too-large, fuse-undetermined und fuse-below-minimum', () => {
+    const busbarTooLarge: Node = {
+      id: 'dist-1',
+      type: 'fusedBusbar',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 100,
+        slot1FuseType: 'mega',
+        slot2Rating: 300,
+        slot2FuseType: 'mega',
+        slot3Rating: 10,
+        slot3FuseType: 'midi',
+        slot4Rating: 25,
+        slot4FuseType: 'midi',
+      },
+    };
+    const loadNode: Node = {
+      id: 'load-1',
+      type: 'consumer',
+      position: { x: 300, y: 0 },
+      data: { label: 'Kompressor', watts: 240 },
+    };
+    const batteryNode: Node = {
+      id: 'bat-1',
+      type: 'battery',
+      position: { x: -300, y: 0 },
+      data: { label: 'Batterie', capacity: 200, nominalVoltage: 12.8 },
+    };
+
+    // a) fuse-too-large: Slot 1 (100 A) auf 6 mm² (maxFuse = 25 A), ohne edge.data.fuseSize
+    const tooLargeEdge: Edge<CableEdgeData> = {
+      id: 'e-slot1',
+      source: 'dist-1',
+      target: 'load-1',
+      sourceHandle: 'slot-1-plus',
+      targetHandle: 'plus',
+      data: { length: 1, crossSection: 6, edgeDomain: 'DC_12V' },
+    };
+    const nodes = [batteryNode, busbarTooLarge, loadNode];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-dist',
+        source: 'bat-1',
+        target: 'dist-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 50, fuseSize: 150, fuseOffset: 0.1, edgeDomain: 'DC_12V' },
+      },
+      tooLargeEdge,
+    ];
+    act(() => {
+      usePlannerStore.setState({ nodes, edges, electricalRevision: 2 });
+    });
+    mockReactFlow({
+      getNode: vi.fn((nodeId: string) => nodes.find((n) => n.id === nodeId)),
+      getNodes: vi.fn(() => nodes),
+      screenToFlowPosition: vi.fn((p: { x: number; y: number }) => p),
+    });
+
+    const { container } = renderEdge(
+      <CableEdge
+        id="e-slot1"
+        source="dist-1"
+        target="load-1"
+        sourceX={100}
+        sourceY={40}
+        targetX={300}
+        targetY={40}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="slot-1-plus"
+        targetHandle="plus"
+        data={tooLargeEdge.data}
+        selected={true}
+      />
+    );
+    expect(container.textContent).toContain('100A Sicherung (Slot 1)');
+    expect(container.textContent).toContain('Sicherung zu groß!');
+
+    // b) fuse-undetermined: Slot 2 (300 A) auf Nicht-Normquerschnitt 240 mm² oberhalb 185 mm²
+    const limit240 = fuseLimitForInstalledCrossSection(240);
+    expect(limit240.status).toBe('noModelAbove');
+    const undeterminedErrors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 1, crossSection: 240 },
+      I: 150,
+      maxFuse: 0,
+      conservativeMaxFuse: limit240.conservativeMaxFuse,
+      crossSection: 240,
+      isPlus: true,
+      sourceNodeType: 'fusedBusbar',
+      targetNodeType: 'consumer',
+      length: 1,
+      totalDropPercentage: 0.4,
+      effectiveProtection: resolveEffectiveDcEdgeProtection(
+        { sourceHandle: 'slot-2-plus', targetHandle: 'plus', data: {} },
+        busbarTooLarge,
+        loadNode
+      ),
+    });
+    expect(undeterminedErrors.find((e) => e.ruleId === 'fuse-undetermined')).toMatchObject({
+      severity: 'info',
+      measuredValue: 300,
+    });
+
+    // c) fuse-below-minimum: Slot 3 (10 A) bei 20 A Last
+    const belowMinErrors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 1, crossSection: 6 },
+      I: 20,
+      maxFuse: 25,
+      conservativeMaxFuse: 25,
+      crossSection: 6,
+      isPlus: true,
+      sourceNodeType: 'fusedBusbar',
+      targetNodeType: 'consumer',
+      length: 1,
+      totalDropPercentage: 0.5,
+      effectiveProtection: resolveEffectiveDcEdgeProtection(
+        { sourceHandle: 'slot-3-plus', targetHandle: 'plus', data: {} },
+        busbarTooLarge,
+        loadNode
+      ),
+    });
+    expect(belowMinErrors.find((e) => e.ruleId === 'fuse-below-minimum')).toMatchObject({
+      severity: 'critical',
+      measuredValue: 10,
+    });
+
+    // d) Veralteter edge.data.fuseSize-Spiegel (10 A) wird auf Slot 4 (25 A) ignoriert
+    const staleMirrorErrors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 1, crossSection: 6, fuseSize: 10 },
+      I: 20,
+      maxFuse: 25,
+      conservativeMaxFuse: 25,
+      crossSection: 6,
+      isPlus: true,
+      sourceNodeType: 'fusedBusbar',
+      targetNodeType: 'consumer',
+      length: 1,
+      totalDropPercentage: 0.5,
+      effectiveProtection: resolveEffectiveDcEdgeProtection(
+        { sourceHandle: 'slot-4-plus', targetHandle: 'plus', data: { fuseSize: 10 } },
+        busbarTooLarge,
+        loadNode
+      ),
+    });
+    expect(staleMirrorErrors.filter((e) => e.ruleId === 'fuse-below-minimum')).toEqual([]);
+  });
+
+  it('erzwingt weiterhin main-fuse-distance und fuse-offset bei battery → entferntem fusedBusbar-Slot (> 0,2 m)', () => {
+    const batteryNode: Node = {
+      id: 'bat-1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie', capacity: 200, nominalVoltage: 12.8 },
+    };
+    const busbarNode: Node = {
+      id: 'dist-1',
+      type: 'fusedBusbar',
+      position: { x: 400, y: 0 },
+      data: {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 150,
+        slot1FuseType: 'mega',
+      },
+    };
+    const edgeNoInline: Edge<CableEdgeData> = {
+      id: 'e-bat-slot',
+      source: 'bat-1',
+      target: 'dist-1',
+      sourceHandle: 'plus',
+      targetHandle: 'slot-1-plus',
+      data: { length: 1.0, crossSection: 50, edgeDomain: 'DC_12V' },
+    };
+    const nodes = [batteryNode, busbarNode];
+
+    // Ohne Batteriepol-Inline-Sicherung: main-fuse-distance bleibt aktiv
+    const errorsWithoutInline = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: edgeNoInline.data,
+      I: 80,
+      maxFuse: 150,
+      conservativeMaxFuse: 150,
+      crossSection: 50,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'fusedBusbar',
+      length: 1.0,
+      totalDropPercentage: 0.4,
+      effectiveProtection: resolveEffectiveDcEdgeProtection(edgeNoInline, batteryNode, busbarNode),
+    });
+    expect(errorsWithoutInline.some((e) => e.ruleId === 'main-fuse-distance')).toBe(true);
+    expect(errorsWithoutInline.some((e) => e.ruleId === 'fuse-offset-missing')).toBe(false);
+
+    // Gerendertes CableEdge zeigt den 20-cm-Fehler ebenfalls auf dem Canvas
+    act(() => {
+      usePlannerStore.setState({ nodes, edges: [edgeNoInline], electricalRevision: 3 });
+    });
+    mockReactFlow({
+      getNode: vi.fn((nodeId: string) => nodes.find((n) => n.id === nodeId)),
+      getNodes: vi.fn(() => nodes),
+      screenToFlowPosition: vi.fn((p: { x: number; y: number }) => p),
+    });
+    const { container } = renderEdge(
+      <CableEdge
+        id="e-bat-slot"
+        source="bat-1"
+        target="dist-1"
+        sourceX={100}
+        sourceY={40}
+        targetX={400}
+        targetY={40}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="plus"
+        targetHandle="slot-1-plus"
+        data={edgeNoInline.data}
+        selected={true}
+      />
+    );
+    expect(container.textContent).toContain('Hauptsicherung nach Batterie max 20cm!');
+
+    // Mit Inline-Sicherung am Batteriepol, aber zu großem Offset (> 0,2 m): fuse-offset greift
+    const edgeBadOffset: Edge<CableEdgeData> = {
+      ...edgeNoInline,
+      data: { length: 1.0, crossSection: 50, fuseSize: 150, fuseOffset: 0.5, edgeDomain: 'DC_12V' },
+    };
+    const errorsBadOffset = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: edgeBadOffset.data,
+      I: 80,
+      maxFuse: 150,
+      conservativeMaxFuse: 150,
+      crossSection: 50,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'fusedBusbar',
+      length: 1.0,
+      totalDropPercentage: 0.4,
+      effectiveProtection: resolveEffectiveDcEdgeProtection(edgeBadOffset, batteryNode, busbarNode),
+    });
+    expect(errorsBadOffset.some((e) => e.ruleId === 'main-fuse-distance')).toBe(false);
+    expect(errorsBadOffset.some((e) => e.ruleId === 'fuse-offset')).toBe(true);
   });
 });

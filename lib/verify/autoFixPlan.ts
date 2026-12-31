@@ -33,6 +33,8 @@ import { mm2 } from '../units';
 import {
   bundledCircuitsFor,
   cableConditionsFor,
+  createPassContext,
+  dcReturnPairsFor,
   verificationOptions,
   type PassContext,
   type VerificationOptions,
@@ -41,7 +43,7 @@ import { isOvercurrentProtection } from './deviceClasses';
 import { isCoverageEvent } from './events';
 import { buildConductionGraph, labelOfNode, nominalVoltageOfCable, type PlanEdge } from './graph';
 import { sortedCables, upstreamChain, type OvercurrentPlacement, type UpstreamDevice } from './pathSearch';
-import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA } from './physics';
+import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA, voltageDropBudgetPercent } from './physics';
 import { verifyPlan } from './pipeline';
 import { findLowestDropPathToComponent } from './powerPath';
 import { buildPortGraph, type PortGraph } from './topology';
@@ -650,20 +652,27 @@ function downstreamSelectivityFloorMap(
 /**
  * Findet die zugehörige DC-/Solar-Minus-Rückleitung(en) einer positiven Leitung,
  * damit Querschnittserhöhungen auf Hin- und Rückleiter symmetrisch bleiben.
+ *
+ * DC-Kanten delegieren an den gemeinsamen Rückleiter-Resolver
+ * (`dcReturnPairsFor`, `lib/electricalGraph/dcReturnPairs.ts`), damit auch
+ * Shunt-geführte und Split-Busbar-Hauptstränge symmetrisch angehoben werden.
  */
 function findPairedNegativeReturnEdgeIds(context: PassContext, posEdgeId: string): readonly string[] {
   const posCable = context.graph.cableById.get(posEdgeId);
   if (!posCable) return [];
-  if (posCable.carrier !== 'dc' && posCable.carrier !== 'solar') return [];
   if (posCable.from.polarity !== 'positive' || posCable.to.polarity !== 'positive') return [];
 
-  const cables = sortedCables(context.graph);
+  if (posCable.carrier === 'dc') {
+    return dcReturnPairsFor(context).negativeEdgeIdsByPositiveEdgeId.get(posEdgeId) ?? [];
+  }
 
-  // 1. Direkter Paar-Treffer: gleiche Endknoten {from, to}, negative Polarität, gleicher Träger.
+  if (posCable.carrier !== 'solar') return [];
+
+  // Solar-Rückleiter: direkte Endpunkt-Paarung (eigene Domänenregeln).
   const directMatches: string[] = [];
-  for (const cable of cables) {
+  for (const cable of sortedCables(context.graph)) {
     if (cable.edgeId === posEdgeId) continue;
-    if (cable.carrier !== posCable.carrier) continue;
+    if (cable.carrier !== 'solar') continue;
     if (cable.from.polarity !== 'negative' || cable.to.polarity !== 'negative') continue;
     const sameOrder = cable.from.nodeId === posCable.from.nodeId && cable.to.nodeId === posCable.to.nodeId;
     const reverseOrder = cable.from.nodeId === posCable.to.nodeId && cable.to.nodeId === posCable.from.nodeId;
@@ -671,28 +680,7 @@ function findPairedNegativeReturnEdgeIds(context: PassContext, posEdgeId: string
       directMatches.push(cable.edgeId);
     }
   }
-  if (directMatches.length > 0) return directMatches;
-
-  // 2. Eindeutige Rückleitung an einem Verbraucher oder Wandler (z. B. über Shunt/Minus-Schiene).
-  const targetNodeId = posCable.to.nodeId;
-  const targetComp = context.graph.components.get(targetNodeId);
-  if (targetComp && (targetComp.behavior.kind === 'LOAD' || targetComp.behavior.kind === 'CONVERTER')) {
-    const endpointMatches: string[] = [];
-    for (const cable of cables) {
-      if (cable.edgeId === posEdgeId) continue;
-      if (cable.carrier !== posCable.carrier) continue;
-      if (cable.from.polarity !== 'negative' || cable.to.polarity !== 'negative') continue;
-      const touchesTarget = cable.from.nodeId === targetNodeId || cable.to.nodeId === targetNodeId;
-      if (!touchesTarget) continue;
-      const otherNodeId = cable.from.nodeId === targetNodeId ? cable.to.nodeId : cable.from.nodeId;
-      const otherComp = context.graph.components.get(otherNodeId);
-      if (otherComp?.behavior.kind === 'REFERENCE') continue;
-      endpointMatches.push(cable.edgeId);
-    }
-    if (endpointMatches.length === 1) return endpointMatches;
-  }
-
-  return [];
+  return directMatches;
 }
 
 function buildPairedReturnSteps(
@@ -833,12 +821,7 @@ export function computeAutoFixPlan(
     const passMutations: CandidateMutation[] = [];
 
     const graph = buildConductionGraph(nodes, workingEdges, { context: resolvedOptions.context });
-    const context: PassContext = {
-      nodes,
-      edges: workingEdges,
-      graph,
-      options: resolvedOptions,
-    };
+    const context = createPassContext(nodes, workingEdges, graph, resolvedOptions);
     const portGraph = buildPortGraph(graph);
 
     const recordAndApply = (mutation: CandidateMutation): boolean => {
@@ -963,19 +946,15 @@ export function computeAutoFixPlan(
         const refreshedGraph = buildConductionGraph(nodes, workingEdges, {
           context: resolvedOptions.context,
         });
-        vdr002Context = {
-          nodes,
-          edges: workingEdges,
-          graph: refreshedGraph,
-          options: resolvedOptions,
-        };
+        vdr002Context = createPassContext(nodes, workingEdges, refreshedGraph, resolvedOptions);
         vdr002PortGraph = buildPortGraph(refreshedGraph);
       }
     }
 
     const steppedInThisPassForVdr002 = new Set<string>();
     for (const event of vdr002Events) {
-      const path = findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id);
+      const domain = event.allowedLimit === voltageDropBudgetPercent('standard', 'ac') ? 'AC_LV' : 'DC_ELV';
+      const path = findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id, domain);
       if (!path || path.steps.length === 0) continue;
 
       const ranked = [...path.steps].sort((a, b) => {

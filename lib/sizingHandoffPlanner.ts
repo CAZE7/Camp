@@ -12,7 +12,10 @@ import { CAPACITY_STEP_AH } from './batterySizing';
 import { sizeCable } from './cableSizing';
 import type { Edge, Node } from './domain/graph';
 import { edgeDomainOf } from './domain/handleDomains';
+import { PRESET_MANAGED_KEYS_BY_TYPE, type HardwarePresetNodeType } from './domain/hardwarePresetMetadata';
 import { calculateMaxFuse, maxFuseForDisplay } from './electrical';
+import { normalizeBatteryChemistry } from './peukert';
+import { solarVmpOf, solarWattsOf } from './solar';
 import {
   checkHandoffVoltageCompatibility,
   type HandoffVoltageCompatibility,
@@ -409,4 +412,536 @@ export function listEligibleDcCableEdges(
   }
 
   return options;
+}
+
+export type SizingHandoffPresetNodeType =
+  'battery' | 'powerstation' | 'inverter' | 'dcdcCharger' | 'solar' | 'roofSolar';
+
+export const PRESET_METADATA_KEYS = ['presetId', 'manufacturer', 'model'] as const;
+
+const NUMERIC_TOLERANCE = 1e-6;
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function finitePositiveOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function numbersDiffer(current: unknown, next: number): boolean {
+  const currentNum = typeof current === 'number' && Number.isFinite(current) ? current : null;
+  if (currentNum === null) return true;
+  return Math.abs(currentNum - next) > NUMERIC_TOLERANCE;
+}
+
+function classifyNominalVoltage(value: number): '12V' | '24V' | '48V' | 'unknown' {
+  if (!Number.isFinite(value)) return 'unknown';
+  if (value >= 10 && value < 18) return '12V';
+  if (value >= 18 && value < 36) return '24V';
+  if (value >= 36 && value < 72) return '48V';
+  return 'unknown';
+}
+
+function voltagesDiffer(current: unknown, next: number): boolean {
+  const currentNum = finitePositiveOrNull(current) ?? 12;
+  const currentClass = classifyNominalVoltage(currentNum);
+  const nextClass = classifyNominalVoltage(next);
+  if (currentClass !== 'unknown' && nextClass !== 'unknown') {
+    return currentClass !== nextClass;
+  }
+  return Math.abs(currentNum - next) > 0.5;
+}
+
+function chemistriesDiffer(current: unknown, next: string): boolean {
+  const currentNormalized = normalizeBatteryChemistry(current);
+  const nextNormalized = normalizeBatteryChemistry(next);
+  if (currentNormalized !== null && nextNormalized !== null) {
+    return currentNormalized !== nextNormalized;
+  }
+  const currentStr = isNonEmptyString(current) ? current.trim().toLowerCase() : '';
+  return currentStr !== next.trim().toLowerCase();
+}
+
+function managedPresetTypeOf(nodeType: SizingHandoffPresetNodeType): HardwarePresetNodeType {
+  return nodeType === 'roofSolar' ? 'solar' : nodeType;
+}
+
+/**
+ * Prüft, ob ein Knoten über Preset-Metadaten (`presetId`, `manufacturer` oder
+ * `model`) an ein konkretes Hardware-Modell gebunden ist.
+ */
+export function hasPresetMetadata(data: Record<string, unknown> | undefined): boolean {
+  if (!data) return false;
+  return PRESET_METADATA_KEYS.some((key) => isNonEmptyString(data[key]));
+}
+
+export interface PrimarySizingValues {
+  capacity?: number;
+  capacityWh?: number;
+  chemistry?: BatteryChemistry;
+  nominalVoltage?: number;
+  continuousPower?: number;
+  surgePower?: number;
+  amps?: number;
+  watts?: number;
+}
+
+/**
+ * Erkennt, ob eine Größenübergabe mindestens einen primären
+ * Dimensionierungsparameter eines vorhandenen Bauteils verändert.
+ */
+export function hasPrimarySizingChanged(
+  nodeType: SizingHandoffPresetNodeType,
+  currentData: Record<string, unknown> | undefined,
+  nextPrimary: PrimarySizingValues
+): boolean {
+  const data = currentData ?? {};
+  switch (nodeType) {
+    case 'battery': {
+      if (nextPrimary.capacity !== undefined && numbersDiffer(data.capacity, nextPrimary.capacity)) {
+        return true;
+      }
+      if (nextPrimary.chemistry !== undefined && chemistriesDiffer(data.chemistry, nextPrimary.chemistry)) {
+        return true;
+      }
+      if (
+        nextPrimary.nominalVoltage !== undefined &&
+        voltagesDiffer(data.nominalVoltage, nextPrimary.nominalVoltage)
+      ) {
+        return true;
+      }
+      return false;
+    }
+    case 'inverter': {
+      const currentContinuous =
+        finitePositiveOrNull(data.continuousPower) ?? finitePositiveOrNull(data.watts);
+      if (
+        nextPrimary.continuousPower !== undefined &&
+        numbersDiffer(currentContinuous, nextPrimary.continuousPower)
+      ) {
+        return true;
+      }
+      if (nextPrimary.surgePower !== undefined && numbersDiffer(data.surgePower, nextPrimary.surgePower)) {
+        return true;
+      }
+      if (nextPrimary.nominalVoltage !== undefined) {
+        const currentVoltage =
+          finitePositiveOrNull(data.nominalVoltage) ?? finitePositiveOrNull(data.systemVoltageV);
+        if (voltagesDiffer(currentVoltage, nextPrimary.nominalVoltage)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    case 'powerstation': {
+      if (nextPrimary.capacityWh !== undefined && numbersDiffer(data.capacityWh, nextPrimary.capacityWh)) {
+        return true;
+      }
+      if (nextPrimary.chemistry !== undefined && chemistriesDiffer(data.chemistry, nextPrimary.chemistry)) {
+        return true;
+      }
+      const currentContinuous =
+        finitePositiveOrNull(data.continuousPower) ?? finitePositiveOrNull(data.watts);
+      if (
+        nextPrimary.continuousPower !== undefined &&
+        numbersDiffer(currentContinuous, nextPrimary.continuousPower)
+      ) {
+        return true;
+      }
+      if (nextPrimary.surgePower !== undefined && numbersDiffer(data.surgePower, nextPrimary.surgePower)) {
+        return true;
+      }
+      if (
+        nextPrimary.nominalVoltage !== undefined &&
+        voltagesDiffer(data.nominalVoltage, nextPrimary.nominalVoltage)
+      ) {
+        return true;
+      }
+      return false;
+    }
+    case 'dcdcCharger': {
+      return nextPrimary.amps !== undefined && numbersDiffer(data.amps, nextPrimary.amps);
+    }
+    case 'solar':
+    case 'roofSolar': {
+      return nextPrimary.watts !== undefined && numbersDiffer(data.watts, nextPrimary.watts);
+    }
+  }
+}
+
+export interface BuildSizingHandoffPresetResetOptions {
+  nodeType: SizingHandoffPresetNodeType;
+  currentData: Record<string, unknown> | undefined;
+  handoffPatch: Record<string, unknown>;
+  primarySizingChanged: boolean;
+  preservedKeys?: readonly string[];
+  previousPresetLabel?: string;
+  fallbackLabel?: string;
+}
+
+export interface SizingHandoffPresetResetResult {
+  patch: Record<string, unknown>;
+  willClearDatasheetFields: boolean;
+}
+
+/**
+ * Erzeugt das Daten-Patch für eine Größenübergabe oder bestätigte
+ * Spannungsumstellung auf einem bestehenden Knoten.
+ *
+ * Ändert sich mindestens ein primärer Dimensionierungsparameter auf einem
+ * Preset-gebundenen Knoten, werden alle nicht vom Handoff geschriebenen
+ * `PRESET_MANAGED_KEYS_BY_TYPE`-Felder sowie `presetId`, `manufacturer` und
+ * `model` explizit auf `undefined` gesetzt. Nutzereigene Kontextfelder
+ * (`role`, `designator`, `hours`, `bank*`, `acSourceId`, eigene Labels) bleiben
+ * unberührt. Ein unverändertes Preset-Label wird auf `fallbackLabel`
+ * zurückgesetzt.
+ */
+export function buildSizingHandoffPresetResetPatch({
+  nodeType,
+  currentData,
+  handoffPatch,
+  primarySizingChanged,
+  preservedKeys,
+  previousPresetLabel,
+  fallbackLabel,
+}: BuildSizingHandoffPresetResetOptions): SizingHandoffPresetResetResult {
+  if (!primarySizingChanged || !hasPresetMetadata(currentData)) {
+    return {
+      patch: { ...handoffPatch },
+      willClearDatasheetFields: false,
+    };
+  }
+
+  const managedKeys = PRESET_MANAGED_KEYS_BY_TYPE[managedPresetTypeOf(nodeType)];
+  const preserved = new Set(preservedKeys ?? []);
+  const patch: Record<string, unknown> = {};
+
+  for (const key of managedKeys) {
+    if (Object.prototype.hasOwnProperty.call(handoffPatch, key) || preserved.has(key)) continue;
+    patch[key] = undefined;
+  }
+
+  for (const metaKey of PRESET_METADATA_KEYS) {
+    patch[metaKey] = undefined;
+  }
+
+  Object.assign(patch, handoffPatch);
+
+  if (
+    !Object.prototype.hasOwnProperty.call(handoffPatch, 'label') &&
+    isNonEmptyString(previousPresetLabel) &&
+    isNonEmptyString(fallbackLabel)
+  ) {
+    const currentLabel = isNonEmptyString(currentData?.label) ? currentData.label.trim() : '';
+    if (currentLabel === previousPresetLabel.trim()) {
+      patch.label = fallbackLabel;
+    }
+  }
+
+  return {
+    patch,
+    willClearDatasheetFields: true,
+  };
+}
+
+export interface SolarHandoffDataPatch {
+  watts: number;
+  vmp: number;
+  voltage: undefined;
+  amps: number;
+  isc?: undefined;
+  voc?: undefined;
+  tempCoefficient?: undefined;
+  presetId?: undefined;
+  manufacturer?: undefined;
+  model?: undefined;
+  label?: string;
+}
+
+export interface ResolvedSolarHandoffTarget {
+  targetNode: Node | null;
+  watts: number;
+  vmp: number;
+  amps: number;
+  wattsChanged: boolean;
+  willClearDatasheetFields: boolean;
+  dataPatch: SolarHandoffDataPatch;
+}
+
+function hasSolarDatasheetFields(node: Node): boolean {
+  const data = node.data as Record<string, unknown> | undefined;
+  if (!data) return false;
+  const hasNumericField = (value: unknown): boolean =>
+    typeof value === 'number' && Number.isFinite(value) && value !== 0;
+  return (
+    hasNumericField(data.isc) ||
+    hasNumericField(data.voc) ||
+    hasNumericField(data.tempCoefficient) ||
+    hasPresetMetadata(data)
+  );
+}
+
+/**
+ * Löst das Ziel-Solarmodul (`solar` oder `roofSolar`) für eine Solar-Übergabe
+ * auf und liefert das reine Daten-Patch-Objekt.
+ *
+ * Ändert sich die Modulleistung eines vorhandenen Panels, werden veraltete
+ * Datenblatt-/Preset-Felder (`isc`, `voc`, `tempCoefficient`, `presetId`,
+ * `manufacturer`, `model`) explizit geleert, damit nachgelagerte Auslegung und
+ * MPPT-Prüfung nicht mit veralteten Kurzschluss- oder Leerlaufwerten rechnen.
+ * Bei unveränderter Leistung bleiben vorhandene Datenblattwerte erhalten.
+ */
+export function resolveSolarHandoffTarget(
+  nodes: readonly Node[],
+  targetWatts: number,
+  previousPresetLabel?: string
+): ResolvedSolarHandoffTarget {
+  const targetNode =
+    nodes.find((n) => n.type === 'solar') ?? nodes.find((n) => n.type === 'roofSolar') ?? null;
+
+  if (!targetNode) {
+    const vmp = 18;
+    const amps = Math.round((targetWatts / vmp) * 10) / 10;
+    return {
+      targetNode: null,
+      watts: targetWatts,
+      vmp,
+      amps,
+      wattsChanged: false,
+      willClearDatasheetFields: false,
+      dataPatch: {
+        watts: targetWatts,
+        vmp,
+        voltage: undefined,
+        amps,
+      },
+    };
+  }
+
+  const currentWatts = Number(solarWattsOf(targetNode));
+  const wattsChanged = Math.abs(currentWatts - targetWatts) > NUMERIC_TOLERANCE;
+  const vmp = Number(solarVmpOf(targetNode));
+  const existingAmps =
+    typeof targetNode.data?.amps === 'number' &&
+    Number.isFinite(targetNode.data.amps) &&
+    targetNode.data.amps > 0
+      ? targetNode.data.amps
+      : null;
+  const amps =
+    !wattsChanged && existingAmps !== null ? existingAmps : Math.round((targetWatts / vmp) * 10) / 10;
+  const willClearDatasheetFields = wattsChanged && hasSolarDatasheetFields(targetNode);
+
+  const currentLabel = isNonEmptyString(targetNode.data?.label) ? targetNode.data.label.trim() : '';
+  const shouldResetPresetLabel =
+    wattsChanged && isNonEmptyString(previousPresetLabel) && currentLabel === previousPresetLabel.trim();
+
+  const dataPatch: SolarHandoffDataPatch = wattsChanged
+    ? {
+        watts: targetWatts,
+        vmp,
+        voltage: undefined,
+        amps,
+        isc: undefined,
+        voc: undefined,
+        tempCoefficient: undefined,
+        presetId: undefined,
+        manufacturer: undefined,
+        model: undefined,
+        ...(shouldResetPresetLabel ? { label: 'Solarmodul' } : {}),
+      }
+    : {
+        watts: targetWatts,
+        vmp,
+        voltage: undefined,
+        amps,
+      };
+
+  return {
+    targetNode,
+    watts: targetWatts,
+    vmp,
+    amps,
+    wattsChanged,
+    willClearDatasheetFields,
+    dataPatch,
+  };
+}
+
+export interface SizingHandoffDatasheetResetTarget {
+  nodeId: string;
+  nodeType: SizingHandoffPresetNodeType;
+  displayLabel: string;
+}
+
+const HANDOFF_NODE_TYPE_LABEL: Readonly<Record<SizingHandoffPresetNodeType, string>> = {
+  battery: 'Aufbaubatterie',
+  powerstation: 'Powerstation',
+  inverter: 'Wechselrichter',
+  dcdcCharger: 'Ladebooster',
+  solar: 'Solarmodul',
+  roofSolar: 'Solarmodul',
+};
+
+function formatDatasheetResetDisplayLabel(
+  nodeType: SizingHandoffPresetNodeType,
+  data: Record<string, unknown> | undefined
+): string {
+  const typeLabel = HANDOFF_NODE_TYPE_LABEL[nodeType];
+  const nodeLabel = isNonEmptyString(data?.label) ? data.label.trim() : '';
+  if (nodeLabel.length > 0 && nodeLabel !== typeLabel) {
+    return `${typeLabel} (${nodeLabel})`;
+  }
+  return typeLabel;
+}
+
+export interface CollectSizingHandoffDatasheetResetsInput {
+  nodes: readonly Node[];
+  handoff: SizingHandoffState | undefined;
+  resolvedHandoff: ResolvedSizingHandoff;
+  solarTargetWatts: number | null;
+  powerstationTarget?: 'powerstation' | 'discrete';
+}
+
+/**
+ * Ermittelt vor dem Anwenden einer Größenübergabe alle bestehenden Knoten im
+ * Schaltplan, bei denen hinterlegte Modell-Datenblattwerte zurückgesetzt werden
+ * (inkl. bestätigter Spannungsumstellung).
+ */
+export function collectSizingHandoffDatasheetResets({
+  nodes,
+  handoff,
+  resolvedHandoff,
+  solarTargetWatts,
+  powerstationTarget = 'powerstation',
+}: CollectSizingHandoffDatasheetResetsInput): SizingHandoffDatasheetResetTarget[] {
+  const affected: SizingHandoffDatasheetResetTarget[] = [];
+  const seenIds = new Set<string>();
+  const addTarget = (node: Node, nodeType: SizingHandoffPresetNodeType) => {
+    if (seenIds.has(node.id)) return;
+    seenIds.add(node.id);
+    affected.push({
+      nodeId: node.id,
+      nodeType,
+      displayLabel: formatDatasheetResetDisplayLabel(
+        nodeType,
+        node.data as Record<string, unknown> | undefined
+      ),
+    });
+  };
+
+  const preferPowerstationTarget = powerstationTarget !== 'discrete';
+  const existingHouseBattery = nodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter');
+  const existingInverter = nodes.find((n) => n.type === 'inverter');
+  const existingPowerstation = nodes.find((n) => n.type === 'powerstation');
+
+  const targetPowerstationForBattery = Boolean(
+    resolvedHandoff.battery && !existingHouseBattery && preferPowerstationTarget && existingPowerstation
+  );
+  const targetPowerstationForInverter = Boolean(
+    handoff?.inverter && !existingInverter && preferPowerstationTarget && existingPowerstation
+  );
+
+  if (resolvedHandoff.battery && existingHouseBattery) {
+    const data = existingHouseBattery.data as Record<string, unknown> | undefined;
+    if (
+      hasPresetMetadata(data) &&
+      hasPrimarySizingChanged('battery', data, {
+        capacity: resolvedHandoff.battery.effectiveNominalAh,
+        chemistry: resolvedHandoff.battery.chemistry,
+        ...(resolvedHandoff.battery.nextNodeVoltageV !== undefined
+          ? { nominalVoltage: resolvedHandoff.battery.nextNodeVoltageV }
+          : {}),
+      })
+    ) {
+      addTarget(existingHouseBattery, 'battery');
+    }
+  }
+
+  if (existingPowerstation && (targetPowerstationForBattery || targetPowerstationForInverter)) {
+    const data = existingPowerstation.data as Record<string, unknown> | undefined;
+    const primary: PrimarySizingValues = {};
+    if (targetPowerstationForBattery && resolvedHandoff.battery) {
+      primary.capacityWh = batteryHandoffCapacityWh(resolvedHandoff.battery);
+      primary.chemistry = resolvedHandoff.battery.chemistry;
+      if (resolvedHandoff.shouldConvertVoltage && resolvedHandoff.battery.nextNodeVoltageV !== undefined) {
+        primary.nominalVoltage = resolvedHandoff.battery.nextNodeVoltageV;
+      }
+    }
+    if (targetPowerstationForInverter && handoff?.inverter) {
+      primary.continuousPower = handoff.inverter.continuousWatts;
+      primary.surgePower = handoff.inverter.peakSurgeWatts;
+      if (resolvedHandoff.shouldConvertVoltage) {
+        primary.nominalVoltage = handoff.inverter.systemVoltageV;
+      }
+    }
+    if (hasPresetMetadata(data) && hasPrimarySizingChanged('powerstation', data, primary)) {
+      addTarget(existingPowerstation, 'powerstation');
+    }
+  }
+
+  if (solarTargetWatts !== null) {
+    const solarResolution = resolveSolarHandoffTarget(nodes, solarTargetWatts);
+    if (solarResolution.targetNode && solarResolution.willClearDatasheetFields) {
+      const solarType: SizingHandoffPresetNodeType =
+        solarResolution.targetNode.type === 'roofSolar' ? 'roofSolar' : 'solar';
+      addTarget(solarResolution.targetNode, solarType);
+    }
+  }
+
+  if (handoff?.inverter && existingInverter) {
+    const data = existingInverter.data as Record<string, unknown> | undefined;
+    const existingVoltage =
+      finitePositiveOrNull(data?.nominalVoltage) ?? finitePositiveOrNull(data?.systemVoltageV);
+    const nextVoltage =
+      resolvedHandoff.voltageCompatibility.compatible || resolvedHandoff.shouldConvertVoltage
+        ? handoff.inverter.systemVoltageV
+        : (existingVoltage ?? resolvedHandoff.keptSchematicVoltageV);
+    if (
+      hasPresetMetadata(data) &&
+      hasPrimarySizingChanged('inverter', data, {
+        continuousPower: handoff.inverter.continuousWatts,
+        surgePower: handoff.inverter.peakSurgeWatts,
+        nominalVoltage: nextVoltage,
+      })
+    ) {
+      addTarget(existingInverter, 'inverter');
+    }
+  }
+
+  if (handoff?.ladebooster) {
+    const existingBooster = nodes.find((n) => n.type === 'dcdcCharger');
+    if (existingBooster) {
+      const data = existingBooster.data as Record<string, unknown> | undefined;
+      const sizedAmps = Math.round(handoff.ladebooster.sizedCurrentA);
+      if (hasPresetMetadata(data) && hasPrimarySizingChanged('dcdcCharger', data, { amps: sizedAmps })) {
+        addTarget(existingBooster, 'dcdcCharger');
+      }
+    }
+  }
+
+  if (resolvedHandoff.shouldConvertVoltage && resolvedHandoff.voltageCompatibility.targetVoltageV !== null) {
+    const targetV = resolvedHandoff.voltageCompatibility.targetVoltageV;
+    for (const node of nodes) {
+      if (node.type === 'battery' && node.data?.role !== 'starter') {
+        const data = node.data as Record<string, unknown> | undefined;
+        if (
+          hasPresetMetadata(data) &&
+          hasPrimarySizingChanged('battery', data, { nominalVoltage: targetV })
+        ) {
+          addTarget(node, 'battery');
+        }
+      } else if (node.type === 'inverter') {
+        const data = node.data as Record<string, unknown> | undefined;
+        if (
+          hasPresetMetadata(data) &&
+          hasPrimarySizingChanged('inverter', data, { nominalVoltage: targetV })
+        ) {
+          addTarget(node, 'inverter');
+        }
+      }
+    }
+  }
+
+  return affected;
 }

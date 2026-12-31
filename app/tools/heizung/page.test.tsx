@@ -282,6 +282,26 @@ describe('Heizlast — Eingabegrenzen sind geprüft, nicht beschriftet', () => {
       expect(Number(input?.getAttribute('max')), `#${id} max`).toBe(bounds.max);
     }
   });
+
+  it('rendert BoundedField-Fehlermeldungen im normalen Dokumentfluss statt absolut positioniert (WCAG 3.3.1 / 1.4.10)', () => {
+    render(<HeatingCalculatorPage />);
+
+    const tempInsideInput = screen.getByRole('textbox', { name: 'Innentemperatur' });
+    expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-einheit');
+    expect(tempInsideInput).not.toHaveAttribute('aria-invalid');
+    expect(document.getElementById('temp-inside-fehler')).toBeNull();
+
+    fireEvent.change(tempInsideInput, { target: { value: '999' } });
+
+    const errorEl = document.getElementById('temp-inside-fehler');
+    expect(errorEl).not.toBeNull();
+    expect(errorEl).toHaveAttribute('role', 'alert');
+    expect(errorEl?.textContent).toMatch(/Wunsch-Temperatur liegt zwischen 5 und 30 °C/i);
+    expect(errorEl).not.toHaveClass('absolute');
+    expect(errorEl).not.toHaveClass('top-full');
+    expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-fehler');
+    expect(tempInsideInput).toHaveAttribute('aria-invalid', 'true');
+  });
 });
 
 describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 / 1.3.1)', () => {
@@ -341,13 +361,93 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
     ];
 
     const summaries = Array.from(document.querySelectorAll('details > summary')).filter(
-      (el) => !el.closest('[aria-labelledby="heizung-faq-titel"]')
+      (el) =>
+        !el.closest('[aria-labelledby="heizung-faq-titel"]') &&
+        el.parentElement?.getAttribute('data-testid') !== 'heizung-details-disclosure'
     );
     expect(summaries).toHaveLength(expectedTitles.length);
 
     const names = summaries.map((el) => el.getAttribute('aria-label'));
     expect(names).toEqual(expectedTitles.map((title) => `Erklärung zu ${title}`));
     expect(new Set(names).size).toBe(expectedTitles.length);
+  });
+
+  it('schließt InfoHint per Escape mit Fokusrückgabe auf summary und per Außenklick ohne Fokusverlust', () => {
+    render(<HeatingCalculatorPage />);
+
+    const summary = screen.getByLabelText('Erklärung zu Fensterfläche');
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+
+    // Öffnen und Fokus auf den Auslöser legen
+    details!.open = true;
+    fireEvent(details!, new Event('toggle'));
+    summary.focus();
+    expect(details!.open).toBe(true);
+    expect(document.activeElement).toBe(summary);
+
+    // Escape schließt das Popover und stellt Fokus auf <summary> wieder her
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(details!.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+
+    // Erneut öffnen und außerhalb klicken -> schließt ohne Fokus auf summary zurückzuziehen
+    details!.open = true;
+    fireEvent(details!, new Event('toggle'));
+    const heading = screen.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' });
+    heading.tabIndex = -1;
+    heading.focus();
+    fireEvent.pointerDown(heading);
+    expect(details!.open).toBe(false);
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it('klemmt geöffnete InfoHint-Popovers horizontal auf den Viewport (16 px Rand)', () => {
+    const originalInnerWidth = window.innerWidth;
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 320, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 568, configurable: true });
+
+    try {
+      render(<HeatingCalculatorPage />);
+
+      const summary = screen.getByLabelText('Erklärung zu Fensterfläche');
+      const details = summary.closest('details')!;
+      const panel = details.querySelector('div')!;
+
+      vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue({
+        top: 200,
+        bottom: 244,
+        left: 260,
+        right: 304,
+        width: 44,
+        height: 44,
+        x: 260,
+        y: 200,
+        toJSON: () => ({}),
+      });
+      vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+        top: 248,
+        bottom: 348,
+        left: 0,
+        right: 240,
+        width: 240,
+        height: 100,
+        x: 0,
+        y: 248,
+        toJSON: () => ({}),
+      });
+
+      details.open = true;
+      fireEvent(details, new Event('toggle'));
+
+      expect(panel.className).toContain('fixed');
+      expect(panel.style.left).toBe('64px');
+      expect(panel.style.top).toBe('248px');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: originalInnerWidth, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true });
+    }
   });
 
   it('stellt die primäre Heizleistung als höfliche, atomare Status-Live-Region ohne verschachtelte Alerts bereit (WCAG 4.1.3)', () => {

@@ -17,8 +17,10 @@ import {
   type VoltageConflictPolicy,
 } from '@/lib/sizingHandoff';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '@/lib/cableSizing';
+import { formatGermanList } from '@/lib/domain/hardwarePresetMetadata';
 import {
   batteryHandoffCapacityWh,
+  collectSizingHandoffDatasheetResets,
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
@@ -79,6 +81,18 @@ export function SizingHandoffBar({
   const resolvedHandoff = useMemo(
     () => resolveSizingHandoffForSchematic(handoff, schematicVoltageV, voltagePolicy),
     [handoff, schematicVoltageV, voltagePolicy]
+  );
+
+  const datasheetResetTargets = useMemo(
+    () =>
+      collectSizingHandoffDatasheetResets({
+        nodes,
+        handoff,
+        resolvedHandoff,
+        solarTargetWatts: solarTarget ? solarTarget.watts : null,
+        powerstationTarget,
+      }),
+    [handoff, nodes, powerstationTarget, resolvedHandoff, solarTarget]
   );
 
   const voltageCompatibility = resolvedHandoff.voltageCompatibility;
@@ -411,17 +425,17 @@ export function SizingHandoffBar({
       className={
         isDockedDesktop
           ? 'flex flex-wrap items-center gap-2'
-          : 'border-warn/40 bg-warn/10 mx-3.5 mt-2 flex flex-wrap items-center justify-between gap-2 border px-2.5 py-1.5'
+          : 'mx-3.5 mt-2 flex flex-wrap items-center justify-between gap-2 border border-warn/40 bg-warn/10 px-2.5 py-1.5'
       }
     >
       <div
         className={
           isDockedDesktop
-            ? 'border-warn/40 bg-warn/10 inline-flex items-center gap-1.5 border px-2 py-0.5 font-semibold text-ink'
+            ? 'inline-flex items-center gap-1.5 border border-warn/40 bg-warn/10 px-2 py-0.5 font-semibold text-ink'
             : 'flex items-center gap-1.5 font-semibold text-ink'
         }
       >
-        <AlertTriangle className="text-warn h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
         <span>
           Spannungskonflikt: Rechner {targetVoltageDisplay} V vs. Plan {schematicVoltageDisplay} V
         </span>
@@ -511,8 +525,8 @@ export function SizingHandoffBar({
           data-testid="sizing-handoff-cable-exceeds-range"
           className={
             isDockedDesktop
-              ? 'text-warn mt-1.5 flex items-start gap-1.5'
-              : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+              ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
           }
           role="alert"
         >
@@ -545,8 +559,8 @@ export function SizingHandoffBar({
             className={
               selectedEdgeFuseUpdate.clamped
                 ? isDockedDesktop
-                  ? 'text-warn mt-1.5 flex items-start gap-1.5'
-                  : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+                  ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+                  : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
                 : isDockedDesktop
                   ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
                   : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
@@ -564,13 +578,33 @@ export function SizingHandoffBar({
           </p>
         )}
 
+      {/* Preset Datasheet Reset Notice */}
+      {datasheetResetTargets.length > 0 && (
+        <p
+          data-testid="sizing-handoff-datasheet-reset"
+          className={
+            isDockedDesktop
+              ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
+          }
+          role="status"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
+          <span>
+            Beim Übernehmen werden hinterlegte Modell-Datenblattwerte für{' '}
+            {formatGermanList(datasheetResetTargets.map((item) => item.displayLabel))} zurückgesetzt und auf
+            konservative Standardwerte umgestellt.
+          </span>
+        </p>
+      )}
+
       {/* Undersized MPPT Warning */}
       {undersizedMppt.length > 0 && (
         <p
           className={
             isDockedDesktop
-              ? 'text-warn mt-1.5 flex items-start gap-1.5'
-              : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+              ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
           }
           role="alert"
         >
@@ -668,7 +702,7 @@ export function SizingHandoffBar({
                       value={selectedTargetEdgeId}
                       onChange={(e) => setUserPickedEdgeId(e.target.value)}
                       wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                      className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
                     >
                       {eligibleCableEdges.map((edge) => (
                         <option key={edge.id} value={edge.id}>
@@ -829,7 +863,7 @@ export function SizingHandoffBar({
                 value={selectedTargetEdgeId}
                 onChange={(e) => setUserPickedEdgeId(e.target.value)}
                 wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
               >
                 {eligibleCableEdges.map((edge) => (
                   <option key={edge.id} value={edge.id}>

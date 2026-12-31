@@ -309,4 +309,184 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await confirmation.getByRole('button', { name: 'Abbrechen' }).click();
     await expect(confirmation).toBeHidden();
   });
+
+  test('Canvas-Suche bleibt beim Sprung aus Stromkreise, beim Weiterschalten mit Enter und beim Rückwechsel erhalten', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Die Suche über Ansichts-Wechsel wird einmal im Desktop-Projekt geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+
+    // Load the Wochenend template from the onboarding wizard.
+    await page.getByRole('button', { name: /Feste Vorlagen ansehen/i }).click();
+    await page
+      .getByRole('button', { name: /Wochenend/i })
+      .first()
+      .click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBeGreaterThan(2);
+
+    // Switch to Stromkreise view and open canvas search with Ctrl+F.
+    await page.getByTestId('plan-view-circuits').click();
+    await expect(page.getByTestId('circuit-table-view')).toBeVisible();
+
+    await page.keyboard.press('Control+f');
+    const searchInput = page.getByTestId('canvas-search-input');
+    await expect(searchInput).toBeVisible();
+    await expect(searchInput).toBeFocused();
+
+    // Search for a term with multiple matches in Wochenend (e.g. 12V cables/components).
+    await searchInput.fill('12V');
+    const counter = page.getByTestId('canvas-search-counter');
+    await expect(counter).toHaveText(/^1 \/ \d+$/);
+    const totalMatches = Number((await counter.innerText()).split('/')[1]?.trim());
+    expect(totalMatches).toBeGreaterThanOrEqual(2);
+
+    // Press Enter to jump to the first match: switches to Detailplan while keeping search open and focused.
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('circuit-table-view')).toBeHidden();
+    await expect(searchInput).toBeVisible();
+    await expect(searchInput).toHaveValue('12V');
+    await expect(searchInput).toBeFocused();
+    await expect(counter).toHaveText(`1 / ${totalMatches}`);
+
+    // Press Enter again to advance to the second match.
+    await page.keyboard.press('Enter');
+    await expect(counter).toHaveText(`2 / ${totalMatches}`);
+    await expect(searchInput).toBeFocused();
+
+    // Click Stromkreise in PlanViewSwitch: search stays open and focus stays on PlanViewSwitch.
+    const circuitsTab = page.getByTestId('plan-view-circuits');
+    await circuitsTab.click();
+    await expect(page.getByTestId('circuit-table-view')).toBeVisible();
+    await expect(searchInput).toBeVisible();
+    await expect(searchInput).toHaveValue('12V');
+    await expect(counter).toHaveText(`2 / ${totalMatches}`);
+    await expect(searchInput).not.toBeFocused();
+
+    // Press Escape to close the search bar cleanly.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('canvas-search-bar')).toBeHidden();
+  });
+
+  test('Escape schließt nur offene Popover oder Menüleiste und bewahrt Auswahl, Kabelplan und Fokusmodus', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Die gestaffelte Escape-Schließung wird einmal im Desktop-Projekt geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+
+    // Load the Wochenend template so nodes, cables, Energiebilanz, and Kabelplan are available.
+    await page.getByRole('button', { name: /Feste Vorlagen ansehen/i }).click();
+    await page
+      .getByRole('button', { name: /Wochenend/i })
+      .first()
+      .click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBeGreaterThan(2);
+
+    // 1. Active node selection must survive Escape dismissal of Energiebilanz, Darstellung, and Menubar.
+    const firstNode = page.locator(NODE_SELECTOR).first();
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    const metricsTrigger = page.getByRole('button', { name: /Energiebilanz/ });
+    const metricsRegion = page.getByRole('region', { name: 'Energiebilanz' });
+    await metricsTrigger.click();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(metricsRegion).toBeHidden();
+    await expect(metricsTrigger).toBeFocused();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    const displayTrigger = page.getByTestId('canvas-display-options');
+    await displayTrigger.click();
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(displayTrigger).toBeFocused();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    const dateiTrigger = page.getByTestId('menubar-datei');
+    const openMenu = page.locator('.cad-menu[role="menu"]');
+    await dateiTrigger.click();
+    await expect(openMenu).toBeVisible();
+    await dateiTrigger.focus();
+    await page.keyboard.press('Escape');
+    await expect(openMenu).toBeHidden();
+    await expect(dateiTrigger).toBeFocused();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    // Modal stacking: Control+/ over open Energiebilanz closes only the modal on first Escape,
+    // then closes Energiebilanz on second Escape while still keeping node selection intact.
+    await metricsTrigger.click();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Control+/');
+    const shortcutHelp = page.getByRole('dialog', { name: 'Tastaturkürzel' });
+    await expect(shortcutHelp).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(shortcutHelp).toBeHidden();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(metricsRegion).toBeHidden();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    // 2. Open KabelplanDrawer must stay open when Escape closes Energiebilanz, Darstellung, or Menubar.
+    await page.getByTestId('action-kabelplan').click();
+    const kabelplanDrawer = page.getByTestId('kabelplan-drawer');
+    await expect(kabelplanDrawer).toBeVisible();
+
+    await metricsTrigger.click();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(metricsRegion).toBeHidden();
+    await expect(kabelplanDrawer).toBeVisible();
+
+    await displayTrigger.click();
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(kabelplanDrawer).toBeVisible();
+
+    await dateiTrigger.click();
+    await expect(openMenu).toBeVisible();
+    await dateiTrigger.focus();
+    await page.keyboard.press('Escape');
+    await expect(openMenu).toBeHidden();
+    await expect(kabelplanDrawer).toBeVisible();
+
+    // Next Escape closes KabelplanDrawer itself.
+    await page.keyboard.press('Escape');
+    await expect(kabelplanDrawer).toBeHidden();
+
+    // 3. Focus mode stays active when Escape closes a canvas overlay, and exits on the next Escape.
+    await page.getByTestId('menubar-ansicht').click();
+    await expect(openMenu).toBeVisible();
+    await openMenu.getByRole('menuitemcheckbox', { name: 'Fokusmodus' }).click();
+    const exitFocusBtn = page.getByRole('button', { name: 'Fokusmodus verlassen' });
+    await expect(exitFocusBtn).toBeVisible();
+
+    await firstNode.click({ button: 'right' });
+    const contextMenu = page.getByRole('menu');
+    await expect(contextMenu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(contextMenu).toBeHidden();
+    await expect(exitFocusBtn).toBeVisible();
+
+    // Next Escape exits focus mode.
+    await page.keyboard.press('Escape');
+    await expect(exitFocusBtn).toBeHidden();
+  });
 });

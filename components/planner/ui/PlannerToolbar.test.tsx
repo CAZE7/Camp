@@ -133,6 +133,85 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     expect(shiftTabNotCanceled).toBe(true);
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
+
+  it('schließt das geöffnete Menü beim erneuten Klick auf den Auslöser ohne sofortiges Wiederöffnen', () => {
+    const { trigger } = renderToolbar();
+
+    fireEvent.click(trigger);
+    const firstItem = screen.getByTestId('toolbar-template-minimalist');
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(firstItem).toHaveFocus();
+
+    fireEvent.pointerDown(trigger);
+    fireEvent.blur(firstItem, { relatedTarget: trigger });
+    fireEvent.click(trigger);
+
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('schließt das Menü, wenn der Fokus aus Menü oder Auslöser nach außen wandert', () => {
+    const { trigger } = renderToolbar();
+    const outsideButton = screen.getByTestId('action-more');
+
+    // Fokus wandert aus dem portalierten Menü auf ein externes Element.
+    fireEvent.click(trigger);
+    const firstItem = screen.getByTestId('toolbar-template-minimalist');
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.blur(firstItem, { relatedTarget: outsideButton });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Fokus wandert zuerst auf den Auslöser (z. B. Mousedown ohne Click) und dann nach außen.
+    fireEvent.click(trigger);
+    const reopenedFirstItem = screen.getByTestId('toolbar-template-minimalist');
+    fireEvent.pointerDown(trigger);
+    fireEvent.blur(reopenedFirstItem, { relatedTarget: trigger });
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.blur(trigger, { relatedTarget: outsideButton });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('fokussiert den Vorlagen-Auslöser vor onOpenEblWizard und open-ebl-wizard', () => {
+    let activeDuringCallback: Element | null = null;
+    const onOpenEblWizard = vi.fn(() => {
+      activeDuringCallback = document.activeElement;
+    });
+    const { trigger } = renderToolbar({ onOpenEblWizard });
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+    expect(onOpenEblWizard).toHaveBeenCalledTimes(1);
+    expect(activeDuringCallback).toBe(trigger);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('fokussiert den Vorlagen-Auslöser vor dem open-ebl-wizard-Ereignis ohne Callback', () => {
+    let activeDuringEvent: Element | null = null;
+    const onOpenEvent = vi.fn(() => {
+      activeDuringEvent = document.activeElement;
+    });
+    window.addEventListener('open-ebl-wizard', onOpenEvent);
+    try {
+      const { trigger } = renderToolbar({ onOpenEblWizard: undefined });
+
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+      expect(onOpenEvent).toHaveBeenCalledTimes(1);
+      expect(activeDuringEvent).toBe(trigger);
+      expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      window.removeEventListener('open-ebl-wizard', onOpenEvent);
+    }
+  });
 });
 
 describe('Überlaufmenü der Werkzeugleiste', () => {
@@ -218,10 +297,21 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
    * Im jsdom ist keine Medienabfrage aktiv, also stehen alle Beschriftungs-
    * Stufen im DOM — geprüft wird jede einzelne gegen den Namen.
    */
-  it('hält jede sichtbare Beschriftung im zugänglichen Namen (WCAG 2.5.3)', () => {
+  it('hält jede sichtbare Beschriftung als ganzes Wort im zugänglichen Namen (WCAG 2.5.3)', () => {
     renderToolbar();
 
-    for (const testId of ['action-autowire', 'action-share'] as const) {
+    const expectWholeWordInName = (name: string, label: string) => {
+      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(name).toMatch(new RegExp(`(^|[\\s:–—-])${escaped}($|[\\s:–—-])`, 'i'));
+    };
+
+    for (const testId of [
+      'action-autowire',
+      'action-templates',
+      'action-share',
+      'viewmode-electric',
+      'viewmode-water',
+    ] as const) {
       const button = screen.getByTestId(testId);
       const name = button.getAttribute('aria-label') ?? '';
       const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
@@ -230,27 +320,46 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
       expect(labels.length).toBeGreaterThan(0);
       for (const label of labels) {
         expect(label).not.toBe('');
-        expect(name).toContain(label);
-      }
-    }
-
-    for (const testId of ['viewmode-electric', 'viewmode-water'] as const) {
-      const button = screen.getByTestId(testId);
-      const name = button.getAttribute('aria-label') ?? '';
-      const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
-
-      expect(name).not.toBe('');
-      expect(labels.length).toBeGreaterThan(0);
-      for (const label of labels) {
-        expect(label).not.toBe('');
-        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        expect(name).toMatch(new RegExp(`(^|[\\s:–-])${escaped}($|[\\s:–-])`));
+        expectWholeWordInName(name, label);
       }
     }
 
     expect(screen.getByTestId('action-share')).toHaveAttribute(
       'aria-label',
       'Teilen: Link zum Plan kopieren'
+    );
+  });
+
+  it.each([
+    { label: 'Wasserplan', props: { viewMode: 'water' as const } },
+    {
+      label: 'Einlinien-Ansicht',
+      props: { viewMode: 'electric' as const, planView: 'single-line' as const },
+    },
+    { label: 'Nur-Lese-Modus', props: { readOnly: true } },
+  ])('erfüllt WCAG 2.5.3 für jede .tb-label-Stufe auch im gesperrten Zustand ($label)', ({ props }) => {
+    renderToolbar(props);
+
+    const expectWholeWordInName = (name: string, text: string) => {
+      const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(name).toMatch(new RegExp(`(^|[\\s:–—-])${escaped}($|[\\s:–—-])`, 'i'));
+    };
+
+    for (const testId of ['action-autowire', 'action-templates'] as const) {
+      const button = screen.getByTestId(testId);
+      const name = button.getAttribute('aria-label') ?? '';
+      const labels = Array.from(button.querySelectorAll('.tb-label')).map((span) => span.textContent ?? '');
+
+      expect(name).not.toBe('');
+      expect(labels.length).toBeGreaterThan(0);
+      for (const text of labels) {
+        expect(text).not.toBe('');
+        expectWholeWordInName(name, text);
+      }
+    }
+
+    expect(screen.getByTestId('action-autowire').getAttribute('aria-label')).toContain(
+      'Automatisch verbinden'
     );
   });
 
@@ -315,13 +424,47 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(onAutoWire).not.toHaveBeenCalled();
   });
 
-  it('sperrt den Export-Knopf während eines laufenden Exports und animiert das Lade-Symbol', () => {
+  it('hält den Export-Knopf während eines laufenden Exports fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
     const onExport = vi.fn();
-    renderToolbar({ busy: 'export', onExport });
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onExport={onExport} />);
 
     const exportBtn = screen.getByTestId('action-export');
-    expect(exportBtn).toBeDisabled();
+    exportBtn.focus();
+    expect(exportBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="export" onExport={onExport} />);
+
+    expect(exportBtn).not.toBeDisabled();
+    expect(exportBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(exportBtn).toHaveAttribute('aria-busy', 'true');
+    expect(exportBtn).toHaveFocus();
+    fireEvent.click(exportBtn);
+    expect(onExport).not.toHaveBeenCalled();
+
     const icon = exportBtn.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('class')).toContain('animate-spin');
+    expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+
+  it('hält Automatisch verbinden während busy fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
+    const onAutoWire = vi.fn();
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onAutoWire={onAutoWire} />);
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    autoWireBtn.focus();
+    expect(autoWireBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="wire" onAutoWire={onAutoWire} />);
+
+    expect(autoWireBtn).not.toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(autoWireBtn).toHaveAttribute('aria-busy', 'true');
+    expect(autoWireBtn).toHaveFocus();
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
+
+    const icon = autoWireBtn.querySelector('svg');
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('class')).toContain('animate-spin');
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');

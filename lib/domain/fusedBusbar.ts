@@ -155,6 +155,101 @@ export function resolveFusedBusbarPlusSlotsForEdge<TNode extends FusedBusbarNode
   return resolved;
 }
 
+export interface FusedBusbarEdgeProtectionLike extends FusedBusbarEdgeLike {
+  data?: {
+    fuseSize?: unknown;
+  };
+}
+
+export type EffectiveDcProtectionSource = 'fused-busbar-slot' | 'edge-data' | 'none';
+
+export interface EffectiveDcEdgeProtection<TNode extends FusedBusbarNodeLike = FusedBusbarNodeLike> {
+  /** Alle aktiven `slot-N-plus`-Sicherungen an den Kantenendpunkten (Quelle vor Ziel). */
+  slots: ResolvedFusedBusbarSlot<TNode>[];
+  /** Primärer aktiver Slot (Quelle vor Ziel), oder `null`. */
+  primarySlot: ResolvedFusedBusbarSlot<TNode> | null;
+  /**
+   * `true`, wenn an mindestens einem Ende eine Batterie ohne dortigen
+   * `fusedBusbar`-Slot hängt (Batterie ↔ entfernter Slot in beiden Richtungen).
+   */
+  hasBatteryAtUnfusedEnd: boolean;
+  /**
+   * `true`, wenn `edge.data.fuseSize` (und zugehörige Kanten-Sicherungsfelder)
+   * zusätzlich bzw. alleinig als Schutzorgan berücksichtigt werden müssen.
+   * Auf normalen `fusedBusbar`-Slot-Kanten ist dies `false`, sodass veraltete
+   * Spiegelwerte auf `edge.data.fuseSize` ignoriert werden.
+   */
+  includeEdgeDataProtection: boolean;
+  /**
+   * Wirksamer Nennstrom (A) der maßgeblichen Sicherung für Kantenprüfung und
+   * Badge-Anzeige (`null`, wenn keine gültige Sicherung aktiv ist).
+   */
+  effectiveFuseSize: number | null;
+  /**
+   * Nennstrom (A) einer Batteriepol-Inline-Sicherung (`edge.data.fuseSize`)
+   * für die 20-cm-/Offset-Prüfung am Batterieende (`null`, wenn keine wirksame
+   * Inline-Sicherung vorliegt).
+   */
+  batteryPoleFuseSize: number | null;
+  /** Herkunft von `effectiveFuseSize`. */
+  source: EffectiveDcProtectionSource;
+}
+
+function parseStrictPositiveNumber(raw: unknown): number | null {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
+/**
+ * Löst den wirksamen DC-Schutz einer Leitung aus ihren Endpunkten, Handles und
+ * Kantendaten nach der autoritativen Vorrangregel auf:
+ *
+ * 1. Aktive `fusedBusbar`-`slot-N-plus`-Sicherungen sind die alleinige
+ *    Schutzquelle für Nicht-Batteriepol-Leitungen; veraltete Spiegelwerte auf
+ *    `edge.data.fuseSize` werden ignoriert.
+ * 2. Bei `battery` ↔ entferntem `fusedBusbar`-Slot (in beiden Kantenrichtungen)
+ *    bleibt die Batteriepol-Inline-Sicherung (`edge.data.fuseSize` + `fuseOffset`)
+ *    als eigenes physisches Schutzorgan am Batteriende aktiv (`main-fuse-distance`
+ *    / `fuse-offset`).
+ * 3. Ohne aktiven `fusedBusbar`-Slot gilt `edge.data.fuseSize`.
+ */
+export function resolveEffectiveDcEdgeProtection<TNode extends FusedBusbarNodeLike>(
+  edge: FusedBusbarEdgeProtectionLike,
+  sourceNode: TNode | undefined,
+  targetNode: TNode | undefined
+): EffectiveDcEdgeProtection<TNode> {
+  const slots = resolveFusedBusbarPlusSlotsForEdge(edge, sourceNode, targetNode);
+  const primarySlot = slots[0] ?? null;
+  const edgeFuseSize = parseStrictPositiveNumber(edge.data?.fuseSize);
+
+  if (primarySlot !== null) {
+    const hasSourceSideSlot = slots.some((s) => s.endpoint === 'source');
+    const hasTargetSideSlot = slots.some((s) => s.endpoint === 'target');
+    const hasBatteryAtUnfusedEnd =
+      (!hasSourceSideSlot && sourceNode?.type === 'battery') ||
+      (!hasTargetSideSlot && targetNode?.type === 'battery');
+
+    return {
+      slots,
+      primarySlot,
+      hasBatteryAtUnfusedEnd,
+      includeEdgeDataProtection: hasBatteryAtUnfusedEnd,
+      effectiveFuseSize: primarySlot.slot.rating,
+      batteryPoleFuseSize: hasBatteryAtUnfusedEnd ? edgeFuseSize : null,
+      source: 'fused-busbar-slot',
+    };
+  }
+
+  return {
+    slots,
+    primarySlot: null,
+    hasBatteryAtUnfusedEnd: false,
+    includeEdgeDataProtection: true,
+    effectiveFuseSize: edgeFuseSize,
+    batteryPoleFuseSize: edgeFuseSize,
+    source: edgeFuseSize !== null ? 'edge-data' : 'none',
+  };
+}
+
 /**
  * Liefert die aktive `slot-N-plus`-Sicherung samt zugehörigem `fusedBusbar`-Knoten
  * für eine DC-Plus-Leitung (Quelle bevorzugt vor Ziel), oder `null`.

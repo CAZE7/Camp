@@ -1,9 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
+import { clearCableRoutes, publishCableRoutes } from '../edges/utils/cableRouteStore';
 import type { PlannerFlowNode } from '../nodes/types';
 import { TEMPLATE_AUTARK_48V } from '../planner/templates';
+import { sanitizeEdgeDataBySchema } from '../../lib/edgeSchema';
 import Inspector from '../Inspector';
 import { EdgeInspector } from './EdgeInspector';
 
@@ -818,7 +820,7 @@ describe('EdgeInspector — Schreibschutz-Modus (readOnly)', () => {
     const conditionSelect = screen.getByLabelText(/Einbausituation/i) as HTMLSelectElement;
     expect(conditionSelect).toBeDisabled();
     expect(conditionSelect.value).toBe('engine-bay');
-    expect(screen.getByText(/I_z für 16 mm²/i)).toBeVisible();
+    expect(screen.getByText(/Zulässige Strombelastbarkeit für 16 mm²/i)).toBeVisible();
     expect(screen.getByText(/größte zulässige Sicherung/i)).toBeVisible();
     expect(screen.getByText('Rechenweg und Datengrundlage')).toBeVisible();
 
@@ -1119,5 +1121,454 @@ describe('Inspector -> EdgeInspector — DC voltage island fuse checks', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /Schutz & Normdaten/i }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegmente', () => {
+  const uWaypoints = [
+    { x: 176, y: 320 },
+    { x: 176, y: 368 },
+    { x: 496, y: 368 },
+    { x: 496, y: 320 },
+  ];
+
+  const baseEdge: Edge<CableEdgeData> = {
+    id: 'edge-nudge',
+    source: 'node-1',
+    target: 'node-2',
+    data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' },
+  };
+
+  const publishURoute = () => {
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'edge-nudge',
+            {
+              path: 'M 176 320 L 176 368 L 496 368 L 496 320',
+              waypoints: uWaypoints,
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 416,
+              bends: 2,
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+  };
+
+  afterEach(() => {
+    act(() => {
+      clearCableRoutes();
+    });
+  });
+
+  it('rendert 44×44-px-Schaltflächen je Segment und verschiebt Segmente per Klick um 16 px', () => {
+    publishURoute();
+    const onChangeLockedWaypoints = vi.fn();
+
+    render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeIntent={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    expect(screen.getByTestId('edge-segment-nudge-section')).toBeInTheDocument();
+
+    const seg1Left = screen.getByRole('button', { name: 'Segment 1 nach links verschieben' });
+    const seg1Right = screen.getByRole('button', { name: 'Segment 1 nach rechts verschieben' });
+    const seg2Up = screen.getByRole('button', { name: 'Segment 2 nach oben verschieben' });
+    const seg2Down = screen.getByRole('button', { name: 'Segment 2 nach unten verschieben' });
+
+    for (const btn of [seg1Left, seg1Right, seg2Up, seg2Down]) {
+      expect(btn.tagName).toBe('BUTTON');
+      expect(btn.className).toContain('min-h-11');
+      expect(btn.className).toContain('min-w-11');
+    }
+
+    fireEvent.click(seg2Down);
+    expect(onChangeLockedWaypoints).toHaveBeenCalledWith('edge-nudge', [
+      { x: 176, y: 320 },
+      { x: 176, y: 384 },
+      { x: 496, y: 384 },
+      { x: 496, y: 320 },
+    ]);
+
+    fireEvent.click(seg1Left);
+    expect(onChangeLockedWaypoints).toHaveBeenLastCalledWith('edge-nudge', [
+      { x: 176, y: 320 },
+      { x: 160, y: 320 },
+      { x: 160, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ]);
+  });
+
+  it('blendet Segment-Schaltflächen im readOnly-Modus und bei allowRouteReset={false} (Einlinienplan) aus', () => {
+    publishURoute();
+
+    const { rerender } = render(
+      <EdgeInspector edge={baseEdge} readOnly onChangeLength={vi.fn()} onChangeLockedWaypoints={vi.fn()} />
+    );
+    expect(screen.queryByTestId('edge-segment-nudge-section')).toBeNull();
+
+    rerender(
+      <EdgeInspector
+        edge={baseEdge}
+        allowRouteReset={false}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('edge-segment-nudge-section')).toBeNull();
+  });
+
+  it('leitet onChangeLockedWaypoints über Inspector an EdgeInspector weiter und sperrt es bei readOnly', () => {
+    publishURoute();
+    const onChangeLockedWaypoints = vi.fn();
+
+    const { rerender } = render(
+      <Inspector
+        selectedEdge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('edge-segment-nudge-1-up'));
+    expect(onChangeLockedWaypoints).toHaveBeenCalledWith('edge-nudge', [
+      { x: 176, y: 320 },
+      { x: 176, y: 352 },
+      { x: 496, y: 352 },
+      { x: 496, y: 320 },
+    ]);
+
+    rerender(
+      <Inspector
+        selectedEdge={baseEdge}
+        readOnly
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+    expect(screen.queryByTestId('edge-segment-nudge-section')).toBeNull();
+  });
+
+  const publishWaypoints = (edgeId: string, waypoints: readonly { x: number; y: number }[]) => {
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            edgeId,
+            {
+              path: waypoints
+                .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
+                .join(' '),
+              waypoints: waypoints.map((point) => ({ ...point })),
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 416,
+              bends: Math.max(0, waypoints.length - 2),
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+  };
+
+  it('erhält den Tastaturfokus beim Einfügen und Zusammenklappen eines Doglegs (vertikales Segment)', () => {
+    publishURoute();
+    const onChangeLockedWaypoints = vi.fn(
+      (id: string, nextWaypoints: readonly { x: number; y: number }[]) => {
+        publishWaypoints(id, nextWaypoints);
+      }
+    );
+
+    render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
+    seg0Left.focus();
+    expect(document.activeElement).toBe(seg0Left);
+
+    // Verschieben des ersten vertikalen Segments fügt einen Stub am Index 0 ein;
+    // das Segment wandert von Index 0 auf Index 1.
+    fireEvent.click(seg0Left);
+    const seg1Left = screen.getByTestId('edge-segment-nudge-1-left');
+    expect(document.activeElement).toBe(seg1Left);
+
+    // Zurückschieben klappt den Stub wieder zusammen; das Segment wandert
+    // von Index 1 zurück auf Index 0.
+    const seg1Right = screen.getByTestId('edge-segment-nudge-1-right');
+    seg1Right.focus();
+    expect(document.activeElement).toBe(seg1Right);
+
+    fireEvent.click(seg1Right);
+    const seg0Right = screen.getByTestId('edge-segment-nudge-0-right');
+    expect(document.activeElement).toBe(seg0Right);
+  });
+
+  it('erhält den Tastaturfokus beim Einfügen eines Doglegs an einem horizontalen Startsegment', () => {
+    const horizontalFirstWaypoints = [
+      { x: 160, y: 320 },
+      { x: 320, y: 320 },
+      { x: 320, y: 400 },
+    ];
+    publishWaypoints('edge-nudge', horizontalFirstWaypoints);
+    const onChangeLockedWaypoints = vi.fn(
+      (id: string, nextWaypoints: readonly { x: number; y: number }[]) => {
+        publishWaypoints(id, nextWaypoints);
+      }
+    );
+
+    render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Up = screen.getByTestId('edge-segment-nudge-0-up');
+    seg0Up.focus();
+    expect(document.activeElement).toBe(seg0Up);
+
+    fireEvent.click(seg0Up);
+    const seg1Up = screen.getByTestId('edge-segment-nudge-1-up');
+    expect(document.activeElement).toBe(seg1Up);
+  });
+
+  it('stellt den Fokus auch nach einem Zwischen-Render vor verzögerter Routen-Publikation wieder her', () => {
+    publishURoute();
+    let pendingNext: readonly { x: number; y: number }[] | null = null;
+    const onChangeLockedWaypoints = vi.fn(
+      (_id: string, nextWaypoints: readonly { x: number; y: number }[]) => {
+        pendingNext = nextWaypoints;
+      }
+    );
+
+    const { rerender } = render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
+    seg0Left.focus();
+    fireEvent.click(seg0Left);
+    expect(pendingNext).not.toBeNull();
+
+    // Zwischen-Render mit geänderter Prop-Referenz, bevor die neue Route ankommt
+    rerender(
+      <EdgeInspector
+        edge={{ ...baseEdge, data: { ...baseEdge.data, length: 2.5 } }}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    // Jetzt veröffentlicht der Router die verschobenen Wegpunkte
+    publishWaypoints('edge-nudge', pendingNext!);
+    expect(document.activeElement).toBe(screen.getByTestId('edge-segment-nudge-1-left'));
+  });
+
+  it('verwirft ausstehende Fokus-Keys beim Wechsel auf eine andere Leitung', () => {
+    publishURoute();
+    const otherEdge: Edge<CableEdgeData> = {
+      id: 'edge-other',
+      source: 'node-3',
+      target: 'node-4',
+      data: { length: 1.5, crossSection: 4, edgeDomain: 'DC_12V' },
+    };
+    const onChangeLockedWaypoints = vi.fn();
+
+    const { rerender } = render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
+    seg0Left.focus();
+    fireEvent.click(seg0Left);
+
+    // Nutzer wechselt auf eine andere Leitung, bevor die Route veröffentlicht wird
+    publishWaypoints('edge-other', [
+      { x: 176, y: 320 },
+      { x: 160, y: 320 },
+      { x: 160, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ]);
+    rerender(
+      <EdgeInspector
+        edge={otherEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    expect(document.activeElement).not.toBe(screen.getByTestId('edge-segment-nudge-1-left'));
+  });
+});
+
+describe('EdgeInspector — Schema-Grenzen (EDGE_DATA_SCHEMA)', () => {
+  it('zeigt role=alert und verhindert Updates bei Überschreitung der Schema-Obergrenzen auf DC-Leitungsfeldern', () => {
+    const onChangeLength = vi.fn();
+    const onChangeFuseSize = vi.fn();
+    const onChangeFuseOffset = vi.fn();
+    const onChangeFuseI2 = vi.fn();
+    const onChangeCableConditions = vi.fn();
+
+    render(
+      <EdgeInspector
+        edge={{
+          id: 'edge-schema-dc',
+          source: 'n1',
+          target: 'n2',
+          data: {
+            edgeDomain: 'DC_12V',
+            length: 3,
+            crossSection: 10,
+            fuseSize: 40,
+            fuseOffset: 0.1,
+            fuseType: 'midi',
+            i2A: 54,
+            installationCondition: 'datasheet',
+            ambientC: 30,
+            bundledCircuits: 2,
+            manufacturerIzA: 60,
+          },
+        }}
+        onChangeLength={onChangeLength}
+        onChangeFuseSize={onChangeFuseSize}
+        onChangeFuseOffset={onChangeFuseOffset}
+        onChangeFuseI2={onChangeFuseI2}
+        onChangeCableConditions={onChangeCableConditions}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Schutz & Normdaten/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Verlegebedingungen/i }));
+
+    // length-input > 1000
+    fireEvent.change(document.getElementById('length-input')!, { target: { value: '1001' } });
+    expect(onChangeLength).not.toHaveBeenCalled();
+    expect(document.getElementById('length-input-error')).toHaveAttribute('role', 'alert');
+
+    // fuse-input > 10000
+    fireEvent.change(document.getElementById('fuse-input')!, { target: { value: '10001' } });
+    expect(onChangeFuseSize).not.toHaveBeenCalled();
+    expect(document.getElementById('fuse-input-error')).toHaveAttribute('role', 'alert');
+
+    // fuse-offset-input > 100
+    fireEvent.change(document.getElementById('fuse-offset-input')!, { target: { value: '101' } });
+    expect(onChangeFuseOffset).not.toHaveBeenCalled();
+    expect(document.getElementById('fuse-offset-input-error')).toHaveAttribute('role', 'alert');
+
+    // fuse-i2-input > 100000 blockiert, 0 und leer setzen zurück
+    fireEvent.change(document.getElementById('fuse-i2-input')!, { target: { value: '100001' } });
+    expect(onChangeFuseI2).not.toHaveBeenCalled();
+    expect(document.getElementById('fuse-i2-input-error')).toHaveAttribute('role', 'alert');
+
+    fireEvent.change(document.getElementById('fuse-i2-input')!, { target: { value: '0' } });
+    expect(onChangeFuseI2).toHaveBeenLastCalledWith('edge-schema-dc', 0);
+    expect(document.getElementById('fuse-i2-input-error')).toBeNull();
+
+    // cable-datasheet-iz > 100000
+    fireEvent.change(document.getElementById('cable-datasheet-iz')!, { target: { value: '100001' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-datasheet-iz-error')).toHaveAttribute('role', 'alert');
+
+    // cable-bundle-input > 9
+    fireEvent.change(document.getElementById('cable-bundle-input')!, { target: { value: '10' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-bundle-input-error')).toHaveAttribute('role', 'alert');
+  });
+
+  it('zeigt role=alert bei ac-fuse-input über 10.000 A', () => {
+    const onChangeFuseSize = vi.fn();
+    render(
+      <EdgeInspector
+        edge={{
+          id: 'edge-schema-ac',
+          source: 'n1',
+          target: 'n2',
+          data: { edgeDomain: 'AC_230V', fuseSize: 16 },
+        }}
+        onChangeLength={vi.fn()}
+        onChangeFuseSize={onChangeFuseSize}
+      />
+    );
+
+    fireEvent.change(document.getElementById('ac-fuse-input')!, { target: { value: '10001' } });
+    expect(onChangeFuseSize).not.toHaveBeenCalled();
+    expect(document.getElementById('ac-fuse-input-error')).toHaveAttribute('role', 'alert');
+  });
+
+  it('erlaubt -40, 90 und 120 °C in cable-ambient-input und Werte überleben sanitizeEdgeDataBySchema', () => {
+    const onChangeCableConditions = vi.fn();
+    render(
+      <EdgeInspector
+        edge={{
+          id: 'edge-ambient',
+          source: 'n1',
+          target: 'n2',
+          data: {
+            edgeDomain: 'DC_12V',
+            crossSection: 10,
+            installationCondition: 'custom',
+            ambientC: 30,
+          },
+        }}
+        onChangeLength={vi.fn()}
+        onChangeCableConditions={onChangeCableConditions}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Verlegebedingungen/i }));
+    const ambientInput = document.getElementById('cable-ambient-input')!;
+
+    for (const temp of [-40, 90, 120]) {
+      onChangeCableConditions.mockClear();
+      fireEvent.change(ambientInput, { target: { value: String(temp) } });
+      expect(onChangeCableConditions).toHaveBeenCalledWith('edge-ambient', { ambientC: temp });
+      expect(document.getElementById('cable-ambient-input-error')).toBeNull();
+
+      const sanitized = sanitizeEdgeDataBySchema({ installationCondition: 'custom', ambientC: temp });
+      expect(sanitized.removedFields).toEqual([]);
+      expect(sanitized.data.ambientC).toBe(temp);
+    }
+
+    onChangeCableConditions.mockClear();
+    fireEvent.change(ambientInput, { target: { value: '-41' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-ambient-input-error')).toHaveAttribute('role', 'alert');
+
+    fireEvent.change(ambientInput, { target: { value: '121' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-ambient-input-error')).toHaveAttribute('role', 'alert');
   });
 });

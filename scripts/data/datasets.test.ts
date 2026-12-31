@@ -69,14 +69,14 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { generatePageMarkdownFiles } from '../../lib/seo/llms';
+import { findNonTrailingSlashSiteUrls, generatePageMarkdownFiles } from '../../lib/seo/llms';
 import {
   PLANNER_CAPABILITIES,
   PLANNER_CAPABILITY_MANIFEST_FEATURES,
   type PlannerCapabilityId,
 } from '../../lib/seo/plannerCapabilities';
 import { VEHICLE_TEMPLATE_IDS, toolDeepLinkById } from '../../lib/seo/toolDeepLinks';
-import { SITE_ORIGIN } from '../../lib/site';
+import { siteUrl } from '../../lib/site';
 import {
   DEFAULT_SOLAR_REGION_ID,
   DEFAULT_SUMMER_MONTH,
@@ -96,6 +96,7 @@ import {
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
 import { checkPowerstationDcOutAmpacity } from '../../lib/verify/ampacity';
 import { buildConductionGraph } from '../../lib/verify/graph';
+import { RCD_SELECTIVITY_RATIO_HEURISTIC } from '../../lib/verify/physics';
 import { RULE_MATRIX } from '../../lib/verify/rules';
 import { buildPortGraph } from '../../lib/verify/topology';
 import { verifyWaterPlan } from '../../lib/water/verifyWater';
@@ -129,7 +130,13 @@ import {
   TEMPLATE_POWERSTATION_HYBRID,
   TEMPLATES_DICT,
 } from '../../components/planner/templates';
+import { AutoFixReviewDialog } from '../../components/planner/ui/AutoFixReviewDialog';
+import { CircuitTableView } from '../../components/planner/ui/CircuitTableView';
 import { KabelplanDrawer } from '../../components/planner/ui/KabelplanDrawer';
+import { ProjectLibraryModal } from '../../components/planner/ui/ProjectLibraryModal';
+import { ReadOnlyShareBanner } from '../../components/planner/ui/ReadOnlyShareBanner';
+import { RecoverySnapshotsPanel } from '../../components/planner/ui/RecoverySnapshotsPanel';
+import { SharePlanModal } from '../../components/planner/ui/SharePlanModal';
 import {
   type BomCableLugEntry,
   bomToCsv,
@@ -197,7 +204,8 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       const parsed = JSON.parse(JSON.stringify(datasets[fileName])) as Record<string, unknown>;
       expect(parsed.schemaVersion).toBe(DATA_SCHEMA_VERSION);
       expect(parsed.buildId).toBe('abc1234');
-      expect(parsed.source).toBe(SITE_ORIGIN);
+      expect(parsed.source).toBe(siteUrl('/'));
+      expect(findNonTrailingSlashSiteUrls(JSON.stringify(datasets[fileName]))).toEqual([]);
       expect(parsed.disclaimer).toBe(PLANNING_AID_DISCLAIMER);
       expect(Array.isArray(parsed.modelLimits)).toBe(true);
       expect((parsed.modelLimits as unknown[]).length).toBeGreaterThan(0);
@@ -396,7 +404,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     expect(plannerTool).toBeDefined();
     expect(plannerPage?.webApplication).toBeDefined();
-    expect(PLANNER_CAPABILITIES).toHaveLength(24);
+    expect(PLANNER_CAPABILITIES).toHaveLength(28);
     expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
 
     expect(plannerTool!.features).toHaveLength(PLANNER_CAPABILITY_MANIFEST_FEATURES.length);
@@ -475,6 +483,10 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       ],
       'dc-voltage-islands': [DC_ISOLATING_CONVERTER_TYPES, resolveDcVoltageIslands],
       'regional-solar-energy-balance': [SOLAR_REGIONS, SOLAR_REGION_IDS],
+      'readonly-forum-sharing': [SharePlanModal, ReadOnlyShareBanner],
+      'project-library-recovery': [ProjectLibraryModal, RecoverySnapshotsPanel],
+      'circuit-table-view': [CircuitTableView],
+      'guided-autofix-review': [AutoFixReviewDialog],
     };
 
     for (const capability of PLANNER_CAPABILITIES) {
@@ -691,7 +703,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(stripped, 'Primitive Elektro-/Schutzfelder wurden in summarizeNodeData gestrichen').toEqual([]);
   });
 
-  it('Drift-Schutz: jede AMP-*-Regel-ID aus useLiveValidation.ts ist in RULE_MATRIX registriert', () => {
+  it('Drift-Schutz (Regel M): useLiveValidation.ts emittiert keine AMP-*-Regel-IDs direkt und AMP-008..012 stehen in RULE_MATRIX', () => {
     const liveValidationSource = readFileSync(
       join(process.cwd(), 'components', 'planner', 'hooks', 'useLiveValidation.ts'),
       'utf8'
@@ -703,18 +715,20 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       if (match[1]) emittedAmpRuleIds.add(match[1]);
     }
 
-    expect(emittedAmpRuleIds.size).toBeGreaterThan(0);
+    expect(
+      [...emittedAmpRuleIds].sort(),
+      'AMP-*-Regeln gehören zentral in lib/verify/ampacity.ts statt doppelt in useLiveValidation.ts (Regel M)'
+    ).toEqual([]);
 
-    const unregistered: string[] = [];
-    for (const emittedId of [...emittedAmpRuleIds].sort()) {
-      // Dokumentierter Live-Fallback-Suffix `-unknown` für fehlende Eingabedaten (Regel M)
-      const canonicalId = emittedId.endsWith('-unknown') ? emittedId.slice(0, -'-unknown'.length) : emittedId;
-      if (!registeredRuleIds.has(canonicalId)) {
-        unregistered.push(emittedId);
-      }
+    for (const ruleId of [
+      'AMP-008-transfer-switch-ampacity',
+      'AMP-009-ac-input-limit',
+      'AMP-010-busbar-ampacity',
+      'AMP-011-shunt-ampacity',
+      'AMP-012-powerstation-dc-out',
+    ]) {
+      expect(registeredRuleIds.has(ruleId), `${ruleId} fehlt in RULE_MATRIX`).toBe(true);
     }
-
-    expect(unregistered, 'AMP-*-Regel-IDs in useLiveValidation.ts fehlen in RULE_MATRIX').toEqual([]);
   });
 
   it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
@@ -781,6 +795,70 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(amp012Rule?.limitation).toBeTruthy();
   });
 
+  it('verification-rules.json spiegelt Live-Semantik für RCD-002, RCD-005, RCD-006, AMP-004 und TOPO-007 wider', () => {
+    const dataset = buildVerificationRulesDataset('abc1234');
+
+    const rcd002 = dataset.rules.find((item) => item.id === 'RCD-002-rcd-type');
+    expect(rcd002).toBeDefined();
+    expect(rcd002?.clause).toBeNull();
+    expect(rcd002?.abortCriterion).toMatch(/Typ AC.*CRITICAL_SAFETY/);
+    expect(rcd002?.abortCriterion).not.toContain('Typ AC/A');
+    expect(rcd002?.abortCriterion).toMatch(/Typ A\/F.*UNVERIFIABLE/);
+    expect(rcd002?.limitation).toBeDefined();
+    expect(rcd002?.limitation).not.toMatch(/nicht modelliert/i);
+    expect(rcd002?.limitation).toContain('rcdProofNoSmoothDc');
+    expect(rcd002?.limitation).toMatch(/integrierten RCD Typ A oder F/i);
+
+    const rcd005 = dataset.rules.find((item) => item.id === 'RCD-005-loop-impedance');
+    expect(rcd005).toBeDefined();
+    expect(rcd005?.abortCriterion).toContain('breaking-capacity-fail');
+    expect(rcd005?.abortCriterion).toMatch(/DC-Sicherung.*230-V-AC/);
+    expect(rcd005?.abortCriterion).toContain('CRITICAL_SAFETY');
+    expect(rcd005?.abortCriterion).toContain('fehlendes Schutzorgan');
+    expect(rcd005?.abortCriterion).toContain('inverter-limited');
+    expect(rcd005?.abortCriterion).toContain('breaking-capacity-reach');
+    expect(rcd005?.abortCriterion).toContain('descriptorAssumed');
+    expect(rcd005?.abortCriterion).toContain('UNVERIFIABLE');
+    expect(rcd005?.limitation).toBeDefined();
+    expect(rcd005?.limitation).toContain('0,8 Ω');
+    expect(rcd005?.limitation).toContain('0,15 Ω');
+    expect(rcd005?.limitation).toContain('prospectiveIkA');
+    expect(rcd005?.limitation).toMatch(/überschreibt beide Annahmen/i);
+    expect(rcd005?.limitation).toContain('inverter-limited');
+
+    const rcd006 = dataset.rules.find((item) => item.id === 'RCD-006-rcd-selectivity');
+    expect(rcd006).toBeDefined();
+    expect(rcd006?.clause).toBeNull();
+    expect(rcd006?.formalTest).toContain('∧');
+    expect(rcd006?.formalTest).not.toContain('∨');
+    expect(rcd006?.formalTest).toContain(`≥ ${RCD_SELECTIVITY_RATIO_HEURISTIC}`);
+    expect(rcd006?.abortCriterion).toContain(
+      `nicht selektiv oder Verhältnis < ${RCD_SELECTIVITY_RATIO_HEURISTIC}`
+    );
+    expect(rcd006?.abortCriterion).not.toContain('nicht selektiv und Verhältnis');
+    expect(rcd006?.limitation).toContain(`${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
+
+    const amp004 = dataset.rules.find((item) => item.id === 'AMP-004-breaking-capacity');
+    expect(amp004).toBeDefined();
+    expect(amp004?.clause).toBeNull();
+    expect(amp004?.formalTest).toContain('isFuseTypeRatedForCurrent');
+    expect(amp004?.formalTest).toContain('fuseType');
+    expect(amp004?.abortCriterion).toContain('isFuseTypeRatedForCurrent');
+    expect(amp004?.abortCriterion).toContain('fuseType');
+    expect(amp004?.limitation).toContain('fuseType');
+    expect(amp004?.limitation).toContain('fuseBreakingCapacity');
+    expect(amp004?.limitation).toContain('fuseMaxVoltageV');
+    expect(amp004?.limitation).toMatch(/geleert|leeren/i);
+
+    const topo007 = dataset.rules.find((item) => item.id === 'TOPO-007-ebl-trennrelais-loop');
+    expect(topo007).toBeDefined();
+    expect(topo007?.clause).toBeNull();
+    expect(topo007?.formalTest).toContain("trennrelaisMode = 'active'");
+    expect(topo007?.formalTest).toContain("'disabled'");
+    expect(topo007?.formalTest).toContain("'booster-loop'");
+    expect(topo007?.abortCriterion).toContain("trennrelaisMode = 'active'");
+  });
+
   it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
     const dataset = buildHardwarePresetsDataset('abc1234');
     const expectedByMode: Record<string, number> = {};
@@ -795,7 +873,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBe(105);
+    expect(dataset.summary.totalCount).toBe(103);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
     expect(Object.keys(dataset.summary.byManufacturer).sort()).toEqual(
@@ -863,7 +941,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
   });
 
-  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 24 PLANNER_CAPABILITIES', () => {
+  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 28 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');

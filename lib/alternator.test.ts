@@ -267,7 +267,9 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
       },
     ];
 
-    const { vIn, vOut } = resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6);
+    const sideVoltages = resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6);
+    expect(sideVoltages).toBeDefined();
+    const { vIn, vOut } = sideVoltages!;
     expect(vIn).toBeCloseTo(12, 4);
     expect(vOut).toBeCloseTo(25.6, 4);
 
@@ -386,7 +388,9 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
       },
     ];
 
-    const { vIn, vOut } = resolveDcdcSideVoltages('dcdc', nodes, edges, 51.2);
+    const sideVoltages = resolveDcdcSideVoltages('dcdc', nodes, edges, 51.2);
+    expect(sideVoltages).toBeDefined();
+    const { vIn, vOut } = sideVoltages!;
     expect(vIn).toBeCloseTo(12, 4);
     expect(vOut).toBeCloseTo(51.2, 4);
 
@@ -812,8 +816,8 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
     const inputCurrent = calculateBoosterInputCurrent({
       outputAmps: 30,
       efficiency: 0.9,
-      vIn: sideVoltages.vIn,
-      vOut: sideVoltages.vOut,
+      vIn: sideVoltages!.vIn,
+      vOut: sideVoltages!.vOut,
     });
     expect(inputCurrent).toBeCloseTo(71.1111, 2);
 
@@ -1014,8 +1018,8 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
       calculateBoosterInputCurrent({
         outputAmps: 15,
         efficiency: 0.9,
-        vIn: sideVoltages.vIn,
-        vOut: sideVoltages.vOut,
+        vIn: sideVoltages!.vIn,
+        vOut: sideVoltages!.vOut,
       })
     ).toBeCloseTo(71.1111, 2);
   });
@@ -1064,5 +1068,128 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
       vIn: 12,
       vOut: 25.6,
     });
+  });
+
+  it('liefert undefined bei voltage-conflict oder unassigned-bank-topology auf Eingangs- oder Ausgangsseite (Regel M)', () => {
+    const mkEdge = (id: string, source: string, target: string): Edge<CableEdgeData> => ({
+      id,
+      source,
+      target,
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+    });
+
+    // 1. Ausgangsseite: voltage-conflict (12,8 V + 25,6 V)
+    const outConflictNodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      { id: 'dcdc', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 92 } },
+      { id: 'bus', type: 'busbar', position: pos, data: { role: 'positive' } },
+      {
+        id: 'h1',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'h2',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+      },
+    ];
+    const outEdges = [
+      mkEdge('e-in', 'starter', 'dcdc'),
+      mkEdge('e-out', 'dcdc', 'bus'),
+      mkEdge('e-h1', 'bus', 'h1'),
+      mkEdge('e-h2', 'bus', 'h2'),
+    ];
+    expect(resolveDcdcSideVoltages('dcdc', outConflictNodes, outEdges, 12.8)).toBeUndefined();
+
+    // 2. Ausgangsseite: unassigned-bank-topology (2× 12,8 V ohne bankId/bankTopology)
+    const outUnassignedNodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      { id: 'dcdc', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 92 } },
+      { id: 'bus', type: 'busbar', position: pos, data: { role: 'positive' } },
+      {
+        id: 'h1',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'h2',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+    ];
+    expect(resolveDcdcSideVoltages('dcdc', outUnassignedNodes, outEdges, 12.8)).toBeUndefined();
+
+    // 3. Eingangsseite: voltage-conflict (12 V + 24 V)
+    const inConflictNodes: Node[] = [
+      {
+        id: 's1',
+        type: 'battery',
+        position: pos,
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      {
+        id: 's2',
+        type: 'battery',
+        position: pos,
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 24 },
+      },
+      { id: 'in-bus', type: 'busbar', position: pos, data: { role: 'positive' } },
+      { id: 'dcdc', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 92 } },
+      {
+        id: 'house',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+    ];
+    const inEdges = [
+      mkEdge('e-s1', 's1', 'in-bus'),
+      mkEdge('e-s2', 's2', 'in-bus'),
+      mkEdge('e-in', 'in-bus', 'dcdc'),
+      mkEdge('e-out', 'dcdc', 'house'),
+    ];
+    expect(resolveDcdcSideVoltages('dcdc', inConflictNodes, inEdges, 12.8)).toBeUndefined();
+
+    // 4. Eingangsseite: unassigned-bank-topology (2× 12 V Starter in Bank ohne Topologie-Deklaration)
+    const inUnassignedNodes: Node[] = [
+      {
+        id: 's1',
+        type: 'battery',
+        position: pos,
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 12, bankId: 'starter-bank' },
+      },
+      {
+        id: 's2',
+        type: 'battery',
+        position: pos,
+        data: { role: 'starter', chemistry: 'AGM', nominalVoltage: 12, bankId: 'starter-bank' },
+      },
+      { id: 'in-bus', type: 'busbar', position: pos, data: { role: 'positive' } },
+      { id: 'dcdc', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 92 } },
+      {
+        id: 'house',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+    ];
+    expect(resolveDcdcSideVoltages('dcdc', inUnassignedNodes, inEdges, 12.8)).toBeUndefined();
   });
 });

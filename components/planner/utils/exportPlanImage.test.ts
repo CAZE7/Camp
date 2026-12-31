@@ -331,9 +331,9 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
 
     const waterSummary = buildPinterestSummaryItems(
       [
-        { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacity: 100 } },
+        { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacityLiters: 100 } },
         { id: 'w2', type: 'pump', position: { x: 100, y: 0 }, data: {} },
-        { id: 'w3', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacity: 80 } },
+        { id: 'w3', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacityLiters: 80 } },
       ],
       [],
       'water'
@@ -349,9 +349,9 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
   it('zählt kanonische pump- und boiler-Knoten in der Wasser-Übersichtsleiste', () => {
     const waterSummary = buildPinterestSummaryItems(
       [
-        { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacity: 120 } },
+        { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacityLiters: 120 } },
         { id: 'w2', type: 'pump', position: { x: 100, y: 0 }, data: {} },
-        { id: 'w3', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacity: 90 } },
+        { id: 'w3', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacityLiters: 90 } },
         { id: 'w4', type: 'boiler', position: { x: 300, y: 0 }, data: {} },
       ],
       [],
@@ -362,6 +362,72 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
       { label: 'Pumpe', value: '1× Pumpe' },
       { label: 'Grauwasser', value: '90 L' },
       { label: 'Boiler', value: '1× Boiler' },
+    ]);
+  });
+
+  it('summiert capacityLiters mehrerer Wassertanks und rundet auf ganze Liter', () => {
+    const waterSummary = buildPinterestSummaryItems(
+      [
+        { id: 'f1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacityLiters: 65.4 } },
+        { id: 'f2', type: 'freshWaterTank', position: { x: 100, y: 0 }, data: { capacityLiters: 45.2 } },
+        { id: 'g1', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacityLiters: 35.6 } },
+        { id: 'g2', type: 'grayWaterTank', position: { x: 300, y: 0 }, data: { capacityLiters: 40 } },
+      ],
+      [],
+      'water'
+    );
+
+    expect(waterSummary).toEqual([
+      { label: 'Frischwasser', value: '111 L' },
+      { label: 'Grauwasser', value: '76 L' },
+      { label: 'Bauteile', value: '4 Bauteile' },
+    ]);
+  });
+
+  it('fällt bei fehlender, nullwertiger oder ungültiger capacityLiters auf Tank-Anzahl zurück', () => {
+    const waterSummary = buildPinterestSummaryItems(
+      [
+        { id: 'f1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: {} },
+        { id: 'f2', type: 'freshWaterTank', position: { x: 100, y: 0 }, data: { capacityLiters: 0 } },
+        { id: 'g1', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacityLiters: -20 } },
+        { id: 'g2', type: 'grayWaterTank', position: { x: 300, y: 0 }, data: { capacityLiters: Number.NaN } },
+        {
+          id: 'g3',
+          type: 'grayWaterTank',
+          position: { x: 400, y: 0 },
+          data: { capacityLiters: Number.POSITIVE_INFINITY },
+        },
+      ],
+      [],
+      'water'
+    );
+
+    expect(waterSummary).toEqual([
+      { label: 'Frischwasser', value: '2× Tank' },
+      { label: 'Grauwasser', value: '3× Tank' },
+      { label: 'Bauteile', value: '5 Bauteile' },
+    ]);
+  });
+
+  it('ignoriert veraltete capacity-Felder auf Wassertanks und liest nur capacityLiters', () => {
+    const waterSummary = buildPinterestSummaryItems(
+      [
+        { id: 'f1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacity: 100 } },
+        {
+          id: 'g1',
+          type: 'grayWaterTank',
+          position: { x: 200, y: 0 },
+          data: { capacity: 999, capacityLiters: 75 },
+        },
+      ],
+      [],
+      'water'
+    );
+
+    expect(waterSummary).toEqual([
+      { label: 'Frischwasser', value: '1× Tank' },
+      { label: 'Grauwasser', value: '75 L' },
+      { label: 'Bauteile', value: '2 Bauteile' },
     ]);
   });
 
@@ -496,12 +562,13 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
     mountCanvasDom();
     storeState.viewMode = 'water';
     storeState.waterNodes = [
-      { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacity: 100 } },
+      { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacityLiters: 100 } },
       { id: 'w2', type: 'pump', position: { x: 200, y: 0 }, data: {} },
     ];
 
     let capturedTitle: string | null = null;
     let capturedBadge: string | null = null;
+    let capturedSummary: string | null = null;
 
     toPngMock
       .mockResolvedValueOnce('data:image/png;base64,WATER_SCHEMATIC')
@@ -509,6 +576,7 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
         const card = element as HTMLElement;
         capturedTitle = card.querySelector('[data-pinterest-title]')?.textContent ?? null;
         capturedBadge = card.querySelector('[data-pinterest-voltage]')?.textContent ?? null;
+        capturedSummary = card.querySelector('[data-pinterest-summary]')?.textContent ?? null;
         return Promise.resolve('data:image/png;base64,WATER_PIN');
       });
 
@@ -519,6 +587,7 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
     expect(clicks).toEqual([PINTEREST_PIN_FILENAME]);
     expect(capturedTitle).toBe('Camper Wasserplan');
     expect(capturedBadge).toBe('Wasser');
+    expect(capturedSummary).toContain('100 L');
     expect(document.querySelector('[data-pinterest-pin-card]')).toBeNull();
   });
 

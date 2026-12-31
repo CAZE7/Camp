@@ -15,6 +15,7 @@ import { buildElektrikPlanungJsonLd, serializeJsonLd } from '@/components/elektr
 import { buttonVariants } from '@/components/ui/button';
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { formatCrossSectionRange } from '@/lib/ampacityFormat';
@@ -26,6 +27,7 @@ import {
   designAmpacity,
 } from '@/lib/electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { pageByPath } from '@/lib/seo/inventory';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
@@ -50,29 +52,20 @@ import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
 export const metadata: Metadata = metadataForPage('/elektrik-planung/');
 
+const ELEKTRIK_PAGE = pageByPath('/elektrik-planung/');
+if (!ELEKTRIK_PAGE) throw new Error('Route "/elektrik-planung/" fehlt im SEO-Inventar.');
+const ELEKTRIK_CRUMBS = breadcrumbsFor(ELEKTRIK_PAGE);
+
 export default function ElektrikPlanung() {
   const jsonLd = buildElektrikPlanungJsonLd();
   const pinCards = pinCardsForPath('/elektrik-planung/');
 
   return (
-    <PageShell variant="article" mainClassName="container-page">
+    <PageShell variant="article" breadcrumbs={ELEKTRIK_CRUMBS} mainClassName="container-page">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
       <div className="space-y-16">
         <section aria-labelledby="seite-titel">
-          <nav aria-label="Pfad">
-            <ol className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
-              <li>
-                <Link href="/" className="underline-offset-2 hover:text-ink hover:underline">
-                  Startseite
-                </Link>
-              </li>
-              <li aria-hidden="true">/</li>
-              <li aria-current="page" className="text-ink">
-                Elektrik-Planung
-              </li>
-            </ol>
-          </nav>
-          <p className="kicker mt-6">Elektroplanung</p>
+          <p className="kicker">Elektroplanung</p>
           <h1 id="seite-titel" className="h1 mt-3">
             {PAGE_H1}
           </h1>
@@ -433,17 +426,22 @@ export default function ElektrikPlanung() {
           <nav aria-label="Weiterführende Themen" className="mt-6">
             <ul className="flex flex-wrap gap-x-6 gap-y-2 text-md">
               <li>
-                <Link href="/guides/camper-ausbauguide" className="underline hover:text-ink">
+                <Link href="/camper-elektrik/" className="underline hover:text-ink">
+                  Camper-Elektrik im Überblick
+                </Link>
+              </li>
+              <li>
+                <Link href="/guides/camper-ausbauguide/" className="underline hover:text-ink">
                   Elektrik im Ausbau-Guide
                 </Link>
               </li>
               <li>
-                <Link href="/tools/heizung" className="underline hover:text-ink">
+                <Link href="/tools/heizung/" className="underline hover:text-ink">
                   Heizlast berechnen
                 </Link>
               </li>
               <li>
-                <Link href="/tools/dach" className="underline hover:text-ink">
+                <Link href="/tools/dach/" className="underline hover:text-ink">
                   Dachfläche belegen
                 </Link>
               </li>

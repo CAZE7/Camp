@@ -1,5 +1,6 @@
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
-import { RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { InspectorField, InspectorNumberField } from './InspectorField';
@@ -7,10 +8,20 @@ import { InspectorReadOnlyContext, InspectorSection, useInspectorReadOnly } from
 import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { useCableRoute } from '../edges/utils/cableRouteStore';
+import {
+  extractDraggableSegments,
+  findShiftedSegmentIndex,
+  nudgeOrthogonalSegment,
+  waypointsEqual,
+  type DraggableSegment,
+} from '../edges/utils/segmentDrag';
+import { PLANNER_SNAP_GRID } from '../planner/grid';
+import type { Point } from '../../lib/routing/geometry';
 import { PX_PER_METER } from '../../lib/units';
-import { COMMON_RULES } from '../ui/ValidatingInput';
+import { buildEdgeSchemaRules } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
 import type { PlannerFlowNode } from '../nodes/types';
+import { formatFixedDe } from '../nodes/formatNumber';
 import type { ReconnectEdgeResult } from '../../store/slices/types';
 import { connectionRejectionMessage } from '../planner/utils/connectionFeedback';
 import { decodeEndpointValue, encodeEndpointValue, listCompatibleEndpoints } from './edgeEndpoints';
@@ -56,6 +67,8 @@ export interface EdgeInspectorProps {
   onChangeAcProtection?: (id: string, acProtection: AcProtectionDescriptor | undefined) => void;
   /** V2-INTENT-002: Verbindlichkeit der Leitung gegenüber der Automatik. */
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
+  /** Manuell verschobene Wegpunkte einer Leitung festschreiben (WCAG 2.5.7 Einzelzeiger-Alternative). */
+  onChangeLockedWaypoints?: (id: string, lockedWaypoints: readonly Point[]) => void;
   /** P0-3: auswählbare Verlegebedingungen (Temperatur, Bündelung, Leitungstyp). */
   onChangeCableConditions?: (id: string, patch: CableConditionPatch) => void;
   /** UX-009: Zerstörungsfreies Umhängen von Quell- oder Zielanschluss. */
@@ -103,6 +116,17 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   classT: 'Class T',
 };
 
+type NudgeDirection = 'up' | 'down' | 'left' | 'right';
+
+const EMPTY_WAYPOINTS: readonly Point[] = [];
+
+const nudgeButtonKey = (
+  edgeId: string,
+  segmentIndex: number,
+  orientation: DraggableSegment['orientation'],
+  direction: NudgeDirection
+): string => `${edgeId}:${segmentIndex}-${orientation}-${direction}`;
+
 export function EdgeInspector({
   edge,
   systemVoltage,
@@ -113,6 +137,7 @@ export function EdgeInspector({
   onChangeFuseI2,
   onChangeAcProtection,
   onChangeIntent,
+  onChangeLockedWaypoints,
   onChangeCableConditions,
   onReconnectEdge,
   nodes,
@@ -170,10 +195,57 @@ export function EdgeInspector({
     if (isReadOnly) return;
     onChangeCableConditions?.(edge.id, patch);
   };
+  const nudgeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusButtonKeyRef = useRef<string | null>(null);
   // R1: Ohne eingetragene Länge zeigt das Feld die geroutete Verlegelänge
   // (dieselbe Quelle wie das Kanten-Label) statt einer fiktiven Konstante.
   // Beim Drag des Plans ändert sich die Schätzung live (gedrosselt).
   const globalRoute = useCableRoute(edge.id);
+  const routeWaypoints = globalRoute?.waypoints ?? EMPTY_WAYPOINTS;
+  const draggableSegments = useMemo(
+    () =>
+      !isReadOnly && allowRouteReset && Boolean(onChangeLockedWaypoints)
+        ? extractDraggableSegments(routeWaypoints)
+        : [],
+    [isReadOnly, allowRouteReset, onChangeLockedWaypoints, routeWaypoints]
+  );
+
+  useLayoutEffect(() => {
+    pendingFocusButtonKeyRef.current = null;
+  }, [edge.id, isReadOnly, allowRouteReset]);
+
+  useLayoutEffect(() => {
+    const pendingKey = pendingFocusButtonKeyRef.current;
+    if (!pendingKey) return;
+    const targetButton = nudgeButtonRefs.current.get(pendingKey);
+    if (!targetButton) return;
+    pendingFocusButtonKeyRef.current = null;
+    if (typeof document !== 'undefined' && document.activeElement !== targetButton) {
+      targetButton.focus({ preventScroll: true });
+    }
+  }, [draggableSegments]);
+
+  const setNudgeButtonRef = (buttonKey: string) => (el: HTMLButtonElement | null) => {
+    if (el) {
+      nudgeButtonRefs.current.set(buttonKey, el);
+    } else {
+      nudgeButtonRefs.current.delete(buttonKey);
+    }
+  };
+
+  const handleNudgeSegment = (segment: DraggableSegment, deltaPx: number, direction: NudgeDirection) => {
+    if (isReadOnly || !allowRouteReset || !onChangeLockedWaypoints) return;
+    const nextWaypoints = nudgeOrthogonalSegment(routeWaypoints, segment.index, deltaPx, PLANNER_SNAP_GRID);
+    if (!waypointsEqual(routeWaypoints, nextWaypoints)) {
+      const nextIndex = findShiftedSegmentIndex(nextWaypoints, segment, deltaPx, PLANNER_SNAP_GRID);
+      if (nextIndex !== null && nextIndex !== segment.index) {
+        pendingFocusButtonKeyRef.current = nudgeButtonKey(edge.id, nextIndex, segment.orientation, direction);
+      } else {
+        pendingFocusButtonKeyRef.current = null;
+      }
+      onChangeLockedWaypoints(edge.id, nextWaypoints);
+    }
+  };
   const lengthEstimateM =
     globalRoute !== undefined ? Math.round((globalRoute.length / PX_PER_METER) * 10) / 10 : undefined;
   // Bewusst kein calculateMaxFuse: das wirft für Nicht-Normquerschnitte aus
@@ -417,7 +489,7 @@ export function EdgeInspector({
               step="0.1"
               isFloat={true}
               value={edge.data?.length ?? lengthEstimateM ?? 3}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildEdgeSchemaRules('length', 'm', { strictlyPositive: true })}
               onValidChange={(val) => {
                 if (isReadOnly) return;
                 onChangeLength(edge.id, val);
@@ -438,7 +510,7 @@ export function EdgeInspector({
                 isFloat
                 min="0"
                 value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
+                rules={buildEdgeSchemaRules('fuseSize', 'A')}
                 onValidChange={(val) => {
                   if (isReadOnly) return;
                   onChangeFuseSize?.(edge.id, val);
@@ -459,7 +531,7 @@ export function EdgeInspector({
                 isFloat
                 min="1"
                 value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
+                rules={buildEdgeSchemaRules('fuseSize', 'A')}
                 onValidChange={(val) => {
                   if (isReadOnly) return;
                   onChangeFuseSize?.(edge.id, val);
@@ -481,6 +553,99 @@ export function EdgeInspector({
             )}
           </div>
         </InspectorSection>
+        {draggableSegments.length > 0 && (
+          <InspectorSection title="Kabelverlauf" summary={`${draggableSegments.length} Segmente`} defaultOpen>
+            <div className="flex flex-col gap-2" data-testid="edge-segment-nudge-section">
+              <p className="text-xs text-muted-foreground">
+                Segmente schrittweise um {PLANNER_SNAP_GRID[0]} px auf dem Raster verschieben.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {draggableSegments.map((segment, idx) => {
+                  const segmentNumber = idx + 1;
+                  const isHorizontal = segment.orientation === 'horizontal';
+                  return (
+                    <li
+                      key={`${segment.index}-${segment.orientation}`}
+                      className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1"
+                    >
+                      <span className="min-w-0 text-xs font-medium text-foreground">
+                        Segment {segmentNumber}{' '}
+                        <span className="font-normal text-muted-foreground">
+                          ({isHorizontal ? 'horizontal' : 'vertikal'})
+                        </span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isHorizontal ? (
+                          <>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'up')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-up`}
+                              aria-label={`Segment ${segmentNumber} nach oben verschieben`}
+                              onClick={() => handleNudgeSegment(segment, -PLANNER_SNAP_GRID[1], 'up')}
+                            >
+                              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'down')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-down`}
+                              aria-label={`Segment ${segmentNumber} nach unten verschieben`}
+                              onClick={() => handleNudgeSegment(segment, PLANNER_SNAP_GRID[1], 'down')}
+                            >
+                              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'left')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-left`}
+                              aria-label={`Segment ${segmentNumber} nach links verschieben`}
+                              onClick={() => handleNudgeSegment(segment, -PLANNER_SNAP_GRID[0], 'left')}
+                            >
+                              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'right')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-right`}
+                              aria-label={`Segment ${segmentNumber} nach rechts verschieben`}
+                              onClick={() => handleNudgeSegment(segment, PLANNER_SNAP_GRID[0], 'right')}
+                            >
+                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </InspectorSection>
+        )}
         {showIntent && (
           <InspectorSection title="Automatik & Routing" summary={intentSummary}>
             <div className="flex flex-col gap-3">
@@ -505,7 +670,7 @@ export function EdgeInspector({
                       value={choice.value}
                       data-testid={`edge-intent-${choice.value}`}
                       title={choice.hint}
-                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground hover:bg-accent aria-checked:border-accent aria-checked:bg-accent aria-checked:text-foreground"
+                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-control-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground hover:bg-accent aria-checked:border-primary aria-checked:bg-accent aria-checked:text-foreground"
                     >
                       {choice.label}
                     </RadioCardOption>
@@ -533,7 +698,7 @@ export function EdgeInspector({
                   step="0.05"
                   isFloat={true}
                   value={edge.data?.fuseOffset ?? 0}
-                  rules={[COMMON_RULES.positive]}
+                  rules={buildEdgeSchemaRules('fuseOffset', 'm')}
                   onValidChange={(val) => {
                     if (isReadOnly) return;
                     onChangeFuseOffset?.(edge.id, val);
@@ -609,7 +774,7 @@ export function EdgeInspector({
                   min="0"
                   allowEmpty
                   value={edge.data?.i2A ?? ''}
-                  rules={[COMMON_RULES.positive]}
+                  rules={buildEdgeSchemaRules('i2A', 'A', { allowZero: true })}
                   onValidChange={(val) => {
                     if (isReadOnly) return;
                     onChangeFuseI2?.(edge.id, val);
@@ -797,7 +962,7 @@ export function EdgeInspector({
                     cableConditions?.assessment !== 'manufacturer-data' && {
                       testId: 'cable-ampacity-basis',
                       content:
-                        'Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die Herstellerangabe I_z aus dem Kabel-Datenblatt eintragen.',
+                        'Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die zulässige Strombelastbarkeit aus dem Kabel-Datenblatt eintragen.',
                     },
                   ]}
                 >
@@ -820,7 +985,7 @@ export function EdgeInspector({
                         </option>
                       ))}
                       <option value="custom">Eigene Werte (Temperatur / Bündelung / Leitungstyp)</option>
-                      <option value="datasheet">Herstellerangabe I_z aus Datenblatt</option>
+                      <option value="datasheet">Herstellerangabe zur Strombelastbarkeit (Datenblatt)</option>
                     </select>
                   )}
                 </InspectorField>
@@ -834,9 +999,7 @@ export function EdgeInspector({
                       isFloat
                       step="1"
                       value={conditionFields.ambientC ?? 30}
-                      rules={[
-                        { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
-                      ]}
+                      rules={buildEdgeSchemaRules('ambientC', '°C')}
                       onValidChange={(val) => patchConditions({ ambientC: val })}
                     />
                     <InspectorNumberField
@@ -844,12 +1007,7 @@ export function EdgeInspector({
                       label="Stromkreise im Bündel (1–9)"
                       step="1"
                       value={conditionFields.bundledCircuits ?? 1}
-                      rules={[
-                        {
-                          validate: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
-                          message: 'Ganze Zahl 1…9.',
-                        },
-                      ]}
+                      rules={buildEdgeSchemaRules('bundledCircuits')}
                       onValidChange={(val) => patchConditions({ bundledCircuits: val })}
                     />
                     <div className="col-span-2 flex flex-col">
@@ -872,12 +1030,12 @@ export function EdgeInspector({
                     {conditionFields.installationCondition === 'datasheet' && (
                       <InspectorNumberField
                         id="cable-datasheet-iz"
-                        label="I_z laut Datenblatt (A)"
+                        label="Zulässige Strombelastbarkeit laut Datenblatt (A)"
                         wrapperClassName="col-span-2"
                         isFloat
                         step="1"
                         value={conditionFields.manufacturerIzA ?? 0}
-                        rules={[COMMON_RULES.strictlyPositive]}
+                        rules={buildEdgeSchemaRules('manufacturerIzA', 'A')}
                         onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
                       />
                     )}
@@ -891,8 +1049,8 @@ export function EdgeInspector({
                 )}
                 {!conditionError && conditionIz !== null && (
                   <p className="text-xs text-muted-foreground">
-                    I_z für {storedCs} mm²:{' '}
-                    <strong className="text-foreground">{conditionIz.toFixed(1).replace('.', ',')} A</strong>
+                    Zulässige Strombelastbarkeit für {storedCs} mm²:{' '}
+                    <strong className="text-foreground">{formatFixedDe(conditionIz, 1)} A</strong>
                     {conditionMaxFuse !== null && ` · größte zulässige Sicherung ${conditionMaxFuse} A`}.
                   </p>
                 )}

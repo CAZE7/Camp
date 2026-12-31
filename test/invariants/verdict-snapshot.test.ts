@@ -49,15 +49,20 @@ interface PlanSnapshot {
 
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   // Mit Aufnahme von AMP-012-powerstation-dc-out (Regel #40) steigt `notApplicable`
-  // auf allen sechs powerstation-freien Referenzplänen um +1; Verdikt, passed,
-  // failed, unprovable, decisionRatio und eventCounts bleiben unverändert.
+  // auf allen sechs powerstation-freien Referenzplänen um +1.
+  // Einheitlicher DC-Rückleiter-Resolver: AMP-001 und AMP-002 prüfen jetzt auch
+  // unabgesicherte DC-Minus-Rückleiter gegen das Schutzorgan der gepaarten
+  // Plus-Zuleitung (vorher still übersprungen). Wo das Datenblatt-I₂ der
+  // Plus-Sicherung fehlt, meldet AMP-002 nun ehrlich UNVERIFIABLE auch für den
+  // Rückleiter (simple: 5 → 9, solar: 6 → 10, inverter: 5 → 9, acdc: 6 → 11,
+  // complex: 2 → 4; camper: unveränderte Befundzahl, höheres evaluatedEntities).
   simple: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: '5d114c89e0ca933a',
+    certificateHash: 'f83ee2cd6b025cbe',
     decisionRatio: 0.8181818181818182,
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
-      'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
+      'AMP-002-i2-vs-iz|UNVERIFIABLE': 9,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/7,5-A-Zweige erhalten
       // keine nicht existierende ANL-Bauform mehr (ehrlich UNVERIFIABLE: 2 → 7).
       'AMP-004-breaking-capacity|UNVERIFIABLE': 7,
@@ -67,27 +72,34 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   camper: {
+    // Nach Korrektur der 25-A-Hauptsicherung in TEMPLATE_MINIMALIST auf explizite
+    // Datenblattwerte (statt unzulässiger 25-A-Class-T-Bauform) ist AMP-004 wieder
+    // erfüllt; ohne hinterlegtes I₂ bleibt AMP-002 ehrlich UNVERIFIABLE (INCOMPLETE).
     verdict: 'INCOMPLETE',
-    certificateHash: 'c91cb090dbb9d5bd',
-    decisionRatio: 0.9583333333333334,
-    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 16 },
+    certificateHash: 'de750141d034eb22',
+    decisionRatio: 0.9166666666666666,
+    coverage: { passed: 22, failed: 0, unprovable: 2, notApplicable: 16 },
     eventCounts: {
+      'AMP-002-i2-vs-iz|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
     },
   },
   solar: {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen (MPPT-Eingang);
-    // Verdikt, Abdeckung und Befunde bleiben unverändert, nur evaluatedEntities steigt.
+    // AMP-001/AMP-002 prüfen gepaarte DC-Minus-Rückleiter (AMP-002|UNVERIFIABLE: 6 → 10).
+    // Richtungsunabhängiges `upstreamChain` erreicht nun auch über die Plus-Schiene
+    // der MPPT-Ladeleitung (`e-auto-10`) die Aufbaubatterie, sodass AMP-005 diese
+    // 15-A/15-A-Kaskade zusätzlich als UNVERIFIABLE bewertet (2 → 3).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '737393d8a5e53dc7',
+    certificateHash: '585812fcae872bc5',
     decisionRatio: 0.8181818181818182,
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
-      'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
+      'AMP-002-i2-vs-iz|UNVERIFIABLE': 10,
       // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
       // erhalten keine nicht existierende ANL-Bauform mehr (UNVERIFIABLE: 1 → 6).
       'AMP-004-breaking-capacity|UNVERIFIABLE': 6,
-      'AMP-005-selectivity|UNVERIFIABLE': 2,
+      'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
@@ -96,16 +108,22 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) kann AutoWire
     // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
     // VDR-001/VDR-002 prüfen jetzt auch den DC-Eingang des Wechselrichters.
+    // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
+    // (failed 1 → 2, notApplicable 14 → 13).
+    // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade.
+    // DC-Rückleiter-Resolver: Shunt-Rückleiter auf 120 mm² synchronisiert;
+    // AMP-002 prüft gepaarte DC-Minus-Rückleiter (UNVERIFIABLE: 5 → 9).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '31fda3b8a6c73167',
-    decisionRatio: 0.7692307692307693,
-    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 14 },
+    certificateHash: 'b9a8df1ca6e505d1',
+    decisionRatio: 0.7777777777777778,
+    coverage: { passed: 19, failed: 2, unprovable: 6, notApplicable: 13 },
     eventCounts: {
-      'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
+      'AMP-002-i2-vs-iz|UNVERIFIABLE': 9,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-Zweige erhalten keine
       // nicht existierende MRBF-Bauform mehr (UNVERIFIABLE: 1 → 3).
       'AMP-004-breaking-capacity|UNVERIFIABLE': 3,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
+      'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 1,
@@ -116,17 +134,25 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) trägt der
     // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen.
+    // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
+    // (failed 3 → 4, notApplicable 12 → 11).
+    // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade.
+    // DC-Rückleiter-Resolver: AMP-002 prüft gepaarte DC-Minus-Rückleiter (UNVERIFIABLE: 6 → 11).
+    // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
+    // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
+    // Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'e5e40eaae29846ad',
-    decisionRatio: 0.75,
-    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 12 },
+    certificateHash: '085ea5556ba8f0bc',
+    decisionRatio: 0.7586206896551724,
+    coverage: { passed: 18, failed: 4, unprovable: 7, notApplicable: 11 },
     eventCounts: {
-      'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
+      'AMP-002-i2-vs-iz|UNVERIFIABLE': 11,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/25-A-Zweige erhalten
       // keine nicht existierende MRBF-Bauform mehr (UNVERIFIABLE: 1 → 4).
       'AMP-004-breaking-capacity|UNVERIFIABLE': 4,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|VIOLATION': 1,
+      'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-001-pen-forbidden|UNVERIFIABLE': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
@@ -140,13 +166,25 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   complex: {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen;
-    // Verdikt, Abdeckung und Befunde bleiben unverändert.
-    verdict: 'INCOMPLETE',
-    certificateHash: '22fba73e86da67bd',
-    decisionRatio: 0.9,
-    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 10 },
+    // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
+    // (verdict INCOMPLETE → NON_COMPLIANT, failed 0 → 1, notApplicable 10 → 9).
+    // AMP-004 prüft jetzt den Katalog-Nennstrombereich (`isFuseTypeRatedForCurrent`):
+    // Nach Korrektur von 60 A `classT` → `mrbf` verbleiben in den von AutoWire
+    // herunterskalierten Strängen 15 A `midi` und 25 A `mrbf` als 2 VIOLATION-Events (failed 1 → 2).
+    // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade.
+    // DC-Rückleiter-Resolver: Shunt-, MPPT- und Starter-DC-DC-Rückleiter synchronisiert;
+    // AMP-002 prüft gepaarte DC-Minus-Rückleiter (UNVERIFIABLE: 2 → 4).
+    // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
+    // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
+    // Verdikt, Abdeckung und Befunde unverändert).
+    verdict: 'NON_COMPLIANT',
+    certificateHash: 'ea2ce814c4d46fdd',
+    decisionRatio: 0.9032258064516129,
+    coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {
-      'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
+      'AMP-002-i2-vs-iz|UNVERIFIABLE': 4,
+      'AMP-004-breaking-capacity|VIOLATION': 2,
+      'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
     },

@@ -1,11 +1,15 @@
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 
+import { Breadcrumbs } from '@/components/seo/Breadcrumbs';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { RichText } from '@/components/seo/RichText';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { pageByPath } from '@/lib/seo/inventory';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { formatHyphenatedVoltageList } from '@/lib/voltageFormat';
 
 import {
@@ -26,9 +30,10 @@ import { PLANNER_TEMPLATES } from './templates';
 const PLANER_SEITE = pageByPath('/planer/');
 if (!PLANER_SEITE) throw new Error('Route "/planer/" fehlt im SEO-Inventar.');
 
-/** Name der aktuellen Seite in der sichtbaren Brotkrume. */
-const PLANER_BROTKRUME = PLANER_SEITE.h1;
+/** Brotkrumenspur aus demselben Inventar wie PageStructuredData. */
+const PLANER_CRUMBS = breadcrumbsFor(PLANER_SEITE);
 const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
+const PLANER_PIN_CARDS = pinCardsForPath('/planer/');
 
 /**
  * Statischer Inhalt unterhalb des Planers auf `/planer/` (siehe
@@ -46,19 +51,7 @@ export function PlanerSeoContent() {
       <div className="mx-auto w-full max-w-5xl space-y-14 px-4 py-12 sm:px-6">
         {/* Sichtbare Entsprechung der BreadcrumbList im JSON-LD — die
             Exportprüfung verlangt, dass Schema und Anzeige übereinstimmen. */}
-        <nav aria-label="Pfad">
-          <ol className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <li>
-              <Link href="/" className="underline-offset-2 hover:text-foreground hover:underline">
-                Startseite
-              </Link>
-            </li>
-            <li aria-hidden="true">/</li>
-            <li aria-current="page" className="text-foreground">
-              {PLANER_BROTKRUME}
-            </li>
-          </ol>
-        </nav>
+        <Breadcrumbs items={PLANER_CRUMBS} />
 
         <section aria-labelledby="planer-anleitung-titel">
           <h2 id="planer-anleitung-titel" className="font-display text-2xl font-semibold tracking-tight">
@@ -224,6 +217,8 @@ export function PlanerSeoContent() {
             ))}
           </div>
         </section>
+
+        <PinPreviewSection pins={PLANER_PIN_CARDS} />
 
         <div
           role="region"

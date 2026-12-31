@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MinimalStorage } from '../../../lib/storageKeys';
 import { sanitizePlannerProjectContent, type PlannerProjectContent } from '../../../store/projectFile';
 import type { ProjectSnapshotStore } from '../../../store/projectLibraryDb';
@@ -12,11 +12,15 @@ import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerMenus } from '../hooks/usePlannerActions';
 import { PlannerMenubar, PlannerPhoneMenu } from './PlannerMenubar';
 import { ProjectLibraryModal } from './ProjectLibraryModal';
+import { ConfirmDialogHost, type ConfirmDialogOptions } from '../../ui/ConfirmDialog';
 
-const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(true));
+const requestConfirm = vi.fn((_message: string, _options?: ConfirmDialogOptions): Promise<boolean> =>
+  Promise.resolve(true)
+);
 
-vi.mock('../../ui/ConfirmDialog', () => ({
-  requestConfirm: (message: string) => requestConfirm(message),
+vi.mock('../../ui/ConfirmDialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../ui/ConfirmDialog')>()),
+  requestConfirm: (message: string, options?: ConfirmDialogOptions) => requestConfirm(message, options),
 }));
 
 function createMemoryStorage(): MinimalStorage {
@@ -241,5 +245,257 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
       INDEXEDDB_FALLBACK_NOTICE
     );
     expect(screen.getByTestId('project-create-btn')).toBeDisabled();
+  });
+
+  it('hält den Fokus nach bestätigtem Projekt-Löschen innerhalb des Modals (nächste Zeile, vorherige Zeile, Neues-Projekt-Button)', async () => {
+    const actualConfirm =
+      await vi.importActual<typeof import('../../ui/ConfirmDialog')>('../../ui/ConfirmDialog');
+    requestConfirm.mockImplementation((message, options) => actualConfirm.requestConfirm(message, options));
+
+    // Drei Projekte anlegen: p1 (aktiv), p2, p3
+    const p1Id = useProjectLibraryStore.getState().activeProjectId!;
+    const p2 = await useProjectLibraryStore.getState().duplicateProject(p1Id);
+    expect(p2).not.toBeNull();
+    const p3 = await useProjectLibraryStore.getState().duplicateProject(p1Id);
+    expect(p3).not.toBeNull();
+
+    useProjectLibraryStore.getState().openModal();
+    render(
+      <main id="main" tabIndex={-1}>
+        <ProjectLibraryModal />
+        <ConfirmDialogHost />
+      </main>
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Projekte' });
+    const getRenderedOrder = () =>
+      Array.from(dialog.querySelectorAll<HTMLElement>('[data-testid^="project-item-"]')).map((el) =>
+        el.getAttribute('data-testid')!.replace('project-item-', '')
+      );
+
+    // 1) Abbrechen gibt Fokus an den ursprünglichen Löschen-Button zurück
+    const initialOrder = getRenderedOrder();
+    expect(initialOrder).toHaveLength(3);
+    const firstRowDelete = screen.getByTestId(`project-delete-${initialOrder[0]!}`);
+    firstRowDelete.focus();
+    fireEvent.click(firstRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Bitte bestätigen' })).not.toBeInTheDocument()
+    );
+    expect(firstRowDelete).toHaveFocus();
+
+    // 2) Erste Zeile löschen -> Fokus wandert zur nächsten überlebenden Zeile im Modal
+    const nextRowId = initialOrder[1]!;
+    fireEvent.click(firstRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(useProjectLibraryStore.getState().projects).toHaveLength(2);
+      expect(screen.getByTestId(`project-rename-${nextRowId}`)).toHaveFocus();
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+
+    // 3) Letzte Zeile von zweien löschen -> Fokus wandert zur vorherigen überlebenden Zeile
+    const twoRowOrder = getRenderedOrder();
+    expect(twoRowOrder).toHaveLength(2);
+    const lastRowDelete = screen.getByTestId(`project-delete-${twoRowOrder[1]!}`);
+    const prevRowId = twoRowOrder[0]!;
+    lastRowDelete.focus();
+    fireEvent.click(lastRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(useProjectLibraryStore.getState().projects).toHaveLength(1);
+      expect(screen.getByTestId(`project-rename-${prevRowId}`)).toHaveFocus();
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+
+    // 4) Einziges verbliebenes Projekt löschen -> Fokus wandert zum „Neues Projekt“-Button
+    const onlyRowId = getRenderedOrder()[0]!;
+    const onlyRowDelete = screen.getByTestId(`project-delete-${onlyRowId}`);
+    onlyRowDelete.focus();
+    fireEvent.click(onlyRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('project-create-btn')).toHaveFocus();
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('zeigt Rückmeldungen für im Dialog bleibende Aktionen inline an, leitet Schließen-Erfolge an den globalen Meldungsplatz und leert bei Schließen oder neuer Aktion', async () => {
+    usePlannerStore.setState({ plannerMessage: null });
+    useProjectLibraryStore.getState().openModal();
+    render(<ProjectLibraryModal />);
+
+    const dialog = screen.getByRole('dialog', { name: 'Projekte' });
+    const feedbackRegion = within(dialog).getByTestId('project-library-feedback');
+    expect(feedbackRegion).toHaveAttribute('data-empty', 'true');
+
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+
+    // 1) Umbenennen -> inline status (polite), globaler Platz bleibt leer
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    fireEvent.change(screen.getByTestId(`project-rename-input-${firstId}`), {
+      target: { value: 'Sprinter 12V' },
+    });
+    fireEvent.click(screen.getByTestId(`project-rename-save-${firstId}`));
+    expect(feedbackRegion).toHaveAttribute('data-empty', 'false');
+    expect(feedbackRegion).toHaveAttribute('role', 'status');
+    expect(feedbackRegion).toHaveAttribute('aria-live', 'polite');
+    expect(feedbackRegion).toHaveTextContent('Projekt umbenannt in „Sprinter 12V“.');
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+
+    // 2) Duplizieren -> inline status (polite)
+    fireEvent.click(screen.getByTestId(`project-duplicate-${firstId}`));
+    await waitFor(() => {
+      expect(feedbackRegion).toHaveTextContent(/als Kopie angelegt und geöffnet/);
+    });
+    expect(feedbackRegion).toHaveAttribute('role', 'status');
+    expect(feedbackRegion).toHaveAttribute('aria-live', 'polite');
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+
+    // 3) Löschen -> inline info status (polite)
+    const secondId = useProjectLibraryStore.getState().projects.find((p) => p.id !== firstId)!.id;
+    fireEvent.click(screen.getByTestId(`project-delete-${secondId}`));
+    await waitFor(() => {
+      expect(feedbackRegion).toHaveTextContent(/gelöscht/);
+    });
+    expect(feedbackRegion).toHaveAttribute('role', 'status');
+    expect(feedbackRegion).toHaveAttribute('aria-live', 'polite');
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+
+    // 4) Neue Aktion starten (Umbenennen öffnen) leert vorherige Inline-Meldung
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    expect(feedbackRegion).toHaveAttribute('data-empty', 'true');
+    fireEvent.click(screen.getByTestId(`project-rename-cancel-${firstId}`));
+
+    // 5) Fehler beim Anlegen, Wechseln, Duplizieren und Löschen -> inline alert (assertive)
+    const {
+      createProject: origCreate,
+      duplicateProject: origDuplicate,
+      deleteProject: origDelete,
+      switchProject: origSwitch,
+    } = useProjectLibraryStore.getState();
+
+    try {
+      act(() => {
+        useProjectLibraryStore.setState({ createProject: vi.fn().mockResolvedValueOnce(null) });
+      });
+      fireEvent.click(screen.getByTestId('project-create-btn'));
+      await waitFor(() => {
+        expect(feedbackRegion).toHaveTextContent('Neues Projekt konnte nicht angelegt werden.');
+      });
+      expect(feedbackRegion).toHaveAttribute('role', 'alert');
+      expect(feedbackRegion).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ createProject: origCreate });
+        useProjectLibraryStore.setState({ duplicateProject: vi.fn().mockResolvedValueOnce(null) });
+      });
+
+      fireEvent.click(screen.getByTestId(`project-duplicate-${firstId}`));
+      await waitFor(() => {
+        expect(feedbackRegion).toHaveTextContent('Projekt „Sprinter 12V“ konnte nicht dupliziert werden.');
+      });
+      expect(feedbackRegion).toHaveAttribute('role', 'alert');
+      expect(feedbackRegion).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ duplicateProject: origDuplicate });
+        useProjectLibraryStore.setState({ deleteProject: vi.fn().mockResolvedValueOnce(false) });
+      });
+
+      fireEvent.click(screen.getByTestId(`project-delete-${firstId}`));
+      await waitFor(() => {
+        expect(feedbackRegion).toHaveTextContent('Projekt „Sprinter 12V“ konnte nicht gelöscht werden.');
+      });
+      expect(feedbackRegion).toHaveAttribute('role', 'alert');
+      expect(feedbackRegion).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ deleteProject: origDelete });
+      });
+
+      // Schließen leert die Inline-Meldung
+      fireEvent.keyDown(document, { key: 'Escape' });
+      act(() => {
+        useProjectLibraryStore.getState().openModal();
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('project-library-feedback')).toHaveAttribute('data-empty', 'true');
+      });
+
+      // 6) Erfolgreiches Anlegen schließt das Modal und schreibt in den globalen Meldungsplatz
+      fireEvent.click(screen.getByTestId('project-create-btn'));
+      await waitFor(() => expect(useProjectLibraryStore.getState().modalOpen).toBe(false));
+      expect(usePlannerStore.getState().plannerMessage?.type).toBe('success');
+      expect(usePlannerStore.getState().plannerMessage?.message).toMatch(/Neues Projekt .* angelegt/);
+
+      // 7) Wechsel-Fehler bleibt inline, Wechsel-Erfolg schließt und nutzt globalen Meldungsplatz
+      act(() => {
+        usePlannerStore.setState({ plannerMessage: null });
+        useProjectLibraryStore.getState().openModal();
+      });
+      const switchBtn = await screen.findByTestId(`project-switch-${firstId}`);
+      act(() => {
+        useProjectLibraryStore.setState({ switchProject: vi.fn().mockResolvedValueOnce(false) });
+      });
+      fireEvent.click(switchBtn);
+      await waitFor(() => {
+        expect(screen.getByTestId('project-library-feedback')).toHaveTextContent(
+          'Projekt „Sprinter 12V“ konnte nicht geladen werden.'
+        );
+      });
+      expect(screen.getByTestId('project-library-feedback')).toHaveAttribute('role', 'alert');
+      expect(screen.getByTestId('project-library-feedback')).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ switchProject: origSwitch });
+      });
+
+      fireEvent.click(screen.getByTestId(`project-switch-${firstId}`));
+      await waitFor(() => expect(useProjectLibraryStore.getState().modalOpen).toBe(false));
+      expect(usePlannerStore.getState().plannerMessage).toEqual({
+        type: 'success',
+        message: 'Projekt „Sprinter 12V“ geladen.',
+      });
+    } finally {
+      act(() => {
+        useProjectLibraryStore.setState({
+          createProject: origCreate,
+          duplicateProject: origDuplicate,
+          deleteProject: origDelete,
+          switchProject: origSwitch,
+        });
+      });
+    }
+  });
+
+  it('zeigt eine verständliche deutsche Fehlermeldung, wenn renameProject false zurückgibt', () => {
+    const origRename = useProjectLibraryStore.getState().renameProject;
+    useProjectLibraryStore.setState({ renameProject: vi.fn().mockReturnValueOnce(false) });
+    useProjectLibraryStore.getState().openModal();
+
+    try {
+      render(<ProjectLibraryModal />);
+      const firstId = useProjectLibraryStore.getState().activeProjectId!;
+
+      fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+      const input = screen.getByTestId(`project-rename-input-${firstId}`);
+      fireEvent.change(input, { target: { value: 'Blockierter Name' } });
+      fireEvent.submit(input.closest('form')!);
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Projekt „Mein Plan“ konnte nicht umbenannt werden.');
+      // Eingabefeld bleibt offen, damit der Nutzer abbrechen oder korrigieren kann
+      expect(screen.getByTestId(`project-rename-input-${firstId}`)).toBeInTheDocument();
+    } finally {
+      useProjectLibraryStore.setState({ renameProject: origRename });
+    }
   });
 });

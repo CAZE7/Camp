@@ -229,7 +229,7 @@ describe('useDashboardMetrics', () => {
     // chargingTime = (90 / 9) * 1.15 = 11.5
 
     const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
-    expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+    expect(result.current.chargingTimeStr).toBe('11,5 Stunden');
   });
 
   it('should detect direct battery-to-consumer connection', () => {
@@ -318,7 +318,7 @@ describe('Edge cases and error conditions', () => {
     ];
     const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'summer', 120));
     // 0–100 %: 100 Ah Nennkapazität / (120 W / 18 V) × 1,15 = 17,25 h.
-    expect(result.current.chargingTimeStr).toBe('17.3 Stunden');
+    expect(result.current.chargingTimeStr).toBe('17,3 Stunden');
   });
 
   it('should calculate metrics when only calculatedSolarWatts is provided in winter', () => {
@@ -327,7 +327,7 @@ describe('Edge cases and error conditions', () => {
     ];
     const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'winter', 120));
     // Winter preset (15 %): 120 W × 0,15 / 18 V = 1,0 A → 100 / 1,0 × 1,15 = 115,0 h.
-    expect(result.current.chargingTimeStr).toBe('115.0 Stunden');
+    expect(result.current.chargingTimeStr).toBe('115,0 Stunden');
   });
 
   it('should handle series solar connection missing data properly', () => {
@@ -420,8 +420,18 @@ describe('Edge cases and error conditions', () => {
 
   it('should sum capacity of multiple battery nodes (parallel banks)', () => {
     const nodes: Node[] = [
-      { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
-      { id: 'b2', type: 'battery', data: { capacity: 200, chemistry: 'AGM' }, position: { x: 0, y: 0 } },
+      {
+        id: 'b1',
+        type: 'battery',
+        data: { capacity: 100, chemistry: 'LiFePO4', bankId: 'bank-lfp', bankTopology: 'single' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'b2',
+        type: 'battery',
+        data: { capacity: 200, chemistry: 'AGM', bankId: 'bank-agm', bankTopology: 'single' },
+        position: { x: 0, y: 0 },
+      },
       { id: 'c1', type: 'consumer', data: { watts: 12, hours: 24 }, position: { x: 0, y: 0 } },
     ];
     const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'summer', 0));
@@ -576,7 +586,7 @@ describe('Audit K1, K2, M3, M9 — Starterbatterie, Solar+MPPT, WR-Leerlauf & 24
     // Ladezeit 0–100 % = (100 Ah Nennkapazität / 15,3125 A) * 1,15 = 7,51 h.
     // Vorher wurde die DoD-reduzierte Kapazität (90 Ah) und ein um den
     // Wirkungsgrad gekürzter Reglerstrom (19,6 A) verwendet → 6,8 h.
-    expect(result.current.chargingTimeStr).toBe('7.5 Stunden');
+    expect(result.current.chargingTimeStr).toBe('7,5 Stunden');
   });
 
   it('0–100 % lädt die Nennkapazität, nicht die DoD-reduzierte Kapazität (AGM)', () => {
@@ -587,7 +597,7 @@ describe('Audit K1, K2, M3, M9 — Starterbatterie, Solar+MPPT, WR-Leerlauf & 24
     const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
     // 100 Ah Nennkapazität / 10 A × 1,15 = 11,5 h. Vorher wurde mit 50 Ah
     // nutzbar gerechnet (5,75 h) — bei „0–100 %" um Faktor 2 zu optimistisch.
-    expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+    expect(result.current.chargingTimeStr).toBe('11,5 Stunden');
   });
 
   it('M3: bezieht den Eigenverbrauch (idleWatts) aktiver Wechselrichter in den Tagesverbrauch ein', () => {
@@ -750,8 +760,8 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       vi.advanceTimersByTime(300);
     });
 
-    // (100 Ah / 70 A) * 1.15 = 1.6428... → "1.6 Stunden"
-    expect(result.current.chargingTimeStr).toBe('1.6 Stunden');
+    // (100 Ah / 70 A) * 1.15 = 1.6428... → "1,6 Stunden"
+    expect(result.current.chargingTimeStr).toBe('1,6 Stunden');
   });
 
   it('behandelt reinen Wechselrichter ohne chargerAmps weiterhin nicht als Ladegerät', () => {
@@ -843,8 +853,8 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       ({ nodes }) => useDashboardMetrics(nodes, emptyEdges, 'summer', 0),
       { initialProps: { nodes: initialNodes } }
     );
-    // (100 / 35) * 1.15 = 3.2857 → 3.3 Stunden
-    expect(result.current.chargingTimeStr).toBe('3.3 Stunden');
+    // (100 / 35) * 1.15 = 3.2857 → 3,3 Stunden
+    expect(result.current.chargingTimeStr).toBe('3,3 Stunden');
 
     const updatedNodes: Node[] = [
       initialNodes[0]!,
@@ -858,8 +868,8 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       vi.advanceTimersByTime(300);
     });
 
-    // (100 / 70) * 1.15 = 1.6428 → 1.6 Stunden
-    expect(result.current.chargingTimeStr).toBe('1.6 Stunden');
+    // (100 / 70) * 1.15 = 1.6428 → 1,6 Stunden
+    expect(result.current.chargingTimeStr).toBe('1,6 Stunden');
   });
 
   describe('Battery bank topology alignment (2S, 4S, 2S2P, 4S AGM)', () => {
@@ -900,8 +910,8 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       expect(result.current.systemVoltage).toBeCloseTo(51.2, 2);
       expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
       expect(result.current.energyBalance.usableCapacityAh).toBeLessThan(90);
-      // Ladezeit für 100 Ah bei 20 A: (100 / 20) * 1.15 = 5.8 Stunden (nicht 23.0 Stunden)
-      expect(result.current.chargingTimeStr).toBe('5.8 Stunden');
+      // Ladezeit für 100 Ah bei 20 A: (100 / 20) * 1.15 = 5,8 Stunden (nicht 23,0 Stunden)
+      expect(result.current.chargingTimeStr).toBe('5,8 Stunden');
       // ~86.9 Ah / (234.375 / 24) ≈ 8.9 h → 0 Tage / 8 Stunden (nicht 1 Tag / 12 Stunden)
       expect(result.current.autarkyStr).toBe('0 Tage / 8 Stunden');
     });
@@ -936,8 +946,8 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       expect(result.current.systemVoltage).toBeCloseTo(25.6, 2);
       expect(result.current.energyBalance.nominalCapacityAh).toBe(200);
       expect(result.current.energyBalance.usableCapacityAh).toBeCloseTo(180, 2);
-      // Ladezeit für 200 Ah bei 20 A: (200 / 20) * 1.15 = 11.5 Stunden
-      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+      // Ladezeit für 200 Ah bei 20 A: (200 / 20) * 1.15 = 11,5 Stunden
+      expect(result.current.chargingTimeStr).toBe('11,5 Stunden');
       // 180 / (234.375 / 24) = 18.432 h → 0 Tage / 18 Stunden
       expect(result.current.autarkyStr).toBe('0 Tage / 18 Stunden');
     });
@@ -963,8 +973,8 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
       expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
       expect(result.current.energyBalance.usableCapacityAh).toBeCloseTo(50 * Math.pow(0.5, 0.12), 2);
-      // Ladezeit für 100 Ah bei 10 A: 11.5 Stunden
-      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+      // Ladezeit für 100 Ah bei 10 A: 11,5 Stunden
+      expect(result.current.chargingTimeStr).toBe('11,5 Stunden');
       // 46.008 / 10 = 4.6 h → 0 Tage / 4 Stunden
       expect(result.current.autarkyStr).toBe('0 Tage / 4 Stunden');
     });
@@ -1015,18 +1025,18 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
           },
         }
       );
-      expect(result.current.chargingTimeStr).toBe('23.0 Stunden');
+      expect(result.current.chargingTimeStr).toBe('23,0 Stunden');
       expect(result.current.energyBalance.nominalCapacityAh).toBe(400);
 
-      // Edit bankTopology: parallel → series (100 Ah → 5.8 Stunden)
+      // Edit bankTopology: parallel → series (100 Ah → 5,8 Stunden)
       rerender({ nodes: baseNodes({ bankId: 'bank-a', bankTopology: 'series' }) });
       act(() => {
         vi.advanceTimersByTime(300);
       });
-      expect(result.current.chargingTimeStr).toBe('5.8 Stunden');
+      expect(result.current.chargingTimeStr).toBe('5,8 Stunden');
       expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
 
-      // Edit bankTopology + bankSeries + bankParallel: series → 2S2P (200 Ah → 11.5 Stunden)
+      // Edit bankTopology + bankSeries + bankParallel: series → 2S2P (200 Ah → 11,5 Stunden)
       rerender({
         nodes: baseNodes({
           bankId: 'bank-a',
@@ -1038,10 +1048,10 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       act(() => {
         vi.advanceTimersByTime(300);
       });
-      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+      expect(result.current.chargingTimeStr).toBe('11,5 Stunden');
       expect(result.current.energyBalance.nominalCapacityAh).toBe(200);
 
-      // Edit only bankSeries / bankParallel: 2S2P → 4S1P (100 Ah → 5.8 Stunden)
+      // Edit only bankSeries / bankParallel: 2S2P → 4S1P (100 Ah → 5,8 Stunden)
       rerender({
         nodes: baseNodes({
           bankId: 'bank-a',
@@ -1053,7 +1063,7 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       act(() => {
         vi.advanceTimersByTime(300);
       });
-      expect(result.current.chargingTimeStr).toBe('5.8 Stunden');
+      expect(result.current.chargingTimeStr).toBe('5,8 Stunden');
       expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
 
       // Edit only bankId on two batteries to split into two separate 2S banks (100 + 100 = 200 Ah)
@@ -1069,7 +1079,7 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
         vi.advanceTimersByTime(300);
       });
       expect(result.current.energyBalance.nominalCapacityAh).toBe(200);
-      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+      expect(result.current.chargingTimeStr).toBe('11,5 Stunden');
     });
   });
 
@@ -1323,7 +1333,7 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       // nominalCapacityAh = 2048 / 12 = 170,67 Ah; totalChargerAmps = 100 A
       // chargingTime = (170.67 / 100) * 1.15 = 1.96 -> "2.0 Stunden"
       const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
-      expect(result.current.chargingTimeStr).toBe('2.0 Stunden');
+      expect(result.current.chargingTimeStr).toBe('2,0 Stunden');
 
       // Ohne chargerAmps wird kein Ladegerät gemeldet
       const nodesWithoutCharger: Node[] = [
@@ -1440,6 +1450,182 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       ]);
       expect(dups[0]?.matchingElectricNodeIds).toEqual(['manual-pump']);
       expect(dups[2]?.matchingElectricNodeIds).toEqual(['manual-boiler']);
+    });
+
+    it('propagates hasAmbiguousTopology and hasMixedVoltages with conservative fallback and Wh normalization', () => {
+      const undeclaredNodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 12.8, hours: 24 } },
+      ];
+      const { result: ambiguousRes } = renderHook(() =>
+        useDashboardMetrics(undeclaredNodes, emptyEdges, 'summer', 0)
+      );
+      expect(ambiguousRes.current.hasAmbiguousTopology).toBe(true);
+      expect(ambiguousRes.current.hasMixedVoltages).toBe(false);
+      expect(ambiguousRes.current.energyBalance.nominalCapacityAh).toBe(100);
+      expect(ambiguousRes.current.energyBalance.hasAmbiguousTopology).toBe(true);
+
+      const mixedNodes: Node[] = [
+        {
+          id: 'b12',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'house',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            bankId: 'bank-12v',
+            bankTopology: 'single',
+          },
+        },
+        {
+          id: 'b24',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'house',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 25.6,
+            bankId: 'bank-24v',
+            bankTopology: 'single',
+          },
+        },
+        { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 12.8, hours: 24 } },
+      ];
+      const { result: mixedRes } = renderHook(() => useDashboardMetrics(mixedNodes, emptyEdges, 'summer', 0));
+      expect(mixedRes.current.hasMixedVoltages).toBe(true);
+      expect(mixedRes.current.hasAmbiguousTopology).toBe(false);
+      expect(mixedRes.current.energyBalance.nominalEnergyWh).toBeCloseTo(3840, 4);
+      expect(mixedRes.current.energyBalance.hasMixedVoltages).toBe(true);
+    });
+  });
+
+  describe('Landstrom-230-V-Verbraucher (shore-only filtering)', () => {
+    it('schließt rein landstromgespeiste 230-V-Lasten aus dailyConsumptionAh und autarkyStr aus', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        {
+          id: 'led1',
+          type: 'consumer',
+          position: { x: 100, y: 0 },
+          data: { label: 'LED', watts: 12.8, hours: 2 },
+        },
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 120 },
+          data: { label: 'Landstrom' },
+        },
+        {
+          id: 'heater230',
+          type: 'consumer230v',
+          position: { x: 100, y: 120 },
+          data: { label: 'Heizlüfter', watts: 2000, hours: 2 },
+        },
+      ];
+      const edges: Edge[] = [
+        {
+          id: 'e-shore-heater',
+          source: 'shore1',
+          target: 'heater230',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' },
+        },
+      ];
+
+      const { result } = renderHook(() => useDashboardMetrics(nodes, edges, 'summer', 0));
+      expect(result.current.dailyConsumptionAh).toBeCloseTo(2.0, 4);
+      expect(result.current.autarkyStr).not.toBe('0 Tage / 0 Stunden');
+      expect(result.current.autarkyStr).toMatch(/\d+ Tage \/ \d+ Stunden/);
+      expect(result.current.energyBalance.consumption.acConsumersAh).toBe(0);
+      expect(result.current.energyBalance.consumption.shoreAcConsumersWh).toBe(4000);
+      expect(result.current.energyBalance.consumption.totalAh).toBeCloseTo(2.0, 4);
+    });
+
+    it('berechnet im Mischplan und bei verriegelter ATS nur WR-gestützte 230-V-Lasten gegen die Batterie', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        { id: 'shore1', type: 'shorePower', position: { x: 0, y: 100 }, data: { label: 'Landstrom' } },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 200 },
+          data: { label: 'WR', continuousPower: 1500, efficiency: 90 },
+        },
+        {
+          id: 'ats1',
+          type: 'transferSwitch',
+          position: { x: 120, y: 150 },
+          data: { label: 'ATS', interlocked: true, transferSwitchAmps: 16 },
+        },
+        {
+          id: 'sock1',
+          type: 'consumer230v',
+          position: { x: 240, y: 150 },
+          data: { label: 'Steckdosen', watts: 900, hours: 1 },
+        },
+        {
+          id: 'heater-shore',
+          type: 'consumer230v',
+          position: { x: 240, y: 50 },
+          data: { label: 'Landstrom-Heizer', watts: 2000, hours: 2, acSourceId: 'shore1' },
+        },
+      ];
+
+      const edgesWithInv: Edge[] = [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e2',
+          source: 'inv1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_inv_in',
+          data: { edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'sock1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' },
+        },
+      ];
+
+      const { result: withInv } = renderHook(() => useDashboardMetrics(nodes, edgesWithInv, 'summer', 0));
+      expect(withInv.current.dailyConsumptionAh).toBeCloseTo(900 / 0.9 / 12.8, 4);
+      expect(withInv.current.energyBalance.consumption.shoreAcConsumersWh).toBe(4000);
     });
   });
 });

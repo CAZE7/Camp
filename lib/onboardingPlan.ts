@@ -414,7 +414,13 @@ export function buildVehicleOnboardingPlan(selection: OnboardingSelection): Buil
       id: 'fusebox-1',
       type: 'fuse',
       position: { x: 660, y: 220 },
-      data: { label: 'Sicherungskasten', rating: 40, fuseType: 'classT' },
+      data: {
+        label: 'Sicherungskasten',
+        rating: 40,
+        ...(systemVoltage === 48
+          ? { fuseBreakingCapacity: 10_000, fuseMaxVoltageV: 80 }
+          : { fuseType: 'mrbf' }),
+      },
     }
   );
 
@@ -519,6 +525,15 @@ export function buildVehicleOnboardingPlan(selection: OnboardingSelection): Buil
       },
     });
     coreAndSourceItems.push(`${inverterWatts}W 230V-Wechselrichter`);
+  }
+
+  if (selection.sources.landstrom || inverterWatts > 0) {
+    nodes.push({
+      id: 'ground-1',
+      type: 'ground',
+      position: { x: 420, y: 700 },
+      data: { label: 'Massepunkt' },
+    });
   }
 
   coreAndSourceItems.push('Plus/Minus Busbar & Smart Shunt', 'Sicherungskasten');

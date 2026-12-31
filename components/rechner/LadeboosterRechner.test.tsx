@@ -92,6 +92,7 @@ describe('LadeboosterRechner', () => {
 
     const errorEl = container.querySelector('#ladebooster-lichtmaschine-fehler');
     expect(errorEl).toBeInTheDocument();
+    expect(errorEl).toHaveAttribute('role', 'alert');
     expect(errorEl).toHaveClass('text-signal');
     expect(errorEl).toHaveTextContent('Bitte Lichtmaschinen-Nennstrom (40–400 A) eingeben.');
     expect(alternator).toHaveAttribute('aria-invalid', 'true');
@@ -103,6 +104,12 @@ describe('LadeboosterRechner', () => {
     expect(disabledTransfer).toBeDisabled();
     fireEvent.click(disabledTransfer);
     expect(useAppStore.getState().sizingHandoff.ladebooster).toBeUndefined();
+
+    const comparisonLink = screen.getByRole('link', { name: /Zum Ladebooster-Vergleich/i });
+    expect(comparisonLink).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/camper-elektrik\/ladebooster\/?#vergleich$/)
+    );
 
     fireEvent.change(alternator, { target: { value: '180' } });
     expect(
@@ -128,6 +135,7 @@ describe('LadeboosterRechner', () => {
 
     const errorEl = container.querySelector('#ladebooster-kapazitaet-fehler');
     expect(errorEl).toBeInTheDocument();
+    expect(errorEl).toHaveAttribute('role', 'alert');
     expect(errorEl).toHaveClass('text-signal');
     expect(errorEl).toHaveTextContent(/zwischen 50 und 1\.200 Ah/);
     expect(capacity).toHaveAttribute('aria-invalid', 'true');

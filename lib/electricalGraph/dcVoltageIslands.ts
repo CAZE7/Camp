@@ -122,9 +122,9 @@ export interface DcVoltageIslandModel {
   readonly islandIdByEdgeId: ReadonlyMap<string, string>;
   /** Knoten-ID → Insel-ID (Nicht-Wandler, Einzel-DC-Wandler, eindeutige Minus-Knoten). */
   readonly islandIdByNodeId: ReadonlyMap<string, string>;
-  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Eingangsseite (`target`). */
+  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Eingangsseite (Handle-ID vor `target`). */
   readonly converterInputIslandId: ReadonlyMap<string, string>;
-  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Ausgangsseite (`source`). */
+  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Ausgangsseite (Handle-ID vor `source`). */
   readonly converterOutputIslandId: ReadonlyMap<string, string>;
   /** Verwendetes Batteriebank-Modell. */
   readonly batteryBanks: BatteryBankModel;
@@ -153,6 +153,37 @@ function edgeDomainForIsland(
   const stored = edge.data?.edgeDomain;
   if (stored === 'DC_12V' || stored === 'AC_230V' || stored === 'Solar') return stored;
   return getEdgeDomain(sourceType, targetType, edge.sourceHandle, edge.targetHandle);
+}
+
+/** Seite eines Wandlers (Eingang vs. Ausgang). */
+export type ConverterSide = 'input' | 'output';
+
+const EXPLICIT_CONVERTER_INPUT_HANDLES: ReadonlySet<string> = new Set(['dc_in_plus', 'dc_in_minus', 'ac_in']);
+
+const EXPLICIT_CONVERTER_OUTPUT_HANDLES: ReadonlySet<string> = new Set([
+  'dc_out_plus',
+  'dc_out_minus',
+  'ac_out',
+]);
+
+/**
+ * Klassifiziert die Wandlerseite (Eingang vs. Ausgang) eines Kantenendpunkts.
+ *
+ * Explizite Wandler-Handle-IDs (`dc_in_plus`, `dc_in_minus`, `ac_in` → `'input'`;
+ * `dc_out_plus`, `dc_out_minus`, `ac_out` → `'output'`) haben Vorrang vor der
+ * React-Flow-Kantenrichtung. Für generische Handles (`plus`, `minus`, `null`,
+ * `undefined`) fällt die Klassifikation auf die Endpunktrolle (`target` → `'input'`,
+ * `source` → `'output'`) zurück.
+ */
+export function classifyConverterHandleSide(
+  handle: string | null | undefined,
+  endpointRole: 'source' | 'target'
+): ConverterSide {
+  if (typeof handle === 'string') {
+    if (EXPLICIT_CONVERTER_INPUT_HANDLES.has(handle)) return 'input';
+    if (EXPLICIT_CONVERTER_OUTPUT_HANDLES.has(handle)) return 'output';
+  }
+  return endpointRole === 'target' ? 'input' : 'output';
 }
 
 function handlePolarityOf(handle: string | null | undefined): 'plus' | 'minus' | null {
@@ -201,6 +232,7 @@ function ownBatteryCellVoltageV(node: Node): number {
  * (Spannungskonflikt innerhalb der Bank).
  */
 function resolveBankVoltageV(bank: BatteryBank, nodeById: ReadonlyMap<string, Node>): number | null {
+  if (bank.nominalVoltage === null) return null;
   const voltages: number[] = [];
   for (const id of bank.batteryIds) {
     const node = nodeById.get(id);
@@ -404,8 +436,16 @@ export function resolveDcVoltageIslands(
       const islandId = islandIdByEdgeId.get(edge.id);
       if (!islandId) continue;
       allIslands.add(islandId);
-      if (edge.target === node.id) inputIslands.add(islandId);
-      if (edge.source === node.id) outputIslands.add(islandId);
+      if (edge.target === node.id) {
+        const side = classifyConverterHandleSide(edge.targetHandle, 'target');
+        if (side === 'input') inputIslands.add(islandId);
+        else outputIslands.add(islandId);
+      }
+      if (edge.source === node.id) {
+        const side = classifyConverterHandleSide(edge.sourceHandle, 'source');
+        if (side === 'input') inputIslands.add(islandId);
+        else outputIslands.add(islandId);
+      }
     }
 
     if (inputIslands.size === 1) {
@@ -631,6 +671,9 @@ const chemistryDefaultVoltageOf = (node: Node): number => {
  *   liefert die Funktion `{ vIn: fallbackSystemVoltageV, vOut: fallbackSystemVoltageV }`
  *   (Verhältnis 1,0 — abwärtskompatibel für bestehende 12-V-Pläne ohne
  *   explizite Spannungsangabe).
+ * - Regel M (kein stiller Fallback): Ist eine verbundene Wandler-Insel mehrdeutig
+ *   (`voltage-conflict` oder `unassigned-bank-topology`) oder hat trotz Batterien
+ *   keine aufgelöste `nominalVoltageV`, liefert die Funktion `undefined`.
  */
 export function resolveDcdcSideVoltages(
   chargerId: string,
@@ -638,7 +681,7 @@ export function resolveDcdcSideVoltages(
   edges?: readonly Edge[],
   fallbackSystemVoltageV = 12.8,
   dcIslands?: DcVoltageIslandModel
-): { vIn: number; vOut: number } {
+): { vIn: number; vOut: number } | undefined {
   const safeFallback =
     Number.isFinite(fallbackSystemVoltageV) && fallbackSystemVoltageV > 0 ? fallbackSystemVoltageV : 12.8;
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
@@ -696,7 +739,7 @@ export function resolveDcdcSideVoltages(
     return { voltage: defaultVoltage, hasExplicit: false };
   };
 
-  const resolveSide = (side: 'input' | 'output'): { voltage: number; hasExplicit: boolean } => {
+  const resolveSide = (side: 'input' | 'output'): { voltage: number; hasExplicit: boolean } | undefined => {
     const defaultIfEmpty = side === 'input' ? 12.0 : safeFallback;
     if (islandModel) {
       const islandId =
@@ -706,6 +749,12 @@ export function resolveDcdcSideVoltages(
       const island: DcVoltageIsland | undefined =
         islandId !== undefined ? islandModel.islandById.get(islandId) : undefined;
       if (island && island.batteryIds.length > 0) {
+        if (island.status === 'voltage-conflict' || island.status === 'unassigned-bank-topology') {
+          return undefined;
+        }
+        if (island.nominalVoltageV === null) {
+          return undefined;
+        }
         const sideBatteries = island.batteryIds
           .map((id) => nodeById.get(id))
           .filter((n): n is Node => n !== undefined);
@@ -716,11 +765,7 @@ export function resolveDcdcSideVoltages(
           (battery) => explicitNominalVoltageOf(battery) !== null
         );
         const hasExplicit = hasSeriesBank || hasExplicitNominal;
-        const islandVoltage = island.nominalVoltageV ?? island.cellVoltageV;
-        if (islandVoltage !== null) {
-          return { voltage: islandVoltage, hasExplicit };
-        }
-        return resolveFromBatteries(sideBatteries, defaultIfEmpty);
+        return { voltage: island.nominalVoltageV, hasExplicit };
       }
     }
 
@@ -732,6 +777,9 @@ export function resolveDcdcSideVoltages(
 
   const inputSide = resolveSide('input');
   const outputSide = resolveSide('output');
+  if (!inputSide || !outputSide) {
+    return undefined;
+  }
 
   if (!inputSide.hasExplicit && !outputSide.hasExplicit) {
     return { vIn: safeFallback, vOut: safeFallback };

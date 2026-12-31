@@ -48,17 +48,22 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
 
   it('übernimmt Länge, Querschnitt und Sicherung aus dem Graphen für alle 7 Vorlagen', () => {
     const wochenende = leitungsTabelle('minimalist');
-    expect(wochenende.rows[0]).toEqual(['Batterie + → Sicherungskasten', '0,2 m', '16 mm²', '25 A Class T']);
+    expect(wochenende.rows[0]).toEqual([
+      'Batterie + → Sicherungskasten',
+      '0,2 m',
+      '16 mm²',
+      '25 A (Datenblatt, 10 kA)',
+    ]);
 
     const kasten = bauteilTabelle('kastenwagen');
     expect(kasten.rows[0]?.[0]).toBe('Bordbatterie');
-    expect(kasten.rows.find((row) => row[0] === 'Sicherungskasten')?.[1]).toBe('40 A Class T');
+    expect(kasten.rows.find((row) => row[0] === 'Sicherungskasten')?.[1]).toBe('40 A MRBF');
     expect(
       leitungsTabelle('kastenwagen').rows.find((row) => {
         const label = row[0];
         return typeof label === 'string' && label.includes('Wechselrichter +');
       })?.[3]
-    ).toBe('60 A Class T');
+    ).toBe('60 A MRBF');
 
     const autark = leitungsTabelle('autark');
     expect(autark.rows.find((row) => row[0] === 'Landstrom → Wechselrichter')?.[3]).toBe(

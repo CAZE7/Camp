@@ -84,7 +84,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
     }
   };
 
-  const barClass = cn('block h-px w-6', inverted ? 'bg-paper' : 'bg-ink');
+  const barClass = cn('block h-px w-6', inverted ? 'bg-ink-on-inverted' : 'bg-ink');
 
   return (
     <header
@@ -92,8 +92,10 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
       onBlur={onHeaderBlur}
       className={cn(
         // Ebene 20 = Website-Chrome (Designkonzept 2026-10, Planer-Regel 6).
-        'sticky top-0 z-chrome border-b',
-        inverted ? 'border-on-signal/10 bg-soot text-paper' : 'border-rule bg-surface-canvas text-ink'
+        'sticky top-0 z-chrome border-b print:hidden',
+        inverted
+          ? 'border-ink-on-inverted/10 bg-surface-inverted text-ink-on-inverted'
+          : 'border-rule bg-surface-canvas text-ink'
       )}
     >
       <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-4 px-5">
@@ -111,8 +113,8 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
                     'relative inline-flex h-12 items-center px-3 text-sm transition-colors',
                     inverted
                       ? active
-                        ? 'font-medium text-paper after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-oxide after:content-[""]'
-                        : 'text-paper/70 hover:text-paper'
+                        ? 'font-medium text-ink-on-inverted after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-oxide after:content-[""]'
+                        : 'text-ink-on-inverted-muted hover:text-ink-on-inverted'
                       : active
                         ? 'font-medium text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-oxide after:content-[""]'
                         : 'text-ink-soft hover:text-ink'
@@ -137,7 +139,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
             type="button"
             className={cn(
               'inline-flex h-12 min-w-11 flex-col items-center justify-center gap-1 p-2 md:hidden',
-              inverted ? 'text-paper' : 'text-ink'
+              inverted ? 'text-ink-on-inverted' : 'text-ink'
             )}
             aria-label={open ? 'Menü schließen' : 'Menü öffnen'}
             aria-expanded={open}
@@ -156,7 +158,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
           id="site-mobile-nav"
           className={cn(
             'border-t md:hidden',
-            inverted ? 'border-on-signal/10 bg-soot' : 'border-rule bg-surface-canvas'
+            inverted ? 'border-ink-on-inverted/10 bg-surface-inverted' : 'border-rule bg-surface-canvas'
           )}
           aria-label="Mobilnavigation"
         >
@@ -173,8 +175,8 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
                       'flex min-h-11 items-center px-3 py-3 text-sm',
                       inverted
                         ? active
-                          ? 'bg-on-signal/10 font-medium text-paper'
-                          : 'text-paper/80 hover:bg-on-signal/5'
+                          ? 'bg-ink-on-inverted/10 font-medium text-ink-on-inverted'
+                          : 'text-ink-on-inverted-muted hover:bg-ink-on-inverted/5 hover:text-ink-on-inverted'
                         : active
                           ? 'bg-surface-panel font-medium text-ink'
                           : 'text-ink-soft hover:bg-surface-panel hover:text-ink'

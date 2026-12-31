@@ -145,11 +145,91 @@ describe('lib/electricalGraph/houseBankCapacity', () => {
       });
       expect(spy).not.toHaveBeenCalled();
       expect(summary.nominalCapacityAh).toBe(200);
+      expect(summary.nominalEnergyWh).toBeCloseTo(2560, 4);
       expect(summary.totalParallelStrings).toBe(2);
       expect(summary.perStringCurrentA).toBe(5);
       expect(summary.usableCapacityAh).toBeCloseTo(180, 4);
+      expect(summary.usableEnergyWh).toBeCloseTo(180 * 12.8, 4);
+      expect(summary.hasAmbiguousTopology).toBe(false);
+      expect(summary.hasMixedVoltages).toBe(false);
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('summiert zwei undeklarierte 100-Ah-12,8-V-Aufbaubatterien bei 20 A NICHT (konservativer Einzelbatterie-Fallback + voller Peukert-Strom)', () => {
+    const nodes: Node[] = [
+      mkBattery('b1', { capacity: 100, nominalVoltage: 12.8, chemistry: 'LiFePO4' }),
+      mkBattery('b2', { capacity: 100, nominalVoltage: 12.8, chemistry: 'LiFePO4' }),
+    ];
+
+    const summary = summarizeHouseBankCapacity(nodes, { averageSystemCurrentA: 20 });
+    expect(summary.houseBankCount).toBe(2);
+    expect(summary.nominalCapacityAh).toBe(100);
+    expect(summary.nominalEnergyWh).toBeCloseTo(1280, 4);
+    expect(summary.totalParallelStrings).toBe(1);
+    expect(summary.perStringCurrentA).toBe(20);
+    expect(summary.hasAmbiguousTopology).toBe(true);
+    expect(summary.hasMixedVoltages).toBe(false);
+    // C20 = 5 A, voller Strom I = 20 A (nicht halbiert auf 10 A), k = 1,05
+    expect(summary.usableCapacityAh).toBeCloseTo(90 * Math.pow(5 / 20, 0.05), 4);
+    expect(summary.usableEnergyWh).toBeCloseTo(summary.usableCapacityAh * 12.8, 4);
+    expect(summary.batterySummary).toBe('100 Ah LiFePO4');
+  });
+
+  it('wählt bei mehreren undeklarierten Aufbaubatterien unterschiedlicher Größe die schwächste Einzelbatterie', () => {
+    const nodes: Node[] = [
+      mkBattery('b1', { capacity: 150, nominalVoltage: 12.8, chemistry: 'LiFePO4' }),
+      mkBattery('b2', { capacity: 80, nominalVoltage: 12.8, chemistry: 'LiFePO4' }),
+    ];
+
+    const summary = summarizeHouseBankCapacity(nodes, { averageSystemCurrentA: 10 });
+    expect(summary.nominalCapacityAh).toBe(80);
+    expect(summary.nominalEnergyWh).toBeCloseTo(80 * 12.8, 4);
+    expect(summary.totalParallelStrings).toBe(1);
+    expect(summary.perStringCurrentA).toBe(10);
+    expect(summary.hasAmbiguousTopology).toBe(true);
+    expect(summary.hasMixedVoltages).toBe(false);
+  });
+
+  it('normiert gemischte Bankspannungen (12,8 V + 25,6 V je 100 Ah) über 3840 Wh ohne rohe 200-Ah-Addition', () => {
+    const nodes: Node[] = [
+      mkBattery('b12', {
+        bankId: 'bank-12v',
+        bankTopology: 'single',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+      }),
+      mkBattery('b24', {
+        bankId: 'bank-24v',
+        bankTopology: 'single',
+        capacity: 100,
+        nominalVoltage: 25.6,
+        chemistry: 'LiFePO4',
+      }),
+    ];
+
+    const withoutRef = summarizeHouseBankCapacity(nodes);
+    expect(withoutRef.houseBankCount).toBe(2);
+    expect(withoutRef.nominalEnergyWh).toBeCloseTo(3840, 4);
+    expect(withoutRef.usableEnergyWh).toBeCloseTo(3456, 4);
+    expect(withoutRef.hasMixedVoltages).toBe(true);
+    expect(withoutRef.hasAmbiguousTopology).toBe(false);
+    expect(withoutRef.nominalCapacityAh).toBe(0);
+    expect(withoutRef.nominalCapacityAh).not.toBe(200);
+    expect(withoutRef.batterySummary).toBe('3840 Wh LiFePO4');
+
+    const at12v = summarizeHouseBankCapacity(nodes, { referenceVoltageV: 12.8 });
+    expect(at12v.nominalEnergyWh).toBeCloseTo(3840, 4);
+    expect(at12v.nominalCapacityAh).toBeCloseTo(300, 4);
+    expect(at12v.usableCapacityAh).toBeCloseTo(270, 4);
+    expect(at12v.hasMixedVoltages).toBe(true);
+
+    const at24v = summarizeHouseBankCapacity(nodes, { referenceVoltageV: 25.6 });
+    expect(at24v.nominalEnergyWh).toBeCloseTo(3840, 4);
+    expect(at24v.nominalCapacityAh).toBeCloseTo(150, 4);
+    expect(at24v.usableCapacityAh).toBeCloseTo(135, 4);
+    expect(at24v.hasMixedVoltages).toBe(true);
   });
 });

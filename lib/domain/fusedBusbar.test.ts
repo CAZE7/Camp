@@ -9,6 +9,7 @@ import {
   readFusedBusbarSlot,
   readFusedBusbarSlotForHandle,
   readFusedBusbarSlots,
+  resolveEffectiveDcEdgeProtection,
   resolveFusedBusbarPlusSlotForEdge,
   resolveFusedBusbarPlusSlotsForEdge,
 } from './fusedBusbar';
@@ -570,5 +571,117 @@ describe('lib/domain/fusedBusbar', () => {
       positionFromSourceM: 1,
       device: { type: 'fuse', ratedCurrentA: 50, variant: 'mega' },
     });
+  });
+
+  it('resolveEffectiveDcEdgeProtection resolves source/target slots, ignores stale edge.data.fuseSize, and preserves battery-pole inline protection', () => {
+    const busbar: Node = {
+      id: 'dist-1',
+      type: 'fusedBusbar',
+      position: { x: 300, y: 0 },
+      data: {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 60,
+        slot1FuseType: 'mega',
+        slot2Rating: 50,
+        slot2FuseType: 'midi',
+        slot3Rating: 0,
+      },
+    };
+    const load: Node = { id: 'load-1', type: 'consumer', position: { x: 600, y: 0 }, data: { watts: 240 } };
+    const mppt: Node = {
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 150 },
+      data: { amps: 30 },
+    };
+    const battery: Node = {
+      id: 'bat-1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { capacity: 200, nominalVoltage: 12.8 },
+    };
+
+    // 1. Source-side slot with stale legacy edge.data.fuseSize -> slot wins exclusively
+    const sourceSlot = resolveEffectiveDcEdgeProtection(
+      { sourceHandle: 'slot-1-plus', targetHandle: 'plus', data: { fuseSize: 15 } },
+      busbar,
+      load
+    );
+    expect(sourceSlot.source).toBe('fused-busbar-slot');
+    expect(sourceSlot.effectiveFuseSize).toBe(60);
+    expect(sourceSlot.primarySlot?.slot.slot).toBe(1);
+    expect(sourceSlot.primarySlot?.endpoint).toBe('source');
+    expect(sourceSlot.hasBatteryAtUnfusedEnd).toBe(false);
+    expect(sourceSlot.includeEdgeDataProtection).toBe(false);
+    expect(sourceSlot.batteryPoleFuseSize).toBeNull();
+
+    // 2. Target-side slot (charger -> fusedBusbar) without edge fuseSize or with stale fuseSize
+    const targetSlot = resolveEffectiveDcEdgeProtection(
+      { sourceHandle: 'plus', targetHandle: 'slot-2-plus', data: { fuseSize: 20 } },
+      mppt,
+      busbar
+    );
+    expect(targetSlot.source).toBe('fused-busbar-slot');
+    expect(targetSlot.effectiveFuseSize).toBe(50);
+    expect(targetSlot.primarySlot?.slot.slot).toBe(2);
+    expect(targetSlot.primarySlot?.endpoint).toBe('target');
+    expect(targetSlot.hasBatteryAtUnfusedEnd).toBe(false);
+    expect(targetSlot.includeEdgeDataProtection).toBe(false);
+    expect(targetSlot.batteryPoleFuseSize).toBeNull();
+
+    // 3. Battery -> remote fusedBusbar slot WITHOUT inline battery-pole fuse
+    const batteryToSlotNoInline = resolveEffectiveDcEdgeProtection(
+      { sourceHandle: 'plus', targetHandle: 'slot-1-plus', data: {} },
+      battery,
+      busbar
+    );
+    expect(batteryToSlotNoInline.source).toBe('fused-busbar-slot');
+    expect(batteryToSlotNoInline.effectiveFuseSize).toBe(60);
+    expect(batteryToSlotNoInline.hasBatteryAtUnfusedEnd).toBe(true);
+    expect(batteryToSlotNoInline.includeEdgeDataProtection).toBe(true);
+    expect(batteryToSlotNoInline.batteryPoleFuseSize).toBeNull();
+
+    // 4. Battery -> remote fusedBusbar slot WITH inline battery-pole fuse
+    const batteryToSlotWithInline = resolveEffectiveDcEdgeProtection(
+      { sourceHandle: 'plus', targetHandle: 'slot-1-plus', data: { fuseSize: 150 } },
+      battery,
+      busbar
+    );
+    expect(batteryToSlotWithInline.source).toBe('fused-busbar-slot');
+    expect(batteryToSlotWithInline.effectiveFuseSize).toBe(60);
+    expect(batteryToSlotWithInline.hasBatteryAtUnfusedEnd).toBe(true);
+    expect(batteryToSlotWithInline.includeEdgeDataProtection).toBe(true);
+    expect(batteryToSlotWithInline.batteryPoleFuseSize).toBe(150);
+
+    // 5. Reversed direction: fusedBusbar slot -> battery preserves battery-pole rule
+    const slotToBattery = resolveEffectiveDcEdgeProtection(
+      { sourceHandle: 'slot-1-plus', targetHandle: 'plus', data: {} },
+      busbar,
+      battery
+    );
+    expect(slotToBattery.hasBatteryAtUnfusedEnd).toBe(true);
+    expect(slotToBattery.includeEdgeDataProtection).toBe(true);
+    expect(slotToBattery.batteryPoleFuseSize).toBeNull();
+
+    // 6. Unconfigured slot or minus handle falls back to edge-data / none
+    const unconfiguredSlot = resolveEffectiveDcEdgeProtection(
+      { sourceHandle: 'slot-3-plus', targetHandle: 'plus', data: { fuseSize: 30 } },
+      busbar,
+      load
+    );
+    expect(unconfiguredSlot.source).toBe('edge-data');
+    expect(unconfiguredSlot.effectiveFuseSize).toBe(30);
+    expect(unconfiguredSlot.batteryPoleFuseSize).toBe(30);
+    expect(unconfiguredSlot.includeEdgeDataProtection).toBe(true);
+
+    const minusHandle = resolveEffectiveDcEdgeProtection(
+      { sourceHandle: 'slot-1-minus', targetHandle: 'minus', data: {} },
+      busbar,
+      load
+    );
+    expect(minusHandle.source).toBe('none');
+    expect(minusHandle.effectiveFuseSize).toBeNull();
+    expect(minusHandle.batteryPoleFuseSize).toBeNull();
   });
 });

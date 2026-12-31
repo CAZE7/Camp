@@ -38,7 +38,7 @@ import {
   LADEBOOSTER_DEVICE_CLASS_THRESHOLDS,
 } from '../ladeboosterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
-import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
+import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteUrl } from '../site';
 import { RULE_MATRIX } from '../verify/rules';
 import type { PassNumber } from '../verify/types';
 import { formatVoltageList } from '../voltageFormat';
@@ -101,10 +101,53 @@ function formatDeNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : String(value).replace('.', ',');
 }
 
+const FILE_EXTENSION_PATTERN = /\.[a-z0-9]{1,12}$/i;
+
+/**
+ * Ergänzt einen fehlenden abschließenden Schrägstrich auf internen Seitenpfaden
+ * (vor `?query` oder `#hash`). Dateipfade mit Endung (z. B. `.json`, `.txt`,
+ * `.xml`, `.md`) bleiben unverändert.
+ */
+function normalizeInternalPageHref(href: string): string {
+  const splitIndex = href.search(/[?#]/);
+  const pathname = splitIndex === -1 ? href : href.slice(0, splitIndex);
+  const suffix = splitIndex === -1 ? '' : href.slice(splitIndex);
+  if (pathname === '' || pathname.endsWith('/') || FILE_EXTENSION_PATTERN.test(pathname)) {
+    return href;
+  }
+  return `${pathname}/${suffix}`;
+}
+
 /** Löst einen internen Pfad zu einer vollständigen `siteUrl(...)`-Adresse auf. */
 function resolveHref(href: string, basePath: string): string {
-  if (href.startsWith('/')) return siteUrl(href, basePath);
+  if (href.startsWith('/')) return siteUrl(normalizeInternalPageHref(href), basePath);
   return href;
+}
+
+/**
+ * Findet alle eigenen Seiten-URLs (`SITE_ORIGIN`), deren Pfad ohne Dateiendung
+ * keinen abschließenden Schrägstrich trägt (inkl. nacktem Origin ohne `/`).
+ * Datei-URLs (`.json`, `.txt`, `.xml`, `.md` usw.) sind ausgenommen.
+ */
+export function findNonTrailingSlashSiteUrls(content: string): string[] {
+  const origin = SITE_ORIGIN.replace(/\/+$/, '');
+  const escapedOrigin = origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`${escapedOrigin}[^\\s)\\]"\`<>']*`, 'g');
+  const violations: string[] = [];
+  const seen = new Set<string>();
+
+  for (const match of content.matchAll(pattern)) {
+    const raw = match[0].replace(/[.,;:]+$/, '');
+    const beforeQueryOrHash = raw.split(/[?#]/)[0] ?? raw;
+    const pathPart = beforeQueryOrHash.slice(origin.length);
+    if (pathPart.endsWith('/') || FILE_EXTENSION_PATTERN.test(pathPart)) continue;
+    if (!seen.has(raw)) {
+      seen.add(raw);
+      violations.push(raw);
+    }
+  }
+
+  return violations;
 }
 
 /**
@@ -434,7 +477,7 @@ export const LLMS_TOPIC_BUNDLES: readonly LlmsTopicBundleSpec[] = [
     fileName: 'llms-tools.txt',
     path: '/llms-tools.txt',
     label: 'Werkzeuge & Rechner',
-    description: `Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner und JSON-Datensätze.`,
+    description: `Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner, Methodik & Quellen (Über 12V-Planer) und JSON-Datensätze.`,
   },
   {
     id: 'elektrik',
@@ -1176,8 +1219,8 @@ function topicBundleSpec(id: LlmsTopicBundleId): LlmsTopicBundleSpec {
 function selectBundlePages(id: LlmsTopicBundleId, canonical: readonly PageEntry[]): readonly PageEntry[] {
   switch (id) {
     case 'tools': {
-      // Flaggschiff-Werkzeuge (`Werkzeuge`, `Einstieg`, `/elektrik-planung/`) sowie alle `Rechner`.
-      const toolsSections = new Set<LlmsSection>(['Einstieg', 'Werkzeuge', 'Rechner']);
+      // Flaggschiff-Werkzeuge (`Werkzeuge`, `Einstieg`, `/elektrik-planung/`), alle `Rechner` sowie Methodik (`Über das Projekt`).
+      const toolsSections = new Set<LlmsSection>(['Einstieg', 'Werkzeuge', 'Rechner', 'Über das Projekt']);
       return canonical.filter(
         (page) => toolsSections.has(sectionForPage(page)) || page.path === '/elektrik-planung/'
       );

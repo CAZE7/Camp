@@ -17,11 +17,13 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
 const plannerCss = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
+const ladeboosterCss = readFileSync(resolve(process.cwd(), 'app/ladebooster-vergleich.css'), 'utf8');
 // Echte CSS-Grammatik (postcss) statt handgezählter Klammern/Regex: Werte
 // dürfen '{'/'}' in Strings, Kommentare und Semikolons in Deklarationen
 // enthalten, ohne den Token-Scan durcheinanderzubringen.
 const ast = postcss.parse(css, { from: 'app/globals.css' });
 const plannerAst = postcss.parse(plannerCss, { from: 'app/planer/planner.css' });
+const ladeboosterAst = postcss.parse(ladeboosterCss, { from: 'app/ladebooster-vergleich.css' });
 
 /** Custom Properties (--name: wert) des Blocks mit exakt diesem Selector. */
 function tokensBySelector(selector: ':root' | '.dark'): Map<string, string> {
@@ -386,6 +388,75 @@ describe('D-1 Marken-Token-Fundament — Kontraste WCAG AA', () => {
       const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-panel'));
       expect(ratio, `--${fg} auf --surface-panel (${theme})`).toBeGreaterThanOrEqual(min);
     });
+  }
+});
+
+describe('WCAG 2.2 — Invertierte Flächen-Tokens (--surface-inverted) & Status-Defaults', () => {
+  const INVERTED_TOKENS = [
+    'surface-inverted',
+    'ink-on-inverted',
+    'ink-on-inverted-muted',
+    'warn-on-inverted',
+    'ok-on-inverted',
+  ] as const;
+
+  const INVERTED_TEXT_TOKENS = [
+    'ink-on-inverted',
+    'ink-on-inverted-muted',
+    'warn-on-inverted',
+    'ok-on-inverted',
+  ] as const;
+
+  const INVERTED_INDICATOR_TOKENS = ['ink-on-inverted', 'warn-on-inverted', 'ok-on-inverted'] as const;
+
+  it.each(INVERTED_TOKENS)('--%s ist in :root und .dark definiert', (name) => {
+    expect(rootTokens.has(name), `--${name} fehlt in :root`).toBe(true);
+    expect(darkTokens.has(name), `--${name} fehlt in .dark`).toBe(true);
+  });
+
+  it('registriert alle invertierten Tokens sowie --color-ok und --color-warn in @theme inline', () => {
+    const themeColors = new Map<string, string>();
+    ast.walkAtRules('theme', (atRule) => {
+      if (!atRule.params.split(/\s+/).includes('inline')) return;
+      atRule.walkDecls((decl) => {
+        if (decl.prop.startsWith('--color-')) {
+          themeColors.set(decl.prop, decl.value.trim());
+        }
+      });
+    });
+
+    const expected: Array<[themeProp: string, token: string]> = [
+      ['--color-surface-inverted', 'surface-inverted'],
+      ['--color-ink-on-inverted', 'ink-on-inverted'],
+      ['--color-ink-on-inverted-muted', 'ink-on-inverted-muted'],
+      ['--color-warn-on-inverted', 'warn-on-inverted'],
+      ['--color-ok-on-inverted', 'ok-on-inverted'],
+      ['--color-ok', 'ok'],
+      ['--color-warn', 'warn'],
+    ];
+
+    for (const [themeProp, token] of expected) {
+      expect(themeColors.get(themeProp), `@theme inline ${themeProp} → var(--${token})`).toBe(
+        `var(--${token})`
+      );
+    }
+  });
+
+  for (const theme of ['hell', 'dunkel'] as const) {
+    const block = theme === 'hell' ? rootTokens : darkTokens;
+
+    it.each(INVERTED_TEXT_TOKENS)(`[${theme}] %s auf surface-inverted ≥ 4,5:1 (WCAG 1.4.3)`, (fg) => {
+      const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-inverted'));
+      expect(ratio, `--${fg} auf --surface-inverted (${theme})`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(INVERTED_INDICATOR_TOKENS)(
+      `[${theme}] Indikator %s auf surface-inverted ≥ 3:1 (WCAG 1.4.11)`,
+      (fg) => {
+        const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-inverted'));
+        expect(ratio, `--${fg} auf --surface-inverted (${theme})`).toBeGreaterThanOrEqual(3);
+      }
+    );
   }
 });
 
@@ -1014,9 +1085,11 @@ describe('§10 B6 — destruktive Farbe nie als gefüllter Knopf', () => {
 describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', () => {
   const SURFACES = ['surface-canvas', 'surface-panel', 'surface-raised'] as const;
 
-  it('--control-border ist in :root und .dark definiert', () => {
+  it('--control-border und --input sind in :root und .dark definiert', () => {
     expect(rootTokens.has('control-border')).toBe(true);
     expect(darkTokens.has('control-border')).toBe(true);
+    expect(rootTokens.has('input')).toBe(true);
+    expect(darkTokens.has('input')).toBe(true);
   });
 
   for (const theme of ['hell', 'dunkel'] as const) {
@@ -1024,6 +1097,11 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     it.each(SURFACES)(`[${theme}] --control-border auf --%s ≥ 3:1 (WCAG 1.4.11)`, (surface) => {
       const ratio = contrastRatio(colorOf(block, 'control-border'), colorOf(block, surface));
       expect(ratio, `--control-border auf --${surface} (${theme})`).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(SURFACES)(`[${theme}] --input auf --%s ≥ 3:1 (WCAG 1.4.11)`, (surface) => {
+      const ratio = contrastRatio(colorOf(block, 'input'), colorOf(block, surface));
+      expect(ratio, `--input auf --${surface} (${theme})`).toBeGreaterThanOrEqual(3);
     });
 
     it(`[${theme}] Switch deaktiviert: Thumb (--control-border) auf Spur (--surface-raised) ≥ 3:1 (WCAG 1.4.11)`, () => {
@@ -1047,18 +1125,23 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     });
   }
 
-  it('verbietet border-rule auf Formularfeldern (<input>, <select>, DecimalInput, SelectTrigger, SwitchPrimitive.Root)', () => {
+  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern', () => {
     const ROOTS = ['app', 'components'] as const;
     const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
     const CONTROL_TAGS = new Set([
       'input',
       'select',
+      'textarea',
+      'Input',
+      'NativeSelect',
       'DecimalInput',
+      'RadioCardOption',
       'SelectTrigger',
       'SelectPrimitive.Trigger',
       'SwitchPrimitive.Root',
     ]);
-    const BORDER_RULE_CLASS = /(?:^|[\s"'`:])border-rule(?=$|[\s"'`/])/;
+    const FORBIDDEN_BORDER_CLASS =
+      /(?:^|[\s"'`])((?:hover:)?border-rule-strong|(?:[a-z-]+:)?border-border|(?:[a-z-]+:)?border-rule)(?=$|[\s"'`/])/;
     const offenders: string[] = [];
 
     const walkFiles = (dir: string): string[] => {
@@ -1091,10 +1174,11 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
               for (const prop of node.attributes.properties) {
                 if (ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer) {
                   const text = prop.initializer.getText(sf);
-                  if (BORDER_RULE_CLASS.test(text)) {
+                  const match = text.match(FORBIDDEN_BORDER_CLASS);
+                  if (match) {
                     const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
                     offenders.push(
-                      `${file}:${line + 1} <${tagName}> nutzt border-rule statt border-control-border`
+                      `${file}:${line + 1} <${tagName}> nutzt ${match[1]} statt border-control-border`
                     );
                   }
                 }
@@ -1107,7 +1191,10 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       }
     }
 
-    expect(offenders, `Formularfelder mit border-rule (WCAG 1.4.11):\n${offenders.join('\n')}`).toEqual([]);
+    expect(
+      offenders,
+      `Formularfelder mit kontrastarmem Rahmen-Token (WCAG 1.4.11):\n${offenders.join('\n')}`
+    ).toEqual([]);
   });
 
   it('erzwingt kontrastreiche Kanten- und Thumb-Tokens auf SwitchPrimitive.Root und SwitchPrimitive.Thumb', () => {
@@ -1149,6 +1236,45 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     expect(thumbClassName, 'SwitchPrimitive.Thumb muss className definieren').not.toBe('');
     expect(thumbClassName).toContain('data-unchecked:bg-control-border');
     expect(thumbClassName).toContain('data-checked:bg-primary-foreground');
+  });
+
+  it('definiert --lb-control-border als var(--control-border) und nutzt es auf .lb-filter/.lb-sort Buttons', () => {
+    let lbControlBorder: string | null = null;
+    const defaultBorders = new Map<string, string>();
+    const forbiddenRuleUses: string[] = [];
+
+    ladeboosterAst.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+
+      if (selectors.includes('.lb-compare')) {
+        rule.walkDecls('--lb-control-border', (decl) => {
+          lbControlBorder = decl.value.trim();
+        });
+      }
+
+      for (const sel of selectors) {
+        if (sel === '.lb-filter button' || sel === '.lb-sort button') {
+          rule.walkDecls(/^border(-color)?$/, (decl) => {
+            defaultBorders.set(sel, decl.value.trim());
+          });
+        }
+        if (/^\.lb-(filter|sort)\s+button(?::hover|:focus-visible|\[aria-pressed='true'\])?$/.test(sel)) {
+          rule.walkDecls(/^border(-color)?$/, (decl) => {
+            if (/var\(--lb-rule(?:-strong)?\)/.test(decl.value)) {
+              forbiddenRuleUses.push(`${sel} { ${decl.prop}: ${decl.value} }`);
+            }
+          });
+        }
+      }
+    });
+
+    expect(lbControlBorder).toBe('var(--control-border)');
+    expect(defaultBorders.get('.lb-filter button')).toContain('var(--lb-control-border)');
+    expect(defaultBorders.get('.lb-sort button')).toContain('var(--lb-control-border)');
+    expect(
+      forbiddenRuleUses,
+      `Ladebooster-Schaltflächen nutzen kontrastarmes --lb-rule/--lb-rule-strong:\n${forbiddenRuleUses.join('\n')}`
+    ).toEqual([]);
   });
 });
 
@@ -1335,6 +1461,79 @@ describe('WCAG 2.2 SC 2.4.11 — SiteHeader-Höhentoken & scroll-padding-top', (
     expect(mobileScopedBottomNavScrollPaddingBottom).toBe(
       'calc(var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1rem)'
     );
+  });
+
+  it('setzt scroll-padding-bottom für heizung-mobile-summary-bar nur unter 64rem / 48rem und vor .analytics-consent', () => {
+    let unconditionalHtmlScrollPaddingBottom: string | null = null;
+    let unscopedSummaryBarScrollPaddingBottom: string | null = null;
+    let tabletSummaryBarScrollPaddingBottom: string | null = null;
+    let unscopedStackedScrollPaddingBottom: string | null = null;
+    let mobileStackedScrollPaddingBottom: string | null = null;
+
+    let ruleIndex = 0;
+    let tabletSummaryBarOrder = -1;
+    let mobileStackedOrder = -1;
+    let consentOrder = -1;
+
+    const normalizeSelector = (selector: string) => selector.replace(/"/g, "'").replace(/\s+/g, ' ').trim();
+    const normalizeValue = (value: string) =>
+      value.replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim();
+
+    ast.walkRules((rule) => {
+      ruleIndex += 1;
+      const selector = normalizeSelector(rule.selector);
+      const parent = rule.parent;
+      const mediaParams =
+        parent?.type === 'atrule' && parent.name === 'media'
+          ? parent.params.replace(/\s+/g, ' ').trim()
+          : null;
+
+      if (selector === 'html') {
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          unconditionalHtmlScrollPaddingBottom = normalizeValue(decl.value);
+        });
+      }
+
+      if (selector === "html:has([data-testid='heizung-mobile-summary-bar'])") {
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          if (mediaParams === '(width < 64rem)') {
+            tabletSummaryBarScrollPaddingBottom = normalizeValue(decl.value);
+            tabletSummaryBarOrder = ruleIndex;
+          } else {
+            unscopedSummaryBarScrollPaddingBottom = normalizeValue(decl.value);
+          }
+        });
+      }
+
+      if (
+        selector === "html:has(nav[data-mobile-bottom-nav]):has([data-testid='heizung-mobile-summary-bar'])"
+      ) {
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          if (mediaParams === '(width < 48rem)') {
+            mobileStackedScrollPaddingBottom = normalizeValue(decl.value);
+            mobileStackedOrder = ruleIndex;
+          } else {
+            unscopedStackedScrollPaddingBottom = normalizeValue(decl.value);
+          }
+        });
+      }
+
+      if (selector === 'html:has(header.sticky):has(.analytics-consent)' && consentOrder === -1) {
+        rule.walkDecls('scroll-padding-bottom', () => {
+          consentOrder = ruleIndex;
+        });
+      }
+    });
+
+    expect(unconditionalHtmlScrollPaddingBottom).toBeNull();
+    expect(unscopedSummaryBarScrollPaddingBottom).toBeNull();
+    expect(unscopedStackedScrollPaddingBottom).toBeNull();
+    expect(tabletSummaryBarScrollPaddingBottom).toBe('calc(4rem + env(safe-area-inset-bottom, 0px) + 1rem)');
+    expect(mobileStackedScrollPaddingBottom).toBe(
+      'calc(var(--mobile-bottom-nav-height) + 4rem + env(safe-area-inset-bottom, 0px) + 1rem)'
+    );
+    expect(consentOrder).toBeGreaterThan(tabletSummaryBarOrder);
+    expect(consentOrder).toBeGreaterThan(mobileStackedOrder);
   });
 
   it('unterdrückt den Vollseiten-Fokusrahmen auf programmatisch fokussiertem main#main[tabindex="-1"]', () => {

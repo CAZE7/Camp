@@ -34,6 +34,7 @@
  */
 
 import type { Node, Edge } from './domain/graph';
+import { handleDomain } from './domain/handleDomains';
 import { amps, quantityOr, volts, watts, type Amps, type Volts, type Watts } from './units';
 import { VDE_SOLAR_VMP_VOLTAGE } from './vde-standards';
 
@@ -70,8 +71,10 @@ const isSolarType = (type: string | undefined): boolean => type === 'solar' || t
 const isMpptOrChargerType = (type: string | undefined): boolean =>
   type === 'mpptController' || type === 'powerstation' || type === 'charger';
 
-const isPvPassthroughType = (type: string | undefined): boolean =>
-  isSolarType(type) || type === 'fuse' || type === 'conduit';
+const isBusbarType = (type: string | undefined): boolean => type === 'busbar' || type === 'fusedBusbar';
+
+export const isPvPassthroughType = (type: string | undefined): boolean =>
+  isSolarType(type) || type === 'fuse' || type === 'conduit' || isBusbarType(type);
 
 const dataOf = (node: Node | undefined): Record<string, unknown> | undefined => node?.data;
 
@@ -120,12 +123,25 @@ export function solarImpOf(node: Node | undefined): Amps {
 }
 
 /**
- * Isc: Datenblattwert (solar.data.isc) wenn vorhanden und > 0,
- * sonst konservative Schätzung 1,25 × Imp (Begründung s. Konstante).
+ * Isc: Datenblattwert (solar.data.isc) wenn vorhanden, > 0 und physikalisch
+ * plausibel (Isc ≥ Imp), sonst konservative Schätzung 1,25 × Imp (Begründung s. Konstante).
  */
 export function solarIscOf(node: Node | undefined): Amps {
+  const imp = solarImpOf(node);
   const isc = quantityOr(dataOf(node)?.isc, amps, amps(0));
-  return isc > 0 ? isc : amps(solarImpOf(node) * SOLAR_ISC_IMPFALLBACK_FACTOR);
+  return isc > 0 && isc >= imp ? isc : amps(imp * SOLAR_ISC_IMPFALLBACK_FACTOR);
+}
+
+/**
+ * Prüft, ob ein Solarmodul einen gespeicherten positiven Kurzschlussstrom (Isc)
+ * unterhalb seines Betriebsstroms (Imp) trägt — physikalisch unmöglich
+ * (z. B. veralteter Datenblattwert nach einer Leistungsänderung).
+ */
+export function hasImplausibleSolarIsc(node: Node | undefined): boolean {
+  const isc = quantityOr(dataOf(node)?.isc, amps, amps(0));
+  if (isc <= 0) return false;
+  const imp = solarImpOf(node);
+  return imp > 0 && isc < imp;
 }
 
 /** Thermischer Dimensionierungsstrom der Panel-Zuleitung (≥ 1,25 × Isc). */
@@ -412,14 +428,18 @@ function pvSideReachablePanelIds(
   nodeById: ReadonlyMap<string, Node>,
   edges: readonly Edge[]
 ): Set<string> {
-  const adj = new Map<string, string[]>();
+  const controllerNode = nodeById.get(controllerId);
+  const enforceControllerSolarDomain =
+    controllerNode?.type === 'mpptController' || controllerNode?.type === 'powerstation';
+
+  const adj = new Map<string, Array<{ other: string; edge: Edge }>>();
   for (const edge of edges) {
     const s = adj.get(edge.source);
-    if (s) s.push(edge.target);
-    else adj.set(edge.source, [edge.target]);
+    if (s) s.push({ other: edge.target, edge });
+    else adj.set(edge.source, [{ other: edge.target, edge }]);
     const t = adj.get(edge.target);
-    if (t) t.push(edge.source);
-    else adj.set(edge.target, [edge.source]);
+    if (t) t.push({ other: edge.source, edge });
+    else adj.set(edge.target, [{ other: edge.source, edge }]);
   }
 
   const visited = new Set<string>([controllerId]);
@@ -428,7 +448,7 @@ function pvSideReachablePanelIds(
 
   while (queue.length > 0) {
     const id = queue.shift()!;
-    for (const next of adj.get(id) ?? []) {
+    for (const { other: next, edge } of adj.get(id) ?? []) {
       if (visited.has(next)) continue;
       const nextNode = nodeById.get(next);
       if (!nextNode) continue;
@@ -437,6 +457,14 @@ function pvSideReachablePanelIds(
         panelIds.add(next);
         queue.push(next);
       } else if (isPvPassthroughType(nextNode.type)) {
+        if (id === controllerId && enforceControllerSolarDomain && isBusbarType(nextNode.type)) {
+          const isSource = edge.source === controllerId;
+          const controllerHandle = isSource ? edge.sourceHandle : edge.targetHandle;
+          const controllerHandleType = isSource ? 'source' : 'target';
+          if (handleDomain(controllerNode.type, controllerHandle, controllerHandleType) !== 'Solar') {
+            continue;
+          }
+        }
         visited.add(next);
         queue.push(next);
       }
@@ -638,9 +666,6 @@ function edgePolarityOf(
   return pS ?? pT;
 }
 
-const isPvFusePassthroughType = (type: string | undefined): boolean =>
-  isSolarType(type) || type === 'conduit' || type === 'fuse' || type === 'busbar';
-
 function matchesTargetEdge(
   candidate: Edge,
   target: Pick<Edge, 'source' | 'target'> & Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>
@@ -664,34 +689,34 @@ function matchesTargetEdge(
   return true;
 }
 
-/**
- * Mindest-Sicherungsstrom für eine konkrete Kante (1,5625 × Σ Isc):
- *
- * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
- * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
- * (`busbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
- * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
- * parallelen Strings auf dieser Kante.
- *
- * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
- * Fallback (`solarPanelEndOf` → `solarFuseFloorOf`).
- */
-export function solarEdgeFuseFloorOf(
+type SolarEdgeQuery = Pick<Edge, 'source' | 'target'> &
+  Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>;
+
+function solarEdgeTotalIscOf(
   nodes: readonly Node[],
-  edge: Pick<Edge, 'source' | 'target'> & Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>,
-  edges?: readonly Edge[]
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  precomputedTopology?: SolarArrayTopology
 ): Amps {
+  if (precomputedTopology && precomputedTopology.strings.length === 0) {
+    return amps(0);
+  }
+  const panels = solarPanelsOf(nodes);
+  if (panels.length === 0) {
+    return amps(0);
+  }
+
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const fallback = (): Amps => {
     const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
-    return panel ? solarFuseFloorOf(panel) : amps(0);
+    return panel ? solarIscOf(panel) : amps(0);
   };
 
   if (!edges || edges.length === 0) {
     return fallback();
   }
 
-  const topology = solarArrayTopologyOf(nodes, edges);
+  const topology = precomputedTopology ?? solarArrayTopologyOf(nodes, edges);
   const sourceNode = byId.get(edge.source);
   const targetNode = byId.get(edge.target);
 
@@ -700,7 +725,7 @@ export function solarEdgeFuseFloorOf(
   if (queriedPolarity === 'series' && isSolarType(sourceNode?.type) && isSolarType(targetNode?.type)) {
     const str = topology.stringByPanelId.get(edge.source);
     if (str && str.panels.some((p) => p.id === edge.target)) {
-      return amps(str.isc * SOLAR_FUSE_ISC_FACTOR);
+      return str.isc;
     }
   }
 
@@ -739,7 +764,7 @@ export function solarEdgeFuseFloorOf(
         if (visited.has(link.other)) continue;
         const nextNode = byId.get(link.other);
         if (!nextNode) continue;
-        if (!isPvFusePassthroughType(nextNode.type)) {
+        if (!isPvPassthroughType(nextNode.type)) {
           return true;
         }
         visited.add(link.other);
@@ -749,7 +774,6 @@ export function solarEdgeFuseFloorOf(
     return false;
   };
 
-  const panels = solarPanelsOf(nodes);
   const feedingStrings = new Map<string, SolarStringTopology>();
   let anyPanelReachesSink = false;
 
@@ -770,5 +794,46 @@ export function solarEdgeFuseFloorOf(
   for (const str of feedingStrings.values()) {
     totalIsc += str.isc;
   }
-  return amps(totalIsc * SOLAR_FUSE_ISC_FACTOR);
+  return amps(totalIsc);
+}
+
+/**
+ * Thermischer Dimensionierungsstrom für eine konkrete PV-Kante (1,25 × Σ Isc):
+ *
+ * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
+ * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
+ * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler und summiert `Isc` über
+ * alle speisenden parallelen Strings dieser Kante.
+ *
+ * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
+ * Fallback (`solarPanelEndOf` → `1,25 × solarIscOf`).
+ */
+export function solarEdgeDesignCurrentOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  topology?: SolarArrayTopology
+): Amps {
+  return amps(solarEdgeTotalIscOf(nodes, edge, edges, topology) * SOLAR_CABLE_ISC_FACTOR);
+}
+
+/**
+ * Mindest-Sicherungsstrom für eine konkrete Kante (1,5625 × Σ Isc):
+ *
+ * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
+ * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
+ * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
+ * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
+ * parallelen Strings auf dieser Kante.
+ *
+ * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
+ * Fallback (`solarPanelEndOf` → `solarFuseFloorOf`).
+ */
+export function solarEdgeFuseFloorOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  topology?: SolarArrayTopology
+): Amps {
+  return amps(solarEdgeTotalIscOf(nodes, edge, edges, topology) * SOLAR_FUSE_ISC_FACTOR);
 }

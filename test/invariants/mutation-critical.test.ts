@@ -68,6 +68,8 @@ import {
 import {
   checkBreakingCapacity,
   checkBusbarAmpacity,
+  checkI2VsIz,
+  checkIbInIz,
   checkPowerstationDcOutAmpacity,
   checkShuntAmpacity,
 } from '../../lib/verify/ampacity';
@@ -720,7 +722,7 @@ describe('G4 — Neue Sicherheitsregeln (AMP-010, AMP-011, DC-Spannungsgrenzen, 
       fixtureEdge('e-p', 'bat1', 'plus', 'load1', 'plus', {
         crossSection: 16,
         length: 0.2,
-        fuseSize: 20,
+        fuseSize: 40,
         fuseType: 'anl',
       }),
       fixtureEdge('e-m', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.2 }),
@@ -1502,6 +1504,7 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
     const panelNode = fixtureNode('p-cold', 'solar', {
       label: 'PV',
       watts: 400,
+      vmp: 40,
       voc: 48,
       isc: 10,
       tempCoefficient: -0.3,
@@ -1714,6 +1717,143 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
     expect(flow.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(5, 4);
     expect(flow.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeGreaterThanOrEqual(5);
   });
+
+  /**
+   * AMP-004 & shortCircuitAtFuseA (lib/shortCircuit.ts, lib/verify/ampacity.ts):
+   * Mutant 1: stiller 16-mm²-Fallback in `shortCircuitAtFuseA` bei fehlendem Querschnitt
+   *           und positivem `fuseOffsetM` senkt I_k und lässt unterdimensionierte MEGA passieren.
+   * Mutant 2: `isFuseTypeRatedForCurrent` in `checkBreakingCapacity` entfernt → unmögliche
+   *           Katalogpaare (20 A Class T, 80 A ATO) bestehen stillschweigend.
+   */
+  it('AMP-004: fehlender Querschnitt bei positivem fuseOffset nutzt I_k(0m) und Katalog-Nennstromgrenzen greifen', () => {
+    const bank200: Node[] = [
+      fixtureNode('bat200', 'battery', {
+        label: '200Ah LiFePO4',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+    ];
+    expect(shortCircuitAtFuseA(bank200, 2.5, undefined, 12.8)).toBeCloseTo(8533.33, 2);
+    expect(shortCircuitAtFuseA(bank200, 2.5, undefined, 12.8)).toBe(bankShortCircuitCurrentA(bank200));
+
+    // 1) 200 A MEGA bei 2,5 m Offset ohne Querschnitt -> VIOLATION statt stillem PASS
+    const offsetNodes: Node[] = [
+      ...bank200,
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 1200, hours: 1 }),
+    ];
+    const offsetEdges: Edge[] = [
+      fixtureEdge('e-p', 'bat200', 'plus', 'load1', 'plus', {
+        crossSection: undefined,
+        length: 3,
+        fuseSize: 200,
+        fuseType: 'mega',
+        fuseOffset: 2.5,
+      }),
+      fixtureEdge('e-m', 'load1', 'minus', 'bat200', 'minus', { crossSection: 50, length: 3 }),
+    ];
+    const offsetCheck = checkBreakingCapacity(verifyContextOf(offsetNodes, offsetEdges));
+    expect(offsetCheck.status).toBe('FAIL');
+    expect(offsetCheck.events[0]?.ruleId).toBe('AMP-004-breaking-capacity');
+    expect(offsetCheck.events[0]?.kind).toBe('VIOLATION');
+
+    // 2) 20 A Class T und 80 A ATO bei niedrigem I_k (<= 1000 A) -> VIOLATION
+    const lowIkNodes: Node[] = [
+      fixtureNode('bat-low', 'battery', {
+        label: 'Bat',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 18,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 120, hours: 1 }),
+    ];
+    const checkCatalog = (fuseType: 'classT' | 'ato', fuseSize: number) =>
+      checkBreakingCapacity(
+        verifyContextOf(lowIkNodes, [
+          fixtureEdge('e-p', 'bat-low', 'plus', 'load1', 'plus', {
+            crossSection: 16,
+            length: 1,
+            fuseSize,
+            fuseType,
+            fuseOffset: 0.1,
+          }),
+          fixtureEdge('e-m', 'load1', 'minus', 'bat-low', 'minus', { crossSection: 16, length: 1 }),
+        ])
+      );
+
+    const failClassT = checkCatalog('classT', 20);
+    expect(failClassT.status).toBe('FAIL');
+    expect(failClassT.events[0]?.kind).toBe('VIOLATION');
+    expect(failClassT.events[0]?.allowedLimit).toBe(100);
+
+    const failAto = checkCatalog('ato', 80);
+    expect(failAto.status).toBe('FAIL');
+    expect(failAto.events[0]?.kind).toBe('VIOLATION');
+    expect(failAto.events[0]?.allowedLimit).toBe(40);
+  });
+
+  /**
+   * Mutant: `resolveGoverningOvercurrentDevice` gibt für unabgesicherte
+   * DC-Minus-Rückleiter `null` zurück (wie früher `effectiveOvercurrentDevice`),
+   * sodass AMP-001 und AMP-002 still `PASS` melden.
+   */
+  it('DC-Rückleiter: unterdimensionierter 1,5-mm²-Rückleiter hinter 80-A-Plus-Sicherung fällt in AMP-001 & AMP-002 durch, offener Rückleiter meldet UNVERIFIABLE', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      fixtureNode('shunt', 'shunt', { rating: 500 }),
+      fixtureNode('fb', 'fusedBusbar', { rating: 400, slot1Rating: 20, slot1FuseType: 'ato' }),
+      fixtureNode('load', 'consumer', { watts: 60, hours: 2 }),
+    ];
+    const edges = [
+      fixtureEdge('e-pos', 'bat', 'plus', 'fb', 'plus', {
+        crossSection: 50,
+        length: 0.5,
+        fuseSize: 80,
+        fuseType: 'mega',
+        i2A: 120,
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-neg-1', 'bat', 'minus', 'shunt', 'minus', { crossSection: 1.5, length: 0.5 }),
+      fixtureEdge('e-neg-2', 'shunt', 'minus', 'fb', 'minus', { crossSection: 1.5, length: 0.5 }),
+      fixtureEdge('e-slot-p', 'fb', 'slot-1-plus', 'load', 'plus', { crossSection: 6, length: 1 }),
+      fixtureEdge('e-slot-m', 'fb', 'slot-1-minus', 'load', 'minus', { crossSection: 6, length: 1 }),
+    ];
+    const ctx: PassContext = {
+      nodes,
+      edges,
+      graph: buildConductionGraph(nodes, edges),
+      options: verificationOptions({ profile: 'NORM_CORE', context: 'VEHICLE' }),
+    };
+
+    const amp1 = checkIbInIz(ctx);
+    expect(amp1.status).toBe('FAIL');
+    expect(amp1.events.some((ev) => ev.entity.id === 'e-neg-1' && ev.kind === 'VIOLATION')).toBe(true);
+    expect(amp1.events.some((ev) => ev.entity.id === 'e-neg-2' && ev.kind === 'VIOLATION')).toBe(true);
+
+    const amp2 = checkI2VsIz(ctx);
+    expect(amp2.status).toBe('FAIL');
+    expect(amp2.events.some((ev) => ev.entity.id === 'e-neg-1' && ev.kind === 'VIOLATION')).toBe(true);
+    expect(amp2.events.some((ev) => ev.entity.id === 'e-neg-2' && ev.kind === 'VIOLATION')).toBe(true);
+
+    // Offener Rückleiter ohne gepaarte Plus-Leitung -> UNVERIFIABLE (kein stilles PASS)
+    const openEdges = [
+      fixtureEdge('e-open-neg', 'bat', 'minus', 'load', 'minus', { crossSection: 6, length: 1 }),
+    ];
+    const openCtx: PassContext = {
+      nodes: [nodes[0]!, nodes[3]!],
+      edges: openEdges,
+      graph: buildConductionGraph([nodes[0]!, nodes[3]!], openEdges),
+      options: verificationOptions({ profile: 'NORM_CORE', context: 'VEHICLE' }),
+    };
+    const openAmp1 = checkIbInIz(openCtx);
+    expect(openAmp1.status).toBe('UNPROVABLE');
+    expect(openAmp1.events.some((ev) => ev.entity.id === 'e-open-neg' && ev.kind === 'UNVERIFIABLE')).toBe(
+      true
+    );
+  });
 });
 
 describe('G4 — Bilanz des Gates', () => {
@@ -1753,8 +1893,10 @@ describe('G4 — Bilanz des Gates', () => {
       'regionale-12-monats-solarkurven',
       'autofix-kataloggrenzen-und-rueckleiter-sync',
       'ebl-dc-durchleitung-mit-landstrom',
+      'amp004-missing-cross-section-und-katalog-nennstrom',
+      'dc-return-pair-amp001-amp002-und-unverifiable',
     ];
-    expect(klassen).toHaveLength(32);
-    expect(new Set(klassen).size).toBe(32);
+    expect(klassen).toHaveLength(34);
+    expect(new Set(klassen).size).toBe(34);
   });
 });

@@ -5,13 +5,7 @@ import { fontVariables } from './fonts';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
-import {
-  dataCatalogNode,
-  jsonLdGraph,
-  organizationNode,
-  personNode,
-  serializeJsonLd,
-} from '@/lib/seo/jsonLd';
+import { jsonLdGraph, organizationNode, personNode, serializeJsonLd } from '@/lib/seo/jsonLd';
 import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
 
 /**
@@ -70,7 +64,6 @@ function siteDescriptionJsonLd() {
       },
       organizationNode(),
       personNode(),
-      dataCatalogNode(),
     ])
   );
 }

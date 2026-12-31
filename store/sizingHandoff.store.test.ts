@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { usePlannerStore } from './usePlannerStore';
 import type { SizingHandoffState } from '../lib/sizingHandoff';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../lib/domain/converterEfficiency';
+import { PRESET_MANAGED_KEYS_BY_TYPE } from '../lib/domain/hardwarePresetMetadata';
+import { summarizeHouseBankCapacity } from '../lib/electricalGraph/houseBankCapacity';
+import { internalResistanceMilliOhmOf } from '../lib/shortCircuit';
+import { solarDesignCurrentOf, solarFuseFloorOf, solarIscOf } from '../lib/solar';
 
 describe('usePlannerStore.applySizingHandoff', () => {
   beforeEach(() => {
@@ -1093,5 +1097,684 @@ describe('usePlannerStore.applySizingHandoff', () => {
       usePlannerStore.getState().nodes.some((n) => n.type === 'battery' && n.data?.role === 'house')
     ).toBe(true);
     expect(usePlannerStore.getState().nodes.some((n) => n.type === 'inverter')).toBe(true);
+  });
+
+  it('clears stale preset datasheet fields when upgrading victron-bluesolar-115w-mono to 400 W', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'sol-victron',
+          type: 'solar',
+          position: { x: 100, y: 40 },
+          data: {
+            label: 'Victron BlueSolar 115W Mono',
+            presetId: 'victron-bluesolar-115w-mono',
+            watts: 115,
+            vmp: 19.0,
+            amps: 6.04,
+            voc: 23.32,
+            isc: 6.61,
+            tempCoefficient: -0.0035,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 25,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    expect(result.appliedCount).toBe(1);
+    expect(result.updatedNodeIds).toEqual(['sol-victron']);
+    expect(result.createdNodeIds).toEqual([]);
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'sol-victron');
+    expect(updated?.data.watts).toBe(400);
+    expect(updated?.data.vmp).toBe(19.0);
+    expect(updated?.data.amps).toBe(21.1);
+    expect(updated?.data.isc).toBeUndefined();
+    expect(updated?.data.voc).toBeUndefined();
+    expect(updated?.data.tempCoefficient).toBeUndefined();
+    expect(updated?.data.presetId).toBeUndefined();
+
+    // Downstream conservative sizing: Isc = 1.25 * 21.1 = 26.375 A,
+    // design current = 1.25 * Isc ≈ 32.97 A, fuse floor = 1.5625 * Isc ≈ 41.21 A.
+    expect(Number(solarIscOf(updated))).toBeCloseTo(21.1 * 1.25, 4);
+    expect(Number(solarDesignCurrentOf(updated))).toBeGreaterThanOrEqual(32.9);
+    expect(Number(solarFuseFloorOf(updated))).toBeGreaterThanOrEqual(41.1);
+
+    // Single-step undo restores original preset datasheet values
+    usePlannerStore.getState().undo();
+    const reverted = usePlannerStore.getState().nodes.find((n) => n.id === 'sol-victron');
+    expect(reverted?.data.watts).toBe(115);
+    expect(reverted?.data.isc).toBe(6.61);
+    expect(reverted?.data.voc).toBe(23.32);
+    expect(reverted?.data.tempCoefficient).toBe(-0.0035);
+    expect(reverted?.data.presetId).toBe('victron-bluesolar-115w-mono');
+  });
+
+  it('preserves preset datasheet fields when re-applying the same solar wattage', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'sol-victron',
+          type: 'solar',
+          position: { x: 100, y: 40 },
+          data: {
+            label: 'Victron BlueSolar 115W Mono',
+            presetId: 'victron-bluesolar-115w-mono',
+            watts: 115,
+            vmp: 19.0,
+            amps: 6.04,
+            voc: 23.32,
+            isc: 6.61,
+            tempCoefficient: -0.0035,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      solar: {
+        recommendedPeakWatts: 115,
+        panelWatts: 115,
+        panelCount: 1,
+        expectedChargeCurrentA: 8,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    expect(result.updatedNodeIds).toEqual(['sol-victron']);
+    const unchanged = usePlannerStore.getState().nodes.find((n) => n.id === 'sol-victron');
+    expect(unchanged?.data.watts).toBe(115);
+    expect(unchanged?.data.amps).toBe(6.04);
+    expect(unchanged?.data.isc).toBe(6.61);
+    expect(unchanged?.data.voc).toBe(23.32);
+    expect(unchanged?.data.tempCoefficient).toBe(-0.0035);
+    expect(unchanged?.data.presetId).toBe('victron-bluesolar-115w-mono');
+  });
+
+  it('updates an existing roofSolar node in place and clears stale datasheet fields instead of creating a duplicate solar node', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'roof-sol-1',
+          type: 'roofSolar',
+          position: { x: 120, y: 60 },
+          data: {
+            label: 'Dach-Solarmodul',
+            presetId: 'renogy-100w-mono',
+            watts: 100,
+            vmp: 20.4,
+            amps: 4.91,
+            voc: 24.3,
+            isc: 5.21,
+            tempCoefficient: -0.003,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      solar: {
+        recommendedPeakWatts: 300,
+        panelWatts: 150,
+        panelCount: 2,
+        expectedChargeCurrentA: 20,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    expect(result.appliedCount).toBe(1);
+    expect(result.updatedNodeIds).toEqual(['roof-sol-1']);
+    expect(result.createdNodeIds).toEqual([]);
+
+    const state = usePlannerStore.getState();
+    expect(state.nodes).toHaveLength(1);
+    expect(state.nodes[0]?.type).toBe('roofSolar');
+    expect(state.nodes[0]?.data.watts).toBe(300);
+    expect(state.nodes[0]?.data.vmp).toBe(20.4);
+    expect(state.nodes[0]?.data.amps).toBe(14.7);
+    expect(state.nodes[0]?.data.isc).toBeUndefined();
+    expect(state.nodes[0]?.data.voc).toBeUndefined();
+    expect(state.nodes[0]?.data.tempCoefficient).toBeUndefined();
+    expect(state.nodes[0]?.data.presetId).toBeUndefined();
+    expect(state.nodes[0]?.data.manufacturer).toBeUndefined();
+    expect(state.nodes[0]?.data.model).toBeUndefined();
+    // Custom label 'Dach-Solarmodul' did not match renogy-100w-mono preset label, so it is preserved
+    expect(state.nodes[0]?.data.label).toBe('Dach-Solarmodul');
+  });
+
+  it('clears preset battery datasheet fields and recalculates short-circuit Ri and house bank capacity on resize', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-preset',
+          type: 'battery',
+          position: { x: 100, y: 200 },
+          data: {
+            label: 'Liontron LX Smart BMS 12,8V 100Ah',
+            designator: 'BAT-G1',
+            role: 'house',
+            bankId: 'bank-main',
+            bankRole: 'primary',
+            presetId: 'liontron-lx-smart-12-100',
+            manufacturer: 'Liontron',
+            model: 'LX Smart BMS 12,8V 100Ah LiFePO4',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            internalResistance: 4.5,
+            peukertExponent: 1.05,
+            hasInternalBms: true,
+            hasExternalBms: false,
+            bmsContinuousDischarge: 150,
+            bmsPeakDischarge: 200,
+            bmsContinuousCharge: 100,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const beforeBat = usePlannerStore.getState().nodes[0];
+    expect(internalResistanceMilliOhmOf(beforeBat)).toBe(4.5);
+
+    usePlannerStore.getState().applySizingHandoff({
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'AGM',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    });
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'bat-preset');
+    expect(updated?.data.capacity).toBe(200);
+    expect(updated?.data.chemistry).toBe('AGM');
+    expect(updated?.data.nominalVoltage).toBe(12);
+    expect(updated?.data.label).toBe('Aufbaubatterie');
+    expect(updated?.data.presetId).toBeUndefined();
+    expect(updated?.data.manufacturer).toBeUndefined();
+    expect(updated?.data.model).toBeUndefined();
+    expect(updated?.data.internalResistance).toBeUndefined();
+    expect(updated?.data.peukertExponent).toBeUndefined();
+    expect(updated?.data.hasInternalBms).toBeUndefined();
+    expect(updated?.data.hasExternalBms).toBeUndefined();
+    expect(updated?.data.bmsContinuousDischarge).toBeUndefined();
+    expect(updated?.data.bmsPeakDischarge).toBeUndefined();
+    expect(updated?.data.bmsContinuousCharge).toBeUndefined();
+    // User-owned context fields remain intact
+    expect(updated?.data.role).toBe('house');
+    expect(updated?.data.designator).toBe('BAT-G1');
+    expect(updated?.data.bankId).toBe('bank-main');
+    expect(updated?.data.bankRole).toBe('primary');
+
+    // Downstream short-circuit Ri recalculates from new AGM 200 Ah 12 V (5 mΩ × 100/200 = 2.5 mΩ) instead of stale 4.5 mΩ
+    expect(internalResistanceMilliOhmOf(updated)).not.toBe(4.5);
+    expect(internalResistanceMilliOhmOf(updated)).toBeCloseTo(2.5, 4);
+
+    // Downstream houseBankCapacity recalculates Peukert exponent from AGM default (~1.15) instead of stale 1.05
+    const bankSummary = summarizeHouseBankCapacity(usePlannerStore.getState().nodes);
+    expect(bankSummary.maxPeukertExponent).toBeGreaterThan(1.1);
+
+    // Single-step undo restores preset metadata and datasheet fields
+    usePlannerStore.getState().undo();
+    const reverted = usePlannerStore.getState().nodes.find((n) => n.id === 'bat-preset');
+    expect(reverted?.data.presetId).toBe('liontron-lx-smart-12-100');
+    expect(reverted?.data.internalResistance).toBe(4.5);
+    expect(reverted?.data.peukertExponent).toBe(1.05);
+    expect(reverted?.data.bmsContinuousDischarge).toBe(150);
+  });
+
+  it('clears preset inverter datasheet fields on resize while preserving acSourceId, designator, and custom label', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'inv-preset',
+          type: 'inverter',
+          position: { x: 680, y: 440 },
+          data: {
+            label: 'Mein Heckgaragen-WR',
+            designator: 'INV-U1',
+            acSourceId: 'ac-bus-1',
+            presetId: 'victron-multiplus-12-1600-70',
+            manufacturer: 'Victron Energy',
+            model: 'MultiPlus 12/1600/70-16',
+            nominalVoltage: 12,
+            systemVoltageV: 12,
+            continuousPower: 1300,
+            watts: 1300,
+            surgePower: 2800,
+            idleWatts: 10,
+            efficiency: 85,
+            chargerAmps: 70,
+            chargerEfficiency: 90,
+            hasTransferSwitch: true,
+            transferSwitchAmps: 16,
+            acInputLimitAmps: 16,
+            hasRcd: true,
+            rcdType: 'A',
+            rcdProofNoSmoothDc: true,
+            neutralEarthBond: 'dynamic',
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    usePlannerStore.getState().applySizingHandoff({
+      inverter: {
+        continuousWatts: 2000,
+        peakSurgeWatts: 4000,
+        dcInputAmps: 195,
+        systemVoltageV: 12,
+        updatedAt: 1000,
+      },
+    });
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'inv-preset');
+    expect(updated?.data.continuousPower).toBe(2000);
+    expect(updated?.data.watts).toBe(2000);
+    expect(updated?.data.surgePower).toBe(4000);
+    expect(updated?.data.nominalVoltage).toBe(12);
+    expect(updated?.data.systemVoltageV).toBe(12);
+    // Custom label and context fields preserved
+    expect(updated?.data.label).toBe('Mein Heckgaragen-WR');
+    expect(updated?.data.designator).toBe('INV-U1');
+    expect(updated?.data.acSourceId).toBe('ac-bus-1');
+    // Preset metadata and datasheet fields cleared
+    expect(updated?.data.presetId).toBeUndefined();
+    expect(updated?.data.manufacturer).toBeUndefined();
+    expect(updated?.data.model).toBeUndefined();
+    expect(updated?.data.idleWatts).toBeUndefined();
+    expect(updated?.data.efficiency).toBeUndefined();
+    expect(updated?.data.chargerAmps).toBeUndefined();
+    expect(updated?.data.chargerEfficiency).toBeUndefined();
+    expect(updated?.data.hasTransferSwitch).toBeUndefined();
+    expect(updated?.data.transferSwitchAmps).toBeUndefined();
+    expect(updated?.data.acInputLimitAmps).toBeUndefined();
+    expect(updated?.data.hasRcd).toBeUndefined();
+    expect(updated?.data.rcdType).toBeUndefined();
+    expect(updated?.data.rcdProofNoSmoothDc).toBeUndefined();
+    expect(updated?.data.neutralEarthBond).toBeUndefined();
+  });
+
+  it('clears preset powerstation datasheet fields not written by handoff', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ps-preset',
+          type: 'powerstation',
+          position: { x: 300, y: 120 },
+          data: {
+            label: 'EcoFlow DELTA 2 Max',
+            designator: 'PS-1',
+            presetId: 'ecoflow-delta-2-max',
+            manufacturer: 'EcoFlow',
+            model: 'DELTA 2 Max',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            continuousPower: 2400,
+            watts: 2400,
+            surgePower: 4800,
+            idleWatts: 25,
+            efficiency: 85,
+            maxPvVoltage: 60,
+            maxPvIsc: 15,
+            maxDcInAmps: 50,
+            maxDcOutAmps: 30,
+            neutralEarthBond: 'never',
+            hasRcd: false,
+            rcdType: 'A',
+            rcdProofNoSmoothDc: false,
+            hasTransferSwitch: true,
+            transferSwitchAmps: 10,
+            acInputLimitAmps: 10,
+            chargerAmps: 60,
+            chargerEfficiency: 90,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    usePlannerStore.getState().applySizingHandoff({
+      battery: {
+        recommendedNominalAh: 300,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 60,
+        dailyEnergyWh: 2400,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      inverter: {
+        continuousWatts: 3000,
+        peakSurgeWatts: 6000,
+        dcInputAmps: 270,
+        systemVoltageV: 12,
+        updatedAt: 1001,
+      },
+    });
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'ps-preset');
+    expect(updated?.data.capacityWh).toBe(3600);
+    expect(updated?.data.chemistry).toBe('LiFePO4');
+    expect(updated?.data.continuousPower).toBe(3000);
+    expect(updated?.data.watts).toBe(3000);
+    expect(updated?.data.surgePower).toBe(6000);
+    expect(updated?.data.designator).toBe('PS-1');
+    expect(updated?.data.presetId).toBeUndefined();
+    expect(updated?.data.manufacturer).toBeUndefined();
+    expect(updated?.data.model).toBeUndefined();
+
+    const writtenKeys = new Set(['capacityWh', 'chemistry', 'continuousPower', 'watts', 'surgePower']);
+    for (const key of PRESET_MANAGED_KEYS_BY_TYPE.powerstation) {
+      if (writtenKeys.has(key)) continue;
+      expect(updated?.data[key]).toBeUndefined();
+    }
+  });
+
+  it('clears preset dcdcCharger datasheet fields on amps change while preserving hours', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'b2b-preset',
+          type: 'dcdcCharger',
+          position: { x: 260, y: 40 },
+          data: {
+            label: 'Victron Orion-Tr Smart 12/12-30A',
+            designator: 'B2B-1',
+            presetId: 'victron-orion-tr-smart-12-12-30',
+            manufacturer: 'Victron Energy',
+            model: 'Orion-Tr Smart 12/12-30A',
+            amps: 30,
+            efficiency: 87,
+            controlSignal: 'voltage',
+            dplusRequirement: 'optional',
+            hours: 3,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    usePlannerStore.getState().applySizingHandoff({
+      ladebooster: {
+        sizedCurrentA: 50,
+        targetCurrentA: 48,
+        deviceClass: '50-A-Klasse',
+        totalAlternatorLoadA: 90,
+        alternatorUtilizationPercent: 50,
+        alternatorA: 180,
+        batteryAh: 200,
+        chemistry: 'lifepo4',
+        driveHours: Number.NaN,
+        updatedAt: 1000,
+      },
+    });
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'b2b-preset');
+    expect(updated?.data.amps).toBe(50);
+    expect(updated?.data.hours).toBe(3);
+    expect(updated?.data.designator).toBe('B2B-1');
+    expect(updated?.data.presetId).toBeUndefined();
+    expect(updated?.data.manufacturer).toBeUndefined();
+    expect(updated?.data.model).toBeUndefined();
+    expect(updated?.data.efficiency).toBeUndefined();
+    expect(updated?.data.controlSignal).toBeUndefined();
+    expect(updated?.data.dplusRequirement).toBeUndefined();
+  });
+
+  it('preserves all datasheet fields and metadata on no-op handoffs matching primary sizing values', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-preset',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Liontron LX Smart BMS 12,8V 100Ah',
+            presetId: 'liontron-lx-smart-12-100',
+            manufacturer: 'Liontron',
+            model: 'LX Smart BMS 12,8V 100Ah LiFePO4',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            role: 'house',
+            internalResistance: 6.5,
+            peukertExponent: 1.05,
+            hasInternalBms: true,
+            bmsContinuousDischarge: 150,
+          },
+        },
+        {
+          id: 'inv-preset',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: {
+            label: 'Victron MultiPlus 12/1600/70',
+            presetId: 'victron-multiplus-12-1600-70',
+            manufacturer: 'Victron Energy',
+            model: 'MultiPlus 12/1600/70-16',
+            nominalVoltage: 12,
+            systemVoltageV: 12,
+            continuousPower: 1300,
+            watts: 1300,
+            surgePower: 2800,
+            idleWatts: 10,
+            chargerAmps: 70,
+            hasTransferSwitch: true,
+            neutralEarthBond: 'dynamic',
+          },
+        },
+        {
+          id: 'b2b-preset',
+          type: 'dcdcCharger',
+          position: { x: 400, y: 0 },
+          data: {
+            label: 'Victron Orion-Tr Smart 12/12-30A',
+            presetId: 'victron-orion-tr-smart-12-12-30',
+            manufacturer: 'Victron Energy',
+            model: 'Orion-Tr Smart 12/12-30A',
+            amps: 30,
+            efficiency: 87,
+            controlSignal: 'voltage',
+            dplusRequirement: 'optional',
+            hours: 2,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    usePlannerStore.getState().applySizingHandoff({
+      battery: {
+        recommendedNominalAh: 100,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 30,
+        dailyEnergyWh: 600,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      inverter: {
+        continuousWatts: 1300,
+        peakSurgeWatts: 2800,
+        dcInputAmps: 125,
+        systemVoltageV: 12,
+        updatedAt: 1001,
+      },
+      ladebooster: {
+        sizedCurrentA: 30,
+        targetCurrentA: 30,
+        deviceClass: '30-A-Klasse',
+        totalAlternatorLoadA: 70,
+        alternatorUtilizationPercent: 40,
+        alternatorA: 180,
+        batteryAh: 100,
+        chemistry: 'lifepo4',
+        driveHours: 2,
+        updatedAt: 1002,
+      },
+    });
+
+    const state = usePlannerStore.getState();
+    const bat = state.nodes.find((n) => n.id === 'bat-preset');
+    expect(bat?.data.presetId).toBe('liontron-lx-smart-12-100');
+    expect(bat?.data.manufacturer).toBe('Liontron');
+    expect(bat?.data.model).toBe('LX Smart BMS 12,8V 100Ah LiFePO4');
+    expect(bat?.data.nominalVoltage).toBe(12.8);
+    expect(bat?.data.internalResistance).toBe(6.5);
+    expect(bat?.data.peukertExponent).toBe(1.05);
+    expect(bat?.data.bmsContinuousDischarge).toBe(150);
+
+    const inv = state.nodes.find((n) => n.id === 'inv-preset');
+    expect(inv?.data.presetId).toBe('victron-multiplus-12-1600-70');
+    expect(inv?.data.idleWatts).toBe(10);
+    expect(inv?.data.chargerAmps).toBe(70);
+    expect(inv?.data.neutralEarthBond).toBe('dynamic');
+
+    const b2b = state.nodes.find((n) => n.id === 'b2b-preset');
+    expect(b2b?.data.presetId).toBe('victron-orion-tr-smart-12-12-30');
+    expect(b2b?.data.efficiency).toBe(87);
+    expect(b2b?.data.controlSignal).toBe('voltage');
+    expect(b2b?.data.dplusRequirement).toBe('optional');
+  });
+
+  it('clears incompatible preset metadata and datasheet limits on house batteries and inverters during confirmed voltage conversion while leaving starter batteries untouched', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-house-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Liontron LX Smart BMS 12,8V 100Ah',
+            presetId: 'liontron-lx-smart-12-100',
+            manufacturer: 'Liontron',
+            model: 'LX Smart BMS 12,8V 100Ah LiFePO4',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            role: 'house',
+            internalResistance: 6.5,
+            hasInternalBms: true,
+            bmsContinuousDischarge: 150,
+          },
+        },
+        {
+          id: 'bat-starter-1',
+          type: 'battery',
+          position: { x: 0, y: 150 },
+          data: {
+            label: 'Starterbatterie 12V',
+            presetId: 'starter-preset',
+            manufacturer: 'Varta',
+            model: 'Silver Dynamic 95Ah',
+            capacity: 95,
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+            role: 'starter',
+            internalResistance: 5.0,
+          },
+        },
+        {
+          id: 'inv-12v',
+          type: 'inverter',
+          position: { x: 300, y: 0 },
+          data: {
+            label: 'Victron MultiPlus 12/1600/70',
+            presetId: 'victron-multiplus-12-1600-70',
+            manufacturer: 'Victron Energy',
+            model: 'MultiPlus 12/1600/70-16',
+            nominalVoltage: 12,
+            systemVoltageV: 12,
+            continuousPower: 1300,
+            watts: 1300,
+            surgePower: 2800,
+            idleWatts: 10,
+            chargerAmps: 70,
+            hasTransferSwitch: true,
+            neutralEarthBond: 'dynamic',
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    // Convert 12 V schematic to 24 V via a 24 V battery handoff
+    usePlannerStore.getState().applySizingHandoff(
+      {
+        battery: {
+          recommendedNominalAh: 100,
+          chemistry: 'LiFePO4',
+          systemVoltageV: 24,
+          chargeCurrentA: 30,
+          dailyEnergyWh: 1200,
+          autonomyDays: 2,
+          updatedAt: 1000,
+        },
+      },
+      0,
+      { voltagePolicy: 'apply-handoff' }
+    );
+
+    const state = usePlannerStore.getState();
+    const houseBat = state.nodes.find((n) => n.id === 'bat-house-1');
+    expect(houseBat?.data.nominalVoltage).toBe(24);
+    expect(houseBat?.data.capacity).toBe(100);
+    expect(houseBat?.data.chemistry).toBe('LiFePO4');
+    expect(houseBat?.data.presetId).toBeUndefined();
+    expect(houseBat?.data.manufacturer).toBeUndefined();
+    expect(houseBat?.data.model).toBeUndefined();
+    expect(houseBat?.data.internalResistance).toBeUndefined();
+    expect(houseBat?.data.bmsContinuousDischarge).toBeUndefined();
+    expect(houseBat?.data.label).toBe('Aufbaubatterie');
+
+    const inv = state.nodes.find((n) => n.id === 'inv-12v');
+    expect(inv?.data.nominalVoltage).toBe(24);
+    expect(inv?.data.systemVoltageV).toBe(24);
+    expect(inv?.data.continuousPower).toBe(1300);
+    expect(inv?.data.watts).toBe(1300);
+    expect(inv?.data.surgePower).toBe(2800);
+    expect(inv?.data.presetId).toBeUndefined();
+    expect(inv?.data.manufacturer).toBeUndefined();
+    expect(inv?.data.model).toBeUndefined();
+    expect(inv?.data.chargerAmps).toBeUndefined();
+    expect(inv?.data.hasTransferSwitch).toBeUndefined();
+    expect(inv?.data.neutralEarthBond).toBeUndefined();
+    expect(inv?.data.label).toBe('Wechselrichter');
+
+    // Starter battery must remain completely untouched
+    const starterBat = state.nodes.find((n) => n.id === 'bat-starter-1');
+    expect(starterBat?.data.nominalVoltage).toBe(12);
+    expect(starterBat?.data.presetId).toBe('starter-preset');
+    expect(starterBat?.data.manufacturer).toBe('Varta');
+    expect(starterBat?.data.internalResistance).toBe(5.0);
+
+    // Single undo step reverts both house battery and inverter
+    usePlannerStore.getState().undo();
+    const revertedInv = usePlannerStore.getState().nodes.find((n) => n.id === 'inv-12v');
+    expect(revertedInv?.data.nominalVoltage).toBe(12);
+    expect(revertedInv?.data.presetId).toBe('victron-multiplus-12-1600-70');
+    expect(revertedInv?.data.chargerAmps).toBe(70);
   });
 });

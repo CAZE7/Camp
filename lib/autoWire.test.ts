@@ -23,6 +23,8 @@ import { safeText } from './safeText'; // AUDIT T1
 import { getSystemVoltage } from './vde-standards';
 import { compareIds } from './sortOrder';
 import { verifyPlan } from './verify';
+import { findAcBackfeedFindings } from './electricalGraph/acSystem';
+import { getCableCurrents } from './electricalGraph/currentFlow';
 import { isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from './shortCircuit';
 import { evaluateConnection } from './connectionRules';
 import { buildBom } from '../components/planner/utils/bom';
@@ -1297,6 +1299,454 @@ describe('autoWire — healUserEdges', () => {
     expect(healed.length).toBe(1);
     expect(healed[0]?.source).toBe('b1');
   });
+
+  it('verwirft battery:plus → shorePower trotz vorhandenem Wechselrichter (ELE-AC-DIRECT, kein Backfeed)', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const shore = n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 });
+    const plusRail = n('plusRail', 'busbar', { role: 'positive', label: 'Plus-Schiene' });
+    const nodes = [bat, inv, shore, plusRail];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-bat-shore',
+        source: 'b1',
+        target: 'sp1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed).toHaveLength(0);
+    expect(report.report().conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'dropped-user-edge',
+          ruleId: 'ELE-AC-DIRECT',
+          edgeIds: ['u-bat-shore'],
+        }),
+      ])
+    );
+
+    const out = performAutoWiring(
+      [bat, inv, shore],
+      [
+        e({
+          id: 'u-bat-shore-aw',
+          source: 'b1',
+          target: 'sp1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, edgeDomain: 'DC_12V' },
+        }),
+      ]
+    )!;
+    expect(out.edges.some((ed) => ed.target === 'sp1')).toBe(false);
+    expect(
+      out.report.conflicts.some((c) => c.ruleId === 'ELE-AC-DIRECT' && c.kind === 'dropped-user-edge')
+    ).toBe(true);
+
+    const nodeById = new Map(out.nodes.map((nd) => [nd.id, nd]));
+    for (const ed of out.edges) {
+      const check = evaluateConnection({
+        connection: {
+          source: ed.source,
+          target: ed.target,
+          sourceHandle: ed.sourceHandle ?? null,
+          targetHandle: ed.targetHandle ?? null,
+        },
+        getNode: (id) => nodeById.get(id),
+        viewMode: 'electric',
+        activeEdges: out.edges,
+        ignoreEdgeId: ed.id,
+      });
+      expect(check).toEqual({ allowed: true });
+    }
+  });
+
+  it('verwirft battery:plus → acBatteryCharger:ac_in statt Umkehrung auf Plus-Schiene oder WR-Rückkopplung', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const chg = n('acChg', 'acBatteryCharger', { label: 'AC-Lader', amps: 20 });
+    const plusRail = n('plusRail', 'busbar', { role: 'positive', label: 'Plus-Schiene' });
+    const nodes = [bat, inv, chg, plusRail];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-bat-acchg',
+        source: 'b1',
+        target: 'acChg',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed).toHaveLength(0);
+    expect(report.report().conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'dropped-user-edge',
+          ruleId: 'ELE-AC-DIRECT',
+          edgeIds: ['u-bat-acchg'],
+        }),
+      ])
+    );
+
+    const out = performAutoWiring(
+      [bat, inv, chg],
+      [
+        e({
+          id: 'u-bat-acchg-aw',
+          source: 'b1',
+          target: 'acChg',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_in',
+          data: { length: 1, edgeDomain: 'DC_12V' },
+        }),
+      ]
+    )!;
+    expect(out.edges.some((ed) => ed.source === 'inv1' && ed.target === 'acChg')).toBe(false);
+    expect(out.edges.some((ed) => ed.targetHandle === 'ac_in' && ed.target !== 'acChg')).toBe(false);
+
+    const nodeById = new Map(out.nodes.map((nd) => [nd.id, nd]));
+    for (const ed of out.edges) {
+      const check = evaluateConnection({
+        connection: {
+          source: ed.source,
+          target: ed.target,
+          sourceHandle: ed.sourceHandle ?? null,
+          targetHandle: ed.targetHandle ?? null,
+        },
+        getNode: (id) => nodeById.get(id),
+        viewMode: 'electric',
+        activeEdges: out.edges,
+        ignoreEdgeId: ed.id,
+      });
+      expect(check).toEqual({ allowed: true });
+    }
+  });
+
+  it('trennt electroblock:ac_in (ELE-AC-DIRECT verwerfen) von electroblock:plus (DC-Umkehrung mit plus/plus)', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const ebl = n('ebl1', 'electroblock', { label: 'EBL 119', amps: 18 });
+    const dcdc = n('dcdc1', 'dcdcCharger', { label: 'Booster', amps: 30 });
+    const plusRail = n('plusRail', 'busbar', { role: 'positive', label: 'Plus-Schiene' });
+    const nodes = [bat, inv, ebl, dcdc, plusRail];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-bat-ebl-ac',
+        source: 'b1',
+        target: 'ebl1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+      e({
+        id: 'u-bat-ebl-dc',
+        source: 'b1',
+        target: 'ebl1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+      e({
+        id: 'u-bat-dcdc-custom-handle',
+        source: 'b1',
+        target: 'dcdc1',
+        sourceHandle: 'plus',
+        targetHandle: 'in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed.find((ed) => ed.id === 'u-bat-ebl-ac')).toBeUndefined();
+
+    const healedEblDc = healed.find((ed) => ed.id === 'u-bat-ebl-dc');
+    expect(healedEblDc).toMatchObject({
+      source: 'ebl1',
+      target: 'plusRail',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
+
+    const healedDcdc = healed.find((ed) => ed.id === 'u-bat-dcdc-custom-handle');
+    expect(healedDcdc).toMatchObject({
+      source: 'dcdc1',
+      target: 'plusRail',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
+
+    expect(report.report().conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'dropped-user-edge',
+          ruleId: 'ELE-AC-DIRECT',
+          edgeIds: ['u-bat-ebl-ac'],
+        }),
+        expect.objectContaining({
+          kind: 'healed-user-edge',
+          ruleId: 'AUTO-RAIL-NORMALISE',
+          edgeIds: ['u-bat-ebl-dc'],
+        }),
+        expect.objectContaining({
+          kind: 'healed-user-edge',
+          ruleId: 'AUTO-RAIL-NORMALISE',
+          edgeIds: ['u-bat-dcdc-custom-handle'],
+        }),
+      ])
+    );
+
+    const nodeById = makeNodeMap(nodes);
+    for (const ed of healed) {
+      const check = evaluateConnection({
+        connection: {
+          source: ed.source,
+          target: ed.target,
+          sourceHandle: ed.sourceHandle ?? null,
+          targetHandle: ed.targetHandle ?? null,
+        },
+        getNode: (id) => nodeById.get(id),
+        viewMode: 'electric',
+        activeEdges: healed,
+        ignoreEdgeId: ed.id,
+      });
+      expect(check).toEqual({ allowed: true });
+    }
+  });
+
+  it('lässt gepinnte battery:plus-Kanten auf shorePower/AC-Ladeeingänge unangetastet und meldet critical pinned-edge-violates-rule', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const shore = n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 });
+    const chg = n('acChg', 'acBatteryCharger', { label: 'AC-Lader', amps: 20 });
+    const ebl = n('ebl1', 'electroblock', { label: 'EBL 119', amps: 18 });
+    const nodes = [bat, inv, shore, chg, ebl];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'pin-shore',
+        source: 'b1',
+        target: 'sp1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V', locked: true },
+      }),
+      e({
+        id: 'pin-acchg',
+        source: 'b1',
+        target: 'acChg',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V', intent: 'user' },
+      }),
+      e({
+        id: 'pin-ebl-ac',
+        source: 'b1',
+        target: 'ebl1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V', locked: true },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed).toHaveLength(3);
+    expect(healed.map((ed) => [ed.id, ed.source, ed.target, ed.targetHandle])).toEqual([
+      ['pin-shore', 'b1', 'sp1', 'plus'],
+      ['pin-acchg', 'b1', 'acChg', 'ac_in'],
+      ['pin-ebl-ac', 'b1', 'ebl1', 'ac_in'],
+    ]);
+
+    const conflicts = report.report().conflicts;
+    for (const id of ['pin-shore', 'pin-acchg', 'pin-ebl-ac']) {
+      expect(conflicts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'pinned-edge-violates-rule',
+            severity: 'critical',
+            ruleId: 'ELE-AC-DIRECT',
+            edgeIds: [id],
+          }),
+        ])
+      );
+    }
+  });
+
+  it('erhält gültige Solar-/roofSolar→Powerstation-PV-Kanten (pv_plus/pv_minus, gepinnt und ungepinnt) ohne ELE-002', () => {
+    const nodes = [
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps1', 'powerstation', { label: 'Powerstation' }),
+      n('s1', 'solar', { label: 'Solar 1', watts: 200 }),
+      n('s2', 'roofSolar', { label: 'Dachpanel', watts: 150 }),
+    ];
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-pv-plus',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 3, edgeDomain: 'Solar' },
+      }),
+      e({
+        id: 'u-pv-minus',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'minus',
+        targetHandle: 'pv_minus',
+        data: { length: 3, edgeDomain: 'Solar', intent: 'user' },
+      }),
+      e({
+        id: 'u-roof-pv-plus',
+        source: 's2',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 4, edgeDomain: 'Solar', intent: 'user' },
+      }),
+    ];
+    const connections = new Set(userEdges.map((ee) => connectionKey(ee)));
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: connections,
+      report,
+    });
+
+    expect(healed.map((ed) => ed.id)).toEqual(['u-pv-plus', 'u-pv-minus', 'u-roof-pv-plus']);
+    expect(report.report().conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+  });
+
+  it('verwirft bzw. markiert ungültige Solar→Powerstation-Nicht-PV-Handles und Powerstation→Solar unter ELE-002', () => {
+    const nodes = [
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps1', 'powerstation', { label: 'Powerstation' }),
+      n('s1', 'solar', { label: 'Solar 1', watts: 200 }),
+    ];
+    const unpinnedBad: Edge<CableEdgeData>[] = [
+      e({
+        id: 'bad-dc-in',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'bad-dc-out',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_out_plus',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'bad-ac-in',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'bad-reversed',
+        source: 'ps1',
+        target: 's1',
+        sourceHandle: 'pv_plus',
+        targetHandle: 'plus',
+        data: { length: 3 },
+      }),
+    ];
+    const unpinnedReport = createConflictCollector();
+    const healedUnpinned = healUserEdges(unpinnedBad, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(unpinnedBad.map((ee) => connectionKey(ee))),
+      report: unpinnedReport,
+    });
+
+    expect(healedUnpinned).toEqual([]);
+    expect(unpinnedReport.report().conflicts.filter((c) => c.ruleId === 'ELE-002')).toHaveLength(4);
+
+    const pinnedBad: Edge<CableEdgeData>[] = unpinnedBad.map((ed) => ({
+      ...ed,
+      data: { ...ed.data, intent: 'user' as const },
+    }));
+    const pinnedReport = createConflictCollector();
+    const healedPinned = healUserEdges(pinnedBad, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(pinnedBad.map((ee) => connectionKey(ee))),
+      report: pinnedReport,
+    });
+
+    // Gepinnte Kanten bleiben im Plan, erzeugen aber kritische ELE-002-Konflikte.
+    expect(healedPinned).toHaveLength(4);
+    const ele002Pinned = pinnedReport.report().conflicts.filter((c) => c.ruleId === 'ELE-002');
+    expect(ele002Pinned).toHaveLength(4);
+    expect(ele002Pinned.every((c) => c.severity === 'critical')).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1614,20 +2064,31 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
 
   // Gruppe 1 (Issue 2) ── 3+ Batterien, paarweise Kompatibilität ───────────
   it('verdrahtet eine inkompatible Zweitbatterie nicht auf die 12-V-Schiene (Issue 2)', () => {
-    // V2: Die verträgliche Batterie (x1) ist jetzt ausdrücklich als Teil der
-    // Hausbank erklärt — nur dann verdrahtet AutoWire sie. Die 24-V-Batterie
-    // (x2) bleibt auch MIT Erklärung außen vor: eine Erklärung macht eine
-    // unzulässige Verschaltung nicht zulässig.
+    // V2: Die verträgliche Batterie (x1) ist als Teil der 12,8-V-Hausbank
+    // erklärt — AutoWire verdrahtet sie. Die 24-V-Batterie (x2) bleibt außen vor.
     const bank = { bankId: 'haus', bankTopology: 'parallel' };
     const nodes = [
       n('h', 'battery', { label: 'Aufbau', chemistry: 'LiFePO4', ...bank }),
       n('x1', 'battery', { label: 'Zweit', chemistry: 'LiFePO4', nominalVoltage: 12.8, ...bank }),
-      n('x2', 'battery', { label: 'Dritt', chemistry: 'LiFePO4', nominalVoltage: 24, ...bank }),
+      n('x2', 'battery', { label: 'Dritt', chemistry: 'LiFePO4', nominalVoltage: 24 }),
     ];
     const res = performAutoWiring(nodes);
     expect(res).not.toBeNull();
     expect(res!.edges.filter((ed) => ed.source === 'x2' || ed.target === 'x2')).toHaveLength(0);
     expect(res!.edges.filter((ed) => ed.source === 'x1').length).toBeGreaterThanOrEqual(2);
+
+    // Wird die 24-V-Batterie zusätzlich in dieselbe Bank erklärt, stuft
+    // `deriveBatteryBanks` die gesamte Bank auf `unassigned` zurück: weder x2
+    // noch x1 werden still parallel verdrahtet.
+    const mixedBankRes = performAutoWiring([
+      n('h', 'battery', { label: 'Aufbau', chemistry: 'LiFePO4', ...bank }),
+      n('x1', 'battery', { label: 'Zweit', chemistry: 'LiFePO4', nominalVoltage: 12.8, ...bank }),
+      n('x2', 'battery', { label: 'Dritt', chemistry: 'LiFePO4', nominalVoltage: 24, ...bank }),
+    ]);
+    expect(mixedBankRes).not.toBeNull();
+    expect(mixedBankRes!.edges.filter((ed) => ed.source === 'x2' || ed.target === 'x2')).toHaveLength(0);
+    expect(mixedBankRes!.edges.filter((ed) => ed.source === 'x1' || ed.target === 'x1')).toHaveLength(0);
+    expect(mixedBankRes!.report.conflicts.some((c) => c.ruleId === 'AUTO-BANK-001')).toBe(true);
   });
 
   it('legt zwei verträgliche Batterien parallel auf Schiene und Shunt (Issue 2)', () => {
@@ -2116,7 +2577,13 @@ describe('autoWire — Nutzerangaben an Auto-Kanten (AUDIT D3)', () => {
   });
 
   it('Datenblattwerte des Schutzorgans und fuseOffset überleben ebenfalls', () => {
-    const { first, solar } = firstRun();
+    const verifiedPlan = [
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('s1', 'solar', { label: '400W Solar', watts: 400, voc: 44, isc: 11 }),
+      n('c1', 'consumer', { label: 'LED-Beleuchtung', watts: 20 }),
+    ];
+    const first = performAutoWiring(verifiedPlan)!;
+    const solar = first.edges.find((x) => x.data?.edgeDomain === 'Solar' && x.sourceHandle === 'plus')!;
     const edited = first.edges.map((x) =>
       x.id === solar.id
         ? {
@@ -3200,5 +3667,653 @@ describe('autoWire — veraltete Sicherungs-Metadaten bei erneutem Auto-Wire (i2
     expect(again.data?.fuseType).toBe('mrbf');
     expect(again.data?.fuseMaxVoltageV).toBe(58);
     expect(again.data?.fuseBreakingCapacity).toBe(10_000);
+  });
+
+  it('Powerstation-only-Plan (51,2 V, ohne Batterie) löscht veraltete 32-V-MEGA/ATO-Metadaten auf Auto-Kanten', () => {
+    const initialNodes = [
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000, nominalVoltage: 51.2 }),
+      n('load', 'consumer', { label: 'Verbraucher', watts: 240 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const fusedAutoEdges = first.edges.filter(
+      (ed) => ed.data?.autoWired === true && Number(ed.data?.fuseSize) > 0
+    );
+    expect(fusedAutoEdges.length).toBeGreaterThan(0);
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.data?.autoWired === true && Number(ed.data?.fuseSize) > 0
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'ato' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 1_000,
+              i2A: 24,
+            },
+          }
+        : ed
+    );
+
+    const second = performAutoWiring(first.nodes, poisonedEdges)!;
+    const regeneratedFused = second.edges.filter(
+      (ed) => ed.data?.autoWired === true && Number(ed.data?.fuseSize) > 0
+    );
+    expect(regeneratedFused.length).toBeGreaterThan(0);
+    for (const edge of regeneratedFused) {
+      expect(edge.data?.fuseType).toBeUndefined();
+      expect(edge.data?.fuseMaxVoltageV).toBeUndefined();
+      expect(edge.data?.fuseBreakingCapacity).toBeUndefined();
+      expect(edge.data?.i2A).toBeUndefined();
+    }
+  });
+
+  it('Batterie ohne Kapazität löscht veraltete Sicherungs-Metadaten bei erneutem Auto-Wire', () => {
+    const initialNodes = [
+      n('bat', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      n('inv', 'inverter', { label: 'Wechselrichter', watts: 600 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const mainPlus = first.edges.find((ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus'))!;
+    expect(mainPlus.data?.fuseSize).toBeGreaterThan(0);
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.id === mainPlus.id
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'mega' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 2_000,
+              i2A: 120,
+            },
+          }
+        : ed
+    );
+    const missingCapNodes = first.nodes.map((node) =>
+      node.id === 'bat'
+        ? {
+            ...node,
+            data: {
+              label: 'Aufbaubatterie',
+              chemistry: 'LiFePO4',
+              nominalVoltage: 51.2,
+            },
+          }
+        : node
+    );
+
+    const second = performAutoWiring(missingCapNodes, poisonedEdges)!;
+    const updatedMainPlus = second.edges.find(
+      (ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedMainPlus.data?.fuseType).toBeUndefined();
+    expect(updatedMainPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(updatedMainPlus.data?.fuseBreakingCapacity).toBeUndefined();
+    expect(updatedMainPlus.data?.i2A).toBeUndefined();
+  });
+
+  it('undeklarierte Mehrbatterie-Insel (unassigned-bank-topology) löscht veraltete Sicherungs-Metadaten auf Auto-Kanten', () => {
+    const nodes = [
+      n('bat1', 'battery', {
+        label: 'Aufbaubatterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+      }),
+      n('bat2', 'battery', {
+        label: 'Aufbaubatterie 2',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+      }),
+      n('busPlus', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 300 }),
+      n('load', 'consumer', { label: 'Verbraucher', watts: 240 }),
+      n('userLoad1', 'consumer', { label: 'Nutzer-Verbraucher 1', watts: 120 }),
+      n('userLoad2', 'consumer', { label: 'Nutzer-Verbraucher 2', watts: 120 }),
+    ];
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-b1-plus',
+        source: 'bat1',
+        target: 'busPlus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', crossSection: 35, fuseSize: 100 },
+      }),
+      e({
+        id: 'u-b2-plus',
+        source: 'bat2',
+        target: 'busPlus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', crossSection: 35, fuseSize: 100 },
+      }),
+      e({
+        id: 'u-load-1',
+        source: 'busPlus',
+        target: 'userLoad1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          crossSection: 4,
+          fuseSize: 15,
+          fuseType: 'mega',
+          fuseMaxVoltageV: 32,
+        },
+      }),
+      e({
+        id: 'u-load-2',
+        source: 'busPlus',
+        target: 'userLoad2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          crossSection: 4,
+          fuseSize: 15,
+          fuseMaxVoltageV: 32,
+          i2A: 24,
+        },
+      }),
+    ];
+    const first = performAutoWiring(nodes, userEdges)!;
+    const loadPlus = first.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.target === 'load' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(loadPlus).toBeDefined();
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.id === loadPlus.id
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'ato' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 1_000,
+              i2A: 24,
+            },
+          }
+        : ed
+    );
+
+    const second = performAutoWiring(first.nodes, poisonedEdges)!;
+    const updatedLoadPlus = second.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.target === 'load' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedLoadPlus.data?.fuseType).toBeUndefined();
+    expect(updatedLoadPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(updatedLoadPlus.data?.fuseBreakingCapacity).toBeUndefined();
+    expect(updatedLoadPlus.data?.i2A).toBeUndefined();
+
+    // Nutzerkanten (vollständig & partiell) bleiben unangetastet (D1)
+    const userEdge1 = second.edges.find((ed) => ed.id === 'u-load-1')!;
+    const userEdge2 = second.edges.find((ed) => ed.id === 'u-load-2')!;
+    expect(userEdge1.data?.fuseType).toBe('mega');
+    expect(userEdge1.data?.fuseMaxVoltageV).toBe(32);
+    expect(userEdge2.data?.fuseMaxVoltageV).toBe(32);
+    expect(userEdge2.data?.i2A).toBe(24);
+  });
+
+  it('Solar-Auto-Kante ohne Voc löscht veraltete 32-V-ATO-Metadaten bei erneutem Auto-Wire', () => {
+    const initialNodes = [
+      n('bat', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      n('pv1', 'solar', { label: 'Solarpanel', watts: 200, voc: 22, isc: 10 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const pvPlus = first.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.source === 'pv1' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(pvPlus.data?.fuseSize).toBeGreaterThan(0);
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.id === pvPlus.id
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'ato' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 1_000,
+              i2A: 32,
+            },
+          }
+        : ed
+    );
+    const missingVocNodes = first.nodes.map((node) =>
+      node.id === 'pv1'
+        ? {
+            ...node,
+            data: {
+              label: 'Solarpanel',
+              watts: 200,
+            },
+          }
+        : node
+    );
+
+    const second = performAutoWiring(missingVocNodes, poisonedEdges)!;
+    const updatedPvPlus = second.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.source === 'pv1' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedPvPlus.data?.fuseType).toBeUndefined();
+    expect(updatedPvPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(updatedPvPlus.data?.fuseBreakingCapacity).toBeUndefined();
+    expect(updatedPvPlus.data?.i2A).toBeUndefined();
+  });
+});
+
+describe('autoWire — Hybrid-Pläne (Aufbaubatterie + Powerstation + Solar-PV)', () => {
+  it('erhält ungepinnte und gepinnte solar/roofSolar→powerstation PV-Kanten ohne ELE-002 und ohne doppelten MPPT (idempotent)', () => {
+    for (const intent of [undefined, 'user'] as const) {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+        n('ps', 'powerstation', { label: 'EcoFlow Delta 2' }, { x: 400, y: 0 }),
+        n('s1', 'solar', { label: 'Faltpanel', watts: 220 }, { x: 100, y: -220 }),
+        n('s2', 'roofSolar', { label: 'Dachpanel', watts: 180 }, { x: 300, y: -220 }),
+      ];
+      const existingEdges: Edge<CableEdgeData>[] = [
+        e({
+          id: 'u-s1-plus',
+          source: 's1',
+          target: 'ps',
+          sourceHandle: 'plus',
+          targetHandle: 'pv_plus',
+          data: { length: 3, ...(intent ? { intent } : {}) },
+        }),
+        e({
+          id: 'u-s1-minus',
+          source: 's1',
+          target: 'ps',
+          sourceHandle: 'minus',
+          targetHandle: 'pv_minus',
+          data: { length: 3, ...(intent ? { intent } : {}) },
+        }),
+        e({
+          id: 'u-s2-plus',
+          source: 's2',
+          target: 'ps',
+          sourceHandle: 'plus',
+          targetHandle: 'pv_plus',
+          data: { length: 4, ...(intent ? { intent } : {}) },
+        }),
+        e({
+          id: 'u-s2-minus',
+          source: 's2',
+          target: 'ps',
+          sourceHandle: 'minus',
+          targetHandle: 'pv_minus',
+          data: { length: 4, ...(intent ? { intent } : {}) },
+        }),
+      ];
+
+      const first = performAutoWiring(nodes, existingEdges)!;
+      expect(first.nodes.some((nd) => nd.type === 'mpptController')).toBe(false);
+      expect(first.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+      for (const id of ['u-s1-plus', 'u-s1-minus', 'u-s2-plus', 'u-s2-minus']) {
+        const edge = first.edges.find((ed) => ed.id === id);
+        expect(edge).toBeDefined();
+        expect(edge?.data?.edgeDomain).toBe('Solar');
+      }
+
+      // Idempotenz: zweiter Lauf liefert identische Topologie und ebenfalls keinen MPPT.
+      const second = performAutoWiring(first.nodes, first.edges)!;
+      expect(second.nodes.some((nd) => nd.type === 'mpptController')).toBe(false);
+      expect(second.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+      expect(second.edges.map((ed) => ed.id).sort(compareIds)).toEqual(
+        first.edges.map((ed) => ed.id).sort(compareIds)
+      );
+    }
+  });
+
+  it('erhält einen Solar-Serienstring zur Powerstation ohne separaten MPPT', () => {
+    const nodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps', 'powerstation', { label: 'Powerstation' }, { x: 480, y: 0 }),
+      n('s1', 'solar', { label: 'Modul A', watts: 200 }, { x: 0, y: -220 }),
+      n('s2', 'solar', { label: 'Modul B', watts: 200 }, { x: 240, y: -220 }),
+    ];
+    const existingEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-series',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, intent: 'user' },
+      }),
+      e({
+        id: 'u-pv-plus',
+        source: 's2',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 4, intent: 'user' },
+      }),
+      e({
+        id: 'u-pv-minus',
+        source: 's1',
+        target: 'ps',
+        sourceHandle: 'minus',
+        targetHandle: 'pv_minus',
+        data: { length: 4, intent: 'user' },
+      }),
+    ];
+
+    const out = performAutoWiring(nodes, existingEdges)!;
+    expect(out.nodes.some((nd) => nd.type === 'mpptController')).toBe(false);
+    expect(out.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+    expect(out.edges.some((ed) => ed.id === 'u-series')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-pv-plus')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-pv-minus')).toBe(true);
+  });
+
+  it('verwirft ungültige solar→powerstation dc_in_plus-Kanten (ungepinnt) und meldet ELE-002 (gepinnt)', () => {
+    const nodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps', 'powerstation', { label: 'Powerstation' }, { x: 400, y: 0 }),
+      n('s1', 'solar', { label: 'Solar 1', watts: 200 }, { x: 100, y: -220 }),
+    ];
+
+    const unpinnedOut = performAutoWiring(nodes, [
+      e({
+        id: 'bad-dc-in',
+        source: 's1',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 3 },
+      }),
+    ])!;
+    expect(unpinnedOut.edges.some((ed) => ed.id === 'bad-dc-in')).toBe(false);
+    expect(unpinnedOut.report.conflicts.some((c) => c.ruleId === 'ELE-002')).toBe(true);
+    // Da die ungültige Kante entfernt wurde, wird das Panel regulär über einen MPPT an die Hausbatterie angeschlossen.
+    expect(unpinnedOut.nodes.some((nd) => nd.type === 'mpptController')).toBe(true);
+
+    const pinnedOut = performAutoWiring(nodes, [
+      e({
+        id: 'bad-dc-in-pinned',
+        source: 's1',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 3, intent: 'user' },
+      }),
+    ])!;
+    expect(pinnedOut.edges.some((ed) => ed.id === 'bad-dc-in-pinned')).toBe(true);
+    expect(pinnedOut.report.conflicts.some((c) => c.ruleId === 'ELE-002' && c.severity === 'critical')).toBe(
+      true
+    );
+  });
+
+  it('trennt im gemischten Hybrid-Plan Powerstation-String und Aufbaupanel (MPPT nur für Aufbaupanel)', () => {
+    const nodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps', 'powerstation', { label: 'Powerstation' }, { x: 480, y: 0 }),
+      // 2× 400 W Serienstring speist die Powerstation (800 W gesamt)
+      n('ps-s1', 'solar', { label: 'PS Panel 1', watts: 400 }, { x: 0, y: -220 }),
+      n('ps-s2', 'solar', { label: 'PS Panel 2', watts: 400 }, { x: 200, y: -220 }),
+      // 1× 120 W unverdrahtetes Panel für die Hausbatterie (120 W / 12.8 V ≈ 10 A → Standard-MPPT 30 A)
+      n('house-s', 'roofSolar', { label: 'Aufbau-Dachpanel', watts: 120 }, { x: 400, y: -220 }),
+    ];
+    const existingEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-ps-series',
+        source: 'ps-s1',
+        target: 'ps-s2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1 },
+      }),
+      e({
+        id: 'u-ps-pv-plus',
+        source: 'ps-s2',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'u-ps-pv-minus',
+        source: 'ps-s1',
+        target: 'ps',
+        sourceHandle: 'minus',
+        targetHandle: 'pv_minus',
+        data: { length: 3 },
+      }),
+    ];
+
+    const out = performAutoWiring(nodes, existingEdges)!;
+    const mppt = out.nodes.find((nd) => nd.type === 'mpptController');
+    expect(mppt).toBeDefined();
+    // Bei 800 W + 120 W wären > 70 A nötig; nur für das 120-W-Aufbaupanel bleibt es bei 30 A.
+    expect(mppt?.data?.amps).toBe(30);
+    // Nur `house-s` wird an den MPPT verdrahtet, nicht `ps-s1` oder `ps-s2`.
+    expect(out.edges.some((ed) => ed.source === 'house-s' && ed.target === mppt!.id)).toBe(true);
+    expect(out.edges.some((ed) => ed.source === 'ps-s1' && ed.target === mppt!.id)).toBe(false);
+    expect(out.edges.some((ed) => ed.source === 'ps-s2' && ed.target === mppt!.id)).toBe(false);
+    // Powerstation-String bleibt erhalten ohne ELE-002.
+    expect(out.edges.some((ed) => ed.id === 'u-ps-series')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-ps-pv-plus')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-ps-pv-minus')).toBe(true);
+    expect(out.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+  });
+});
+
+describe('autoWire — Powerstation mit Netzvorrangschaltung (ATS)', () => {
+  it('verdrahtet Landstrom + Powerstation über eine verriegelte ATS ohne SYN-003, ohne Backfeed, mit AC-Strom und idempotent', () => {
+    const input = [
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', {
+        label: 'Netzvorrangschaltung',
+        transferSwitchAmps: 16,
+        interlocked: true,
+      }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 920 }),
+    ];
+
+    const out = performAutoWiring(input)!;
+
+    const shoreToAts = out.edges.find(
+      (ed) =>
+        ed.source === 'sp1' &&
+        ed.target === 'ats1' &&
+        ed.sourceHandle === 'plus' &&
+        ed.targetHandle === 'ac_shore_in'
+    );
+    const psToAts = out.edges.find(
+      (ed) =>
+        ed.source === 'ps1' &&
+        ed.target === 'ats1' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'ac_inv_in'
+    );
+    const shoreToPs = out.edges.find(
+      (ed) =>
+        ed.source === 'sp1' &&
+        ed.target === 'ps1' &&
+        ed.sourceHandle === 'plus' &&
+        ed.targetHandle === 'ac_in'
+    );
+    const atsToLoad = out.edges.find(
+      (ed) =>
+        ed.source === 'ats1' &&
+        ed.target === 'c230' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'plus'
+    );
+
+    expect(shoreToAts).toBeDefined();
+    expect(shoreToAts?.data?.edgeDomain).toBe('AC_230V');
+    expect(psToAts).toBeDefined();
+    expect(psToAts?.data?.edgeDomain).toBe('AC_230V');
+    expect(shoreToPs).toBeDefined();
+    expect(shoreToPs?.data?.edgeDomain).toBe('AC_230V');
+    expect(atsToLoad).toBeDefined();
+    expect(atsToLoad?.data?.edgeDomain).toBe('AC_230V');
+
+    // `hasRcd` darf niemals stillschweigend gesetzt werden.
+    expect(out.nodes.find((nd) => nd.id === 'sp1')?.data?.hasRcd).toBeUndefined();
+    expect(out.nodes.find((nd) => nd.id === 'ps1')?.data?.hasRcd).toBeUndefined();
+
+    // Verifikation: keine unbekannten Ports und kein AC-Backfeed.
+    const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+    expect(verification.events.filter((ev) => ev.ruleId === 'SYN-003-unknown-port')).toEqual([]);
+    expect(findAcBackfeedFindings(out.nodes, out.edges)).toEqual([]);
+
+    // AC-Stromfluss auf den ATS-Zuleitungen ist > 0 A.
+    const currents = getCableCurrents(out.nodes, out.edges);
+    expect(currents.byEdgeId.get(shoreToAts!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+    expect(currents.byEdgeId.get(psToAts!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+    expect(currents.byEdgeId.get(atsToLoad!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+
+    // Idempotenz (G5): erneutes Auto-Wire erzeugt identische Kanten und IDs.
+    const rerun = performAutoWiring(out.nodes, out.edges)!;
+    expect(autoEdgeIdMapping(rerun.edges)).toEqual(autoEdgeIdMapping(out.edges));
+  });
+
+  it('verdrahtet Powerstation + verriegelte ATS ohne Landstrom über powerstation:ac_out → transferSwitch:ac_inv_in', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('ats1', 'transferSwitch', {
+        label: 'Netzvorrangschaltung',
+        transferSwitchAmps: 16,
+        interlocked: true,
+      }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 690 }),
+    ])!;
+
+    const psToAts = out.edges.find(
+      (ed) =>
+        ed.source === 'ps1' &&
+        ed.target === 'ats1' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'ac_inv_in'
+    );
+    const atsToLoad = out.edges.find(
+      (ed) =>
+        ed.source === 'ats1' &&
+        ed.target === 'c230' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'plus'
+    );
+
+    expect(psToAts).toBeDefined();
+    expect(atsToLoad).toBeDefined();
+    expect(out.edges.some((ed) => ed.target === 'ats1' && ed.targetHandle === 'ac_shore_in')).toBe(false);
+    expect(out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-001')).toEqual([]);
+
+    const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+    expect(verification.events.filter((ev) => ev.ruleId === 'SYN-003-unknown-port')).toEqual([]);
+    expect(findAcBackfeedFindings(out.nodes, out.edges)).toEqual([]);
+
+    const currents = getCableCurrents(out.nodes, out.edges);
+    expect(currents.byEdgeId.get(psToAts!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+  });
+
+  it('meldet AUTO-AC-001 ohne geratene ATS-Eingänge bei mehreren transferSwitch-Knoten im Powerstation-Plan', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', { label: 'ATS 1', transferSwitchAmps: 16, interlocked: true }),
+      n('ats2', 'transferSwitch', { label: 'ATS 2', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1' || ed.target === 'ats2')).toBe(false);
+    expect(out.edges.some((ed) => ed.target === 'c230')).toBe(false);
+    expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001')).toBe(true);
+    expect(out.report.questions.length).toBeGreaterThan(0);
+  });
+
+  it('meldet AUTO-AC-001 und lässt ac_shore_in unverdrahtet bei mehreren shorePower-Knoten im Powerstation-Plan', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom 1', rating: 16 }),
+      n('sp2', 'shorePower', { label: 'Landstrom 2', rating: 16 }),
+      n('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1' && ed.targetHandle === 'ac_shore_in')).toBe(false);
+    expect(out.edges.some((ed) => ed.target === 'ps1' && ed.targetHandle === 'ac_in')).toBe(false);
+    // Eindeutige Wechselrichter-Seite (Powerstation) wird weiterhin sauber an `ac_inv_in` angeschlossen.
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'ps1' &&
+          ed.target === 'ats1' &&
+          ed.sourceHandle === 'ac_out' &&
+          ed.targetHandle === 'ac_inv_in'
+      )
+    ).toBe(true);
+    expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001' && c.nodeIds.includes('ats1'))).toBe(
+      true
+    );
+    expect(out.report.questions.length).toBeGreaterThan(0);
+  });
+
+  it('meldet AUTO-AC-001 und lässt ac_inv_in unverdrahtet bei Powerstation + zusätzlichem reinem Wechselrichter', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('inv1', 'inverter', { label: 'Zusatz-WR', watts: 1500, hasTransferSwitch: false }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1' && ed.targetHandle === 'ac_inv_in')).toBe(false);
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'sp1' &&
+          ed.target === 'ats1' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_shore_in'
+      )
+    ).toBe(true);
+    expect(
+      out.report.conflicts.some(
+        (c) =>
+          c.ruleId === 'AUTO-AC-001' &&
+          c.nodeIds.includes('ats1') &&
+          c.nodeIds.includes('ps1') &&
+          c.nodeIds.includes('inv1')
+      )
+    ).toBe(true);
+    expect(out.report.questions.length).toBeGreaterThan(0);
+  });
+
+  it('verdrahtet keine Eingänge an einer nicht verriegelten transferSwitch im Powerstation-Plan (fail-closed)', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', {
+        label: 'Offener Umschalter',
+        transferSwitchAmps: 16,
+        interlocked: false,
+      }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1')).toBe(false);
+    expect(out.edges.some((ed) => ed.target === 'c230')).toBe(false);
+    expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001')).toBe(true);
   });
 });

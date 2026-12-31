@@ -766,9 +766,7 @@ export function EnergyBalanceView({
         </div>
         <div className="flex items-center justify-between gap-2">
           <dt className="text-ink-soft">Ladezeit 0–100 %</dt>
-          <dd className="font-mono font-semibold text-oxide tabular-nums">
-            {(metrics.chargingTimeStr ?? '').replace('.', ',')}
-          </dd>
+          <dd className="font-mono font-semibold text-oxide tabular-nums">{metrics.chargingTimeStr ?? ''}</dd>
         </div>
         {(calculatedSolarWatts > 0 || metrics.solarNodesCount > 0) && (
           <div className="flex items-center justify-between gap-2">
@@ -851,6 +849,9 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
   useDismissableLayer({
     open: isVisible && !mobile && expanded,
     refs: [cardRef],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
     returnFocusTo: triggerRef,
     ignoreWhenModalOpen: true,
     onDismiss: () => setExpanded(false),

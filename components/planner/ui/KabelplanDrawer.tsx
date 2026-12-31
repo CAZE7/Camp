@@ -8,12 +8,15 @@ import {
   ArrowUp,
   ArrowUpDown,
   Cable,
+  ChevronDown,
+  ChevronUp,
   GripHorizontal,
   Printer,
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { VDE_SIZES } from '../../../lib/electrical';
+import { getElectricalSnapshot } from '../../../store/slices/graphInternals';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { FilterStatusLiveRegion } from '../../ui/FilterStatusLiveRegion';
 import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
@@ -29,6 +32,7 @@ type SortDir = 'asc' | 'desc';
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT = 560;
 const DEFAULT_DRAWER_HEIGHT = 280;
+const POINTER_RESIZE_STEP_PX = 48;
 const MIN_CANVAS_HEIGHT = 220;
 const FALLBACK_VIEWPORT_HEIGHT = 800;
 
@@ -89,6 +93,12 @@ function compareScheduleRows(a: CableScheduleRow, b: CableScheduleRow, key: Sort
       cmp = a.crossSectionMm2 - b.crossSectionMm2;
       break;
     case 'voltageDropPercent':
+      if (a.voltageDropPercent === null || b.voltageDropPercent === null) {
+        if (a.voltageDropPercent === null && b.voltageDropPercent === null) {
+          return a.wireId.localeCompare(b.wireId, 'de', { numeric: true });
+        }
+        return a.voltageDropPercent === null ? 1 : -1;
+      }
       cmp = a.voltageDropPercent - b.voltageDropPercent;
       break;
     case 'fuseLabel':
@@ -240,6 +250,8 @@ export function KabelplanDrawer({
     )
   );
   const effectiveHeight = Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, drawerHeight));
+  const isAtMaxHeight = effectiveHeight >= maxDrawerHeight;
+  const isAtMinHeight = effectiveHeight <= MIN_DRAWER_HEIGHT;
   const [filter, setFilter] = useState<KabelplanFilter>('all');
   const [filterAnnouncementSeq, setFilterAnnouncementSeq] = useState(0);
   const [sortKey, setSortKey] = useState<SortKey>('wireId');
@@ -280,8 +292,12 @@ export function KabelplanDrawer({
   // lösen keine Neuberechnung des Kabelplans aus (Befund B15).
   const { scheduleRows, displaySystemVoltage } = useMemo(() => {
     const state = usePlannerStore.getState();
+    const snapshot = getElectricalSnapshot(state);
     return {
-      scheduleRows: getMemoizedCableSchedule(state.nodes, state.edges, electricalRevision, plannerErrors),
+      scheduleRows: getMemoizedCableSchedule(state.nodes, state.edges, electricalRevision, plannerErrors, {
+        dcVoltageIslands: snapshot.dcVoltageIslands,
+        currentModel: snapshot.currentModel,
+      }),
       displaySystemVoltage: getDisplaySystemVoltage(state.nodes),
     };
   }, [electricalRevision, plannerErrors]);
@@ -357,13 +373,20 @@ export function KabelplanDrawer({
     window.addEventListener('pointerup', onPointerUp);
   };
 
+  const adjustDrawerHeight = (deltaPx: number) => {
+    setDrawerHeight((prev) => {
+      const clampedCurrent = Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, prev));
+      return Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, clampedCurrent + deltaPx));
+    });
+  };
+
   const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setDrawerHeight(Math.min(maxDrawerHeight, effectiveHeight + 24));
+      adjustDrawerHeight(24);
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setDrawerHeight(Math.max(MIN_DRAWER_HEIGHT, effectiveHeight - 24));
+      adjustDrawerHeight(-24);
     }
   };
 
@@ -557,6 +580,36 @@ export function KabelplanDrawer({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <div role="group" aria-label="Höhe des Kabelplans" className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="kabelplan-height-increase"
+                aria-label="Kabelplan vergrößern"
+                title="Kabelplan vergrößern"
+                aria-disabled={isAtMaxHeight ? 'true' : undefined}
+                onClick={() => {
+                  if (isAtMaxHeight) return;
+                  adjustDrawerHeight(POINTER_RESIZE_STEP_PX);
+                }}
+                className="cad-btn cad-btn--line min-h-11 min-w-11 justify-center aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              >
+                <ChevronUp size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                data-testid="kabelplan-height-decrease"
+                aria-label="Kabelplan verkleinern"
+                title="Kabelplan verkleinern"
+                aria-disabled={isAtMinHeight ? 'true' : undefined}
+                onClick={() => {
+                  if (isAtMinHeight) return;
+                  adjustDrawerHeight(-POINTER_RESIZE_STEP_PX);
+                }}
+                className="cad-btn cad-btn--line min-h-11 min-w-11 justify-center aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              >
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
+            </div>
             <button
               type="button"
               data-testid="kabelplan-print-report"
@@ -736,7 +789,11 @@ export function KabelplanDrawer({
                           row.hasDropError ? 'font-semibold text-destructive' : 'font-medium text-foreground'
                         }`}
                       >
-                        <span>{formatNumberDe(row.voltageDropPercent, 2)} %</span>
+                        <span>
+                          {row.voltageDropPercent === null
+                            ? '—'
+                            : `${formatNumberDe(row.voltageDropPercent, 2)} %`}
+                        </span>
                         {row.hasDropError && (
                           <AlertTriangle size={13} role="img" aria-label="Spannungsfall überschritten" />
                         )}
@@ -759,7 +816,10 @@ export function KabelplanDrawer({
             })}
           </ul>
         ) : (
-          <table aria-label="Kabelplan" className="w-full table-fixed border-collapse text-left text-xs">
+          <table
+            aria-label="Kabelplan"
+            className="w-full min-w-[960px] table-fixed border-collapse text-left text-xs"
+          >
             <thead className="sticky top-0 z-10 border-b border-rule bg-surface-panel">
               <tr>
                 <th scope="col" aria-sort={ariaSortFor('wireId')} className="w-[80px] px-2 py-0">
@@ -772,7 +832,7 @@ export function KabelplanDrawer({
                     {renderSortIcon('wireId')}
                   </button>
                 </th>
-                <th scope="col" aria-sort={ariaSortFor('fromLabel')} className="px-2 py-0">
+                <th scope="col" aria-sort={ariaSortFor('fromLabel')} className="min-w-[172px] px-2 py-0">
                   <button
                     type="button"
                     onClick={() => toggleSort('fromLabel')}
@@ -957,7 +1017,11 @@ export function KabelplanDrawer({
                       }`}
                     >
                       <span className="inline-flex items-center justify-end gap-1">
-                        <span>{formatNumberDe(row.voltageDropPercent, 2)} %</span>
+                        <span>
+                          {row.voltageDropPercent === null
+                            ? '—'
+                            : `${formatNumberDe(row.voltageDropPercent, 2)} %`}
+                        </span>
                         {row.hasDropError && (
                           <AlertTriangle size={13} role="img" aria-label="Spannungsfall überschritten" />
                         )}

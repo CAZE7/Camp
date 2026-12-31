@@ -1,12 +1,16 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
 import { getComponentSpec, type PlannerMode } from './componentRegistry';
+import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
 import {
   HARDWARE_PRESET_MANUFACTURER_ALIASES,
+  PRESET_MANAGED_KEYS_BY_TYPE,
   type HardwarePresetManufacturer,
   type HardwarePresetNodeType as DomainHardwarePresetNodeType,
 } from '../../lib/domain/hardwarePresetMetadata';
+
+export { PRESET_MANAGED_KEYS_BY_TYPE };
 
 /**
  * components/registry/hardwarePresets.ts
@@ -1398,10 +1402,12 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     manufacturer: 'Blue Sea Systems',
     model: 'DualBus Plus 150A (2722)',
     category: 'Modelle: Schutz & Verteilung',
-    description: 'Kompakte 150-A-Sammelschiene mit isolierter Abdeckung für Nebenverteiler.',
-    specsSummary: '150 A Dauerstrom · 12/24/48 V',
+    description:
+      'Kompakte zweipolige 150-A-Sammelschiene (Plus & Minus) mit isolierter Abdeckung für Nebenverteiler.',
+    specsSummary: '150 A Dauerstrom · Zweipolig (+/-) · 12/24/48 V',
     supportedVoltages: [12, 24, 48] as const,
     data: {
+      role: 'dual',
       rating: 150,
     },
   }),
@@ -1659,22 +1665,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '16 A · 230 V AC · verriegelt',
     data: {
       transferSwitchAmps: 16,
-      interlocked: true,
-    },
-  }),
-  makePreset({
-    id: 'ective-us-12-12a',
-    type: 'transferSwitch',
-    mode: 'electric',
-    supportedVoltages: [12, 24, 48],
-    label: 'Ective US 12 (12A ATS)',
-    manufacturer: 'Ective',
-    model: 'US 12 (230V / 12A ATS)',
-    category: 'Modelle: Schutz & Verteilung',
-    description: 'Automatische, gegeneinander verriegelte 230-V-Netzvorrangschaltung bis 12 A.',
-    specsSummary: '12 A · 230 V AC · verriegelt',
-    data: {
-      transferSwitchAmps: 12,
       interlocked: true,
     },
   }),
@@ -1950,27 +1940,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
   }),
 
   // ── Erweiterte Verteilung, Zweipol-Verteiler & Shunts ─────────────────────
-  makePreset({
-    id: 'victron-lynx-distributor-1000',
-    type: 'busbar',
-    mode: 'electric',
-    label: 'Victron Lynx Distributor (1000A)',
-    manufacturer: 'Victron Energy',
-    model: 'Lynx Distributor (1000 A · 4× MEGA)',
-    category: 'Modelle: Schutz & Verteilung',
-    description:
-      'Zweipoliger DC-Stromverteilerblock (Plus & Minus) mit 1000 A Sammelschiene und 4 integrierten MEGA-Sicherungsplätzen (32 V DC).',
-    specsSummary: '1000 A · Zweipolig (+/-) · 4× MEGA · 12/24 V',
-    supportedVoltages: [12, 24],
-    data: {
-      role: 'dual',
-      rating: 1000,
-      fused: true,
-      fuseSlots: 4,
-      branchFuseRating: 100,
-      fuseType: 'mega',
-    },
-  }),
   makePreset({
     id: 'victron-smartshunt-1000',
     type: 'shunt',
@@ -2289,17 +2258,49 @@ const PRESET_BY_ID: ReadonlyMap<string, HardwarePreset> = new Map(
 
 /**
  * Rückwärtskompatible Aliase für entfernte Duplikat-IDs aus gespeicherten
- * Nutzerplänen oder geteilten Links.
+ * Nutzerplänen oder geteilten Links (gleicher Knotentyp, identische Elektrik).
  */
 const RETIRED_PRESET_ID_ALIASES: Readonly<Record<string, string>> = {
   'bluesea-m-series-6006-300a': 'blue-sea-m-series-6006',
+  'ective-us-12-12a': 'ective-us-12-ats',
 };
 
-/** Liefert das Hardware-Preset zu einer `presetId` (inkl. rückwärtskompatibler Aliase) oder `undefined`. */
+/**
+ * Entfernte Legacy-Presets, die aus dem auswählbaren Katalog genommen wurden,
+ * aber für gespeicherte Nutzerpläne weiterhin ohne Typ-Drift auflösbar bleiben
+ * (z. B. wenn der Nachfolger einen anderen Knotentyp nutzt).
+ */
+const RETIRED_LEGACY_PRESETS: ReadonlyMap<string, HardwarePreset> = new Map(
+  [
+    makePreset({
+      id: 'victron-lynx-distributor-1000',
+      type: 'busbar',
+      mode: 'electric',
+      label: 'Victron Lynx Distributor (1000A)',
+      manufacturer: 'Victron Energy',
+      model: 'Lynx Distributor (1000 A · 4× MEGA)',
+      category: 'Modelle: Schutz & Verteilung',
+      description:
+        'Zweipoliger DC-Stromverteilerblock (Plus & Minus) mit 1000 A Sammelschiene und 4 integrierten MEGA-Sicherungsplätzen (32 V DC).',
+      specsSummary: '1000 A · Zweipolig (+/-) · 4× MEGA · 12/24 V',
+      supportedVoltages: [12, 24],
+      data: {
+        role: 'dual',
+        rating: 1000,
+        fused: true,
+        fuseSlots: 4,
+        branchFuseRating: 100,
+        fuseType: 'mega',
+      },
+    }),
+  ].map((preset) => [preset.id, preset])
+);
+
+/** Liefert das Hardware-Preset zu einer `presetId` (inkl. rückwärtskompatibler Aliase & Legacy-Presets) oder `undefined`. */
 export function getHardwarePreset(presetId: string | undefined): HardwarePreset | undefined {
   if (!presetId) return undefined;
   const canonicalId = RETIRED_PRESET_ID_ALIASES[presetId] ?? presetId;
-  return PRESET_BY_ID.get(canonicalId);
+  return PRESET_BY_ID.get(canonicalId) ?? RETIRED_LEGACY_PRESETS.get(canonicalId);
 }
 
 /** Alias für `getHardwarePreset` zur eindeutigen ID-Auflösung. */
@@ -2409,108 +2410,6 @@ export function isUserOwnedPresetSwapKey(nodeType: HardwarePresetNodeType, key: 
 }
 
 /**
- * Datenblatt-Felder je Hardware-Preset-Typ, die beim Modellwechsel vollständig
- * durch das neue Preset verwaltet werden. Felder, die das neue Preset nicht
- * setzt, werden explizit auf `undefined` gesetzt, damit `updateNodeData`
- * veraltete Werte (z. B. LiFePO4-BMS-Grenzen beim Wechsel auf AGM oder
- * Kombi-Ladegerätefelder beim Wechsel auf einen reinen Wechselrichter) entfernt.
- */
-export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType, readonly string[]>> = {
-  battery: [
-    'capacity',
-    'chemistry',
-    'nominalVoltage',
-    'hasInternalBms',
-    'hasExternalBms',
-    'bmsContinuousDischarge',
-    'bmsPeakDischarge',
-    'bmsContinuousCharge',
-    'internalResistance',
-    'peukertExponent',
-  ],
-  mpptController: ['amps', 'efficiency', 'maxPvVoltage', 'maxPvIsc', 'startupVoltageOffset'],
-  dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
-  acBatteryCharger: ['amps', 'efficiency'],
-  solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
-  inverter: [
-    'nominalVoltage',
-    'systemVoltageV',
-    'continuousPower',
-    'watts',
-    'idleWatts',
-    'surgePower',
-    'efficiency',
-    'chargerAmps',
-    'chargerEfficiency',
-    'hasTransferSwitch',
-    'transferSwitchAmps',
-    'acInputLimitAmps',
-    'hasRcd',
-    'rcdType',
-    'rcdProofNoSmoothDc',
-    'neutralEarthBond',
-  ],
-  pump: ['watts', 'kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes'],
-  electroblock: ['amps', 'eblModel', 'efficiency', 'hasInternalShunt', 'hasInternalTrennrelais'],
-  fusedBusbar: [
-    'rating',
-    'slot1FuseType',
-    'slot1Rating',
-    'slot1MaxVoltageV',
-    'slot1BreakingCapacityA',
-    'slot2FuseType',
-    'slot2Rating',
-    'slot2MaxVoltageV',
-    'slot2BreakingCapacityA',
-    'slot3FuseType',
-    'slot3Rating',
-    'slot3MaxVoltageV',
-    'slot3BreakingCapacityA',
-    'slot4FuseType',
-    'slot4Rating',
-    'slot4MaxVoltageV',
-    'slot4BreakingCapacityA',
-  ],
-  busbar: [
-    'role',
-    'rating',
-    'fused',
-    'fuseSlots',
-    'branchFuseRating',
-    'fuseType',
-    'fuseMaxVoltageV',
-    'fuseBreakingCapacity',
-  ],
-  shunt: ['rating'],
-  mainSwitch: ['rating'],
-  fuse: ['rating', 'fuseType', 'i2A', 'fuseMaxVoltageV', 'fuseBreakingCapacity'],
-  transferSwitch: ['interlocked', 'transferSwitchAmps'],
-  shorePower: ['hasRcd', 'rcdType', 'rating', 'systemForm', 'acCurrentA', 'prospectiveIkA'],
-  powerstation: [
-    'capacityWh',
-    'chemistry',
-    'nominalVoltage',
-    'continuousPower',
-    'surgePower',
-    'idleWatts',
-    'efficiency',
-    'maxPvVoltage',
-    'maxPvIsc',
-    'maxDcInAmps',
-    'maxDcOutAmps',
-    'neutralEarthBond',
-    'hasRcd',
-    'rcdType',
-    'rcdProofNoSmoothDc',
-    'hasTransferSwitch',
-    'transferSwitchAmps',
-    'acInputLimitAmps',
-    'chargerAmps',
-    'chargerEfficiency',
-  ],
-};
-
-/**
  * Erzeugt einen `NodeDataPatch`, der ein Hardware-Preset sauber auf einen
  * bestehenden Knoten anwendet:
  * - löscht veraltete Datenblatt-Felder des vorherigen Modells (`undefined`)
@@ -2536,6 +2435,14 @@ export function buildHardwarePresetPatch(
       if (currentData && currentData[key] !== undefined) continue;
     }
     patch[key] = value;
+  }
+
+  if (preset.type === 'busbar' && preset.data.role === undefined) {
+    const existingRole = currentData?.role;
+    patch.role =
+      existingRole === 'positive' || existingRole === 'negative' || existingRole === 'dual'
+        ? existingRole
+        : BUILTIN_COMPONENT_DEFAULTS.busbar.role;
   }
 
   patch.presetId = preset.id;

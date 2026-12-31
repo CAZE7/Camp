@@ -34,6 +34,7 @@ import {
   normalizeElectroblockTrennrelaisMode,
 } from '../domain/electroblock';
 import type { Edge, Node } from '../domain/graph';
+import { buildAcSystem } from '../electricalGraph/acSystem';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
@@ -51,7 +52,7 @@ import {
   FUSED_BUSBAR_ALL_HANDLES,
   FUSED_BUSBAR_MINUS_HANDLES,
   FUSED_BUSBAR_PLUS_HANDLES,
-  resolveFusedBusbarPlusSlotsForEdge,
+  resolveEffectiveDcEdgeProtection,
 } from '../domain/fusedBusbar';
 import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
@@ -730,8 +731,8 @@ export function buildConductionGraph(
     // gewinnt, sonst getEdgeDomain; Solar-Vorrang) — nicht aus dem From-Port
     // (AUDIT RC-2: ein Busbar-Port ist knotentypisch DC, das Kabel kann AC sein).
     const edgeDomain = edgeDomainOf(edge as Edge<CableEdgeData>, sourceNode.type, targetNode.type);
-    const carrier = carrierFor(edgeDomain, [from.nodeType, to.nodeType]);
-    if (carrier === 'water') continue; // Fluidik ist kein Kabel
+    const initialCarrier = carrierFor(edgeDomain, [from.nodeType, to.nodeType]);
+    if (initialCarrier === 'water') continue; // Fluidik ist kein Kabel
 
     const data = edge.data;
     const isAc = edgeDomain === 'AC_230V';
@@ -750,48 +751,57 @@ export function buildConductionGraph(
           ? 'currentFlow: nicht bestimmbar (Datenlücke — keine 0-A-Erfindung)'
           : `currentFlow: ${currentFlowMethodLabel(explanation.calculationMethod)}`;
 
+    const isSolarFlowEdge = !isAc && explanation?.calculationMethod === 'solar-panel';
+    const carrier = isSolarFlowEdge ? 'solar' : initialCarrier;
+
+    const explainedSolarVoltage = explanation?.voltage;
     const solarBasisVoltageV =
       carrier === 'solar'
-        ? toNumber(
-            solarDropBasisVoltageOf({
-              nodes: nodeList,
-              edges: edgeList,
-              edge,
-              topology: solarTopology,
-            })
-          )
+        ? isSolarFlowEdge &&
+          typeof explainedSolarVoltage === 'number' &&
+          Number.isFinite(explainedSolarVoltage) &&
+          explainedSolarVoltage > 0
+          ? explainedSolarVoltage
+          : toNumber(
+              solarDropBasisVoltageOf({
+                nodes: nodeList,
+                edges: edgeList,
+                edge,
+                topology: solarTopology,
+              })
+            )
         : undefined;
 
     let cableProtections: ProtectionPlacement[];
     if (!isAc) {
-      const resolvedSlots = resolveFusedBusbarPlusSlotsForEdge(edge, sourceNode, targetNode);
-      const slotProtections: ProtectionPlacement[] = resolvedSlots.map(({ node, endpoint, slot }) => ({
-        device: {
-          type: 'fuse',
-          productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
-          variant: slot.fuseType,
-          ratedCurrentA: slot.rating,
-          i2A: null,
-          breakingCapacityA: slot.breakingCapacityA,
-          maxVoltageV: slot.maxVoltageV,
-        },
-        host: 'node',
-        hostId: node.id,
-        positionFromSourceM: endpoint === 'source' ? 0 : lengthM,
-        assumedAtSource: false,
-      }));
+      const effectiveProtection = resolveEffectiveDcEdgeProtection(edge, sourceNode, targetNode);
+      const slotProtections: ProtectionPlacement[] = effectiveProtection.slots.map(
+        ({ node, endpoint, slot }) => ({
+          device: {
+            type: 'fuse',
+            productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
+            variant: slot.fuseType,
+            ratedCurrentA: slot.rating,
+            i2A: null,
+            breakingCapacityA: slot.breakingCapacityA,
+            maxVoltageV: slot.maxVoltageV,
+          },
+          host: 'node',
+          hostId: node.id,
+          positionFromSourceM: endpoint === 'source' ? 0 : lengthM,
+          assumedAtSource: false,
+        })
+      );
       if (slotProtections.length > 0) {
-        const hasSourceSideSlot = resolvedSlots.some((s) => s.endpoint === 'source');
-        if (!hasSourceSideSlot && sourceNode.type === 'battery') {
-          // Batterie → entfernter `fusedBusbar`-Slot: eine zusätzliche Inline-Sicherung
-          // am Batteriepol (AMP-003, ≤ 0,2 m) ist ein eigenes physisches Schutzorgan am
-          // Quellende, während die Slot-Sicherung am Zielende sitzt.
-          cableProtections = [...slotProtections, ...protectionsOf(data, edge.id, isAc)];
-        } else {
-          // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
-          // veraltete Spiegelwerte auf `edge.data.fuseSize` (Altpläne) werden ignoriert.
-          cableProtections = slotProtections;
-        }
+        cableProtections = effectiveProtection.includeEdgeDataProtection
+          ? // Batterie ↔ entfernter `fusedBusbar`-Slot (in beiden Kantenrichtungen):
+            // eine zusätzliche Inline-Sicherung am Batteriepol (AMP-003, ≤ 0,2 m) ist
+            // ein eigenes physisches Schutzorgan am Batteriende, während die
+            // Slot-Sicherung am entfernten Verteilerende sitzt.
+            [...slotProtections, ...protectionsOf(data, edge.id, isAc)]
+          : // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
+            // veraltete Spiegelwerte auf `edge.data.fuseSize` (Altpläne) werden ignoriert.
+            slotProtections;
       } else {
         cableProtections = protectionsOf(data, edge.id, isAc);
         if (cableProtections.length === 0) {
@@ -927,6 +937,8 @@ export function buildConductionGraph(
       };
     });
 
+  const ac = buildAcSystem(nodeList, edgeList);
+
   return {
     components,
     cables,
@@ -940,6 +952,7 @@ export function buildConductionGraph(
     electroblocks,
     batteryBanks,
     dcVoltageIslands,
+    ac,
     batteryNodes,
     systemVoltageV,
     context: options.context ?? 'VEHICLE',

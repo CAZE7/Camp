@@ -1,7 +1,7 @@
 'use client';
 import React, { useContext, useEffect, useMemo, useRef } from 'react';
 import { Position, useEdges, useNodes, useUpdateNodeInternals, type Node } from '@xyflow/react';
-import { type InverterNodeData, type PlannerNodeProps } from './types';
+import { type InverterNodeData, type PlannerFlowNode, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { InlineNodeInput } from './InlineNodeInput';
 import { type CommonNodeData } from './types';
@@ -9,6 +9,8 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
+import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
+import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
 
@@ -25,31 +27,23 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
   const nodes = useNodes<Node<CommonNodeData>>();
   const edges = useEdges();
   const updateNodeInternals = useUpdateNodeInternals();
+  const dcIslandModel = useDcIslandVoltage(nodes as readonly PlannerFlowNode[], edges);
   const configuredDcVoltage =
     positiveFiniteNumber(data.nominalVoltage) ?? positiveFiniteNumber(data.systemVoltageV);
-  const dcInputVoltage = useMemo(
-    () => configuredDcVoltage ?? getDisplaySystemVoltage(nodes),
-    [configuredDcVoltage, nodes]
-  );
+  const dcInputVoltage = useMemo(() => {
+    if (configuredDcVoltage !== null) return configuredDcVoltage;
+    const islandDisplayVoltage = resolveInspectorNodeDcDisplayVoltage(
+      id,
+      dcIslandModel,
+      nodes as readonly PlannerFlowNode[]
+    );
+    if (islandDisplayVoltage !== undefined) return islandDisplayVoltage;
+    const hasAssignedIsland =
+      dcIslandModel.islandIdByNodeId.has(id) || dcIslandModel.converterOutputIslandId.has(id);
+    return hasAssignedIsland ? undefined : getDisplaySystemVoltage(nodes);
+  }, [configuredDcVoltage, id, dcIslandModel, nodes]);
 
-  const overloadStats = useMemo(() => {
-    const concurrentDevices = data.concurrentDevices || [];
-    const continuousPower = data.continuousPower || 0;
-
-    let totalWatts = 0;
-    const deviceSet = new Set(concurrentDevices);
-    nodes.forEach((n) => {
-      if (n.type === 'consumer230v' && deviceSet.has(n.id)) {
-        totalWatts += n.data?.watts || 0;
-      }
-    });
-
-    return {
-      isOverloaded: continuousPower > 0 && totalWatts > continuousPower,
-      totalWatts,
-      continuousPower,
-    };
-  }, [nodes, data.concurrentDevices, data.continuousPower]);
+  const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
 
   const chargerAmps =
     typeof data.chargerAmps === 'number' && Number.isFinite(data.chargerAmps) && data.chargerAmps > 0
@@ -125,10 +119,14 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
-        <div>{formatNumberDe(dcInputVoltage)} V Eingang / 230 V Ausgang</div>
+        <div>
+          {dcInputVoltage !== undefined
+            ? `${formatNumberDe(dcInputVoltage)} V Eingang / 230 V Ausgang`
+            : 'DC-Eingang (ungeklärt) / 230 V Ausgang'}
+        </div>
         {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
-        {overloadStats.continuousPower > 0 && (
+        {overloadStats.continuousPower !== null && (
           <div>Leistung: {formatNumberDe(overloadStats.continuousPower)} W</div>
         )}
         <div
@@ -144,13 +142,13 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       </div>
 
-      {overloadStats.isOverloaded && (
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
         // AUD-005: Der Badge rechnete mit der AUSWAHL „gleichzeitige Nutzung",
         // sprach aber von „angeschlossenen" Geräten. Kabel und Schutz werden
         // für die volle Insel ausgelegt — der Text trennt das jetzt sauber.
         <div
           className="mt-2 rounded bg-destructive p-1 text-center text-xs leading-tight font-bold text-on-signal"
-          title={`Gleichzeitig ausgewählt: ${overloadStats.totalWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
+          title={`Gleichzeitig ausgewählt: ${overloadStats.selectedWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
         >
           Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
         </div>

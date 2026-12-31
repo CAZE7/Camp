@@ -386,4 +386,275 @@ describe('CustomPresetManagerModal', () => {
       expect(deleteBtn).toHaveFocus();
     });
   });
+
+  it('persists displayed dropdown defaults for dcdcCharger, fuse, shorePower, and powerstation with hasRcd without toggling selects', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // dcdcCharger -> controlSignal: 'dplus'
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'dcdcCharger' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Booster 30A' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // fuse -> fuseType: 'midi'
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fuse' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Sicherung 100A' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // shorePower -> systemForm: 'TN-S'
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'shorePower' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Landstrom 16A' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // powerstation with hasRcd checked -> rcdType: 'A'
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Powerstation FI' } });
+    fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      type: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(4);
+    expect(stored.find((p) => p.type === 'dcdcCharger')?.data.controlSignal).toBe('dplus');
+    expect(stored.find((p) => p.type === 'fuse')?.data.fuseType).toBe('midi');
+    expect(stored.find((p) => p.type === 'shorePower')?.data.systemForm).toBe('TN-S');
+    expect(stored.find((p) => p.type === 'powerstation')?.data.rcdType).toBe('A');
+  });
+
+  it('persists inverter nominalVoltage (synced to systemVoltageV) and busbar polarity role', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // Inverter with nominalVoltage: 24
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'inverter' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'MultiPlus 24/3000' } });
+    fireEvent.change(screen.getByLabelText('Nennspannung (V)'), { target: { value: '24' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Busbar with negative role
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'busbar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Minus-Sammelschiene' } });
+    const roleSelect = screen.getByLabelText('Polarität / Rolle') as HTMLSelectElement;
+    expect(Array.from(roleSelect.options).map((o) => o.textContent)).toEqual([
+      'Plus (+)',
+      'Minus (−)',
+      'Zweipolig (+/-)',
+    ]);
+    fireEvent.change(roleSelect, { target: { value: 'negative' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Busbar with dual role
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'busbar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Lynx Distributor' } });
+    fireEvent.change(screen.getByLabelText('Polarität / Rolle'), { target: { value: 'dual' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(3);
+    const inv = stored.find((p) => p.label === 'MultiPlus 24/3000');
+    expect(inv?.data.nominalVoltage).toBe(24);
+    expect(inv?.data.systemVoltageV).toBe(24);
+    expect(stored.find((p) => p.label === 'Minus-Sammelschiene')?.data.role).toBe('negative');
+    expect(stored.find((p) => p.label === 'Lynx Distributor')?.data.role).toBe('dual');
+  });
+
+  it('shows inline German error, blocks saving on out-of-range values, and preserves input for correction', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // Out-of-range efficiency (120) on inverter
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'inverter' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Test Wechselrichter' } });
+    const effInput = screen.getByLabelText('Wirkungsgrad (%)') as HTMLInputElement;
+    fireEvent.change(effInput, { target: { value: '120' } });
+
+    expect(effInput).toHaveAttribute('aria-invalid', 'true');
+    const describedBy = effInput.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)).toHaveTextContent('Erlaubter Bereich: 0 bis 100.');
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Wirkungsgrad \(%\)/);
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    expect(effInput).toHaveValue('120');
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+
+    // Correct the value and save succeeds
+    fireEvent.change(effInput, { target: { value: '93' } });
+    expect(effInput).not.toHaveAttribute('aria-invalid');
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(screen.getByRole('status')).toHaveTextContent('„Test Wechselrichter“ gespeichert.');
+    expect(screen.getByRole('alert')).toHaveTextContent('');
+
+    // Negative capacity on battery is also rejected
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Ungültige Batterie' } });
+    const capInput = screen.getByLabelText('Kapazität (Ah)') as HTMLInputElement;
+    fireEvent.change(capInput, { target: { value: '-50' } });
+    expect(capInput).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Kapazität \(Ah\)/);
+    expect(capInput).toHaveValue('-50');
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+    }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.label).toBe('Test Wechselrichter');
+  });
+
+  it('accepts German decimal commas and preserves pending decimal text in NumberField and fusedBusbar slots', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // Battery nominal voltage via NumberField (DecimalInput)
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'LiFePO4 12,8V' } });
+    const voltageInput = screen.getByLabelText('Nennspannung (V)') as HTMLInputElement;
+    expect(voltageInput).toHaveAttribute('type', 'text');
+    expect(voltageInput).toHaveAttribute('inputmode', 'decimal');
+
+    fireEvent.focus(voltageInput);
+    fireEvent.change(voltageInput, { target: { value: '12,' } });
+    // Pending decimal separator is preserved while typing (normalized to "." by DecimalInput)
+    expect(voltageInput).toHaveValue('12.');
+
+    fireEvent.change(voltageInput, { target: { value: '12,8' } });
+    expect(voltageInput).toHaveValue('12.8');
+    fireEvent.blur(voltageInput);
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Fused busbar slot rating via DraftDecimalInput
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fusedBusbar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Verteiler Dezimal' } });
+
+    const slot1Input = screen.getByLabelText('Abgang F1 Strom in A') as HTMLInputElement;
+    expect(slot1Input).toHaveAttribute('type', 'text');
+    expect(slot1Input).toHaveAttribute('inputmode', 'decimal');
+
+    fireEvent.focus(slot1Input);
+    fireEvent.change(slot1Input, { target: { value: '12,' } });
+    expect(slot1Input).toHaveValue('12.');
+
+    fireEvent.change(slot1Input, { target: { value: '12,5' } });
+    expect(slot1Input).toHaveValue('12.5');
+    fireEvent.blur(slot1Input);
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(2);
+    expect(stored.find((p) => p.label === 'LiFePO4 12,8V')?.data.nominalVoltage).toBe(12.8);
+    expect(stored.find((p) => p.label === 'Verteiler Dezimal')?.data.slot1Rating).toBe(12.5);
+  });
+
+  it('switches mobile master-detail panes between list and editor and returns to list on delete', async () => {
+    const { rerender } = render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const listPane = screen.getByTestId('custom-preset-list-pane');
+    const editorPane = screen.getByTestId('custom-preset-editor-pane');
+    const listTab = screen.getByTestId('custom-preset-mobile-tab-list');
+    const editorTab = screen.getByTestId('custom-preset-mobile-tab-editor');
+
+    // Empty modal opens in editor view on mobile
+    expect(editorPane).toHaveClass('flex');
+    expect(listPane).toHaveClass('hidden');
+    expect(editorTab).toHaveAttribute('aria-pressed', 'true');
+    expect(listTab).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('custom-preset-mobile-back')).toBeInTheDocument();
+
+    // Save two presets
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Akku Eins' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Back to list button switches pane and moves focus to list tab
+    fireEvent.click(screen.getByTestId('custom-preset-mobile-back'));
+    expect(listPane).toHaveClass('flex');
+    expect(editorPane).toHaveClass('hidden');
+    expect(listTab).toHaveAttribute('aria-pressed', 'true');
+    expect(listTab).toHaveTextContent('Liste (1)');
+    expect(screen.queryByTestId('custom-preset-mobile-back')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(listTab).toHaveFocus();
+    });
+
+    // Clicking "Neues Modell" switches back to editor
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    expect(editorPane).toHaveClass('flex');
+    expect(listPane).toHaveClass('hidden');
+
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Akku Zwei' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Switch to list and select first preset -> opens editor
+    fireEvent.click(listTab);
+    expect(listPane).toHaveClass('flex');
+    expect(editorPane).toHaveClass('hidden');
+    expect(listTab).toHaveTextContent('Liste (2)');
+
+    const firstOption = within(
+      screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' })
+    ).getByRole('option', { name: /Akku Eins/ });
+    fireEvent.click(firstOption);
+    expect(editorPane).toHaveClass('flex');
+    expect(listPane).toHaveClass('hidden');
+
+    // Deleting one of multiple presets returns mobile view to list
+    fireEvent.click(screen.getByTestId('custom-preset-delete'));
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('custom-preset-list-pane')).toHaveClass('flex');
+      expect(screen.getByTestId('custom-preset-editor-pane')).toHaveClass('hidden');
+    });
+
+    // Reopening modal when presets exist starts in list view on mobile
+    rerender(
+      <>
+        <CustomPresetManagerModal open={false} onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+    rerender(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+    expect(screen.getByTestId('custom-preset-list-pane')).toHaveClass('flex');
+    expect(screen.getByTestId('custom-preset-editor-pane')).toHaveClass('hidden');
+  });
+
+  it('uses responsive sm:mt-5 spacing instead of unconditional mt-5 on transferSwitch and powerstation RCD checkboxes', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'transferSwitch' } });
+    const interlockLabel = screen.getByLabelText('Gegenseitig verriegelt').closest('label');
+    expect(interlockLabel).toHaveClass('sm:mt-5');
+    expect(interlockLabel).not.toHaveClass('mt-5');
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
+    const rcdProofLabel = screen
+      .getByLabelText('Herstellernachweis: keine glatten Gleichfehlerströme')
+      .closest('label');
+    expect(rcdProofLabel).toHaveClass('sm:mt-5');
+    expect(rcdProofLabel).not.toHaveClass('mt-5');
+  });
 });

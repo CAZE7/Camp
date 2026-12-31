@@ -119,6 +119,72 @@ describe('SizingHandoffFooter', () => {
     expect(onTransfer).not.toHaveBeenCalled();
   });
 
+  it('sperrt secondaryAction standardmäßig ebenfalls wenn transferDisabled gesetzt ist und ruft onTransfer nicht auf', () => {
+    const onTransfer = vi.fn();
+    const secondaryOnTransfer = vi.fn();
+    render(
+      <SizingHandoffFooter
+        summary="Übergibt 400 Wp an den Schaltplan oder Dach-Planer."
+        shareQuery="?energyWh=1000"
+        transferDisabled
+        onTransfer={onTransfer}
+        secondaryAction={{
+          label: 'Auf dem Dach planen',
+          href: '/tools/dach/',
+          onTransfer: secondaryOnTransfer,
+        }}
+      />
+    );
+
+    const secondaryButton = screen.getByRole('button', { name: 'Auf dem Dach planen' });
+    expect(secondaryButton).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Auf dem Dach planen' })).not.toBeInTheDocument();
+    expect(secondaryButton).toHaveClass(
+      'whitespace-normal',
+      'h-auto',
+      'min-h-11',
+      'max-w-full',
+      'py-2',
+      'text-left'
+    );
+    const icon = secondaryButton.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveClass('shrink-0');
+
+    fireEvent.click(secondaryButton);
+    expect(onTransfer).not.toHaveBeenCalled();
+    expect(secondaryOnTransfer).not.toHaveBeenCalled();
+  });
+
+  it('lässt secondaryAction bei transferDisabled aktiv wenn disableWhenTransferDisabled auf false steht', () => {
+    const onTransfer = vi.fn();
+    const secondaryOnTransfer = vi.fn();
+    render(
+      <SizingHandoffFooter
+        summary="Übergibt 90-A-Klasse an den Schaltplan."
+        shareQuery="?batteryAh=330"
+        transferDisabled
+        onTransfer={onTransfer}
+        secondaryAction={{
+          label: 'Zum Ladebooster-Vergleich',
+          href: '/camper-elektrik/ladebooster/#vergleich',
+          onTransfer: secondaryOnTransfer,
+          disableWhenTransferDisabled: false,
+        }}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'In den Schaltplan übernehmen' })).toBeDisabled();
+    const secondaryLink = screen.getByRole('link', { name: 'Zum Ladebooster-Vergleich' });
+    expect(secondaryLink).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/camper-elektrik\/ladebooster\/?#vergleich$/)
+    );
+    fireEvent.click(secondaryLink);
+    expect(secondaryOnTransfer).toHaveBeenCalledTimes(1);
+    expect(onTransfer).not.toHaveBeenCalled();
+  });
+
   it('erlaubt Zeilenumbruch bei 320 px ohne feste h-11-Höhe und schützt Icons mit shrink-0', () => {
     render(
       <SizingHandoffFooter

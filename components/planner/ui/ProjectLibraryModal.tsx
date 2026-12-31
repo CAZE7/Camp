@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, FolderPlus, Pencil, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, Copy, FolderPlus, Info, Pencil, Trash2, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
 import { requestAutoFit } from '@/lib/planner/viewportIntent';
@@ -39,6 +39,26 @@ function formatUpdatedAt(iso: string): string {
   }
 }
 
+type DialogFeedback = {
+  type: 'success' | 'error' | 'info';
+  message: string;
+};
+
+const DIALOG_FEEDBACK_TONE = {
+  success: {
+    border: 'border-l-success',
+    icon: <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />,
+  },
+  error: {
+    border: 'border-l-destructive',
+    icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />,
+  },
+  info: {
+    border: 'border-l-oxide',
+    icon: <Info className="mt-0.5 h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />,
+  },
+} as const;
+
 export function ProjectLibraryModal() {
   const open = useProjectLibraryStore((state) => state.modalOpen);
   const closeModal = useProjectLibraryStore((state) => state.closeModal);
@@ -58,8 +78,26 @@ export function ProjectLibraryModal() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [dialogFeedback, setDialogFeedback] = useState<DialogFeedback | null>(null);
+  const [deleteFocusNonce, setDeleteFocusNonce] = useState(0);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
   const renameButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pendingFocusProjectIdRef = useRef<string | null>(null);
+  const pendingDeleteFocusIdsRef = useRef<string[] | null>(null);
+
+  const resolveDeleteFocusTarget = useCallback((preferredIds: readonly string[]): HTMLElement | null => {
+    for (const id of preferredIds) {
+      const button = renameButtonRefs.current[id];
+      if (button && button.isConnected && !button.disabled) {
+        return button;
+      }
+    }
+    const createButton = createButtonRef.current;
+    if (createButton && createButton.isConnected && !createButton.disabled) {
+      return createButton;
+    }
+    return null;
+  }, []);
 
   useEffect(() => {
     if (!open || editingId !== null) return;
@@ -73,6 +111,16 @@ export function ProjectLibraryModal() {
     }
   }, [editingId, open]);
 
+  useEffect(() => {
+    if (!open || busy || editingId !== null) return;
+    const preferredIds = pendingDeleteFocusIdsRef.current;
+    if (!preferredIds) return;
+    pendingDeleteFocusIdsRef.current = null;
+
+    const target = resolveDeleteFocusTarget(preferredIds);
+    target?.focus();
+  }, [busy, deleteFocusNonce, editingId, open, projects, resolveDeleteFocusTarget]);
+
   const sortedProjects = useMemo(() => {
     return [...projects].sort((a, b) => {
       if (a.id === activeProjectId) return -1;
@@ -83,25 +131,25 @@ export function ProjectLibraryModal() {
 
   const handleClose = () => {
     pendingFocusProjectIdRef.current = null;
+    pendingDeleteFocusIdsRef.current = null;
     setEditingId(null);
     setEditingTitle('');
     setRenameError(null);
+    setDialogFeedback(null);
     closeModal();
   };
 
   const handleCreate = async () => {
+    setDialogFeedback(null);
     const created = await createProject();
     if (!created) {
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'error',
         message: 'Neues Projekt konnte nicht angelegt werden.',
       });
       return;
     }
-    pendingFocusProjectIdRef.current = null;
-    setEditingId(null);
-    setRenameError(null);
-    closeModal();
+    handleClose();
     setPlannerMessage({
       type: 'success',
       message: `Neues Projekt „${created.title}“ angelegt.`,
@@ -109,13 +157,14 @@ export function ProjectLibraryModal() {
   };
 
   const handleSwitch = async (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     if (entry.id === activeProjectId) {
       handleClose();
       return;
     }
     const ok = await switchProject(entry.id);
     if (!ok) {
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'error',
         message: `Projekt „${entry.title}“ konnte nicht geladen werden.`,
       });
@@ -130,9 +179,10 @@ export function ProjectLibraryModal() {
   };
 
   const handleDuplicate = async (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     const copy = await duplicateProject(entry.id);
     if (!copy) {
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'error',
         message: `Projekt „${entry.title}“ konnte nicht dupliziert werden.`,
       });
@@ -141,13 +191,14 @@ export function ProjectLibraryModal() {
     pendingFocusProjectIdRef.current = null;
     setEditingId(null);
     setRenameError(null);
-    setPlannerMessage({
+    setDialogFeedback({
       type: 'success',
       message: `Projekt „${copy.title}“ als Kopie angelegt und geöffnet.`,
     });
   };
 
   const startRename = (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     pendingFocusProjectIdRef.current = null;
     setEditingId(entry.id);
     setEditingTitle(entry.title);
@@ -162,6 +213,7 @@ export function ProjectLibraryModal() {
   };
 
   const commitRename = (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     const trimmed = editingTitle.trim();
     if (!trimmed) {
       setRenameError('Bitte gib einen Projektnamen ein.');
@@ -173,24 +225,36 @@ export function ProjectLibraryModal() {
       setEditingId(null);
       setEditingTitle('');
       setRenameError(null);
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'success',
         message: `Projekt umbenannt in „${trimmed}“.`,
       });
+    } else {
+      setRenameError(`Projekt „${entry.title}“ konnte nicht umbenannt werden.`);
     }
   };
 
   const handleDelete = async (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     const isLast = projects.length <= 1;
+    const deletedIndex = sortedProjects.findIndex((item) => item.id === entry.id);
+    const preferredFocusIds = [
+      deletedIndex >= 0 ? sortedProjects[deletedIndex + 1]?.id : undefined,
+      deletedIndex > 0 ? sortedProjects[deletedIndex - 1]?.id : undefined,
+    ].filter((id): id is string => Boolean(id));
     const message = isLast
       ? `Projekt „${entry.title}“ wirklich löschen? Da es dein letztes Projekt ist, wird anschließend ein neuer leerer Plan angelegt.`
       : `Projekt „${entry.title}“ wirklich endgültig aus diesem Browser löschen?`;
-    const confirmed = await requestConfirm(message);
+    const confirmed = await requestConfirm(message, {
+      returnFocusOnConfirm: () => resolveDeleteFocusTarget(preferredFocusIds),
+    });
     if (!confirmed) return;
 
+    pendingDeleteFocusIdsRef.current = preferredFocusIds;
     const ok = await deleteProject(entry.id);
     if (!ok) {
-      setPlannerMessage({
+      pendingDeleteFocusIdsRef.current = null;
+      setDialogFeedback({
         type: 'error',
         message: `Projekt „${entry.title}“ konnte nicht gelöscht werden.`,
       });
@@ -201,7 +265,8 @@ export function ProjectLibraryModal() {
     } else if (pendingFocusProjectIdRef.current === entry.id) {
       pendingFocusProjectIdRef.current = null;
     }
-    setPlannerMessage({
+    setDeleteFocusNonce((count) => count + 1);
+    setDialogFeedback({
       type: 'info',
       message: isLast
         ? `Projekt „${entry.title}“ gelöscht und leeres Projekt angelegt.`
@@ -238,6 +303,7 @@ export function ProjectLibraryModal() {
               : `${projects.length} ${projects.length === 1 ? 'Projekt' : 'Projekte'} lokal gespeichert`}
           </span>
           <button
+            ref={createButtonRef}
             type="button"
             data-testid="project-create-btn"
             disabled={isFallback || busy}
@@ -247,6 +313,32 @@ export function ProjectLibraryModal() {
             <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Neues Projekt</span>
           </button>
+        </div>
+
+        <div
+          data-testid="project-library-feedback"
+          data-empty={dialogFeedback ? 'false' : 'true'}
+          role={dialogFeedback?.type === 'error' ? 'alert' : 'status'}
+          aria-live={dialogFeedback?.type === 'error' ? 'assertive' : 'polite'}
+          aria-atomic="true"
+          className={dialogFeedback ? 'shrink-0 px-5 pt-3' : ''}
+        >
+          {dialogFeedback && (
+            <div
+              className={`flex items-start gap-2 border border-l-4 border-border bg-surface-panel px-3 py-2 text-sm text-foreground ${DIALOG_FEEDBACK_TONE[dialogFeedback.type].border}`}
+            >
+              {DIALOG_FEEDBACK_TONE[dialogFeedback.type].icon}
+              <span className="min-w-0 flex-1 break-words">{dialogFeedback.message}</span>
+              <button
+                type="button"
+                aria-label="Meldung schließen"
+                onClick={() => setDialogFeedback(null)}
+                className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div
@@ -305,7 +397,7 @@ export function ProjectLibraryModal() {
                               setEditingTitle(event.target.value);
                               if (renameError) setRenameError(null);
                             }}
-                            className="min-h-11 min-w-0 flex-1 rounded border border-border bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="min-h-11 min-w-0 flex-1 rounded border border-control-border bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           />
                           <button
                             type="submit"

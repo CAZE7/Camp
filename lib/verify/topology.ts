@@ -170,6 +170,10 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
     link(cable.to.key, { to: cable.from.key, kind: 'cable', cableId: cable.edgeId });
   }
 
+  for (const edges of adjacency.values()) {
+    edges.sort((a, b) => `${a.kind}:${a.to}`.localeCompare(`${b.kind}:${b.to}`));
+  }
+
   return { ports, adjacency };
 }
 
@@ -1249,7 +1253,7 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
  * Motor eine Parallelschleife zwischen Starter- und LiFePO4-Aufbaubatterie
  * (Rückstrom / Überlastung der EBL-Klemmen).
  */
-function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
+export function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
   if (graph.electroblocks.length === 0) {
     return passedCheck('TOPO-007-ebl-trennrelais-loop', 0);
   }
@@ -1346,8 +1350,10 @@ function checkEblInternalShuntConflict(graph: ConductionGraph): CheckResult {
 }
 
 /** Pass 2 vollständig. */
-export function runPass2(graph: ConductionGraph): CheckResult[] {
-  const portGraph = buildPortGraph(graph);
+export function runPass2(
+  graph: ConductionGraph,
+  portGraph: PortGraph = buildPortGraph(graph)
+): CheckResult[] {
   return [
     checkPolarityCross(graph),
     checkPositiveToReference(graph),

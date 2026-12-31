@@ -510,7 +510,7 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
         status: 'entwurf',
         label: 'Entwurf',
         explanation:
-          'Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.',
+          'Live-Plausibilitätsprüfung aktiv (Reihenfolge, Tankverhältnis, Querschnitte, Boiler-Druck, Warmwassertrennung und Frostschutz). Trinkwasserhygiene und Herstellervorgaben bleiben deine Verantwortung.',
         blockers: [],
         openPoints: 0,
         counts: { critical: 0, warning: 0, info: 0, total: 0 },
@@ -528,10 +528,59 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).toContain('Frischwasserrohr');
     expect(html).toContain('3,5');
     expect(html).toContain('Planungsübersicht für das Wasser-Gewerk');
+    expect(html).toContain('automatischer Plausibilitätsprüfung');
+    expect(html).not.toContain('ohne fachliche Hydraulikprüfung');
+    expect(html).not.toContain('keine fachliche Hydraulik');
+    expect(html).not.toContain('<h2>Prüfhinweise (Wasserplan)</h2>');
     expect(html).not.toContain('<h2>Kabelplan (Punkt-zu-Punkt)</h2>');
     expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
     expect(html).not.toContain('<h2>Prüfbericht</h2>');
     expect(html).not.toContain('Elektrofachkraft');
+  });
+
+  it('gibt im Wassermodus offene kritische Befunde, Warnungen und Hinweise HTML-escaped aus ohne Elektrik-Sektionen', () => {
+    const html = buildPrintReportHtml({
+      bom: {
+        counts: { boiler: 1, pump: 1 },
+        cableLengths: {},
+        pipeLengths: { fresh: 2 },
+        lengthAssumptions: [],
+      },
+      summary: null,
+      assessment: {
+        status: 'entwurf',
+        label: 'Entwurf',
+        explanation:
+          '1 kritischer Befund im Wasserplan — bitte vor der Umsetzung prüfen. Live-Plausibilitätsprüfung aktiv (Reihenfolge, Tankverhältnis, Querschnitte, Boiler-Druck, Warmwassertrennung und Frostschutz). Trinkwasserhygiene und Herstellervorgaben bleiben deine Verantwortung.',
+        blockers: ['Boiler-Überdruck <script>alert(1)</script>'],
+        openPoints: 3,
+        counts: { critical: 1, warning: 1, info: 1, total: 3 },
+        canExportDocument: true,
+        planFingerprintHash: null,
+      },
+      generatedAt: '2026-10-12T10:00:00.000Z',
+      projectName: 'Mein Camper',
+      planViewMode: 'water',
+      waterWarnings: [
+        { severity: 'critical', message: 'Boiler-Überdruck <script>alert(1)</script>' },
+        { severity: 'warning', message: 'Frostschutzventil fehlt & prüfen' },
+        { severity: 'info', message: 'Tankvolumen "Frischwasser" ergänzen' },
+      ],
+    });
+
+    expect(html).toContain('<h2>Prüfhinweise (Wasserplan)</h2>');
+    expect(html).toContain('<h3>Kritische Befunde</h3>');
+    expect(html).toContain(
+      '<strong>[KRITISCH]</strong> Boiler-Überdruck &lt;script&gt;alert(1)&lt;/script&gt;'
+    );
+    expect(html).toContain('<h3>Warnungen</h3>');
+    expect(html).toContain('<strong>[WARNUNG]</strong> Frostschutzventil fehlt &amp; prüfen');
+    expect(html).toContain('<h3>Hinweise</h3>');
+    expect(html).toContain('<strong>[HINWEIS]</strong> Tankvolumen &quot;Frischwasser&quot; ergänzen');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).not.toContain('<h2>Kabelplan (Punkt-zu-Punkt)</h2>');
+    expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
+    expect(html).not.toContain('<h2>Prüfbericht</h2>');
   });
 
   it('listet jedes Leerrohr in der Stückliste genau einmal ohne doppelte Bauteil-Stk-Zeile', () => {
@@ -601,5 +650,49 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
 
     expect(html).toContain('<tr><td>Leerrohr (EN 20)</td><td class="num">1</td><td>Stk</td></tr>');
     expect(html).not.toContain('Keine Bauteile oder Leitungen im Plan.');
+  });
+
+  it('rendert bei unverifizierbarer DC-Inselspannung einen Gedankenstrich statt globalem Spannungs-Fallback', () => {
+    const html = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 24,
+        counts: { battery: 2, busbar: 1 },
+        cableLengths: { '16': 2 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-conflict',
+            fromNodeId: 'b1',
+            fromLabel: 'Batterie 12V',
+            toNodeId: 'bus',
+            toLabel: 'Plus-Schiene',
+            domain: 'DC_12V',
+            voltageUnverifiable: true,
+            currentA: 0,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 16,
+            recommendedCrossSectionMm2: 1.5,
+            undersized: false,
+            voltageDropPercent: null,
+            hasDropError: false,
+            fuseLabel: '—',
+            fromTermination: 'Rohrkabelschuh 16 mm² M8',
+            toTermination: 'Rohrkabelschuh 16 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 16 mm² M8',
+            hasWarning: true,
+            warningReason: 'Spannungskonflikt in der DC-Insel (Spannungsfall nicht prüfbar)',
+          },
+        ],
+      },
+    });
+
+    expect(html).toContain('<td>DC</td>');
+    expect(html).not.toContain('<td>24 V DC</td>');
+    expect(html).toContain('<td class="num mono">—</td>');
   });
 });

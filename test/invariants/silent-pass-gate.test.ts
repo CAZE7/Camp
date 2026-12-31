@@ -552,4 +552,778 @@ describe('G6 — kein stilles UNVERIFIABLE → PASS', () => {
       expect(report.verdict, `${profile}: darf niemals COMPLIANT sein`).toBe('NON_COMPLIANT');
     }
   });
+
+  it('DC-DC-Booster an Spannungskonflikt- oder undeklarierter Batteriebank liefert niemals COMPLIANT', () => {
+    const buildPlan = (secondHouseVoltageV: number) => ({
+      nodes: [
+        {
+          id: 'starter',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Starterbatterie',
+            role: 'starter',
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+            capacity: 80,
+          },
+        },
+        {
+          id: 'dcdc',
+          type: 'dcdcCharger',
+          position: { x: 200, y: 0 },
+          data: { label: 'Ladebooster 30A', amps: 30, efficiency: 92 },
+        },
+        {
+          id: 'house-bus',
+          type: 'busbar',
+          position: { x: 400, y: 0 },
+          data: { label: 'Aufbau Plus', role: 'positive' },
+        },
+        {
+          id: 'house-neg',
+          type: 'busbar',
+          position: { x: 400, y: 120 },
+          data: { label: 'Aufbau Minus', role: 'negative' },
+        },
+        {
+          id: 'h1',
+          type: 'battery',
+          position: { x: 600, y: 0 },
+          data: {
+            label: 'Aufbau 1',
+            role: 'house',
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            capacity: 100,
+          },
+        },
+        {
+          id: 'h2',
+          type: 'battery',
+          position: { x: 600, y: 120 },
+          data: {
+            label: 'Aufbau 2',
+            role: 'house',
+            chemistry: 'LiFePO4',
+            nominalVoltage: secondHouseVoltageV,
+            capacity: 100,
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-in-p',
+          source: 'starter',
+          target: 'dcdc',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-in-m',
+          source: 'starter',
+          target: 'dcdc',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-out-p',
+          source: 'dcdc',
+          target: 'house-bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-out-m',
+          source: 'dcdc',
+          target: 'house-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-h1-p',
+          source: 'house-bus',
+          target: 'h1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-h1-m',
+          source: 'h1',
+          target: 'house-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+        },
+        {
+          id: 'e-h2-p',
+          source: 'house-bus',
+          target: 'h2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-h2-m',
+          source: 'h2',
+          target: 'house-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+        },
+      ],
+    });
+
+    for (const [label, secondVoltageV] of [
+      ['voltage-conflict', 25.6],
+      ['unassigned-bank-topology', 12.8],
+    ] as const) {
+      const plan = buildPlan(secondVoltageV);
+      for (const profile of PROFILES) {
+        const report = verifyPlan({
+          nodes: plan.nodes as never,
+          edges: plan.edges as never,
+          options: { profile, context: 'VEHICLE' },
+        });
+        expect(
+          report.verdict,
+          `${label} / ${profile}: DC-DC an mehrdeutiger Batteriebank darf niemals COMPLIANT sein`
+        ).not.toBe('COMPLIANT');
+      }
+    }
+  });
+
+  it('Unterdimensionierte oder mehrdeutige DC-Minus-Rückleiter fallen niemals still auf PASS zurück', () => {
+    const undersizedNodes = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'fb1',
+        type: 'fusedBusbar',
+        position: { x: 250, y: 0 },
+        data: { label: 'Lynx Distributor', rating: 400, slot1Rating: 20, slot1FuseType: 'ato' },
+      },
+      {
+        id: 'load1',
+        type: 'consumer',
+        position: { x: 500, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 4 },
+      },
+    ];
+    const undersizedEdges = [
+      {
+        id: 'e-pos-main',
+        source: 'bat1',
+        target: 'fb1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 0.5,
+          crossSection: 50,
+          fuseSize: 80,
+          fuseType: 'mega',
+          i2A: 120,
+        },
+      },
+      {
+        id: 'e-neg-main',
+        source: 'bat1',
+        target: 'fb1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 1.5 },
+      },
+      {
+        id: 'e-slot1-p',
+        source: 'fb1',
+        target: 'load1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 6 },
+      },
+      {
+        id: 'e-slot1-m',
+        source: 'fb1',
+        target: 'load1',
+        sourceHandle: 'slot-1-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 6 },
+      },
+    ];
+
+    for (const profile of ['NORM_CORE', 'CAMP_MODEL'] as const) {
+      const report = verifyPlan({
+        nodes: undersizedNodes as never,
+        edges: undersizedEdges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      const allChecks = report.passes.flatMap((p) => p.checks);
+      const amp1 = allChecks.find((c) => c.ruleId === 'AMP-001-ib-in-iz');
+      const amp2 = allChecks.find((c) => c.ruleId === 'AMP-002-i2-vs-iz');
+      expect(amp1?.status, `${profile}: AMP-001 muss FAIL sein`).toBe('FAIL');
+      expect(amp2?.status, `${profile}: AMP-002 muss FAIL sein`).toBe('FAIL');
+      expect(
+        report.events.some(
+          (ev) => ev.ruleId === 'AMP-001-ib-in-iz' && ev.entity.id === 'e-neg-main' && ev.kind === 'VIOLATION'
+        ),
+        `${profile}: AMP-001 VIOLATION auf e-neg-main`
+      ).toBe(true);
+      expect(
+        report.events.some(
+          (ev) => ev.ruleId === 'AMP-002-i2-vs-iz' && ev.entity.id === 'e-neg-main' && ev.kind === 'VIOLATION'
+        ),
+        `${profile}: AMP-002 VIOLATION auf e-neg-main`
+      ).toBe(true);
+      expect(report.verdict).toBe('NON_COMPLIANT');
+    }
+
+    // Mehrdeutiger Rückleiter -> UNVERIFIABLE (niemals COMPLIANT)
+    const ambiguousNodes = [
+      undersizedNodes[0]!,
+      { id: 'busP1', type: 'busbar', position: { x: 200, y: -60 }, data: { label: 'Plus 1', rating: 200 } },
+      { id: 'busP2', type: 'busbar', position: { x: 200, y: 60 }, data: { label: 'Plus 2', rating: 200 } },
+      undersizedNodes[2]!,
+    ];
+    const ambiguousEdges = [
+      {
+        id: 'e-b-p1',
+        source: 'bat1',
+        target: 'busP1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 16, fuseSize: 40, fuseType: 'ato' },
+      },
+      {
+        id: 'e-b-p2',
+        source: 'bat1',
+        target: 'busP2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 16, fuseSize: 20, fuseType: 'ato' },
+      },
+      {
+        id: 'e-p1-l',
+        source: 'busP1',
+        target: 'load1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6, fuseSize: 20, fuseType: 'ato' },
+      },
+      {
+        id: 'e-p2-l',
+        source: 'busP2',
+        target: 'load1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 4, fuseSize: 10, fuseType: 'ato' },
+      },
+      {
+        id: 'e-amb-m',
+        source: 'bat1',
+        target: 'load1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6 },
+      },
+    ];
+
+    for (const profile of ['NORM_CORE', 'CAMP_MODEL'] as const) {
+      const report = verifyPlan({
+        nodes: ambiguousNodes as never,
+        edges: ambiguousEdges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      expect(
+        report.events.some(
+          (ev) => ev.ruleId === 'AMP-001-ib-in-iz' && ev.entity.id === 'e-amb-m' && ev.kind === 'UNVERIFIABLE'
+        ),
+        `${profile}: mehrdeutiger Rückleiter muss UNVERIFIABLE in AMP-001 melden`
+      ).toBe(true);
+      expect(report.verdict).not.toBe('COMPLIANT');
+    }
+  });
+
+  it('Gedrehte Abgangs- oder Zuleitungskanten degradieren NON_COMPLIANT/FAIL niemals still auf COMPLIANT/PASS', () => {
+    const reverse = <
+      T extends { source: string; target: string; sourceHandle?: string; targetHandle?: string },
+    >(
+      edge: T
+    ): T => ({
+      ...edge,
+      source: edge.target,
+      target: edge.source,
+      sourceHandle: edge.targetHandle,
+      targetHandle: edge.sourceHandle,
+    });
+
+    const overloadedDcNodes = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          internalResistance: 4,
+        },
+      },
+      {
+        id: 'fuse',
+        type: 'fuse',
+        position: { x: 180, y: 0 },
+        data: { label: 'Sicherung', rating: 40, fuseType: 'ato' },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 360, y: 0 },
+        data: { label: 'Heizung', watts: 240, hours: 2 },
+      },
+    ];
+    const overloadedDcEdges = [
+      {
+        id: 'e-feed',
+        source: 'bat',
+        target: 'fuse',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 16, fuseSize: 80, fuseType: 'class-t' },
+      },
+      {
+        id: 'e-branch',
+        source: 'fuse',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 1.5 },
+      },
+      {
+        id: 'e-ret',
+        source: 'load',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 2.5, crossSection: 16 },
+      },
+    ];
+
+    const nonSelectiveAcDcNodes = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          internalResistance: 15,
+        },
+      },
+      { id: 'dc-bus', type: 'busbar', position: { x: 180, y: 0 }, data: { label: 'DC-Schiene' } },
+      {
+        id: 'dc-load',
+        type: 'consumer',
+        position: { x: 360, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 4 },
+      },
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 180 },
+        data: { label: 'Landstrom', hasRcd: true, rating: 16, systemForm: 'TN-S', prospectiveIkA: 1500 },
+      },
+      { id: 'ac-bus', type: 'busbar', position: { x: 180, y: 180 }, data: { label: 'AC-Verteiler' } },
+      {
+        id: 'ac-load',
+        type: 'consumer230v',
+        position: { x: 360, y: 180 },
+        data: { label: 'Steckdose', watts: 800 },
+      },
+    ];
+    const nonSelectiveAcDcEdges = [
+      {
+        id: 'e-dc-feed',
+        source: 'bat',
+        target: 'dc-bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 16, fuseSize: 20, fuseType: 'ato' },
+      },
+      {
+        id: 'e-dc-branch',
+        source: 'dc-bus',
+        target: 'dc-load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, fuseSize: 20, fuseType: 'ato' },
+      },
+      {
+        id: 'e-dc-ret',
+        source: 'dc-load',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 3, crossSection: 4 },
+      },
+      {
+        id: 'e-ac-feed',
+        source: 'shore',
+        target: 'ac-bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 1,
+          crossSection: 2.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+        },
+      },
+      {
+        id: 'e-ac-branch',
+        source: 'ac-bus',
+        target: 'ac-load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 2,
+          crossSection: 2.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+        },
+      },
+    ];
+
+    const scenarios = [
+      {
+        name: 'overloaded-dc',
+        nodes: overloadedDcNodes,
+        edges: overloadedDcEdges,
+        flipSets: [['e-branch'], ['e-feed'], ['e-feed', 'e-branch']],
+        expectedFailRules: ['AMP-001-ib-in-iz', 'AMP-002-i2-vs-iz', 'AMP-004-breaking-capacity'],
+      },
+      {
+        name: 'non-selective-ac-dc',
+        nodes: nonSelectiveAcDcNodes,
+        edges: nonSelectiveAcDcEdges,
+        flipSets: [
+          ['e-dc-branch', 'e-ac-branch'],
+          ['e-dc-feed', 'e-ac-feed'],
+          ['e-dc-feed', 'e-dc-branch', 'e-ac-feed', 'e-ac-branch'],
+        ],
+        expectedFailRules: ['AMP-005-selectivity', 'RCD-006-rcd-selectivity'],
+      },
+    ] as const;
+
+    for (const scenario of scenarios) {
+      const baseReport = verifyPlan({
+        nodes: scenario.nodes as never,
+        edges: scenario.edges as never,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      expect(baseReport.verdict, `${scenario.name}: Basisverdikt`).toBe('NON_COMPLIANT');
+      for (const ruleId of scenario.expectedFailRules) {
+        expect(
+          baseReport.passes.flatMap((pass) => pass.checks).find((check) => check.ruleId === ruleId)?.status,
+          `${scenario.name}: ${ruleId} Basis`
+        ).toBe('FAIL');
+      }
+
+      for (const flipIds of scenario.flipSets) {
+        const toFlip = new Set<string>(flipIds);
+        const flippedEdges = scenario.edges.map((edge) => (toFlip.has(edge.id) ? reverse(edge) : edge));
+        const flippedReport = verifyPlan({
+          nodes: scenario.nodes as never,
+          edges: flippedEdges as never,
+          options: { profile: 'PRACTICE', context: 'VEHICLE' },
+        });
+        expect(
+          flippedReport.verdict,
+          `${scenario.name} (${flipIds.join(',')}): darf niemals auf COMPLIANT degradieren`
+        ).toBe('NON_COMPLIANT');
+        for (const ruleId of scenario.expectedFailRules) {
+          expect(
+            flippedReport.passes.flatMap((pass) => pass.checks).find((check) => check.ruleId === ruleId)
+              ?.status,
+            `${scenario.name} (${flipIds.join(',')}): ${ruleId} darf niemals auf PASS degradieren`
+          ).toBe('FAIL');
+        }
+      }
+    }
+  });
+
+  it('RCD-005: rückwärts gezeichnete AC-Leitungen, unversorgte AC-Leitungen und Kombi-Wechselrichter-Durchschleifung fallen niemals still auf PASS zurück', () => {
+    // 1. Rückwärts gezeichnete 10-kA-Landstromleitung mit 6-kA-MCB -> CRITICAL_SAFETY VIOLATION
+    const reversedShoreReport = verifyPlan({
+      nodes: [
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 0 },
+          data: { label: 'Landstrom 10 kA', systemForm: 'TN-S', prospectiveIkA: 10000 },
+        },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 240, y: 0 },
+          data: { label: 'Steckdose', watts: 1000 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-shore-rev',
+          source: 'load1',
+          target: 'shore1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      reversedShoreReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.entity.id === 'e-shore-rev' &&
+          e.kind === 'VIOLATION' &&
+          e.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+    expect(reversedShoreReport.verdict).toBe('NON_COMPLIANT');
+
+    // 2. Rückwärts gezeichnete Wechselrichter-Leitung (1500 W, B16 6 kA RCBO) -> UNVERIFIABLE (inverter-limited)
+    const reversedInvReport = verifyPlan({
+      nodes: [
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { label: 'WR 1500W', continuousPower: 1500, neutralEarthBond: 'always' },
+        },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 240, y: 0 },
+          data: { label: 'Steckdose', watts: 800 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-inv-rev',
+          source: 'load1',
+          target: 'inv1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: {
+              kind: 'rcbo',
+              characteristic: 'B',
+              breakingCapacityKA: 6,
+              residualType: 'B',
+              poles: 2,
+            },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      reversedInvReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-inv-rev' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    expect(reversedInvReport.verdict).not.toBe('COMPLIANT');
+
+    // 3. Rückwärts gezeichneter Abzweig hinter 25 m 1,5 mm² Zuleitung mit C16 6 kA MCB -> CRITICAL_SAFETY VIOLATION
+    const reversedFeederBranchReport = verifyPlan({
+      nodes: [
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 0 },
+          data: { label: 'Landstrom', systemForm: 'TN-S' },
+        },
+        { id: 'bus1', type: 'busbar', position: { x: 180, y: 0 }, data: { label: 'AC-Verteiler' } },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 360, y: 0 },
+          data: { label: 'Steckdose', watts: 1000 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-feeder',
+          source: 'shore1',
+          target: 'bus1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 25,
+            crossSection: 1.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+        {
+          id: 'e-branch-rev',
+          source: 'load1',
+          target: 'bus1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      reversedFeederBranchReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.entity.id === 'e-branch-rev' &&
+          e.kind === 'VIOLATION' &&
+          e.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+    expect(reversedFeederBranchReport.verdict).toBe('NON_COMPLIANT');
+
+    // 4. Unversorgte geschützte AC-Leitung ohne AC-Quelle -> UNVERIFIABLE (niemals stilles PASS)
+    const disconnectedReport = verifyPlan({
+      nodes: [
+        { id: 'bus1', type: 'busbar', position: { x: 0, y: 0 }, data: { label: 'Verteiler' } },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 240, y: 0 },
+          data: { label: 'Steckdose', watts: 1000 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-unfed',
+          source: 'bus1',
+          target: 'load1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      disconnectedReport.events.some(
+        (e) => e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-unfed' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    expect(disconnectedReport.verdict).not.toBe('COMPLIANT');
+
+    // 5. Kombi-Wechselrichter (hasTransferSwitch: true) hinter 10-kA-Landstrom mit 6-kA-MCB am Ausgang -> CRITICAL_SAFETY VIOLATION
+    const combiPassThroughReport = verifyPlan({
+      nodes: [
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 0 },
+          data: { label: 'Landstrom 10 kA', systemForm: 'TN-S', prospectiveIkA: 10000 },
+        },
+        {
+          id: 'mp1',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: {
+            label: 'MultiPlus',
+            continuousPower: 1600,
+            hasTransferSwitch: true,
+            neutralEarthBond: 'dynamic',
+          },
+        },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 400, y: 0 },
+          data: { label: 'Steckdose', watts: 800 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-shore-mp',
+          source: 'shore1',
+          target: 'mp1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_in',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 10 },
+          },
+        },
+        {
+          id: 'e-mp-load',
+          source: 'mp1',
+          target: 'load1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      combiPassThroughReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.entity.id === 'e-mp-load' &&
+          e.kind === 'VIOLATION' &&
+          e.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+    expect(combiPassThroughReport.verdict).toBe('NON_COMPLIANT');
+  });
 });

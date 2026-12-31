@@ -33,13 +33,13 @@ export const BATTERIEKAPAZITAET_CONTENT: SeoPageContent = {
   title: 'Batteriekapazität für den Camper berechnen',
   absoluteTitle: true,
   description:
-    'Batteriekapazität berechnen: Tagesbedarf, Autarkietage, Entladetiefe und Peukert-Effekt ergeben die nötige Nennkapazität in Ah — mit Beispielrechnung.',
+    'Camper-Batteriekapazität für 12V, 24V & 48V berechnen: Tagesbedarf, Autarkietage, Entladetiefe (LiFePO4 90 %, AGM 50 %) und Peukert-Effekt in Ah ermitteln.',
   h1: 'Batteriekapazität berechnen',
   lead: 'Dieser Rechner beantwortet die Frage, wie groß die Aufbaubatterie sein muss: aus dem Tagesbedarf in Wattstunden, der gewünschten Zahl autarker Tage und der Chemie — inklusive der Verluste, die die Nennkapazität zur Wunschzahl machen.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'rechner',

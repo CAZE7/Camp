@@ -24,7 +24,7 @@ export const DEFAULT_NODE_HEIGHT = 120;
  */
 export const NODE_SIZE_BY_TYPE: Record<string, { width: number; height: number }> = {
   battery: { width: 192, height: 146 },
-  powerstation: { width: 256, height: 240 },
+  powerstation: { width: 256, height: 425 },
   mainSwitch: { width: 192, height: 126 },
   shunt: { width: 192, height: 126 },
   busbar: { width: 192, height: 126 },
