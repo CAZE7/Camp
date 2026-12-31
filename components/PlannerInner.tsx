@@ -12,6 +12,7 @@ import { FlowCanvas } from './planner/FlowCanvas';
 import { restoreKabelplanTriggerFocus } from './planner/utils/kabelplanFocus';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { SizingHandoffBar } from './planner/ui/SizingHandoffBar';
+import { WaterHandoffNoticeBar } from './planner/ui/WaterHandoffNoticeBar';
 import { DIALOG_SELECTOR } from './planner/ui/overlayRoute';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
 import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
@@ -459,6 +460,7 @@ function PlannerShell() {
   const hasOnboarded = useAppStore((state) => state.hasOnboarded);
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts) ?? 0;
   const sizingHandoff = useAppStore((state) => state.sizingHandoff) ?? EMPTY_SIZING_HANDOFF;
+  const pendingHandoffArrival = useAppStore((state) => state.pendingHandoffArrival) ?? false;
   const [handoffDismissed, setHandoffDismissed] = useState(false);
   const [handoffMinimized, setHandoffMinimized] = useState(false);
   const [manualOnboardingOpen, setManualOnboardingOpen] = useState(false);
@@ -494,6 +496,7 @@ function PlannerShell() {
     notice: entryNotice,
     dismissNotice: dismissEntryNotice,
     entryPending: isEntryPlanPending,
+    sharedPlanActive: isSharedPlanActive,
   } = usePlannerEntryPlan();
   const plannerNodeCount = usePlannerStore((state) => state.nodes.length);
   const plannerWaterNodeCount = usePlannerStore((state) => state.waterNodes.length);
@@ -1003,8 +1006,58 @@ function PlannerShell() {
     return () => root.classList.remove('planner-root-active');
   }, []);
 
+  // Frische Übergabe aus einem elektrischen Rechner oder dem Dach-Planer:
+  // Einmalig in den Elektrik-Modus wechseln, sobald der Einstieg entschieden
+  // ist, Schreibrechte bestehen und kein geteilter Plan den Modus vorgibt.
+  // Danach das Ankunfts-Flag konsumieren, damit spätere Reloads oder manuelle
+  // Wechsel in den Wassermodus nicht wieder überschrieben werden.
+  useEffect(() => {
+    if (isEntryPlanPending || !pendingHandoffArrival) return;
+    if (!capabilities.canApplySizingHandoff) return;
+
+    const hasSharedHash = typeof window !== 'undefined' && window.location.hash.includes('plan=');
+    if (isSharedPlanActive || hasSharedHash) {
+      useAppStore.getState().consumeSizingHandoffArrival?.();
+      return;
+    }
+
+    if (hasPendingHandoff && viewMode !== 'electric') {
+      usePlannerStore.getState().setViewMode?.('electric');
+    }
+    useAppStore.getState().consumeSizingHandoffArrival?.();
+  }, [
+    capabilities.canApplySizingHandoff,
+    hasPendingHandoff,
+    isEntryPlanPending,
+    isSharedPlanActive,
+    pendingHandoffArrival,
+    viewMode,
+  ]);
+
   const showSizingHandoff =
     viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff;
+  const showWaterHandoffFallback =
+    viewMode === 'water' && capabilities.canApplySizingHandoff && hasPendingHandoff;
+  const showAnySizingHandoff = showSizingHandoff || showWaterHandoffFallback;
+
+  const handleSwitchToElectricForHandoff = useCallback(() => {
+    const planner = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
+    planner.setViewMode?.('electric');
+    setHandoffMinimized(false);
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        if (document.querySelector(DIALOG_SELECTOR) !== null) return;
+        const active = document.activeElement;
+        if (active && active !== document.body && active !== document.documentElement) {
+          return;
+        }
+        const applyBtn = document.querySelector<HTMLElement>('[data-testid="sizing-handoff-apply"]');
+        if (tryFocusStableElement(applyBtn)) return;
+        restoreFocusAfterSizingHandoff();
+      });
+    }
+  }, []);
 
   const handleApplySizingHandoff = useCallback(
     (options?: ApplySizingHandoffOptions) => {
@@ -1297,6 +1350,18 @@ function PlannerShell() {
             />
           )}
 
+          {/* Kompakter Wasser-Modus-Hinweis über der Statuszeile bei wartender Elektrik-Übergabe */}
+          {!phoneChrome && showWaterHandoffFallback && (
+            <WaterHandoffNoticeBar
+              variant="docked-desktop"
+              handoff={sizingHandoff}
+              calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+              pendingCount={pendingHandoffCount}
+              onSwitchToElectric={handleSwitchToElectricForHandoff}
+              onDismiss={handleDismissSizingHandoff}
+            />
+          )}
+
           {/* Statuszeile unter der Zeichenfläche: Cursor, Zoom, Raster,
               Prüfstatus — wie in Konstruktionswerkzeugen üblich. In der
               Handy-Hülle gibt es sie nicht: Dort trägt die Werkzeugzone den
@@ -1381,12 +1446,24 @@ function PlannerShell() {
         />
       )}
 
+      {phoneChrome && showWaterHandoffFallback && !handoffMinimized && (
+        <WaterHandoffNoticeBar
+          variant="docked-mobile"
+          handoff={sizingHandoff}
+          calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+          pendingCount={pendingHandoffCount}
+          onSwitchToElectric={handleSwitchToElectricForHandoff}
+          onDismiss={handleDismissSizingHandoff}
+          onMinimize={() => setHandoffMinimized(true)}
+        />
+      )}
+
       {phoneChrome && <PlannerPhoneMessageBar entryMessage={entryMessage} />}
 
       {phoneChrome && (
         <PlannerPhoneNav
           activeView={phoneView}
-          pendingHandoffCount={showSizingHandoff && handoffMinimized ? pendingHandoffCount : 0}
+          pendingHandoffCount={showAnySizingHandoff && handoffMinimized ? pendingHandoffCount : 0}
           // Ein Fußziel schließt offene Blätter (Katalog/Detail): Danach ist
           // genau die gewählte Ansicht sichtbar (Spec §7, „eine Ebene“).
           onSelectView={(view) => {
