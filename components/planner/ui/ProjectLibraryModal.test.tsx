@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MinimalStorage } from '../../../lib/storageKeys';
 import { sanitizePlannerProjectContent, type PlannerProjectContent } from '../../../store/projectFile';
 import type { ProjectSnapshotStore } from '../../../store/projectLibraryDb';
@@ -329,5 +329,173 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
     });
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('zeigt Rückmeldungen für im Dialog bleibende Aktionen inline an, leitet Schließen-Erfolge an den globalen Meldungsplatz und leert bei Schließen oder neuer Aktion', async () => {
+    usePlannerStore.setState({ plannerMessage: null });
+    useProjectLibraryStore.getState().openModal();
+    render(<ProjectLibraryModal />);
+
+    const dialog = screen.getByRole('dialog', { name: 'Projekte' });
+    const feedbackRegion = within(dialog).getByTestId('project-library-feedback');
+    expect(feedbackRegion).toHaveAttribute('data-empty', 'true');
+
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+
+    // 1) Umbenennen -> inline status (polite), globaler Platz bleibt leer
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    fireEvent.change(screen.getByTestId(`project-rename-input-${firstId}`), {
+      target: { value: 'Sprinter 12V' },
+    });
+    fireEvent.click(screen.getByTestId(`project-rename-save-${firstId}`));
+    expect(feedbackRegion).toHaveAttribute('data-empty', 'false');
+    expect(feedbackRegion).toHaveAttribute('role', 'status');
+    expect(feedbackRegion).toHaveAttribute('aria-live', 'polite');
+    expect(feedbackRegion).toHaveTextContent('Projekt umbenannt in „Sprinter 12V“.');
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+
+    // 2) Duplizieren -> inline status (polite)
+    fireEvent.click(screen.getByTestId(`project-duplicate-${firstId}`));
+    await waitFor(() => {
+      expect(feedbackRegion).toHaveTextContent(/als Kopie angelegt und geöffnet/);
+    });
+    expect(feedbackRegion).toHaveAttribute('role', 'status');
+    expect(feedbackRegion).toHaveAttribute('aria-live', 'polite');
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+
+    // 3) Löschen -> inline info status (polite)
+    const secondId = useProjectLibraryStore.getState().projects.find((p) => p.id !== firstId)!.id;
+    fireEvent.click(screen.getByTestId(`project-delete-${secondId}`));
+    await waitFor(() => {
+      expect(feedbackRegion).toHaveTextContent(/gelöscht/);
+    });
+    expect(feedbackRegion).toHaveAttribute('role', 'status');
+    expect(feedbackRegion).toHaveAttribute('aria-live', 'polite');
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+
+    // 4) Neue Aktion starten (Umbenennen öffnen) leert vorherige Inline-Meldung
+    fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+    expect(feedbackRegion).toHaveAttribute('data-empty', 'true');
+    fireEvent.click(screen.getByTestId(`project-rename-cancel-${firstId}`));
+
+    // 5) Fehler beim Anlegen, Wechseln, Duplizieren und Löschen -> inline alert (assertive)
+    const {
+      createProject: origCreate,
+      duplicateProject: origDuplicate,
+      deleteProject: origDelete,
+      switchProject: origSwitch,
+    } = useProjectLibraryStore.getState();
+
+    try {
+      act(() => {
+        useProjectLibraryStore.setState({ createProject: vi.fn().mockResolvedValueOnce(null) });
+      });
+      fireEvent.click(screen.getByTestId('project-create-btn'));
+      await waitFor(() => {
+        expect(feedbackRegion).toHaveTextContent('Neues Projekt konnte nicht angelegt werden.');
+      });
+      expect(feedbackRegion).toHaveAttribute('role', 'alert');
+      expect(feedbackRegion).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ createProject: origCreate });
+        useProjectLibraryStore.setState({ duplicateProject: vi.fn().mockResolvedValueOnce(null) });
+      });
+
+      fireEvent.click(screen.getByTestId(`project-duplicate-${firstId}`));
+      await waitFor(() => {
+        expect(feedbackRegion).toHaveTextContent('Projekt „Sprinter 12V“ konnte nicht dupliziert werden.');
+      });
+      expect(feedbackRegion).toHaveAttribute('role', 'alert');
+      expect(feedbackRegion).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ duplicateProject: origDuplicate });
+        useProjectLibraryStore.setState({ deleteProject: vi.fn().mockResolvedValueOnce(false) });
+      });
+
+      fireEvent.click(screen.getByTestId(`project-delete-${firstId}`));
+      await waitFor(() => {
+        expect(feedbackRegion).toHaveTextContent('Projekt „Sprinter 12V“ konnte nicht gelöscht werden.');
+      });
+      expect(feedbackRegion).toHaveAttribute('role', 'alert');
+      expect(feedbackRegion).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ deleteProject: origDelete });
+      });
+
+      // Schließen leert die Inline-Meldung
+      fireEvent.keyDown(document, { key: 'Escape' });
+      act(() => {
+        useProjectLibraryStore.getState().openModal();
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('project-library-feedback')).toHaveAttribute('data-empty', 'true');
+      });
+
+      // 6) Erfolgreiches Anlegen schließt das Modal und schreibt in den globalen Meldungsplatz
+      fireEvent.click(screen.getByTestId('project-create-btn'));
+      await waitFor(() => expect(useProjectLibraryStore.getState().modalOpen).toBe(false));
+      expect(usePlannerStore.getState().plannerMessage?.type).toBe('success');
+      expect(usePlannerStore.getState().plannerMessage?.message).toMatch(/Neues Projekt .* angelegt/);
+
+      // 7) Wechsel-Fehler bleibt inline, Wechsel-Erfolg schließt und nutzt globalen Meldungsplatz
+      act(() => {
+        usePlannerStore.setState({ plannerMessage: null });
+        useProjectLibraryStore.getState().openModal();
+      });
+      const switchBtn = await screen.findByTestId(`project-switch-${firstId}`);
+      act(() => {
+        useProjectLibraryStore.setState({ switchProject: vi.fn().mockResolvedValueOnce(false) });
+      });
+      fireEvent.click(switchBtn);
+      await waitFor(() => {
+        expect(screen.getByTestId('project-library-feedback')).toHaveTextContent(
+          'Projekt „Sprinter 12V“ konnte nicht geladen werden.'
+        );
+      });
+      expect(screen.getByTestId('project-library-feedback')).toHaveAttribute('role', 'alert');
+      expect(screen.getByTestId('project-library-feedback')).toHaveAttribute('aria-live', 'assertive');
+      act(() => {
+        useProjectLibraryStore.setState({ switchProject: origSwitch });
+      });
+
+      fireEvent.click(screen.getByTestId(`project-switch-${firstId}`));
+      await waitFor(() => expect(useProjectLibraryStore.getState().modalOpen).toBe(false));
+      expect(usePlannerStore.getState().plannerMessage).toEqual({
+        type: 'success',
+        message: 'Projekt „Sprinter 12V“ geladen.',
+      });
+    } finally {
+      act(() => {
+        useProjectLibraryStore.setState({
+          createProject: origCreate,
+          duplicateProject: origDuplicate,
+          deleteProject: origDelete,
+          switchProject: origSwitch,
+        });
+      });
+    }
+  });
+
+  it('zeigt eine verständliche deutsche Fehlermeldung, wenn renameProject false zurückgibt', () => {
+    const origRename = useProjectLibraryStore.getState().renameProject;
+    useProjectLibraryStore.setState({ renameProject: vi.fn().mockReturnValueOnce(false) });
+    useProjectLibraryStore.getState().openModal();
+
+    try {
+      render(<ProjectLibraryModal />);
+      const firstId = useProjectLibraryStore.getState().activeProjectId!;
+
+      fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
+      const input = screen.getByTestId(`project-rename-input-${firstId}`);
+      fireEvent.change(input, { target: { value: 'Blockierter Name' } });
+      fireEvent.submit(input.closest('form')!);
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Projekt „Mein Plan“ konnte nicht umbenannt werden.');
+      // Eingabefeld bleibt offen, damit der Nutzer abbrechen oder korrigieren kann
+      expect(screen.getByTestId(`project-rename-input-${firstId}`)).toBeInTheDocument();
+    } finally {
+      useProjectLibraryStore.setState({ renameProject: origRename });
+    }
   });
 });

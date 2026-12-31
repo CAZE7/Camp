@@ -70,7 +70,9 @@ describe('Plan-Link teilen (#plan=)', () => {
     if (!decoded.ok) return;
     const solar = decoded.plan.nodes.find((n) => n.id === 'solar-1');
     expect(solar?.data).not.toHaveProperty('watts');
-    expect(decoded.warnings.join(' ')).toMatch(/solar-1/);
+    expect(decoded.warnings).toHaveLength(1);
+    expect(decoded.warnings.join(' ')).toMatch(/ungültiger Wert|zurückgesetzt/i);
+    expect(decoded.warnings.join(' ')).not.toMatch(/solar-1|watts/);
     expect(() => verifyPlan({ nodes: decoded.plan.nodes, edges: decoded.plan.edges })).not.toThrow();
     expect(() => verifyPlan({ nodes: poisoned.nodes, edges: poisoned.edges })).not.toThrow();
   });
@@ -172,5 +174,21 @@ describe('Plan-Link teilen (#plan=)', () => {
     if (!decoded.ok) return;
     expect(decoded.plan.energyBalanceRegionId).toBe('southern_europe');
     expect(decoded.plan.energyBalanceMonth).toBe(3);
+  });
+
+  it('meldet fehlende oder ungültige Teilen-Links in klarem Deutsch ohne rohes plan= oder Schema-Schlüssel', async () => {
+    const missing = await decodeSharePlan('#anderes=1');
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      const message = missing.errors.join(' ');
+      expect(message).toMatch(/keinen geteilten Plan/i);
+      expect(message).not.toContain('plan=');
+    }
+
+    const empty = await decodeSharePlan('');
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) {
+      expect(empty.errors.join(' ')).not.toContain('plan=');
+    }
   });
 });

@@ -36,9 +36,9 @@ import { isVoltageDropStopType } from './validation';
 import { cableSizingFor } from '../cableConditions';
 import {
   solarArrayTopologyOf,
-  solarDesignCurrentOf,
   solarDropBasisVoltageOf,
-  solarFuseFloorOf,
+  solarEdgeDesignCurrentOf,
+  solarEdgeFuseFloorOf,
   solarPanelEndOf,
 } from '../solar'; // ELE-007
 import {
@@ -345,9 +345,10 @@ export function sizeDcEdges(
   };
   // AUDIT ELE-007 / NsMp: Panel-Zuleitungen bekommen ihr Drop-Budget an der
   // aufgelösten String-Vmp (z. B. ~38,8 V bei 2s statt pauschal 18 V).
-  const solarTopology = solarArrayTopologyOf(nodes, allEdges);
+  const topologyEdges = allEdges.length > 0 ? allEdges : dcEdges;
+  const solarTopology = solarArrayTopologyOf(nodes, topologyEdges);
   const solarDropBudgetOf = (edge: CableEdge): { limit: Volts; edgeCap: Volts } => {
-    const basis = solarDropBasisVoltageOf({ nodes, edges: allEdges, edge, topology: solarTopology });
+    const basis = solarDropBasisVoltageOf({ nodes, edges: topologyEdges, edge, topology: solarTopology });
     return {
       limit: scaleVolts(basis, VDE_MAX_DC_DROP_FRACTION),
       edgeCap: scaleVolts(basis, VDE_MAX_DC_DROP_PER_EDGE_FRACTION),
@@ -356,8 +357,13 @@ export function sizeDcEdges(
   const dcEdgeDropBudgetOf = (edge: CableEdge): { limit: Volts; edgeCap: Volts } => {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    const panel = solarPanelEndOf(sourceNode, targetNode);
-    if (panel) return solarDropBudgetOf(edge);
+    if (
+      edge.data?.edgeDomain === 'Solar' ||
+      solarPanelEndOf(sourceNode, targetNode) !== undefined ||
+      solarEdgeDesignCurrentOf(nodes, edge, topologyEdges, solarTopology) > 0
+    ) {
+      return solarDropBudgetOf(edge);
+    }
     const basisVoltage = edgeNominalVoltage(edge);
     const loadNode = dcLoadEndOf(sourceNode, targetNode);
     if (loadNode) return loadDropBudgetOf(loadNode, basisVoltage);
@@ -368,16 +374,14 @@ export function sizeDcEdges(
   };
 
   const sizeEdge = (edge: CableEdge, allowedOwn: Volts): Mm2 => {
-    const sourceNode = nodeMap.get(edge.source);
-    const targetNode = nodeMap.get(edge.target);
     const I = currentFromMap(currentsByEdgeId, edge.id);
-    // AUDIT ELE-007: Solar-Zuleitungen werden thermisch UND im Spannungsfall
-    // mit dem DESIGN-Strom (≥ 1,25 × Isc, IEC-62548-Kontext) dimensioniert —
-    // nicht mit der Imp-Näherung. Konservativ: Isc-Schätzwert ohne Datenblatt
-    // ist 1,25 × Imp (lib/solar.ts). Der Spannungsfall wird dadurch ebenfalls
-    // mit dem höheren Strom gerechnet (sichere Richtung).
-    const panel = solarPanelEndOf(sourceNode, targetNode);
-    const sizingI = panel ? solarDesignCurrentOf(panel) : I;
+    // AUDIT ELE-007: Solar-Zuleitungen (inkl. paralleler Strings und
+    // PV-Passthrough-Kanten über Sicherungen, Leerrohre oder Sammelschienen)
+    // werden thermisch UND im Spannungsfall mit dem Maximum aus Betriebsstrom
+    // I und aggregiertem PV-Auslegungsstrom (≥ 1,25 × Σ Isc, IEC-62548-Kontext)
+    // dimensioniert — nicht mit einem Einzelpanel-Wert.
+    const pvDesignI = solarEdgeDesignCurrentOf(nodes, edge, topologyEdges, solarTopology);
+    const sizingI = maxAmps(I, pvDesignI);
     const length = planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH;
     const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
 
@@ -547,6 +551,8 @@ export function applyFuseSizes(
     );
   }
 
+  const topologyEdges = allEdges.length > 0 ? allEdges : dcEdges;
+  const solarTopology = solarArrayTopologyOf(nodes, topologyEdges);
   const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
   for (const edge of dcEdges) {
     if (!edge.sourceHandle?.includes('plus')) continue;
@@ -569,12 +575,12 @@ export function applyFuseSizes(
       continue;
     }
     const I = currentFromMap(currentsByEdgeId, edge.id);
-    // AUDIT ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc
-    // (NEC 690.8 × 690.9 als Modellannahme, Quellendoku in lib/solar.ts).
-    // Der höhere Wert steuert Bump-Logik und selectFuseSize — der Querschnitt
-    // wächst dadurch bei Bedarf mit (identischer Mechanismus wie bei DC).
-    const solarPanel = solarPanelEndOf(sourceNode, targetNode);
-    const fuseCurrent = solarPanel ? Math.max(I, solarFuseFloorOf(solarPanel)) : I;
+    // AUDIT ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,5625 × Σ Isc
+    // über alle speisenden parallelen Strings (NEC 690.8 × 690.9 als
+    // Modellannahme, Quellendoku in lib/solar.ts). Der höhere Wert steuert
+    // Bump-Logik und selectFuseSize — der Querschnitt wächst bei Bedarf mit.
+    const solarFloor = solarEdgeFuseFloorOf(nodes, edge, topologyEdges, solarTopology);
+    const fuseCurrent = maxAmps(I, solarFloor);
     // P0-3: Querschnitt UND Sicherung derselben Leitung teilen EINE
     // Bedingungsableitung — sonst sicherte der Plan nach 0,7 ab, während
     // der Querschnitt bereits für 60 °C berechnet wurde.
@@ -960,6 +966,8 @@ export function markInfeasibleSizing(
   allEdges: CableEdge[] = []
 ): void {
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+  const topologyEdges = allEdges.length > 0 ? allEdges : dcEdges;
+  const solarTopology = solarArrayTopologyOf(nodes, topologyEdges);
   for (const edge of dcEdges) {
     if (!edge.data) edge.data = {};
     const I = modelCurrentOf(nodes, allEdges, edge.id);
@@ -967,15 +975,17 @@ export function markInfeasibleSizing(
     const lookupCs = cs > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : cs;
     // Plus-Leiter: schutzbezogen — keine Normsicherung trägt den Strom bei
     // diesem Querschnitt (I_B ≤ I_n ≤ I_z, isFuseFeasible kapselt das).
-    // Solar-Plus-Leiter tragen den 1,56×Isc-Sicherungsboden (ELE-007).
+    // Solar-Plus-Leiter tragen den 1,5625×ΣIsc-Sicherungsboden (ELE-007).
     // Minus-Leiter: rein thermisch — eine Rückleitung wird nicht abgesichert,
     // maßgeblich ist Iz = Tabellenwert × 0,7. Beide Fälle sind für den Nutzer
     // derselbe Befund: „diese Leitung ist bei diesem Strom nicht ausführbar“.
     const isPlusConductor = edge.sourceHandle?.includes('plus') ?? false;
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    const solarPanel = isPlusConductor ? solarPanelEndOf(sourceNode, targetNode) : undefined;
-    const checkCurrent = solarPanel ? Math.max(I, solarFuseFloorOf(solarPanel)) : I;
+    const solarFloor = isPlusConductor
+      ? solarEdgeFuseFloorOf(nodes, edge, topologyEdges, solarTopology)
+      : ZERO_AMPS;
+    const checkCurrent = maxAmps(I, solarFloor);
     const sizing = cableSizingFor(edge.data ?? {});
     const noStandardFuse = isPlusConductor && sizing.maxFuse(lookupCs) === 0;
     const infeasible = isPlusConductor

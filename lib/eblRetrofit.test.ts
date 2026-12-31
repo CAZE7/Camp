@@ -298,8 +298,9 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(boosterEdge?.data?.crossSection).toBe(70);
     expect(boosterEdge?.data?.fuseSize).toBe(100);
     const mainEdge = plan70.edges.find((e) => e.id === 'e-house-to-mainfuse');
-    expect(mainEdge?.data?.crossSection).toBe(70);
-    expect(mainEdge?.data?.fuseSize).toBe(100);
+    // 70-A-Booster-Zweig (100 A) erfordert 160-A-Hauptsicherung (160/100 = 1,60:1, 120 mm²) für AMP-005-Selektivität.
+    expect(mainEdge?.data?.crossSection).toBe(120);
+    expect(mainEdge?.data?.fuseSize).toBe(160);
     const eblNode = plan70.nodes.find((n) => n.id === 'ebl-unit');
     expect(eblNode?.data?.acSourceId).toBeUndefined();
 

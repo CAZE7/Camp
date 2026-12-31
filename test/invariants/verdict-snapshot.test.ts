@@ -87,8 +87,11 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   solar: {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen (MPPT-Eingang);
     // AMP-001/AMP-002 prüfen gepaarte DC-Minus-Rückleiter (AMP-002|UNVERIFIABLE: 6 → 10).
+    // Richtungsunabhängiges `upstreamChain` erreicht nun auch über die Plus-Schiene
+    // der MPPT-Ladeleitung (`e-auto-10`) die Aufbaubatterie, sodass AMP-005 diese
+    // 15-A/15-A-Kaskade zusätzlich als UNVERIFIABLE bewertet (2 → 3).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'c5e4e94786e7b9ca',
+    certificateHash: '585812fcae872bc5',
     decisionRatio: 0.8181818181818182,
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
@@ -96,7 +99,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
       // erhalten keine nicht existierende ANL-Bauform mehr (UNVERIFIABLE: 1 → 6).
       'AMP-004-breaking-capacity|UNVERIFIABLE': 6,
-      'AMP-005-selectivity|UNVERIFIABLE': 2,
+      'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
@@ -135,8 +138,11 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // (failed 3 → 4, notApplicable 12 → 11).
     // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade.
     // DC-Rückleiter-Resolver: AMP-002 prüft gepaarte DC-Minus-Rückleiter (UNVERIFIABLE: 6 → 11).
+    // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
+    // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
+    // Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'c5e5c83cae21cdd5',
+    certificateHash: '085ea5556ba8f0bc',
     decisionRatio: 0.7586206896551724,
     coverage: { passed: 18, failed: 4, unprovable: 7, notApplicable: 11 },
     eventCounts: {
@@ -165,10 +171,14 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // AMP-004 prüft jetzt den Katalog-Nennstrombereich (`isFuseTypeRatedForCurrent`):
     // Nach Korrektur von 60 A `classT` → `mrbf` verbleiben in den von AutoWire
     // herunterskalierten Strängen 15 A `midi` und 25 A `mrbf` als 2 VIOLATION-Events (failed 1 → 2).
+    // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade.
     // DC-Rückleiter-Resolver: Shunt-, MPPT- und Starter-DC-DC-Rückleiter synchronisiert;
     // AMP-002 prüft gepaarte DC-Minus-Rückleiter (UNVERIFIABLE: 2 → 4).
+    // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
+    // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
+    // Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '8739662296dfd7a3',
+    certificateHash: 'ea2ce814c4d46fdd',
     decisionRatio: 0.9032258064516129,
     coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {

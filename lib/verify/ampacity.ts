@@ -86,6 +86,7 @@ import type { AuditEventDetails } from './types';
 import {
   cachedUpstreamChain,
   effectiveOvercurrentDevice,
+  isAdjacentUpstreamNodeType,
   protectionsOnCable,
   sortedCables,
   type OvercurrentPlacement,
@@ -572,9 +573,13 @@ function resolveGoverningOvercurrentDevice(
       const posCable = context.graph.cableById.get(posEdgeId);
       if (!posCable) continue;
       const posChain = cachedUpstreamChain(context, posCable);
-      const posFromIsMainSwitch =
-        context.graph.components.get(posCable.from.nodeId)?.nodeType === 'mainSwitch';
-      const posEffective = effectiveOvercurrentDevice(posCable, posChain, posFromIsMainSwitch);
+      const posUpstreamIsMainSwitch = isAdjacentUpstreamNodeType(
+        context.graph,
+        posCable,
+        posChain,
+        'mainSwitch'
+      );
+      const posEffective = effectiveOvercurrentDevice(posCable, posChain, posUpstreamIsMainSwitch);
       if (!posEffective) continue;
       const key = `${posEffective.host}:${posEffective.hostId}:${posEffective.device.ratedCurrentA}`;
       if (!distinctDevices.has(key)) {
@@ -755,8 +760,8 @@ export function checkIbInIz(context: PassContext): CheckResult {
     }
 
     const chain = cachedUpstreamChain(context, cable);
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const resolved = resolveGoverningOvercurrentDevice(context, cable, chain, fromIsMainSwitch);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const resolved = resolveGoverningOvercurrentDevice(context, cable, chain, upstreamIsMainSwitch);
     if (resolved.kind !== 'direct' && resolved.kind !== 'paired') {
       if (resolved.kind === 'missing-positive') {
         events.push(
@@ -877,13 +882,9 @@ export function checkI2VsIz(context: PassContext): CheckResult {
     // Belastbarkeit geprüft (eigene Leitung, sonst das nächstgelegene
     // vorgelagerte) — sonst würde ein zusätzliches Organ am Leitungsanfang die
     // nachgelagerte Leitung doppelt bewerten (Fehlalarm).
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const resolved = resolveGoverningOvercurrentDevice(
-      context,
-      cable,
-      cachedUpstreamChain(context, cable),
-      fromIsMainSwitch
-    );
+    const chain = cachedUpstreamChain(context, cable);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const resolved = resolveGoverningOvercurrentDevice(context, cable, chain, upstreamIsMainSwitch);
     if (resolved.kind !== 'direct' && resolved.kind !== 'paired') continue;
     const placement = resolved.placement;
     const isPairedReturn = resolved.kind === 'paired';
@@ -1309,8 +1310,9 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // DC-Inseln ohne Batterie (z. B. isolierter Powerstation-Kreis) sehen keinen
     // Kurzschlussstrom einer unverbundenen Batteriebank im selben Plan.
     if (cable.dcIslandStatus === 'no-battery') continue;
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placements = protectingPlacements(cable, cachedUpstreamChain(context, cable), fromIsMainSwitch);
+    const chain = cachedUpstreamChain(context, cable);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const placements = protectingPlacements(cable, chain, upstreamIsMainSwitch);
     for (const placement of dedupeByHost(placements)) {
       const device = placement.device;
       if (!(device.ratedCurrentA > 0)) continue;
@@ -2245,12 +2247,20 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 // ============================================================================
 
 function cableToThroughCurrentInput(cable: CableModel): NodeThroughCurrentCable {
+  const explanation = cable.currentExplanation;
   return {
     fromNodeId: cable.from.nodeId,
     toNodeId: cable.to.nodeId,
     operatingCurrent: cable.currentA,
-    flowDirection: cable.currentExplanation?.flowDirection ?? 'unknown',
-    path: cable.currentExplanation?.path,
+    flowDirection: explanation?.flowDirection ?? 'unknown',
+    path: explanation?.path,
+    ...(explanation?.loadFlow !== undefined ? { loadFlow: explanation.loadFlow } : {}),
+    ...(explanation?.altLoadFlow !== undefined ? { altLoadFlow: explanation.altLoadFlow } : {}),
+    ...(explanation?.chargeFlow !== undefined ? { chargeFlow: explanation.chargeFlow } : {}),
+    ...(explanation?.loadDirection !== undefined ? { loadDirection: explanation.loadDirection } : {}),
+    ...(explanation?.chargeDirection !== undefined ? { chargeDirection: explanation.chargeDirection } : {}),
+    ...(explanation?.loadPath !== undefined ? { loadPath: explanation.loadPath } : {}),
+    ...(explanation?.chargePath !== undefined ? { chargePath: explanation.chargePath } : {}),
   };
 }
 

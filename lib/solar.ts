@@ -689,34 +689,34 @@ function matchesTargetEdge(
   return true;
 }
 
-/**
- * Mindest-Sicherungsstrom für eine konkrete Kante (1,5625 × Σ Isc):
- *
- * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
- * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
- * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
- * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
- * parallelen Strings auf dieser Kante.
- *
- * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
- * Fallback (`solarPanelEndOf` → `solarFuseFloorOf`).
- */
-export function solarEdgeFuseFloorOf(
+type SolarEdgeQuery = Pick<Edge, 'source' | 'target'> &
+  Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>;
+
+function solarEdgeTotalIscOf(
   nodes: readonly Node[],
-  edge: Pick<Edge, 'source' | 'target'> & Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>,
-  edges?: readonly Edge[]
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  precomputedTopology?: SolarArrayTopology
 ): Amps {
+  if (precomputedTopology && precomputedTopology.strings.length === 0) {
+    return amps(0);
+  }
+  const panels = solarPanelsOf(nodes);
+  if (panels.length === 0) {
+    return amps(0);
+  }
+
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const fallback = (): Amps => {
     const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
-    return panel ? solarFuseFloorOf(panel) : amps(0);
+    return panel ? solarIscOf(panel) : amps(0);
   };
 
   if (!edges || edges.length === 0) {
     return fallback();
   }
 
-  const topology = solarArrayTopologyOf(nodes, edges);
+  const topology = precomputedTopology ?? solarArrayTopologyOf(nodes, edges);
   const sourceNode = byId.get(edge.source);
   const targetNode = byId.get(edge.target);
 
@@ -725,7 +725,7 @@ export function solarEdgeFuseFloorOf(
   if (queriedPolarity === 'series' && isSolarType(sourceNode?.type) && isSolarType(targetNode?.type)) {
     const str = topology.stringByPanelId.get(edge.source);
     if (str && str.panels.some((p) => p.id === edge.target)) {
-      return amps(str.isc * SOLAR_FUSE_ISC_FACTOR);
+      return str.isc;
     }
   }
 
@@ -774,7 +774,6 @@ export function solarEdgeFuseFloorOf(
     return false;
   };
 
-  const panels = solarPanelsOf(nodes);
   const feedingStrings = new Map<string, SolarStringTopology>();
   let anyPanelReachesSink = false;
 
@@ -795,5 +794,46 @@ export function solarEdgeFuseFloorOf(
   for (const str of feedingStrings.values()) {
     totalIsc += str.isc;
   }
-  return amps(totalIsc * SOLAR_FUSE_ISC_FACTOR);
+  return amps(totalIsc);
+}
+
+/**
+ * Thermischer Dimensionierungsstrom für eine konkrete PV-Kante (1,25 × Σ Isc):
+ *
+ * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
+ * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
+ * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler und summiert `Isc` über
+ * alle speisenden parallelen Strings dieser Kante.
+ *
+ * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
+ * Fallback (`solarPanelEndOf` → `1,25 × solarIscOf`).
+ */
+export function solarEdgeDesignCurrentOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  topology?: SolarArrayTopology
+): Amps {
+  return amps(solarEdgeTotalIscOf(nodes, edge, edges, topology) * SOLAR_CABLE_ISC_FACTOR);
+}
+
+/**
+ * Mindest-Sicherungsstrom für eine konkrete Kante (1,5625 × Σ Isc):
+ *
+ * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
+ * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
+ * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
+ * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
+ * parallelen Strings auf dieser Kante.
+ *
+ * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
+ * Fallback (`solarPanelEndOf` → `solarFuseFloorOf`).
+ */
+export function solarEdgeFuseFloorOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  topology?: SolarArrayTopology
+): Amps {
+  return amps(solarEdgeTotalIscOf(nodes, edge, edges, topology) * SOLAR_FUSE_ISC_FACTOR);
 }

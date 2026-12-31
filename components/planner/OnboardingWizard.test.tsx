@@ -838,4 +838,68 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
     }
   });
+
+  it('zeigt bei fixierten Leitungen eine sichtbare Inline-Fehlermeldung im geöffneten Assistenten und leert sie bei Schritt- oder Optionswechsel', async () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ] as never,
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ] as never,
+    });
+
+    const onComplete = vi.fn();
+    render(
+      <>
+        <OnboardingWizard onComplete={onComplete} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const errorBanner = screen.getByTestId('onboarding-action-error');
+    expect(errorBanner).toHaveAttribute('role', 'alert');
+    expect(errorBanner).toHaveAttribute('aria-live', 'assertive');
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+
+    // 1) Feste Vorlage anwenden -> blockiert durch fixierte Leitung -> Inline-Fehler, Dialog bleibt offen
+    fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
+    const templatesRegion = screen.getByRole('region', { name: 'Feste Vorlagen' });
+    fireEvent.click(within(templatesRegion).getByRole('button', { name: /Kastenwagen/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+    expect(errorBanner).toHaveTextContent(/Die Vorlage wurde nicht geladen.*fest verdrahtete Leitungen/);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Ansicht zurück wechseln leert den Inline-Fehler
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück zur Konfiguration' }));
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+
+    // 2) Individuellen Schaltplan erstellen -> blockiert -> Inline-Fehler, Dialog bleibt offen
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+    expect(errorBanner).toHaveTextContent(/Der Schaltplan wurde nicht erstellt.*fest verdrahtete Leitungen/);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Schrittwechsel zurück leert den Inline-Fehler
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+  });
 });

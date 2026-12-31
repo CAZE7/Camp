@@ -1629,4 +1629,307 @@ describe('summarizeNodeThroughCurrent — Partitionierung nach Flussrichtung', (
       hasUnknown: false,
     });
   });
+
+  it('wertet Entlade- und Ladefluss pro Regime getrennt aus (entladedominant 100 A vs. 30 A und ladedominant 60 A vs. 40 A)', () => {
+    // Entladedominant: 100 A Last + 30 A Booster an bidirektionaler Sammelschiene -> 100 A (nicht 130 A)
+    const dischargeDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 100,
+          flowDirection: 'bidirectional',
+          path: ['bat', 'bus'],
+          loadFlow: 100,
+          altLoadFlow: 0,
+          chargeFlow: 30,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+          loadPath: ['bat', 'bus'],
+          chargePath: ['booster', 'bus', 'bat'],
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load',
+          operatingCurrent: 100,
+          flowDirection: 'forward',
+          path: ['bat', 'bus', 'load'],
+          loadFlow: 100,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+          loadPath: ['bat', 'bus', 'load'],
+          chargePath: null,
+        },
+        {
+          fromNodeId: 'booster',
+          toNodeId: 'bus',
+          operatingCurrent: 30,
+          flowDirection: 'forward',
+          path: ['booster', 'bus'],
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 30,
+          loadDirection: null,
+          chargeDirection: 'forward',
+          loadPath: null,
+          chargePath: ['booster', 'bus'],
+        },
+      ],
+      'bus'
+    );
+    expect(dischargeDominant).toEqual({
+      currentA: 100,
+      incomingA: 100,
+      outgoingA: 100,
+      hasUnknown: false,
+    });
+
+    // Ladedominant: 60 A Booster + 40 A Last an bidirektionaler Sammelschiene -> 60 A (nicht 100 A)
+    const chargeDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 60,
+          flowDirection: 'bidirectional',
+          path: ['booster', 'bus', 'bat'],
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 60,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+          loadPath: ['bat', 'bus'],
+          chargePath: ['booster', 'bus', 'bat'],
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load',
+          operatingCurrent: 40,
+          flowDirection: 'forward',
+          path: ['bat', 'bus', 'load'],
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+          loadPath: ['bat', 'bus', 'load'],
+          chargePath: null,
+        },
+        {
+          fromNodeId: 'booster',
+          toNodeId: 'bus',
+          operatingCurrent: 60,
+          flowDirection: 'forward',
+          path: ['booster', 'bus'],
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 60,
+          loadDirection: null,
+          chargeDirection: 'forward',
+          loadPath: null,
+          chargePath: ['booster', 'bus'],
+        },
+      ],
+      'bus'
+    );
+    expect(chargeDominant).toEqual({
+      currentA: 60,
+      incomingA: 60,
+      outgoingA: 60,
+      hasUnknown: false,
+    });
+  });
+
+  it('behandelt Doppelrollen-Leitungen (z. B. EBL), altLoadFlow und gemischte Fallback-Leitungen ohne Stromverlust', () => {
+    // Doppelrollen-EBL an Sammelschiene: Entladen 195.2 A (Inverter 166.7 + EBL-Last 28.5),
+    // Laden 118 A (Booster 70 + MPPT 30 + EBL-Lader 18) -> max(195.2, 118) = 195.2 A.
+    const dualRoleEbl = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 195.2,
+          flowDirection: 'bidirectional',
+          path: ['bat', 'bus'],
+          loadFlow: 195.2,
+          altLoadFlow: 0,
+          chargeFlow: 118,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'inverter',
+          operatingCurrent: 166.7,
+          flowDirection: 'forward',
+          loadFlow: 166.7,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'ebl',
+          operatingCurrent: 28.5,
+          flowDirection: 'bidirectional',
+          loadFlow: 28.5,
+          altLoadFlow: 0,
+          chargeFlow: 18,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+        },
+        {
+          fromNodeId: 'booster',
+          toNodeId: 'bus',
+          operatingCurrent: 70,
+          flowDirection: 'forward',
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 70,
+          loadDirection: null,
+          chargeDirection: 'forward',
+        },
+        {
+          fromNodeId: 'mppt',
+          toNodeId: 'bus',
+          operatingCurrent: 30,
+          flowDirection: 'forward',
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 30,
+          loadDirection: null,
+          chargeDirection: 'forward',
+        },
+      ],
+      'bus'
+    );
+    expect(dualRoleEbl.currentA).toBeCloseTo(195.2, 2);
+    expect(dualRoleEbl.incomingA).toBeCloseTo(195.2, 2);
+    expect(dualRoleEbl.outgoingA).toBeCloseTo(195.2, 2);
+    expect(dualRoleEbl.hasUnknown).toBe(false);
+
+    // altLoadFlow (z. B. AC-Wechselrichter hinter ATS) wird getrennt von loadFlow ausgewertet
+    const altLoadDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'ats',
+          toNodeId: 'bus',
+          operatingCurrent: 16,
+          flowDirection: 'forward',
+          loadFlow: 10,
+          altLoadFlow: 16,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load',
+          operatingCurrent: 16,
+          flowDirection: 'forward',
+          loadFlow: 10,
+          altLoadFlow: 16,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+      ],
+      'bus'
+    );
+    expect(altLoadDominant).toEqual({
+      currentA: 16,
+      incomingA: 16,
+      outgoingA: 16,
+      hasUnknown: false,
+    });
+
+    // Gemischte Leitung ohne Regime-Daten (z. B. explicit-totalAmps) darf nicht still entfallen
+    const withExplicitFallback = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 40,
+          flowDirection: 'forward',
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load1',
+          operatingCurrent: 40,
+          flowDirection: 'forward',
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'explicitLoad',
+          operatingCurrent: 50,
+          flowDirection: 'unknown',
+        },
+      ],
+      'bus'
+    );
+    expect(withExplicitFallback).toEqual({
+      currentA: 90,
+      incomingA: 40,
+      outgoingA: 90,
+      hasUnknown: false,
+    });
+  });
+
+  it('befüllt per-Regime-Felder in getCableCurrents ohne bestehende Skalarfelder zu verändern', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { capacity: 200, nominalVoltage: 12.8 }),
+      node('starter', 'battery', { role: 'starter', capacity: 80, nominalVoltage: 12.8 }),
+      node('bus-plus', 'busbar', { role: 'positive', rating: 120 }),
+      node('bus-minus', 'busbar', { role: 'negative', rating: 120 }),
+      node('booster', 'dcdcCharger', { amps: 30 }),
+      node('load', 'consumer', { watts: 1200 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-p', 'bat', 'bus-plus', 'plus', 'plus'),
+      edge('e-bat-m', 'bat', 'bus-minus', 'minus', 'minus'),
+      edge('e-load-p', 'bus-plus', 'load', 'plus', 'plus'),
+      edge('e-load-m', 'bus-minus', 'load', 'minus', 'minus'),
+      edge('e-st-b-p', 'starter', 'booster', 'plus', 'plus'),
+      edge('e-st-b-m', 'starter', 'booster', 'minus', 'minus'),
+      edge('e-b-bus-p', 'booster', 'bus-plus', 'out_plus', 'plus'),
+      edge('e-b-bus-m', 'booster', 'bus-minus', 'out_minus', 'minus'),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const batPlus = result.byEdgeId.get('e-bat-p');
+    expect(batPlus).toBeDefined();
+    expect(batPlus!.operatingCurrent).toBe(100);
+    expect(batPlus!.ib).toBe(100);
+    expect(batPlus!.flowDirection).toBe('bidirectional');
+    expect(batPlus!.loadFlow).toBe(100);
+    expect(batPlus!.altLoadFlow).toBe(0);
+    expect(batPlus!.chargeFlow).toBe(30);
+    expect(batPlus!.loadDirection).toBe('forward');
+    expect(batPlus!.chargeDirection).toBe('reverse');
+    expect(batPlus!.loadPath).toEqual(['string:bat', 'bus-plus']);
+    expect(batPlus!.chargePath).toEqual(['booster', 'bus-plus', 'string:bat']);
+    expect(batPlus!.path).toEqual(batPlus!.loadPath);
+
+    const plusBusCables = ['e-bat-p', 'e-load-p', 'e-b-bus-p'].map((id) => result.byEdgeId.get(id)!);
+    const plusSummary = summarizeNodeThroughCurrent(plusBusCables, 'bus-plus');
+    expect(plusSummary).toEqual({
+      currentA: 100,
+      incomingA: 100,
+      outgoingA: 100,
+      hasUnknown: false,
+    });
+  });
 });

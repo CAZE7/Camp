@@ -101,15 +101,15 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 ## Camper-Elektrik berechnen
 
 - **URL:** https://12v-planer.de/elektrik-planung/
-- **Titel:** Camper-Elektrik berechnen: 12V-Kabelquerschnitt & Batterie
-- **Beschreibung:** Wohnmobil-Elektrik präzise dimensionieren: Leitungsquerschnitt nach DIN berechnen, Batteriekapazität bestimmen und autarkes 12V-System sicher planen.
-- **Suchintention:** eine 12-V-Leitung berechnen und die gesamte Anlage als Schaltplan zeichnen.
+- **Titel:** Elektrik-Planung Camper: 12V-Normen & Rechengrundlagen
+- **Beschreibung:** Camper-Elektrik nach DIN VDE 0298-4 und 0100-721: 12-V-Schnellrechner, Formeln, Belastbarkeitstabellen und direkter Einstieg in den Schaltplan-Planer.
+- **Suchintention:** 12-V-Rechengrundlagen und DIN-VDE-Normgrenzen nachschlagen, eine Einzelleitung schnell bemessen und in den Schaltplan-Planer wechseln.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
 - **Stand:** 2026-12
 - **Rechner:** kabelquerschnitt
 
-Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.
+Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V-, 24-V-, 48-V- und 230-V-Anlage mit Stückliste.
 
 ### Funktionsumfang der Elektroplanung
 
@@ -959,9 +959,9 @@ Vier Angaben treiben die Rechnung: der Tagesbedarf in Wattstunden, der spezifisc
 
 Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Der erwartete MPPT-Ladestrom auf der Batterieseite ergibt sich aus der installierten Modulleistung mal 95 % Reglerwirkungsgrad geteilt durch die nominale Batteriespannung (12,8 V bei 12-V-Systemen, 400 Wp ≈ 30 A); die Reglerauslegung orientiert sich an diesem batterieseitigen Ausgangsstrom.
 
-**Formel:** `P_erf = (Bedarf_Wh / Ertrag_Wh_je_kWp) · 1000 Wp · 1,15`
+**Formel:** `P_erf = (Bedarf_Wh / (Ertrag_Wh_je_kWp · η_MPPT)) · 1000 Wp · 1,15`
 
-Der Faktor 1.15 ist der Ladezeit-Aufschlag des Modells (CC/CV, Wärme, Alterung).
+Der Faktor 1.15 ist der Ladezeit-Aufschlag des Modells (CC/CV, Wärme, Alterung); η_MPPT = 0,95 berücksichtigt den MPPT-Reglerwirkungsgrad.
 
 ### Beispiel: 1 000 Wh Tagesbedarf
 
@@ -971,8 +971,8 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 | Jahreszeit | Nötige Leistung | Empfehlung | MPPT-Ladestrom (12,8 V) |
 | --- | --- | --- | --- |
-| Sommer (Juni) | 274 Wp | 300 Wp (3 Panels) | 22 A |
-| Winter (Dezember) | 1825 Wp | 1900 Wp (19 Panels) | 141 A |
+| Sommer (Juni) | 288 Wp | 300 Wp (3 Panels) | 22 A |
+| Winter (Dezember) | 1921 Wp | 2000 Wp (20 Panels) | 148 A |
 
 Hinweis zur Tabelle: Der Winterfall fordert das 6,7-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
@@ -1002,7 +1002,7 @@ Hinweis zur Tabelle: Der Winterfall fordert das 6,7-Fache der Sommerleistung —
 
 #### Wie viel Watt Solar brauche ich für den Camper?
 
-Das ergibt sich aus dem Tagesbedarf: Bei 1 000 Wh auf einem Flachdach in Mitteleuropa fordert die Rechnung im Juni (4,20 kWh/kWp/Tag) 300 Wp (3 × 100-Wp-Panels), im Dezember (0,63 kWh/kWp/Tag) 1900 Wp. Der Winterwert übersteigt die Dachfläche der meisten Fahrzeuge — dort helfen Landstrom oder Laden während der Fahrt.
+Das ergibt sich aus dem Tagesbedarf: Bei 1 000 Wh auf einem Flachdach in Mitteleuropa fordert die Rechnung im Juni (4,20 kWh/kWp/Tag) 300 Wp (3 × 100-Wp-Panels), im Dezember (0,63 kWh/kWp/Tag) 2000 Wp. Der Winterwert übersteigt die Dachfläche der meisten Fahrzeuge — dort helfen Landstrom oder Laden während der Fahrt.
 
 #### Was ist ein realistischer spezifischer Ertrag?
 

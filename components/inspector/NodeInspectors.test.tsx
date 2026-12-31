@@ -2808,6 +2808,29 @@ describe('ElectroblockInspector — kanonischer Enum-Vertrag, Gruppen-Steuerung 
     return found as InspectorNode<'electroblock'>;
   }
 
+  it('öffnet die primäre Sektion "Elektroblock (EBL)" standardmäßig und hält "230-V-Landstrom & Hinweis" eingeklappt', () => {
+    seedElectroblockInStore();
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    render(<ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />);
+
+    const primaryToggle = screen.getByRole('button', { name: /Elektroblock \(EBL\)/i });
+    const secondaryToggle = screen.getByRole('button', { name: /230-V-Landstrom & Hinweis/i });
+
+    expect(primaryToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(secondaryToggle).toHaveAttribute('aria-expanded', 'false');
+
+    expect(screen.getByLabelText(/Interner 230-V-Lader \(A\)/i)).toBeVisible();
+    expect(screen.getByLabelText(/Wirkungsgrad \(%\)/i)).toBeVisible();
+    expect(screen.getByLabelText(/^Internes Trennrelais$/i)).toBeVisible();
+    expect(screen.getByLabelText(/Minus- \/ Shunt-Führung/i)).toBeVisible();
+    expect(screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i)).not.toBeVisible();
+
+    fireEvent.click(primaryToggle);
+    expect(primaryToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText(/Interner 230-V-Lader \(A\)/i)).not.toBeVisible();
+  });
+
   it('schreibt booster-loop und internal über updateNodeData in den Store und rendert passende Badges auf ElectroblockNode', () => {
     seedElectroblockInStore();
     const updateNodeData = usePlannerStore.getState().updateNodeData;
@@ -3393,7 +3416,7 @@ describe('PowerstationInspector — Schema-Grenzen (NODE_DATA_SCHEMA.powerstatio
       id: string;
       invalid: string;
       valid: string;
-      expectedPatch: Record<string, number>;
+      expectedPatch: Record<string, number | undefined>;
     }> = [
       {
         id: 'ps-bounds-capacityWh',
@@ -3413,7 +3436,7 @@ describe('PowerstationInspector — Schema-Grenzen (NODE_DATA_SCHEMA.powerstatio
         id: 'ps-bounds-continuousPower',
         invalid: '100001',
         valid: '100000',
-        expectedPatch: { continuousPower: 100_000 },
+        expectedPatch: { continuousPower: 100_000, watts: undefined },
       },
       {
         id: 'ps-bounds-surgePower',

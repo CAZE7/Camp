@@ -636,9 +636,47 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
         ).toBe(true);
       }
     }
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.solar).toContain('voltage');
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.powerstation).toContain('watts');
     expect(USER_OWNED_PRESET_SWAP_KEYS.has('role')).toBe(false);
     expect(isUserOwnedPresetSwapKey('battery', 'role')).toBe(true);
     expect(isUserOwnedPresetSwapKey('busbar', 'role')).toBe(false);
+  });
+
+  it('löscht Legacy-Alias voltage beim Solar-Preset-Wechsel', () => {
+    const solarPreset = getHardwarePresetById('victron-bluesolar-115w-mono')!;
+    const legacySolarData: Record<string, unknown> = {
+      label: 'Solarpanel',
+      watts: 200,
+      voltage: 22,
+      designator: 'PV-1',
+    };
+
+    const patch = buildHardwarePresetPatch(solarPreset, legacySolarData);
+
+    expect('voltage' in patch).toBe(true);
+    expect(patch.voltage).toBeUndefined();
+    expect(patch.vmp).toBe(solarPreset.data.vmp);
+    expect(patch.watts).toBe(solarPreset.data.watts);
+    expect(patch.presetId).toBe(solarPreset.id);
+  });
+
+  it('löscht Legacy-Alias watts beim Powerstation-Preset-Wechsel', () => {
+    const powerstationPreset = getHardwarePresetById('ecoflow-delta-2-max')!;
+    const legacyPowerstationData: Record<string, unknown> = {
+      label: 'Powerstation',
+      capacityWh: 1000,
+      watts: 1200,
+      designator: 'PS-1',
+    };
+
+    const patch = buildHardwarePresetPatch(powerstationPreset, legacyPowerstationData);
+
+    expect('watts' in patch).toBe(true);
+    expect(patch.watts).toBeUndefined();
+    expect(patch.continuousPower).toBe(powerstationPreset.data.continuousPower);
+    expect(patch.capacityWh).toBe(powerstationPreset.data.capacityWh);
+    expect(patch.presetId).toBe(powerstationPreset.id);
   });
 
   it('löscht veraltete BMS-Felder beim Wechsel von LiFePO4 auf AGM und bewahrt Nutzerfelder', () => {
