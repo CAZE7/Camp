@@ -928,6 +928,31 @@ export function FlowCanvas() {
     }))
   );
 
+  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
+  const [singleLineProjector, setSingleLineProjector] = useState<
+    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
+  >(null);
+
+  useEffect(() => {
+    if (!isSingleLineView || singleLineProjector) return;
+    let cancelled = false;
+    void import('./utils/singleLineProjection').then((mod) => {
+      if (!cancelled) {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
+        setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSingleLineView, singleLineProjector]);
+
+  const singleLineProjection: SingleLineProjection | null = useMemo(
+    () =>
+      isSingleLineView && singleLineProjector ? singleLineProjector(nodes, edges, electricalRevision) : null,
+    [isSingleLineView, singleLineProjector, nodes, edges, electricalRevision]
+  );
+
   /**
    * „Automatisch verbinden" strukturiert den Plan nach ELK (Wunsch 2026-09-28).
    *
@@ -937,16 +962,24 @@ export function FlowCanvas() {
    * die Engine-Defaults (120 × 80) und legte Karten übereinander (gemessen mit
    * ungemessenen Knoten: I1 = 49). Deshalb fordert `autoWireSystem` nur an
    * (`autoStructurePending`); gestartet wird hier, sobald der Store für ALLE
-   * Knoten Maße kennt. Ohne diesen Riegel bliebe die Struktur aus, wenn ein
-   * Knoten nie gemessen wird (Canvas nicht gemountet) — dann passiert bewusst
-   * nichts statt eines falsch gerechneten Layouts.
+   * gerenderten Knoten Maße kennt. Im Einlinienplan werden ausgeblendete Knoten
+   * (z. B. `busbar-minus`) nicht gemountet und daher vom Mess-Riegel
+   * ausgenommen, sobald die Einlinien-Projektion geladen ist. Ohne diesen
+   * Riegel bliebe die Struktur aus, wenn ein Knoten nie gemessen wird (Canvas
+   * nicht gemountet) — dann passiert bewusst nichts statt eines falsch
+   * gerechneten Layouts.
    */
-  const allNodesMeasured = React.useMemo(
-    () =>
-      nodes.length > 0 &&
-      nodes.every((node) => measuredWidth(node) !== undefined && measuredHeight(node) !== undefined),
-    [nodes]
-  );
+  const allNodesMeasured = React.useMemo(() => {
+    if (isSingleLineView && !singleLineProjection) return false;
+    const measuredTargets =
+      singleLineProjection && singleLineProjection.hiddenNodeIds.size > 0
+        ? nodes.filter((node) => !singleLineProjection.hiddenNodeIds.has(node.id))
+        : nodes;
+    return (
+      measuredTargets.length > 0 &&
+      measuredTargets.every((node) => measuredWidth(node) !== undefined && measuredHeight(node) !== undefined)
+    );
+  }, [isSingleLineView, singleLineProjection, nodes]);
 
   React.useEffect(() => {
     // Zwei Auslöser, ein Lauf: „Automatisch verbinden“ und eine frisch
@@ -1171,7 +1204,6 @@ export function FlowCanvas() {
     [setPlanView]
   );
 
-  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const disabledReasons = resolvePlannerDisabledReasons({
     readOnlyShare,
@@ -1241,30 +1273,6 @@ export function FlowCanvas() {
       window.cancelAnimationFrame(rafId);
     };
   }, [pendingFocus, isCircuitsView, planView, nodes, waterNodes, allNodesMeasured, tryFocusTarget]);
-
-  const [singleLineProjector, setSingleLineProjector] = useState<
-    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
-  >(null);
-
-  useEffect(() => {
-    if (!isSingleLineView || singleLineProjector) return;
-    let cancelled = false;
-    void import('./utils/singleLineProjection').then((mod) => {
-      if (!cancelled) {
-        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
-        setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isSingleLineView, singleLineProjector]);
-
-  const singleLineProjection: SingleLineProjection | null = useMemo(
-    () =>
-      isSingleLineView && singleLineProjector ? singleLineProjector(nodes, edges, electricalRevision) : null,
-    [isSingleLineView, singleLineProjector, nodes, edges, electricalRevision]
-  );
 
   const rawNodes = useMemo(() => {
     if (viewMode === 'water') return waterNodes;
