@@ -773,7 +773,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            message: `Kabel ${label}: kein Überstrom-Schutzorgan gefunden — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft). Die fehlende Absicherung an der Quelle meldet AMP-003.`,
+            message: `Kabel ${label}: kein Überstrom-Schutzorgan gefunden — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft). Die fehlende Absicherung an der Quelle wird separat gemeldet.`,
             autoFixRemedy:
               'Sicherung bzw. Schutzschalter in die Leitung setzen (Nennstrom mindestens so hoch wie der Betriebsstrom und höchstens so hoch wie die zulässige Strombelastbarkeit) oder die Leitung an ein vorhandenes, passend bemessenes Schutzorgan anschließen.',
           })
@@ -817,7 +817,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Kabel ${label}: das Schutzorgan (${describeDevice(device)}) hat keinen Nennstrom — ohne I_n ist die Ungleichung nicht prüfbar.`,
           autoFixRemedy:
-            'Bemessungsstrom des Schutzorgans eintragen (Sicherungskasten: Feld „rating“, Kabel: Feld „fuseSize“).',
+            'Bemessungsstrom des Schutzorgans eintragen (Sicherungskasten: Nennstrom, Kabel: Sicherungsgröße).',
         })
       );
       continue;
@@ -1147,9 +1147,9 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
               ruleId,
               entity,
               kind: 'UNVERIFIABLE',
-              message: `Leitung ${label} ab ${sourceLabel}: Schutzorgan vorhanden, aber ohne Einbauposition („fuseOffset“ fehlt und ist nicht als Polnähe markiert) — die 0,2-m-Regel ist nicht prüfbar.`,
+              message: `Leitung ${label} ab ${sourceLabel}: Schutzorgan vorhanden, aber ohne Einbauposition (Sicherungsabstand zum Pol fehlt und ist nicht als Polnähe markiert) — die 0,2-m-Regel ist nicht prüfbar.`,
               autoFixRemedy:
-                'Einbauposition ab Quelle in Metern eintragen (Feld `fuseOffset`) — oder die Sicherung am Pol belassen, dann gilt der Vertrag „am Pol“ (≤ 0,2 m).',
+                'Sicherungsabstand ab Quelle in Metern im Kabel-Inspektor eintragen — oder die Sicherung am Pol belassen, dann gilt der Vertrag „am Pol“ (≤ 0,2 m).',
             })
           );
           return;
@@ -1166,7 +1166,7 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
               allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
               unit: 'm',
               message: `Leitung ${label} ab ${sourceLabel}: erstes Schutzorgan sitzt ${totalProtectionDistanceM.toFixed(2)} m von der Quelle entfernt${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
-              autoFixRemedy: `Sicherung an den ${sourceLabel}-Pol versetzen („fuseOffset“ = 0) oder einen zweiten Schutz unmittelbar am Pol ergänzen.`,
+              autoFixRemedy: `Sicherung an den ${sourceLabel}-Pol versetzen (Sicherungsabstand 0 m) oder einen zweiten Schutz unmittelbar am Pol ergänzen.`,
             })
           );
         }
@@ -1213,7 +1213,7 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
             allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
             unit: 'm',
             message: `Leitung ${label} ab ${sourceLabel}: ${nextDistanceM.toFixed(2)} m ohne Schutzorgan${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
-            autoFixRemedy: `Sicherung mit I_n ≤ ${maxFuseForDisplay(cable.crossSectionMm2 ?? 2.5)} A unmittelbar am ${sourceLabel}-Pol anordnen (Feld „fuseSize“/„fuseOffset“) oder die Leitung auf ≤ 0,2 m kürzen.`,
+            autoFixRemedy: `Sicherung mit I_n ≤ ${maxFuseForDisplay(cable.crossSectionMm2 ?? 2.5)} A unmittelbar am ${sourceLabel}-Pol anordnen (Sicherungsgröße und Abstand zum Pol im Kabel-Inspektor eintragen) oder die Leitung auf ≤ 0,2 m kürzen.`,
           })
         );
         return;
@@ -2513,7 +2513,7 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom (maxDcOutAmps) fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
+          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
           autoFixRemedy:
             'Maximalen 12-V-DC-Ausgangsstrom (A) laut Datenblatt im Powerstation-Inspektor eintragen.',
         })

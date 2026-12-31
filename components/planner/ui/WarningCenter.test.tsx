@@ -161,11 +161,21 @@ describe('WarningCenter — Wert/Einheit und Lösungshinweis (AUDIT UX-001)', ()
     expect(screen.getByText(/Ist:/)).toHaveTextContent('Ist: 306 A');
   });
 
-  it('hängt die Einheit nicht an beschreibende Texte („maxPvVoltage fehlt V“)', () => {
-    openPanel([warning({ measuredValue: 'maxPvVoltage fehlt', unit: 'V' })]);
+  it('hängt die Einheit nicht an beschreibende Texte und bereinigt Roh-Feldnamen („maxPvVoltage fehlt“)', () => {
+    openPanel([
+      warning({
+        measuredValue: 'maxPvVoltage fehlt',
+        expectedValue: 'maxPvIsc laut Datenblatt',
+        unit: 'V',
+      }),
+    ]);
 
     const line = screen.getByText(/Ist:/);
-    expect(line).toHaveTextContent('Ist: maxPvVoltage fehlt');
+    expect(line).toHaveTextContent(
+      'Ist: max. PV-Eingangsspannung fehlt · Soll: max. PV-Kurzschlussstrom laut Datenblatt'
+    );
+    expect(line.textContent).not.toContain('maxPvVoltage');
+    expect(line.textContent).not.toContain('maxPvIsc');
     expect(line.textContent).not.toContain('fehlt V');
   });
 

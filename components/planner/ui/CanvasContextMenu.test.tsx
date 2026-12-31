@@ -30,6 +30,10 @@ const store = vi.hoisted(() => {
     setSelectedEdges: vi.fn((next: Edge[]) => {
       state.selectedEdges = next;
     }),
+    clearSelection: vi.fn(() => {
+      state.selectedNodes = [];
+      state.selectedEdges = [];
+    }),
     setPlannerMessage: vi.fn((msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
       state.plannerMessage = msg;
     }),
@@ -79,6 +83,10 @@ describe('CanvasContextMenu', () => {
     });
     store.setSelectedEdges.mockImplementation((next: Edge[]) => {
       store.selectedEdges = next;
+    });
+    store.clearSelection.mockImplementation(() => {
+      store.selectedNodes = [];
+      store.selectedEdges = [];
     });
     store.setPlannerMessage.mockImplementation(
       (msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
@@ -959,5 +967,24 @@ describe('CanvasContextMenu', () => {
     } finally {
       outsideButton.remove();
     }
+  });
+
+  it('routes Auswahl aufheben in the pane menu through clearSelection', () => {
+    store.selectedNodes = [store.nodes[0]!];
+    const onClose = vi.fn();
+
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'pane', label: 'Arbeitsfläche' }}
+        onClose={onClose}
+      />
+    );
+
+    const clearButton = screen.getByRole('menuitem', { name: 'Auswahl aufheben' });
+    expect(clearButton).toBeEnabled();
+    fireEvent.click(clearButton);
+
+    expect(store.clearSelection).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

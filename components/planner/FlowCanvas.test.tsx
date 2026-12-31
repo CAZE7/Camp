@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type React from 'react';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FlowCanvas } from './FlowCanvas';
 import { PANE_WAIT_FRAMES } from './constants';
@@ -306,6 +306,7 @@ const defaultPlannerStoreState = {
   selectedEdges: [],
   setSelectedNodes: vi.fn(),
   setSelectedEdges: vi.fn(),
+  clearSelection: vi.fn(),
   calculatePathVoltageDrop: vi.fn(() => 0),
 } as unknown as PlannerState;
 
@@ -1492,21 +1493,65 @@ describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
       expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
 
-      // 4. Wechsel zu Einlinien: Elektrik-EmptyState bleibt sichtbar
+      // 4. Wechsel zu Einlinien: Batterie hinzufügen wird ausgeblendet, stattdessen Hinweis + Zum Detailplan
+      const addNodeSpy = vi.fn();
+      const setPlanViewSpy = vi.fn();
       const singleLineEditable = {
         ...baseEmptyElectric,
         planView: 'single-line',
         readOnlyShare: false,
+        addNode: addNodeSpy,
+        setPlanView: setPlanViewSpy,
       } as unknown as PlannerState;
       mockStore.mockImplementation((selector) => selector(singleLineEditable));
       usePlannerStore.getState = () => singleLineEditable;
       rerender(<FlowCanvas />);
 
       expect(screen.queryByTestId('circuit-table-empty')).not.toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
+      const singleLineEmptyHeading = screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' });
+      expect(singleLineEmptyHeading).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Batterie hinzufügen' })).not.toBeInTheDocument();
+      const emptyStateCard = singleLineEmptyHeading.closest('div');
+      expect(emptyStateCard).not.toBeNull();
+      expect(
+        within(emptyStateCard!).getByText(PLANNER_DISABLED_COPY.detailPlanOnlyReason)
+      ).toBeInTheDocument();
+      const switchToDetailButton = within(emptyStateCard!).getByRole('button', { name: 'Zum Detailplan' });
+      fireEvent.click(switchToDetailButton);
+      expect(setPlanViewSpy).toHaveBeenCalledWith('detail');
+      expect(addNodeSpy).not.toHaveBeenCalled();
 
-      // 5. Schreibgeschützter leerer Detailplan zeigt weiterhin den Read-Only-EmptyState
+      // placeAtCanvasCenter blockiert Platzierung in Einlinien ohne addNode oder Toast
+      const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-add-at-canvas-center', {
+            detail: { type: 'battery', label: 'Batterie' },
+          })
+        );
+      });
+      expect(addNodeSpy).not.toHaveBeenCalled();
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(screen.queryByText(/wurde in der aktuellen Ansicht hinzugefügt/i)).not.toBeInTheDocument();
+      rafSpy.mockRestore();
+
+      // 5. Schreibgeschützter leerer Einlinien-Plan zeigt Read-Only-EmptyState ohne Zum Detailplan
+      const singleLineReadOnly = {
+        ...baseEmptyElectric,
+        planView: 'single-line',
+        readOnlyShare: true,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(singleLineReadOnly));
+      usePlannerStore.getState = () => singleLineReadOnly;
+      rerender(<FlowCanvas />);
+
+      const singleLineReadOnlyHeading = screen.getByRole('heading', {
+        name: 'Keine Bauteile im geteilten Plan',
+      });
+      expect(singleLineReadOnlyHeading).toBeInTheDocument();
+      expect(within(singleLineReadOnlyHeading.closest('div')!).queryByRole('button')).not.toBeInTheDocument();
+
+      // 6. Schreibgeschützter leerer Detailplan zeigt weiterhin den Read-Only-EmptyState
       const detailReadOnly = {
         ...baseEmptyElectric,
         planView: 'detail',

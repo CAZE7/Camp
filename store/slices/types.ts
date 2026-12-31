@@ -259,6 +259,7 @@ export interface PlannerState {
   selectedEdges: Edge[];
   setSelectedNodes: (nodes: PlannerFlowNode[]) => void;
   setSelectedEdges: (edges: Edge[]) => void;
+  clearSelection: () => void;
 
   highlightedNodeId: string | null;
   highlightedEdgeId: string | null;

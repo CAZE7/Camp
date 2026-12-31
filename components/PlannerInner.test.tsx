@@ -193,6 +193,7 @@ const setInspectorOpen = vi.fn();
 const setSidebarOpen = vi.fn();
 const setSelectedNodes = vi.fn();
 const setSelectedEdges = vi.fn();
+const clearSelection = vi.fn();
 const setKabelplanOpen = vi.fn();
 const setFocusMode = vi.fn();
 const plannerState: Record<string, unknown> = {
@@ -219,6 +220,7 @@ const plannerState: Record<string, unknown> = {
   plannerErrors: [],
   setSelectedNodes,
   setSelectedEdges,
+  clearSelection,
   undo: vi.fn(),
   redo: vi.fn(),
   canUndo: false,
@@ -583,10 +585,8 @@ describe('PlannerInner — responsives Layout', () => {
       fireEvent.keyDown(document, { key: 'Escape' });
     });
     expect(setInspectorOpen).toHaveBeenCalledWith(false);
-    // Escape hebt die Auswahl auf — der Inspector schließt dann über den
-    // Auswahl-Effekt, statt am Desktop die Spalte als Ganzes einzuklappen.
-    expect(setSelectedNodes).toHaveBeenCalledWith([]);
-    expect(setSelectedEdges).toHaveBeenCalledWith([]);
+    // Escape hebt die Auswahl zentral auf (inkl. React-Flow-Flags) und schließt den Inspector.
+    expect(clearSelection).toHaveBeenCalledTimes(1);
   });
 
   it('blendet den Inspector aus, wenn er geschlossen ist — ohne Overflow zu erzeugen', () => {
@@ -1089,6 +1089,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     plannerState.setFocusMode = setFocusMode;
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
 
     try {
       render(<PlannerInner />);
@@ -1121,6 +1122,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
         expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
       });
       expect(setFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
 
@@ -1155,6 +1157,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
         expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
       });
       expect(setFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
     } finally {
@@ -1337,6 +1340,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     document.dispatchEvent(escEvent);
 
     expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
   });
@@ -1395,12 +1399,14 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     render(<PlannerInner />);
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
     setInspectorOpen.mockClear();
 
     const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
     escEvent.preventDefault();
     document.dispatchEvent(escEvent);
 
+    expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
     expect(setInspectorOpen).not.toHaveBeenCalled();
@@ -1499,6 +1505,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     plannerState.selectedNodes = [{ id: 'bat-1' }];
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
     setInspectorOpen.mockClear();
 
     const captureOverlayHandler = (event: KeyboardEvent) => {
@@ -1530,6 +1537,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       // Weder CanvasSearchBar noch Fokusmodus oder Auswahl dürfen auf denselben Tastendruck reagieren.
       expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
       expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
       expect(setInspectorOpen).not.toHaveBeenCalled();
@@ -1548,6 +1556,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     plannerState.selectedNodes = [{ id: 'bat-1' }];
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
 
     const trailingDocListener = vi.fn();
 
@@ -1574,6 +1583,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
         expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
       });
       expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
     } finally {
@@ -1865,6 +1875,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
     setInspectorOpen.mockClear();
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
 
     // Ein offener Modaldialog über dem Blatt hat Vorrang.
     const modal = document.createElement('div');
@@ -1878,6 +1889,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
       });
       expect(inspector.className).toContain('max-md:flex');
       expect(modalEsc.defaultPrevented).toBe(false);
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
     } finally {
       modal.remove();
@@ -1891,6 +1903,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
     expect(sheetEsc.defaultPrevented).toBe(true);
     expect(inspector.className).toContain('max-md:hidden');
     expect(setInspectorOpen).toHaveBeenCalledWith(false);
+    expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
 
@@ -1901,6 +1914,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
       );
     });
+    expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
 
@@ -1911,8 +1925,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
       );
     });
-    expect(setSelectedNodes).toHaveBeenCalledWith([]);
-    expect(setSelectedEdges).toHaveBeenCalledWith([]);
+    expect(clearSelection).toHaveBeenCalledTimes(1);
   });
 
   it('schließt das Handy-Bauteile-Blatt per Escape ohne Auswahlverlust und ignoriert Außenklicks', () => {
@@ -1925,6 +1938,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
     setInspectorOpen.mockClear();
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
 
     // Außenklicks dürfen in-flow Handy-Blätter nicht schließen.
     fireEvent.pointerDown(document.body);
@@ -1938,6 +1952,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
     expect(sheetEsc.defaultPrevented).toBe(true);
     expect(sidebarSlot.className).toContain('hidden md:flex');
     expect(setInspectorOpen).not.toHaveBeenCalled();
+    expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
   });
@@ -1992,6 +2007,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
 
         const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
         document.dispatchEvent(escEvent);
+        expect(clearSelection).not.toHaveBeenCalled();
         expect(setSelectedNodes).not.toHaveBeenCalled();
         expect(setSelectedEdges).not.toHaveBeenCalled();
         expect(setInspectorOpen).not.toHaveBeenCalled();
@@ -2026,6 +2042,7 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
       document.dispatchEvent(kabelplanEsc);
       expect(kabelplanEsc.defaultPrevented).toBe(true);
       expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       plannerState.isKabelplanOpen = false;
       rerender(<PlannerInner />);

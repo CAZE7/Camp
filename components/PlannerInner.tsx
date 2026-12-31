@@ -774,12 +774,11 @@ function PlannerShell() {
           return;
         }
         if (canvasInertRef.current) return;
-        // Escape hebt zuerst die Auswahl auf (Standard-Bedeutung). Der
-        // Inspector schließt dadurch auf allen Geräteklassen über den
-        // Auswahl-Effekt — die dritte Spalte selbst bleibt am Desktop als
-        // Layout erhalten, statt als Ganzes einzuklappen.
-        state.setSelectedNodes([]);
-        state.setSelectedEdges([]);
+        // Escape hebt die Auswahl im Store und auf den kontrollierten
+        // React-Flow-Elementen zentral auf und schließt den Inspector
+        // (Overlay/Drawer auf Mobil/Tablet sowie zugehörige Spalte am Desktop,
+        // wenn er ohne Auswahl geöffnet war).
+        state.clearSelection();
         state.setInspectorOpen(false);
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         if (canvasInertRef.current || hasOpenDialog()) return;

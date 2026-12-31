@@ -903,7 +903,7 @@ export function checkTwoPoleSwitching(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Einspeisung ${labelOfNode(context.graph, entry.nodeId)}: kein Schutzorgan an der Einspeiseleitung — die Polzahl (L+N abschaltend) ist nicht bestimmbar.`,
           autoFixRemedy:
-            'Schutzorgan an der Einspeiseleitung eintragen (Feld `fuseSize`/`acProtection`) und dessen Polzahl im Datenblatt nachweisen.',
+            'Schutzorgan an der Einspeiseleitung eintragen (Sicherungsgröße bzw. 230-V-Schutzorgan im Kabel-Inspektor) und dessen Polzahl im Datenblatt nachweisen.',
         })
       );
       continue;
@@ -1260,7 +1260,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
         kind: 'UNVERIFIABLE',
         message: `230-V-Leitung ${cable.edgeId}: kein Schutzorgan deklariert — die Abschaltbedingung (Z_s · I_a ≤ U_0) ist nicht prüfbar.`,
         autoFixRemedy:
-          'Schutzorgan der Leitung angeben (Feld `fuseSize`/`acProtection` mit Charakteristik und Bemessungs-Abschaltvermögen).',
+          'Schutzorgan der Leitung im Kabel-Inspektor angeben (Sicherungsgröße bzw. 230-V-Schutzorgan mit Charakteristik und Bemessungs-Abschaltvermögen).',
       })
     );
   }
@@ -1480,7 +1480,7 @@ export function checkPenForbidden(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Einspeisung ${label}: Netzform ${form ?? '(nicht deklariert)'} — die geforderte TN-S-Ausführung ohne PEN ist nicht belegt.`,
           autoFixRemedy:
-            'Netzform der Einspeisung als TN-S im Bauteil deklarieren (Feld `systemForm`) oder die PEN-Freiheit projektseitig nachweisen.',
+            'Netzform der Einspeisung im Inspektor als TN-S angeben oder die PEN-Freiheit projektseitig nachweisen.',
         })
       );
     }
@@ -1518,7 +1518,7 @@ export function checkIslandFaultLoop(context: PassContext): CheckResult {
           entity,
           kind: 'UNVERIFIABLE',
           message: `Insel ${label}: ${islandLoads.length} Verbraucher, aber kein N-PE-Erdungsschlüssel im Plan — ob ein Fehlerstrom überhaupt zurückfließen kann, ist nicht entscheidbar.`,
-          autoFixRemedy: `Datenblattangabe des ${label} zum N-PE-Bezug eintragen (Feld „neutralEarthBond“ = always/dynamic/never) — ohne sie ist kein Fehlerschutz nachweisbar.`,
+          autoFixRemedy: `Datenblattangabe des ${label} zum N-PE-Bezug im Inspektor eintragen (immer / dynamisch / nie) — ohne sie ist kein Fehlerschutz nachweisbar.`,
         })
       );
       continue;
@@ -1547,7 +1547,7 @@ export function checkIslandFaultLoop(context: PassContext): CheckResult {
           entity,
           severity: 'CRITICAL_SAFETY',
           message: `Insel ${label}: N-PE-Bezug „${bond}“ vorhanden, aber kein FI ≤ 30 mA im Inselnetz — der Fehlerschutz ist nicht vollständig.`,
-          autoFixRemedy: `${label}-Ausgang mit FI/LS (30 mA, Typ B bei glatten Gleichfehlerströmen) ausführen bzw. einen vorhandenen integrierten FI im Plan deklarieren (Feld „hasRcd“).`,
+          autoFixRemedy: `${label}-Ausgang mit FI/LS (30 mA, Typ B bei glatten Gleichfehlerströmen) ausführen bzw. einen vorhandenen integrierten FI im Inspektor aktivieren.`,
         })
       );
     }
@@ -1610,7 +1610,7 @@ export function checkAcBackfeed(context: PassContext): CheckResult {
       equation: '|{s ∈ S_AC : s ⇝ v}| ≤ 1',
       message: `${roleText} „${finding.nodeLabel}“ wird parallel von ${finding.sourceIds.length} nicht verriegelten 230-V-Quellen gespeist (${sourceLabels.join(', ')}) — akute Rückspeisungs- und Kurzschlussgefahr.`,
       autoFixRemedy:
-        'Verriegelte Netzvorrangschaltung (ATS, `interlocked: true`) oder Kombi-Wechselrichter (`hasTransferSwitch: true`) in Reihe schalten ODER die 230-V-Stromkreise physisch trennen.',
+        'Verriegelte Netzvorrangschaltung (ATS mit aktiver Verriegelung) oder Kombi-Wechselrichter (mit integrierter Netzvorrangschaltung) in Reihe schalten ODER die 230-V-Stromkreise physisch trennen.',
       counterexample: [...finding.sourceIds, finding.nodeId],
       details: {
         ...(finding.kind === 'load' ? { consumerId: finding.nodeId } : {}),
