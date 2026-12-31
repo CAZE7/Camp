@@ -180,7 +180,12 @@ export function shareLinkModeFromHash(hash: string): ShareLinkMode {
  */
 export async function decodeSharePlan(hash: string): Promise<ProjectParseResult> {
   const value = shareValueFromHash(hash);
-  if (value === null) return { ok: false, errors: ['Der Link enthält keinen Plan („plan=“ fehlt).'] };
+  if (value === null) {
+    return {
+      ok: false,
+      errors: ['Der Link enthält keinen geteilten Plan. Bitte prüfe, ob der Link vollständig kopiert wurde.'],
+    };
+  }
   if (value.length > SHARE_HASH_MAX_LENGTH) {
     return { ok: false, errors: ['Der geteilte Plan ist zu groß für einen Link.'] };
   }
