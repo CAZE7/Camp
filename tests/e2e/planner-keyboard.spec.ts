@@ -490,6 +490,106 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await expect(exitFocusBtn).toBeHidden();
   });
 
+  test('Handy-Blätter (Katalog, Detail, Kabelplan) halten Tastaturfokus, schließen per Escape und geben Fokus zurück', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'mobile-375',
+      'Die mobilen Blatt-Fokusketten werden im 375x812-Handy-Projekt geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        'elektroplaner-preferences-v1',
+        JSON.stringify({ state: { calculatedSolarWatts: 0, hasOnboarded: true }, version: 2 })
+      );
+    });
+
+    await page.goto('/planer/', { waitUntil: 'load' });
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('planner-bottom-nav')).toBeVisible();
+
+    // 1. Mobile Catalog: phone-add -> #component-search -> Escape -> phone-add
+    const phoneAdd = page.getByTestId('phone-add');
+    await expect(phoneAdd).toBeVisible();
+    await phoneAdd.focus();
+    await page.keyboard.press('Enter');
+
+    const componentSearch = page.locator('#component-search');
+    await expect(componentSearch).toBeVisible();
+    await expect(componentSearch).toBeFocused();
+    await expect(page.getByTestId('planner-bottom-nav')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+    await expect(page.getByTestId('phone-add')).toBeFocused();
+
+    // 2. Mobile Inspector Detail: phone-part-* -> #inspector-panel -> Escape & Close -> phone-part-*
+    const firstPart = page.locator('[data-testid^="phone-part-"]').first();
+    await expect(firstPart).toBeVisible();
+    const partTestId = await firstPart.getAttribute('data-testid');
+    expect(partTestId).toBeTruthy();
+
+    await firstPart.focus();
+    await page.keyboard.press('Enter');
+    const inspectorPanel = page.locator('#inspector-panel');
+    await expect(inspectorPanel).toBeVisible();
+    await expect(inspectorPanel).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+    await expect(page.getByTestId(partTestId!)).toBeFocused();
+
+    await page.getByTestId(partTestId!).focus();
+    await page.keyboard.press('Enter');
+    await expect(inspectorPanel).toBeFocused();
+    await page.getByRole('button', { name: 'Eigenschaften schließen' }).click();
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+    await expect(page.getByTestId(partTestId!)).toBeFocused();
+
+    // 3. Mobile Kabelplan: Mehr -> action-kabelplan -> kabelplan-drawer -> LengthCellInput Escape -> Escape -> action-kabelplan
+    await page.getByTestId('nav-tab-mehr').click();
+    const kabelplanTrigger = page.getByTestId('action-kabelplan');
+    await expect(kabelplanTrigger).toBeVisible();
+    await kabelplanTrigger.focus();
+    await page.keyboard.press('Enter');
+
+    const kabelplanDrawer = page.getByTestId('kabelplan-drawer');
+    await expect(kabelplanDrawer).toBeVisible();
+    await expect(kabelplanDrawer).toBeFocused();
+
+    // First Escape inside LengthCellInput cancels draft edit without closing the sheet
+    const lengthInput = page.locator('[data-testid^="kabelplan-length-"]').first();
+    if ((await lengthInput.count()) > 0) {
+      await lengthInput.focus();
+      await page.keyboard.press('Escape');
+      await expect(kabelplanDrawer).toBeVisible();
+    }
+
+    // Subsequent Escape closes Mobile Kabelplan and restores focus to action-kabelplan
+    await page.keyboard.press('Escape');
+    await expect(kabelplanDrawer).toBeHidden();
+    await expect(page.getByTestId('action-kabelplan')).toBeFocused();
+
+    // Modal stacking: BOMModal over Mobile Kabelplan closes only the modal on Escape
+    await page.getByTestId('action-kabelplan').focus();
+    await page.keyboard.press('Enter');
+    await expect(kabelplanDrawer).toBeFocused();
+
+    await page.getByTestId('kabelplan-print-report').click();
+    const bomDialog = page.locator('[role="dialog"][aria-modal="true"]');
+    await expect(bomDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(bomDialog).toBeHidden();
+    await expect(kabelplanDrawer).toBeVisible();
+
+    // Closing via kabelplan-close restores focus to action-kabelplan
+    await page.getByTestId('kabelplan-close').click();
+    await expect(kabelplanDrawer).toBeHidden();
+    await expect(page.getByTestId('action-kabelplan')).toBeFocused();
+  });
+
   test('Escape, Auswahl aufheben und Moduswechsel leeren .react-flow__node.selected ohne klebende Auswahl', async ({
     page,
   }, testInfo) => {

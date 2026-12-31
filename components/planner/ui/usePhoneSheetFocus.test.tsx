@@ -197,6 +197,247 @@ describe('usePhoneSheetFocus', () => {
     expect(document.activeElement).toBe(tabB);
   });
 
+  it('focuses initialFocusTarget selector on open, dismisses on Escape from an input, and restores focus to trigger', () => {
+    function SearchSheetHost() {
+      const [open, setOpen] = useState(false);
+      const sheetRef = useRef<HTMLDivElement>(null);
+      const triggerRef = useRef<HTMLButtonElement>(null);
+
+      usePhoneSheetFocus({
+        open,
+        sheetRef,
+        initialFocusTarget: '#sheet-search',
+        onClose: () => setOpen(false),
+        returnFocusTo: triggerRef,
+      });
+
+      return (
+        <div>
+          {!open && (
+            <button ref={triggerRef} type="button" data-testid="open-search" onClick={() => setOpen(true)}>
+              Katalog öffnen
+            </button>
+          )}
+          {open && (
+            <div ref={sheetRef} tabIndex={-1} data-testid="search-sheet">
+              <input id="sheet-search" data-testid="sheet-search" type="search" />
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    render(<SearchSheetHost />);
+    const trigger = screen.getByTestId('open-search');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const searchInput = screen.getByTestId('sheet-search');
+    expect(document.activeElement).toBe(searchInput);
+
+    fireEvent.keyDown(searchInput, { key: 'Escape', bubbles: true });
+    expect(screen.queryByTestId('search-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('open-search'));
+  });
+
+  it('respects event.defaultPrevented and stopPropagation from nested inputs on Escape when escapeCapture is false', () => {
+    const onClose = vi.fn();
+
+    function NestedInputSheet() {
+      const sheetRef = useRef<HTMLDivElement>(null);
+      const [draft, setDraft] = useState('3,5');
+
+      usePhoneSheetFocus({
+        open: true,
+        sheetRef,
+        escapeCapture: false,
+        onClose,
+      });
+
+      return (
+        <div ref={sheetRef} tabIndex={-1} data-testid="sheet">
+          <input
+            data-testid="nested-length"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === 'Escape') {
+                setDraft('2,0');
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        </div>
+      );
+    }
+
+    render(<NestedInputSheet />);
+    const input = screen.getByTestId('nested-length');
+    input.focus();
+
+    // First Escape is stopped by the nested input to cancel the draft edit
+    fireEvent.keyDown(input, { key: 'Escape', bubbles: true });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(input).toHaveValue('2,0');
+
+    // Already defaultPrevented Escape must also be ignored
+    const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+    prevented.preventDefault();
+    document.dispatchEvent(prevented);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Subsequent Escape closes the sheet
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries trigger restoration on requestAnimationFrame and falls back to main#main when trigger is absent', async () => {
+    const mainEl = document.createElement('main');
+    mainEl.id = 'main';
+    mainEl.setAttribute('tabindex', '-1');
+    document.body.appendChild(mainEl);
+
+    function DelayedTriggerHost({ remountTrigger }: { remountTrigger: boolean }) {
+      const [open, setOpen] = useState(true);
+      const [showTrigger, setShowTrigger] = useState(false);
+      const sheetRef = useRef<HTMLDivElement>(null);
+
+      usePhoneSheetFocus({
+        open,
+        sheetRef,
+        onClose: () => {
+          setOpen(false);
+          if (remountTrigger) {
+            setShowTrigger(true);
+          }
+        },
+        returnFocusTo: () => document.querySelector<HTMLElement>('[data-testid="remounted-trigger"]'),
+      });
+
+      return (
+        <div>
+          {open && (
+            <div ref={sheetRef} tabIndex={-1} data-testid="sheet">
+              Blatt
+            </div>
+          )}
+          {showTrigger && (
+            <button type="button" data-testid="remounted-trigger">
+              Auslöser
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    try {
+      // Case 1: trigger is absent on close -> falls back to main#main after rAF
+      const first = render(<DelayedTriggerHost remountTrigger={false} />);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+      expect(document.activeElement).toBe(mainEl);
+      first.unmount();
+
+      // Case 2: trigger remounts on close -> restored synchronously
+      render(<DelayedTriggerHost remountTrigger />);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(document.activeElement).toBe(screen.getByTestId('remounted-trigger'));
+    } finally {
+      mainEl.remove();
+    }
+  });
+
+  it('restores focus when a conditionally mounted phone sheet unmounts while open', () => {
+    function ConditionalSheet({ onClose }: { onClose: () => void }) {
+      const sheetRef = useRef<HTMLDivElement>(null);
+      usePhoneSheetFocus({
+        open: true,
+        sheetRef,
+        onClose,
+        returnFocusTo: () => document.querySelector<HTMLElement>('[data-testid="conditional-trigger"]'),
+      });
+      return (
+        <div ref={sheetRef} tabIndex={-1} data-testid="conditional-sheet">
+          <button type="button" data-testid="conditional-close" onClick={onClose}>
+            Schließen
+          </button>
+        </div>
+      );
+    }
+
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          {!open && (
+            <button type="button" data-testid="conditional-trigger" onClick={() => setOpen(true)}>
+              Kabelplan
+            </button>
+          )}
+          {open && <ConditionalSheet onClose={() => setOpen(false)} />}
+        </div>
+      );
+    }
+
+    render(<Host />);
+    const trigger = screen.getByTestId('conditional-trigger');
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(screen.getByTestId('conditional-sheet'));
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('conditional-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('conditional-trigger'));
+  });
+
+  it('does not steal focus when closed by activating an external navigation button', () => {
+    function NavHost() {
+      const [open, setOpen] = useState(true);
+      const sheetRef = useRef<HTMLDivElement>(null);
+      const triggerRef = useRef<HTMLButtonElement>(null);
+
+      usePhoneSheetFocus({
+        open,
+        sheetRef,
+        onClose: () => setOpen(false),
+        returnFocusTo: triggerRef,
+      });
+
+      return (
+        <div>
+          {!open && (
+            <button ref={triggerRef} type="button" data-testid="trigger">
+              Auslöser
+            </button>
+          )}
+          {open && (
+            <div ref={sheetRef} tabIndex={-1} data-testid="sheet">
+              Blatt
+            </div>
+          )}
+          <button
+            type="button"
+            data-testid="nav-tab"
+            onClick={() => {
+              setOpen(false);
+            }}
+          >
+            Schaltplan
+          </button>
+        </div>
+      );
+    }
+
+    render(<NavHost />);
+    const navTab = screen.getByTestId('nav-tab');
+    navTab.focus();
+    fireEvent.click(navTab);
+
+    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(navTab);
+  });
+
   it('preempts a mount-time document bubble Escape listener and yields to an open modal dialog', () => {
     const bubbleEscapeSpy = vi.fn();
     const onBubbleKeyDown = (event: KeyboardEvent) => {

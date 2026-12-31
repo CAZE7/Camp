@@ -20,9 +20,10 @@ import { getElectricalSnapshot } from '../../../store/slices/graphInternals';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { FilterStatusLiveRegion } from '../../ui/FilterStatusLiveRegion';
 import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
-import { restoreKabelplanTriggerFocus } from '../utils/kabelplanFocus';
+import { resolveKabelplanTriggerElement, restoreKabelplanTriggerFocus } from '../utils/kabelplanFocus';
 import { requestBomModalOpen } from '../utils/modalEvents';
 import { getDisplaySystemVoltage } from '../utils/systemVoltageLabel';
+import { usePhoneSheetFocus } from './usePhoneSheetFocus';
 
 type KabelplanFilter = 'all' | 'DC_12V' | 'AC_230V' | 'Solar' | 'warnings' | 'hints';
 type SortKey =
@@ -55,6 +56,8 @@ export interface KabelplanDrawerProps {
   onSelectRowMobile?: () => void;
   /** Optionales Ziel für die Fokus-Rückkehr beim Schließen des Drawers. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Optionale erfasste Trigger-`data-testid` für die Fokus-Rückkehr nach Remount. */
+  returnFocusTestIdRef?: React.RefObject<string | null>;
   /** Optionaler Rückruf beim expliziten Schließen über die Schließen-Schaltfläche. */
   onClose?: () => void;
 }
@@ -197,6 +200,7 @@ function LengthCellInput({
           commitValue(event.currentTarget.value);
           event.currentTarget.blur();
         } else if (event.key === 'Escape') {
+          event.preventDefault();
           setDraft(null);
           event.currentTarget.blur();
         }
@@ -214,6 +218,7 @@ export function KabelplanDrawer({
   phoneSheet = false,
   onSelectRowMobile,
   returnFocusRef,
+  returnFocusTestIdRef,
   onClose,
 }: KabelplanDrawerProps = {}) {
   const {
@@ -400,13 +405,26 @@ export function KabelplanDrawer({
     onSelectRowMobile?.();
   };
 
-  const handleClose = () => {
-    const restored = restoreKabelplanTriggerFocus(returnFocusRef);
+  const handleClose = useCallback(() => {
+    if (phoneSheet) {
+      onClose?.();
+      setKabelplanOpen(false);
+      return;
+    }
+    const restored = restoreKabelplanTriggerFocus(returnFocusRef, returnFocusTestIdRef?.current);
     if (!restored) {
       onClose?.();
     }
     setKabelplanOpen(false);
-  };
+  }, [onClose, phoneSheet, returnFocusRef, returnFocusTestIdRef, setKabelplanOpen]);
+
+  usePhoneSheetFocus({
+    open: phoneSheet,
+    sheetRef: drawerRef,
+    escapeCapture: false,
+    onClose: handleClose,
+    returnFocusTo: () => resolveKabelplanTriggerElement(returnFocusRef, returnFocusTestIdRef?.current),
+  });
 
   const filterOptions: ReadonlyArray<{
     id: KabelplanFilter;
@@ -440,6 +458,7 @@ export function KabelplanDrawer({
   return (
     <section
       ref={drawerRef}
+      tabIndex={phoneSheet ? -1 : undefined}
       data-testid="kabelplan-drawer"
       data-phone-sheet={phoneSheet ? 'true' : 'false'}
       aria-label="Kabelplan"
