@@ -28,6 +28,7 @@ import {
   maxCurrentAOfFuseType,
   maxVoltageVOfFuseType,
 } from '../shortCircuit';
+import type { SolarEdgeFuseStatus } from '../solar';
 import { mm2 } from '../units';
 
 import {
@@ -182,11 +183,13 @@ type FuseCatalogResult =
       fuseTypeLabel: string;
       maxVoltageV: number;
       edgeVoltageV: number;
+      isSolar?: boolean;
     }
   | {
       kind: 'unresolved-voltage';
       fuseTypeLabel: string | null;
       status: CableModel['dcIslandStatus'];
+      solarStatus?: SolarEdgeFuseStatus;
     };
 
 type FuseCoordinationResult =
@@ -416,10 +419,13 @@ function smallestVdeCrossSectionAtLeast(currentMm2: number, requiredMm2: number)
 /**
  * Bestimmt den zulässigen Nennstrom-Katalog für eine Kante:
  * - 230-V-AC-Leitungen: IEC 60898-1 (`STANDARD_MCB_RATINGS_A`)
- * - DC-/Solar-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch den vollen
+ * - Solar-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch den vollen
  *   Bauform-Nennstrombereich (`minCurrentA`–`maxCurrentA` aus `FUSE_SPECS`)
- *   und die Bauform-Spannungsgrenze gegen die kantenspezifische Inselspannung
- *   (`nominalVoltageOfCable`, ohne stillen Rückfall bei ungelösten DC-Inseln).
+ *   und die Bauform-Spannungsgrenze gegen die PV-Kalt-Leerlaufspannung
+ *   (`solarFuseContext.coldVocV`, ohne stillen Rückfall auf `Vmp`).
+ * - DC-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch den vollen
+ *   Bauform-Nennstrombereich und die Bauform-Spannungsgrenze gegen die
+ *   kantenspezifische Inselspannung (`nominalVoltageOfCable`).
  */
 function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogResult {
   const cable = context.graph.cableById.get(edge.id);
@@ -437,30 +443,45 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
   const rawFuseType = edge.data?.fuseType;
   const validFuseType = isFuseType(rawFuseType) ? rawFuseType : null;
   const fuseTypeLabel = validFuseType ? FUSE_TYPE_LABELS[validFuseType] : null;
+  const isSolar = cable?.carrier === 'solar';
+  let edgeVoltageV: number;
 
-  if (
-    cable &&
-    (cable.dcIslandStatus === 'voltage-conflict' ||
-      cable.dcIslandStatus === 'unassigned-bank-topology' ||
-      cable.dcIslandVoltageV === null)
-  ) {
-    return {
-      kind: 'unresolved-voltage',
-      fuseTypeLabel,
-      status: cable.dcIslandStatus,
-    };
-  }
+  if (isSolar) {
+    const pvContext = cable.solarFuseContext;
+    if (!pvContext || pvContext.status !== 'resolved') {
+      return {
+        kind: 'unresolved-voltage',
+        fuseTypeLabel,
+        status: undefined,
+        solarStatus: pvContext?.status ?? 'unresolved-topology',
+      };
+    }
+    edgeVoltageV = pvContext.coldVocV;
+  } else {
+    if (
+      cable &&
+      (cable.dcIslandStatus === 'voltage-conflict' ||
+        cable.dcIslandStatus === 'unassigned-bank-topology' ||
+        cable.dcIslandVoltageV === null)
+    ) {
+      return {
+        kind: 'unresolved-voltage',
+        fuseTypeLabel,
+        status: cable.dcIslandStatus,
+      };
+    }
 
-  const edgeVoltageV = cable
-    ? nominalVoltageOfCable(cable, context.graph.systemVoltageV)
-    : context.graph.systemVoltageV;
+    edgeVoltageV = cable
+      ? nominalVoltageOfCable(cable, context.graph.systemVoltageV)
+      : context.graph.systemVoltageV;
 
-  if (!Number.isFinite(edgeVoltageV) || edgeVoltageV <= 0) {
-    return {
-      kind: 'unresolved-voltage',
-      fuseTypeLabel,
-      status: cable?.dcIslandStatus,
-    };
+    if (!Number.isFinite(edgeVoltageV) || edgeVoltageV <= 0) {
+      return {
+        kind: 'unresolved-voltage',
+        fuseTypeLabel,
+        status: cable?.dcIslandStatus,
+      };
+    }
   }
 
   const explicitMaxV =
@@ -477,6 +498,7 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
       fuseTypeLabel: fuseTypeLabel ?? 'Gewählte Sicherungsbauform',
       maxVoltageV,
       edgeVoltageV,
+      isSolar,
     };
   }
 
@@ -566,12 +588,24 @@ function selectCoordinatedFuseFromCatalog(
 function formatVoltageExceededNote(
   catalog: Extract<FuseCatalogResult, { kind: 'voltage-exceeded' }>
 ): string {
+  if (catalog.isSolar) {
+    return `Bauform-Spannungsgrenze überschritten: ${catalog.fuseTypeLabel} ist nur bis ${formatDe(catalog.maxVoltageV, 0)} V DC zugelassen (PV-Kalt-Leerlaufspannung ${formatDe(catalog.edgeVoltageV, 2)} V bei −20 °C, Modellannahme). Bitte PV-geeignete Sicherung manuell wählen oder Bauform („fuseType“) leeren und Datenblattwerte (fuseMaxVoltageV / fuseBreakingCapacity) eintragen.`;
+  }
   return `Bauform-Spannungsgrenze überschritten: ${catalog.fuseTypeLabel} ist nur bis ${formatDe(catalog.maxVoltageV, 0)} V DC zugelassen (Inselspannung ${formatDe(catalog.edgeVoltageV)} V). Bitte Sicherungsbauform manuell wechseln (z. B. MRBF oder Class T).`;
 }
 
 function formatUnresolvedVoltageNote(
   catalog: Extract<FuseCatalogResult, { kind: 'unresolved-voltage' }>
 ): string {
+  if (catalog.solarStatus !== undefined) {
+    if (catalog.solarStatus === 'missing-voc') {
+      return 'PV-Kalt-Leerlaufspannung nicht bestimmbar (Modul-Voc fehlt): Automatische Sicherungsanpassung wurde blockiert. Bitte die Datenblatt-Leerlaufspannung (Voc) an jedem Solarmodul eintragen.';
+    }
+    if (catalog.solarStatus === 'uncomputable-voc') {
+      return 'PV-Kalt-Leerlaufspannung nicht berechenbar: Automatische Sicherungsanpassung wurde blockiert. Bitte Leerlaufspannung (Voc) und negativen Temperaturkoeffizienten der Solarmodule prüfen.';
+    }
+    return 'PV-Sicherungskontext nicht eindeutig bestimmbar: Automatische Sicherungsanpassung wurde blockiert. Bitte PV-Topologie und Modul-Datenblattwerte (Voc, Isc) prüfen.';
+  }
   if (catalog.status === 'voltage-conflict') {
     return 'Inselspannung nicht eindeutig (Spannungskonflikt): Automatische Sicherungsanpassung wurde blockiert. Bitte Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler trennen oder eine einheitliche Nennspannung festlegen.';
   }

@@ -380,7 +380,7 @@ Kompakte Übersicht aller 40 deterministischen Prüfregeln der Verifikations-Eng
 | `AMP-001-ib-in-iz` | 3 | Betriebsstrom ≤ Nennstrom ≤ Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (1)) | VERIFIED_NORM | CRITICAL_SAFETY |
 | `AMP-002-i2-vs-iz` | 3 | Großer Prüfstrom ≤ 1,45 × Belastbarkeit | IEC 60364-4-43 (DIN VDE 0100-430) (§433.1 Bedingung (2)) | VERIFIED_NORM | CRITICAL_SAFETY |
 | `AMP-003-source-protection-position` | 3 | Leitungsabgangsschutz an der Energiequelle | Planerinterne Planungsvorgabe 0,2 m; historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); ISO 13297:2020 Clause 12.1 (175 mm, Small Craft); ABYC E-11 (178 mm). Camper-Anwendbarkeit nicht nachgewiesen. — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
-| `AMP-004-breaking-capacity` | 3 | Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit | Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts) — ohne belegte Klausel | VERIFIED_DATASHEET | CRITICAL_SAFETY |
+| `AMP-004-breaking-capacity` | 3 | Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit | Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts & lib/solar.ts) — ohne belegte Klausel | VERIFIED_DATASHEET | CRITICAL_SAFETY |
 | `AMP-005-selectivity` | 3 | Selektivität der Schutzkaskade | IEC 60364-5-53 (DIN VDE 0100-530) (§536) | VERIFIED_NORM | CODE_VIOLATION |
 | `AMP-006-conduit-fill` | 3 | Leerrohr-Füllgrad, Häufung & Trennung | DIN VDE 0100-520 (Leerrohr) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `AMP-007-main-switch-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Hauptschalters | Herstellerangabe Dauerstrom-Belastbarkeit (IEC 60947-3 / DIN VDE 0100-530) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
@@ -3753,7 +3753,7 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | --- | --- | --- | --- |
 | Bordbatterie + → Plus-Sammelschiene | 0,5 m | 70 mm² | 100 A Class T |
 | Bordbatterie − → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
-| Solarmodul → MPPT | 4 m | 10 mm² | 25 A ATO |
+| Solarmodul → MPPT | 4 m | 10 mm² | 25 A (Datenblatt, 10 kA) |
 | MPPT → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
 | Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A MRBF |
 | Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
@@ -4272,7 +4272,7 @@ Tagesenergie aus den Startwerten: 810 Wh für Kompressor-Kühlbox (12 V) und Kaf
 
 | Leitung | Länge | Querschnitt | Sicherung / Schutz |
 | --- | --- | --- | --- |
-| Solarmodul + → Powerstation PV + | 4 m | 6 mm² | 15 A ATO |
+| Solarmodul + → Powerstation PV + | 4 m | 6 mm² | 15 A (Datenblatt, 10 kA) |
 | Solarmodul − → Powerstation PV − | 4 m | 6 mm² | – |
 | Starterbatterie + → Alternator Charger + | 3 m | 35 mm² | 60 A MRBF |
 | Starterbatterie − → Alternator Charger − | 3 m | 35 mm² | – |

@@ -8,6 +8,7 @@ import {
   SOLAR_STC_TEMPERATURE_C,
   SOLAR_VOC_TEMP_COEFF_PER_KELVIN,
   hasImplausibleSolarIsc,
+  resolveSolarEdgeFuseContext,
   solarArrayTopologyOf,
   solarColdVocOf,
   solarDropBasisVoltageOf,
@@ -738,6 +739,99 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       expect(
         solarDropBasisVoltageOf({ nodes: [p1, conduit, mppt], edges, edge: { source: 'c1', target: 'm1' } })
       ).toBe(22);
+    });
+
+    it('resolveSolarEdgeFuseContext löst String-, MPPT- und Array-Kontext auf und meldet Datenlücken ehrlich', () => {
+      const p1 = panel('p1', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const p2 = panel('p2', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const p3 = panel('p3', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const fuse: Node = { id: 'f1', type: 'fuse', position: { x: 100, y: 0 }, data: { rating: 20 } };
+      const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 150, y: 0 }, data: {} };
+      const mppt: Node = { id: 'm1', type: 'mpptController', position: { x: 200, y: 0 }, data: {} };
+
+      const seriesEdges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('s2', 'p2', 'plus', 'p3', 'minus'),
+        wiredEdge('e-pf', 'p3', 'plus', 'f1', 'in'),
+        wiredEdge('e-fc', 'f1', 'out', 'c1', 'in'),
+        wiredEdge('e-cm', 'c1', 'out', 'm1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf([p1, p2, p3, fuse, conduit, mppt], seriesEdges);
+
+      const panelCtx = resolveSolarEdgeFuseContext({ source: 'p3', target: 'f1' }, p3, fuse, topo);
+      expect(panelCtx.status).toBe('resolved');
+      if (panelCtx.status === 'resolved') {
+        expect(panelCtx.scope).toBe('string');
+        expect(panelCtx.coldVocV).toBeCloseTo(76.395, 3);
+        expect(panelCtx.faultCurrentA).toBeCloseTo(11.7, 4);
+      }
+
+      const mpptCtx = resolveSolarEdgeFuseContext({ source: 'c1', target: 'm1' }, conduit, mppt, topo);
+      expect(mpptCtx.status).toBe('resolved');
+      if (mpptCtx.status === 'resolved') {
+        expect(mpptCtx.scope).toBe('mppt');
+        expect(mpptCtx.coldVocV).toBeCloseTo(76.395, 3);
+        expect(mpptCtx.faultCurrentA).toBeCloseTo(11.7, 4);
+      }
+
+      const arrayCtx = resolveSolarEdgeFuseContext({ source: 'f1', target: 'c1' }, fuse, conduit, topo);
+      expect(arrayCtx.status).toBe('resolved');
+      if (arrayCtx.status === 'resolved') {
+        expect(arrayCtx.scope).toBe('array');
+        expect(arrayCtx.coldVocV).toBeCloseTo(76.395, 3);
+        expect(arrayCtx.faultCurrentA).toBeCloseTo(11.7, 4);
+      }
+
+      // Fehlende Voc -> missing-voc (kein Fallback auf Vmp!)
+      const noVocPanel = panel('p-novoc', { watts: 200, vmp: 18, isc: 11.7 });
+      const noVocTopo = solarArrayTopologyOf(
+        [noVocPanel, mppt],
+        [wiredEdge('e-nv', 'p-novoc', 'plus', 'm1', 'plus')]
+      );
+      expect(
+        resolveSolarEdgeFuseContext({ source: 'p-novoc', target: 'm1' }, noVocPanel, mppt, noVocTopo)
+      ).toMatchObject({
+        status: 'missing-voc',
+        coldVocV: null,
+        scope: 'string',
+      });
+
+      // Unberechenbare Kalt-Voc (z. B. T_min weit über STC -> Faktor <= 0) -> uncomputable-voc
+      const badVocTopo = solarArrayTopologyOf(
+        [p1, mppt],
+        [wiredEdge('e-bv', 'p1', 'plus', 'm1', 'plus')],
+        500
+      );
+      expect(resolveSolarEdgeFuseContext({ source: 'p1', target: 'm1' }, p1, mppt, badVocTopo)).toMatchObject(
+        {
+          status: 'uncomputable-voc',
+          coldVocV: null,
+          scope: 'string',
+        }
+      );
+
+      // Fehlender Isc (0 W und kein isc) -> missing-isc
+      const zeroIscPanel = panel('p-zero', { watts: 0, voc: 22 });
+      const zeroIscTopo = solarArrayTopologyOf(
+        [zeroIscPanel, mppt],
+        [wiredEdge('e-zi', 'p-zero', 'plus', 'm1', 'plus')]
+      );
+      expect(
+        resolveSolarEdgeFuseContext({ source: 'p-zero', target: 'm1' }, zeroIscPanel, mppt, zeroIscTopo)
+      ).toMatchObject({
+        status: 'missing-isc',
+        coldVocV: null,
+        faultCurrentA: null,
+      });
+
+      // Leere Topologie -> unresolved-topology
+      const emptyTopo = solarArrayTopologyOf([mppt], []);
+      expect(resolveSolarEdgeFuseContext({ source: 'f1', target: 'm1' }, fuse, mppt, emptyTopo)).toEqual({
+        status: 'unresolved-topology',
+        coldVocV: null,
+        faultCurrentA: null,
+        scope: 'none',
+      });
     });
   });
 });

@@ -414,21 +414,22 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 3,
     title: 'Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit',
     requirement:
-      'Das Schutzorgan muss für die DC-Systemspannung zugelassen sein (U_max,DC ≥ U_sys, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom an seinem Einbauort sicher abschalten (I_cn ≥ I_k).',
-    standard: 'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts)',
+      'Das Schutzorgan muss für die anliegende DC-Spannung zugelassen sein (Batteriekreis: U_max,DC ≥ U_sys; PV-Kreis: U_max,DC ≥ Kalt-Voc, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom am Einbauort sicher abschalten (Batteriekreis: I_cn ≥ I_k; PV-Kreis: I_cn ≥ I_sc).',
+    standard:
+      'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts & lib/solar.ts)',
     clause: null,
     provenance: 'VERIFIED_DATASHEET',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest:
-      '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ (fuseType gesetzt ⇒ isFuseTypeRatedForCurrent(fuseType, I_n)) ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
+      '∀ Schutzorgan (DC: U = U_sys, I_fault = I_k(fuseOffset); PV: U = Kalt-Voc, I_fault = I_sc): U_max,DC ≥ U ∧ (fuseType gesetzt ⇒ isFuseTypeRatedForCurrent(fuseType, I_n)) ∧ I_cn(U) ≥ I_fault',
     abortCriterion:
-      '∃ Schutzorgan mit U_max,DC < U_sys ∨ (fuseType gesetzt ∧ ¬isFuseTypeRatedForCurrent(fuseType, I_n)) ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
+      '∃ Schutzorgan mit U_max,DC < U ∨ (fuseType gesetzt ∧ ¬isFuseTypeRatedForCurrent(fuseType, I_n)) ∨ I_cn < I_fault → FAIL (CRITICAL_SAFETY); fehlende PV-Voc oder fehlendes I_k → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Explizite Datenblattwerte (`fuseBreakingCapacity`, `fuseMaxVoltageV`) umgehen die Katalog-Nennstromprüfung nur, wenn `fuseType` zuvor geleert wurde.',
+      'Batterie-I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); PV-Kalt-Voc nutzt die dokumentierte Modellannahme −20 °C und −0,35 %/K Standard-Temperaturkoeffizient (lib/solar.ts). Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Explizite Datenblattwerte (`fuseBreakingCapacity`, `fuseMaxVoltageV`) umgehen die Katalog-Nennstromprüfung nur, wenn `fuseType` zuvor geleert wurde.',
   },
   {
     id: 'AMP-005-selectivity',

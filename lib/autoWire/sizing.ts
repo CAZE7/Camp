@@ -35,6 +35,7 @@ import {
 import { isVoltageDropStopType } from './validation';
 import { cableSizingFor } from '../cableConditions';
 import {
+  resolveSolarEdgeFuseContext,
   solarArrayTopologyOf,
   solarDropBasisVoltageOf,
   solarEdgeDesignCurrentOf,
@@ -1007,39 +1008,6 @@ export function markInfeasibleSizing(
 
 const FUSE_TYPE_CANDIDATES: readonly FuseType[] = ['ato', 'mega', 'midi', 'anl', 'mrbf', 'classT'];
 
-function resolveSolarEdgeFuseContext(
-  edge: CableEdge,
-  sourceNode: Node | undefined,
-  targetNode: Node | undefined,
-  solarTopology: ReturnType<typeof solarArrayTopologyOf>
-): { voltageV: number; faultCurrentA: number } | null {
-  const panel = solarPanelEndOf(sourceNode, targetNode);
-  if (panel) {
-    const str = solarTopology.stringByPanelId.get(panel.id);
-    if (!str || str.missingVoc || str.uncomputableVoc || !(str.coldVoc > 0) || !(str.isc > 0)) {
-      return null;
-    }
-    return { voltageV: str.coldVoc, faultCurrentA: str.isc };
-  }
-  const mppt = solarTopology.byMpptId.get(edge.target) ?? solarTopology.byMpptId.get(edge.source);
-  if (mppt) {
-    if (mppt.missingVoc || mppt.uncomputableVoc || !(mppt.maxColdVoc > 0) || !(mppt.combinedIsc > 0)) {
-      return null;
-    }
-    return { voltageV: mppt.maxColdVoc, faultCurrentA: mppt.combinedIsc };
-  }
-  if (
-    solarTopology.strings.length > 0 &&
-    !solarTopology.missingVoc &&
-    !solarTopology.uncomputableVoc &&
-    solarTopology.maxColdVoc > 0 &&
-    solarTopology.arrayIsc > 0
-  ) {
-    return { voltageV: solarTopology.maxColdVoc, faultCurrentA: solarTopology.arrayIsc };
-  }
-  return null;
-}
-
 function clearAutoEdgeFuseMetadata(data: NonNullable<CableEdge['data']>): void {
   delete data.fuseType;
   delete data.fuseMaxVoltageV;
@@ -1101,11 +1069,11 @@ export function applyFuseTypes(
     if (isSolar) {
       solarTopology ??= solarArrayTopologyOf(nodes, allEdges);
       const pvContext = resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology);
-      if (!pvContext) {
+      if (pvContext.status !== 'resolved') {
         if (isAutoEdge) clearAutoEdgeFuseMetadata(data);
         continue; // Fehlende/unberechenbare Kalt-Voc oder Isc → ehrlich nichts erfinden
       }
-      evalVoltage = pvContext.voltageV;
+      evalVoltage = pvContext.coldVocV;
       ik = pvContext.faultCurrentA;
     } else {
       const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
