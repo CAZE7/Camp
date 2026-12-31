@@ -171,4 +171,75 @@ describe('PowerstationNode', () => {
       expect(screen.getByText(/1\.200 W AC/)).toBeInTheDocument();
     });
   });
+
+  describe('RCD status badge', () => {
+    it('renders critical missing badge when hasRcd is omitted or false', () => {
+      const { container, rerender } = render(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max' }} />
+        </ReactFlowProvider>
+      );
+
+      const omittedBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(omittedBadge).toHaveTextContent('RCD (30mA): Fehlt');
+      expect(omittedBadge).toHaveAttribute('data-rcd-status', 'missing');
+      expect(omittedBadge.className).toContain('text-warn-critical');
+      expect(omittedBadge.className).toContain('bg-warn-critical-bg');
+
+      const portBand = container.querySelector<HTMLElement>('[data-port-band="true"]');
+      expect(portBand?.contains(omittedBadge)).toBe(false);
+      expect(container.querySelectorAll('[role], [aria-label]')).toHaveLength(0);
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: false }} />
+        </ReactFlowProvider>
+      );
+
+      const falseBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(falseBadge).toHaveTextContent('RCD (30mA): Fehlt');
+      expect(falseBadge).toHaveAttribute('data-rcd-status', 'missing');
+      expect(falseBadge.className).toContain('text-warn-critical');
+    });
+
+    it('renders success badge with Ja or Typ label when hasRcd is true', () => {
+      const { rerender } = render(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true }} />
+        </ReactFlowProvider>
+      );
+
+      const okBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(okBadge).toHaveTextContent('RCD (30mA): Ja');
+      expect(okBadge).toHaveAttribute('data-rcd-status', 'ok');
+      expect(okBadge.className).toContain('text-success');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'B' }} />
+        </ReactFlowProvider>
+      );
+
+      const typedBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(typedBadge).toHaveTextContent('RCD (30mA): Typ B');
+      expect(typedBadge).toHaveAttribute('data-rcd-status', 'ok');
+      expect(typedBadge.className).toContain('text-success');
+    });
+
+    it('ignores stale rcdType when hasRcd is false', () => {
+      render(
+        <ReactFlowProvider>
+          <PowerstationNode
+            id="ps-rcd"
+            data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: false, rcdType: 'B' }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const badge = screen.getByTestId('powerstation-rcd-badge');
+      expect(badge).toHaveTextContent('RCD (30mA): Fehlt');
+      expect(badge).toHaveAttribute('data-rcd-status', 'missing');
+      expect(badge.className).toContain('text-warn-critical');
+    });
+  });
 });

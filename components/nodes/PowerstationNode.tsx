@@ -49,6 +49,13 @@ const PowerstationNode = function ({
   const chemistry =
     typeof data.chemistry === 'string' && data.chemistry.trim() !== '' ? data.chemistry : 'LiFePO4';
   const defaultTitle = data.model || 'Powerstation';
+  const hasRcd = data.hasRcd === true;
+  const rcdStatus = hasRcd ? 'ok' : 'missing';
+  const rcdLabel = hasRcd
+    ? data.rcdType
+      ? `RCD (30mA): Typ ${data.rcdType}`
+      : 'RCD (30mA): Ja'
+    : 'RCD (30mA): Fehlt';
 
   return (
     <div
@@ -223,6 +230,20 @@ const PowerstationNode = function ({
         <span>{capacityWh !== null ? `${formatNumberDe(capacityWh)} Wh` : '? Wh'}</span>
         <span>{chemistry}</span>
         {continuousPower !== null && <span>· {formatNumberDe(continuousPower)} W AC</span>}
+      </div>
+
+      <div className="mt-1.5 flex justify-center">
+        <div
+          data-testid="powerstation-rcd-badge"
+          data-rcd-status={rcdStatus}
+          className={
+            hasRcd
+              ? 'inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
+              : 'inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
+          }
+        >
+          {rcdLabel}
+        </div>
       </div>
 
       {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
