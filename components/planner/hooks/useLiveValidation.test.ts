@@ -171,6 +171,221 @@ describe('useLiveValidation', () => {
         })
       );
     });
+
+    it('erzeugt keine doppelte Chemie-Warnung bei direkter Batterie-zu-Batterie-Parallelkante', () => {
+      const nodes = [battery('1', 'LiFePO4'), battery('2', 'AGM')];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1-2', source: '1', target: '2', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'AUTO-003-parallel-chemistry' || w.ruleId === 'BANK-MIXED-CHEMISTRY'
+      );
+      expect(chemWarnings).toHaveLength(1);
+      expect(chemWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'battery-parallel-chemistry-e1-2',
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'AUTO-003-parallel-chemistry',
+        })
+      );
+    });
+
+    it('warnt kritisch mit BANK-MIXED-CHEMISTRY bei deklarierter LiFePO4+AGM-Bank über Sammelschienen (ohne Duplikat)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-lfp',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Aufbau LiFePO4',
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            capacity: 100,
+            bmsContinuousCharge: 50,
+            bmsContinuousDischarge: 100,
+            bankId: 'haus-mix',
+            bankTopology: 'parallel',
+          },
+        },
+        {
+          id: 'bat-agm',
+          type: 'battery',
+          position: { x: 0, y: 160 },
+          data: {
+            label: 'Aufbau AGM',
+            chemistry: 'AGM',
+            nominalVoltage: 12.8,
+            capacity: 100,
+            bmsContinuousCharge: 30,
+            bmsContinuousDischarge: 80,
+            bankId: 'haus-mix',
+            bankTopology: 'parallel',
+          },
+        },
+        {
+          id: 'bus-plus',
+          type: 'busbar',
+          position: { x: 260, y: 80 },
+          data: { label: 'Plus-Schiene', polarity: 'plus' },
+        },
+        {
+          id: 'bus-minus',
+          type: 'busbar',
+          position: { x: 260, y: 220 },
+          data: { label: 'Minus-Schiene', polarity: 'minus' },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e-lfp-p', source: 'bat-lfp', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e-agm-p', source: 'bat-agm', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        {
+          id: 'e-lfp-m',
+          source: 'bat-lfp',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+        {
+          id: 'e-agm-m',
+          source: 'bat-agm',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'BANK-MIXED-CHEMISTRY' || w.ruleId === 'AUTO-003-parallel-chemistry'
+      );
+      expect(chemWarnings).toHaveLength(1);
+      expect(chemWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'battery-bank-mixed-chemistry-haus-mix',
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'BANK-MIXED-CHEMISTRY',
+          focusType: 'node',
+        })
+      );
+    });
+
+    it('warnt kritisch mit AUTO-003-parallel-chemistry bei undeklariertem LiFePO4+AGM-Paar über Sammelschienen', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-lfp',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbau LiFePO4', chemistry: 'LiFePO4', nominalVoltage: 12.8, capacity: 100 },
+        },
+        {
+          id: 'bat-agm',
+          type: 'battery',
+          position: { x: 0, y: 160 },
+          data: { label: 'Aufbau AGM', chemistry: 'AGM', nominalVoltage: 12.8, capacity: 100 },
+        },
+        {
+          id: 'bus-plus',
+          type: 'busbar',
+          position: { x: 260, y: 80 },
+          data: { label: 'Plus-Schiene', polarity: 'plus' },
+        },
+        {
+          id: 'bus-minus',
+          type: 'busbar',
+          position: { x: 260, y: 220 },
+          data: { label: 'Minus-Schiene', polarity: 'minus' },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e-lfp-p', source: 'bat-lfp', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e-agm-p', source: 'bat-agm', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        {
+          id: 'e-lfp-m',
+          source: 'bat-lfp',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+        {
+          id: 'e-agm-m',
+          source: 'bat-agm',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'AUTO-003-parallel-chemistry' || w.ruleId === 'BANK-MIXED-CHEMISTRY'
+      );
+      expect(chemWarnings).toHaveLength(1);
+      expect(chemWarnings[0]).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'AUTO-003-parallel-chemistry',
+          measuredValue: 'AGM ‖ LiFePO4',
+        })
+      );
+    });
+
+    it('erzeugt keine Chemie-Warnung für Starter-AGM + Aufbau-LiFePO4 entkoppelt über DC-DC-Ladebooster', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-start',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Starterbatterie',
+            role: 'starter',
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+            capacity: 90,
+          },
+        },
+        {
+          id: 'dcdc',
+          type: 'dcdcCharger',
+          position: { x: 240, y: 0 },
+          data: { label: 'Ladebooster 30 A', amps: 30 },
+        },
+        {
+          id: 'bat-house',
+          type: 'battery',
+          position: { x: 480, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            role: 'house',
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            capacity: 100,
+          },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-start-dcdc',
+          source: 'bat-start',
+          target: 'dcdc',
+          sourceHandle: 'plus',
+          targetHandle: 'in-plus',
+        },
+        {
+          id: 'e-dcdc-house',
+          source: 'dcdc',
+          target: 'bat-house',
+          sourceHandle: 'out-plus',
+          targetHandle: 'plus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'AUTO-003-parallel-chemistry' || w.ruleId === 'BANK-MIXED-CHEMISTRY'
+      );
+      expect(chemWarnings).toEqual([]);
+    });
   });
 
   describe('Rule A6: MPPT-Voc-Fenster bei Kälte (ELE-007)', () => {
