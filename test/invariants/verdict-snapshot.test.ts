@@ -82,8 +82,11 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   solar: {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen (MPPT-Eingang);
     // Verdikt, Abdeckung und Befunde bleiben unverändert, nur evaluatedEntities steigt.
+    // Richtungsunabhängiges `upstreamChain` erreicht nun auch über die Plus-Schiene
+    // der MPPT-Ladeleitung (`e-auto-10`) die Aufbaubatterie, sodass AMP-005 diese
+    // 15-A/15-A-Kaskade zusätzlich als UNVERIFIABLE bewertet (2 → 3).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '737393d8a5e53dc7',
+    certificateHash: '221b29533858677c',
     decisionRatio: 0.8181818181818182,
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
@@ -91,7 +94,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
       // erhalten keine nicht existierende ANL-Bauform mehr (UNVERIFIABLE: 1 → 6).
       'AMP-004-breaking-capacity|UNVERIFIABLE': 6,
-      'AMP-005-selectivity|UNVERIFIABLE': 2,
+      'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
@@ -129,8 +132,11 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // (failed 3 → 4, notApplicable 12 → 11).
     // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade
     // (evaluatedEntities steigt; Verdikt, Abdeckung und Befunde unverändert).
+    // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
+    // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
+    // Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '0cbd19d23ee0acfd',
+    certificateHash: '9e7fcc273dbfaa64',
     decisionRatio: 0.7586206896551724,
     coverage: { passed: 18, failed: 4, unprovable: 7, notApplicable: 11 },
     eventCounts: {
@@ -161,8 +167,11 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // herunterskalierten Strängen 15 A `midi` und 25 A `mrbf` als 2 VIOLATION-Events (failed 1 → 2).
     // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade
     // (evaluatedEntities steigt; Verdikt, Abdeckung und Befunde unverändert).
+    // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
+    // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
+    // Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '6153d9da294d0c1f',
+    certificateHash: 'd9f3a70c82b599b9',
     decisionRatio: 0.9032258064516129,
     coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {
