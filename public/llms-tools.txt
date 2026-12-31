@@ -109,7 +109,7 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 - **Stand:** 2026-12
 - **Rechner:** kabelquerschnitt
 
-Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.
+Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V-, 24-V-, 48-V- und 230-V-Anlage mit Stückliste.
 
 ### Funktionsumfang der Elektroplanung
 

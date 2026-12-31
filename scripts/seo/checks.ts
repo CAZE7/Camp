@@ -2316,6 +2316,7 @@ export const FORBIDDEN_EDITORIAL_MARKERS = ['[Erfahrung]', '[PRÜFEN]'] as const
 const STALE_12V_24V_ONLY_PATTERNS: readonly RegExp[] = [
   /\b12\s*-?\s*V-?\s+(?:und|oder)\s+24\s*-?\s*V(?![^.\n]{0,20}\b48\s*-?\s*V)/gi,
   /\b12\s*V\s*\/\s*24\s*V(?!\s*\/\s*48\s*V)/gi,
+  /\b12\s*-?\s*V-?\s+(?:und|oder)\s+230\s*-?\s*V-?Anlage(?:n)?\b(?![^.\n]{0,20}\b(?:24|48)\s*-?\s*V)/gi,
 ];
 
 const STALE_THREE_TEMPLATE_PATTERNS: readonly RegExp[] = [
