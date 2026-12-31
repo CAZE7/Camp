@@ -51,7 +51,7 @@ export function RechnerLeiste({
   return (
     <section
       aria-labelledby={titelId}
-      className={cn(variant === 'band' && 'border-y border-rule bg-bone', className)}
+      className={cn(variant === 'band' && 'border-y border-rule bg-bone', 'print:hidden', className)}
     >
       <div
         className={cn(

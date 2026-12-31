@@ -52,8 +52,8 @@ export function CalculatorResultPanel({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex min-h-64 min-w-0 flex-col border border-rule bg-surface-raised p-5',
-        sticky && 'md:sticky md:top-20 md:self-start'
+        'flex min-h-64 min-w-0 flex-col border border-rule bg-surface-raised p-5 print:break-inside-avoid',
+        sticky && 'md:sticky md:top-20 md:self-start print:static'
       )}
     >
       {state.kind === 'empty' ? (

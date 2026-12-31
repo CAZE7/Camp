@@ -92,7 +92,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
       onBlur={onHeaderBlur}
       className={cn(
         // Ebene 20 = Website-Chrome (Designkonzept 2026-10, Planer-Regel 6).
-        'sticky top-0 z-chrome border-b',
+        'sticky top-0 z-chrome border-b print:hidden',
         inverted
           ? 'border-ink-on-inverted/10 bg-surface-inverted text-ink-on-inverted'
           : 'border-rule bg-surface-canvas text-ink'
