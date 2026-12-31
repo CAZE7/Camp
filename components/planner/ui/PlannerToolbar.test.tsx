@@ -38,6 +38,38 @@ function renderToolbar(overrides: Partial<PlannerToolbarProps> = {}) {
   return { onLoadTemplate, trigger: screen.getByTestId('action-templates') };
 }
 
+async function expectAccessibleTooltip(button: HTMLElement, expectedText: string | RegExp) {
+  expect(button).not.toHaveAttribute('title');
+  expect(button).not.toHaveAttribute('data-tooltip');
+
+  const isNativeDisabled = button.hasAttribute('disabled');
+  const trigger = isNativeDisabled ? (button.parentElement ?? button) : button;
+  if (isNativeDisabled) {
+    fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(trigger);
+    fireEvent.mouseMove(trigger);
+  } else {
+    fireEvent.focus(trigger);
+  }
+
+  const tooltip = await screen.findByRole('tooltip');
+  if (typeof expectedText === 'string') {
+    expect(tooltip).toHaveTextContent(expectedText);
+  } else {
+    expect(tooltip.textContent ?? '').toMatch(expectedText);
+  }
+  expect(screen.getByTestId('planner-toolbar').contains(tooltip)).toBe(false);
+  expect(document.body.contains(tooltip)).toBe(true);
+
+  if (isNativeDisabled) {
+    fireEvent.mouseLeave(trigger);
+    fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
+  } else {
+    fireEvent.blur(trigger);
+  }
+  fireEvent.keyDown(document, { key: 'Escape' });
+}
+
 describe('Vorlagenmenü der Werkzeugleiste', () => {
   it('rendert das Menü am Body statt in der abschneidenden Leiste', () => {
     const { trigger } = renderToolbar();
@@ -377,7 +409,7 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
 
-  it('sperrt Automatisch verbinden in der Einlinien-Ansicht mit Tooltip und behält Lese-/Ausgabe-Aktionen aktiv', () => {
+  it('sperrt Automatisch verbinden in der Einlinien-Ansicht mit Tooltip und behält Lese-/Ausgabe-Aktionen aktiv', async () => {
     const onAutoWire = vi.fn();
     renderToolbar({
       viewMode: 'electric',
@@ -388,8 +420,7 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', 'Nur im Detailplan verfügbar');
+    await expectAccessibleTooltip(autoWireBtn, 'Nur im Detailplan verfügbar');
     expect(autoWireBtn).toHaveAttribute('aria-label', 'Automatisch verbinden — nur im Detailplan verfügbar');
 
     fireEvent.click(autoWireBtn);
@@ -470,13 +501,13 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
   });
 
-  it('sperrt den Export-Knopf in der Stromkreise-Ansicht mit Hinweis auf Schaltplan-Ansicht', () => {
+  it('sperrt den Export-Knopf in der Stromkreise-Ansicht mit Hinweis auf Schaltplan-Ansicht', async () => {
     const onExport = vi.fn();
     renderToolbar({ viewMode: 'electric', planView: 'circuits', onExport });
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
-    expect(exportBtn.getAttribute('title') ?? '').toContain('Schaltplan-Ansicht');
+    await expectAccessibleTooltip(exportBtn, /Schaltplan-Ansicht/);
     expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Export');
     expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Schaltplan-Ansicht');
 
@@ -572,12 +603,12 @@ describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
     expect(waterLabel).toHaveClass('hidden', 'lg:inline');
   });
 
-  it('bietet einen Suchknopf (Im Plan suchen, Strg+F), der onSearch oder OPEN_CANVAS_SEARCH_EVENT auslöst', () => {
+  it('bietet einen Suchknopf (Im Plan suchen, Strg+F), der onSearch oder OPEN_CANVAS_SEARCH_EVENT auslöst', async () => {
     const onSearch = vi.fn();
     const { unmount } = render(<PlannerToolbar {...baseProps} onSearch={onSearch} isSearchOpen />);
     const button = screen.getByTestId('action-search');
     expect(button).toHaveAttribute('aria-label', 'Im Plan suchen');
-    expect(button).toHaveAttribute('title', 'Im Plan suchen (Strg+F)');
+    await expectAccessibleTooltip(button, 'Im Plan suchen (Strg+F)');
     expect(button).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(button);
     expect(onSearch).toHaveBeenCalledTimes(1);
@@ -690,7 +721,7 @@ describe('Werkzeugleiste — Planbereich-Tablist (WCAG 4.1.2 / 2.1.1)', () => {
 });
 
 describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
-  it('zeigt im schreibgeschützten Modus Schreibschutz-Tooltips und hält WCAG 2.5.3 auf allen beschrifteten Knöpfen ein', () => {
+  it('zeigt im schreibgeschützten Modus Schreibschutz-Tooltips und hält WCAG 2.5.3 auf allen beschrifteten Knöpfen ein', async () => {
     const { trigger } = renderToolbar({
       readOnly: true,
       disabledReasons: resolvePlannerDisabledReasons({ readOnlyShare: true }),
@@ -698,22 +729,20 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.readOnlyReason);
     expect(autoWireBtn.getAttribute('aria-label')).toContain('Automatisch verbinden');
     expect(autoWireBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.readOnlyReason);
 
     expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
-    expect(trigger).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(trigger, PLANNER_DISABLED_COPY.readOnlyReason);
     expect(trigger.getAttribute('aria-label')).toContain('Vorlage laden');
     expect(trigger.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.readOnlyReason);
 
-    expect(screen.getByTestId('toolbar-undo')).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
-    expect(screen.getByTestId('toolbar-redo')).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(screen.getByTestId('toolbar-undo'), PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(screen.getByTestId('toolbar-redo'), PLANNER_DISABLED_COPY.readOnlyReason);
   });
 
-  it('zeigt in der Stromkreise-Ansicht Detailplan- bzw. Schaltplan-Tooltips auf Auto-Wire und Export', () => {
+  it('zeigt in der Stromkreise-Ansicht Detailplan- bzw. Schaltplan-Tooltips auf Auto-Wire und Export', async () => {
     renderToolbar({
       viewMode: 'electric',
       planView: 'circuits',
@@ -725,19 +754,17 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.detailPlanOnlyReason);
     expect(autoWireBtn).toHaveAttribute('aria-label', 'Automatisch verbinden — nur im Detailplan verfügbar');
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
-    expect(exportBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.exportCircuitsReason);
-    expect(exportBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.exportCircuitsReason);
+    await expectAccessibleTooltip(exportBtn, PLANNER_DISABLED_COPY.exportCircuitsReason);
     expect(exportBtn.getAttribute('aria-label')).toContain('Export');
     expect(exportBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.exportCircuitsReason);
   });
 
-  it('zeigt auf leerem Plan Leerplan-Tooltips auf Auto-Wire und Export statt aktiver Beschreibung', () => {
+  it('zeigt auf leerem Plan Leerplan-Tooltips auf Auto-Wire und Export statt aktiver Beschreibung', async () => {
     renderToolbar({
       autoWireDisabled: true,
       exportDisabled: true,
@@ -745,37 +772,56 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.emptyPlanReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.emptyPlanReason);
     expect(autoWireBtn.getAttribute('aria-label')).toContain('Automatisch verbinden');
     expect(autoWireBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.emptyPlanReason);
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
-    expect(exportBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanReason);
-    expect(exportBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.emptyPlanReason);
+    await expectAccessibleTooltip(exportBtn, PLANNER_DISABLED_COPY.emptyPlanReason);
     expect(exportBtn.getAttribute('aria-label')).toContain('Export');
     expect(exportBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.emptyPlanReason);
   });
 
-  it('zeigt im Wasserplan Elektrik-Begründungen auf Auto-Wire, Vorlagen und Kabelplan', () => {
+  it('zeigt im Wasserplan Elektrik-Begründungen auf Auto-Wire, Vorlagen und Kabelplan', async () => {
     const { trigger } = renderToolbar({
       viewMode: 'water',
       onToggleKabelplan: vi.fn(),
     });
 
     const autoWireBtn = screen.getByTestId('action-autowire');
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterAutoWireReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterAutoWireReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.waterAutoWireReason);
 
     expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterTemplatesReason);
-    expect(trigger).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterTemplatesReason);
+    await expectAccessibleTooltip(trigger, PLANNER_DISABLED_COPY.waterTemplatesReason);
 
     const kabelplanBtn = screen.getByTestId('action-kabelplan');
     expect(kabelplanBtn).toBeDisabled();
-    expect(kabelplanBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
-    expect(kabelplanBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    await expectAccessibleTooltip(kabelplanBtn, PLANNER_DISABLED_COPY.waterElectricOnlyReason);
     expect(kabelplanBtn.getAttribute('aria-label')).toContain('Kabelplan');
+  });
+
+  it('erfüllt WCAG 2.2 SC 1.4.13: Escape schließt den Portal-Tooltip ohne Fokusverlust und entfernt doppelte title-Attribute', async () => {
+    renderToolbar({ canUndo: true });
+
+    const toolbar = screen.getByTestId('planner-toolbar');
+    const buttons = within(toolbar).getAllByRole('button');
+    for (const button of buttons) {
+      expect(button).not.toHaveAttribute('title');
+      expect(button).not.toHaveAttribute('data-tooltip');
+    }
+
+    const undoBtn = screen.getByTestId('toolbar-undo');
+    undoBtn.focus();
+    fireEvent.focus(undoBtn);
+
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Rückgängig (Strg+Z)');
+    expect(toolbar.contains(tooltip)).toBe(false);
+    expect(document.body.contains(tooltip)).toBe(true);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(undoBtn).toHaveFocus();
   });
 });

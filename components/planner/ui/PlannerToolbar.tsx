@@ -38,6 +38,7 @@ import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_TEMPLATES } from '../templates';
 import { openEblRetrofitWizard } from '../utils/modalEvents';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { Tooltip, TooltipProvider } from '../../ui/Tooltip';
 
 /**
  * Werkzeugleiste: die primären Aktionen des Planers, dauerhaft sichtbar.
@@ -148,25 +149,25 @@ function ToolButton({
     onClick();
   };
   return (
-    <button
-      type="button"
-      {...(testId ? { 'data-testid': testId } : {})}
-      onClick={handleClick}
-      disabled={disabled}
-      aria-disabled={isAriaDisabled ? 'true' : undefined}
-      aria-busy={isAriaBusy ? 'true' : undefined}
-      aria-label={label}
-      aria-pressed={active}
-      data-tooltip={resolvedTooltip}
-      title={resolvedTooltip}
-      className={`cad-btn tool-btn ${active ? 'cad-btn--active' : ''} ${showLabel ? 'tool-btn--labeled' : ''} ${className}`}
-    >
-      <Icon
-        className={iconClassName ? `h-4 w-4 shrink-0 ${iconClassName}` : 'h-4 w-4 shrink-0'}
-        aria-hidden="true"
-      />
-      {showLabel && <span className="tool-btn__label">{visibleLabel ?? label}</span>}
-    </button>
+    <Tooltip content={resolvedTooltip} triggerWrapperClassName={className}>
+      <button
+        type="button"
+        {...(testId ? { 'data-testid': testId } : {})}
+        onClick={handleClick}
+        disabled={disabled}
+        aria-disabled={isAriaDisabled ? 'true' : undefined}
+        aria-busy={isAriaBusy ? 'true' : undefined}
+        aria-label={label}
+        aria-pressed={active}
+        className={`cad-btn tool-btn ${active ? 'cad-btn--active' : ''} ${showLabel ? 'tool-btn--labeled' : ''} ${className}`}
+      >
+        <Icon
+          className={iconClassName ? `h-4 w-4 shrink-0 ${iconClassName}` : 'h-4 w-4 shrink-0'}
+          aria-hidden="true"
+        />
+        {showLabel && <span className="tool-btn__label">{visibleLabel ?? label}</span>}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -285,28 +286,28 @@ function TemplateMenuButton({
           Plan verändert. „Vorlage laden“ ist ein Einstieg, kein Eingriff und
           trägt deshalb die Umriss-Variante. Der Name des Knopfes, das Menü und
           die Testkennung bleiben unverändert. */}
-      <button
-        ref={buttonRef}
-        type="button"
-        data-testid="action-templates"
-        aria-label={ariaLabel}
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? 'planner-template-menu' : undefined}
-        disabled={disabled}
-        onClick={() => {
-          if (disabled) return;
-          setOpen((value) => !value);
-        }}
-        className="cad-btn cad-btn--line"
-        data-tooltip={tooltip}
-        title={tooltip}
-      >
-        <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
-        <span className="tb-label tb-label--kurz">Vorlage</span>
-        <span className="tb-label tb-label--mittel">Vorlage laden</span>
-        <ChevronDown className="cad-template-chevron h-3.5 w-3.5" aria-hidden="true" />
-      </button>
+      <Tooltip content={tooltip} disabled={isOpen}>
+        <button
+          ref={buttonRef}
+          type="button"
+          data-testid="action-templates"
+          aria-label={ariaLabel}
+          aria-haspopup="menu"
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? 'planner-template-menu' : undefined}
+          disabled={disabled}
+          onClick={() => {
+            if (disabled) return;
+            setOpen((value) => !value);
+          }}
+          className="cad-btn cad-btn--line"
+        >
+          <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
+          <span className="tb-label tb-label--kurz">Vorlage</span>
+          <span className="tb-label tb-label--mittel">Vorlage laden</span>
+          <ChevronDown className="cad-template-chevron h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </Tooltip>
       {isOpen &&
         createPortal(
           <div
@@ -400,33 +401,33 @@ function AutoWireButton({
     onAutoWire();
   };
   return (
-    <button
-      type="button"
-      data-testid="action-autowire"
-      onClick={handleClick}
-      disabled={disabled}
-      aria-disabled={isAriaDisabled ? 'true' : undefined}
-      aria-busy={isAriaBusy ? 'true' : undefined}
-      // WCAG 2.5.3 („Label in Name"): Der zugängliche Name enthält die
-      // sichtbare Beschriftung als ganzes Wort (Technik G208). Kanonischer
-      // Name ist „Automatisch verbinden" (Spezifikation §16.2); die kompakte
-      // Kurzstufe nutzt „Verbinden" statt „Auto", weil ein bloßes Wortpräfix
-      // gegen WCAG 2.5.3 (F96) verstößt. Der Review-Dialog erklärt den
-      // Vorschlag selbst, der Knopf muss ihn nicht vorwegnehmen.
-      aria-label={ariaLabel}
-      className={`cad-btn cad-btn--primary min-h-11 shrink-0 whitespace-nowrap ${className}`}
-      data-tooltip={tooltip}
-      title={tooltip}
-    >
-      {busy === 'wire' ? (
-        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-      ) : (
-        <Wand2 className="h-4 w-4" aria-hidden="true" />
-      )}
-      <span className="tb-label tb-label--kurz">Verbinden</span>
-      <span className="tb-label tb-label--mittel">Automatisch verbinden</span>
-      <span className="tb-label tb-label--lang">Automatisch verbinden</span>
-    </button>
+    <Tooltip content={tooltip} triggerWrapperClassName={`shrink-0 ${className}`}>
+      <button
+        type="button"
+        data-testid="action-autowire"
+        onClick={handleClick}
+        disabled={disabled}
+        aria-disabled={isAriaDisabled ? 'true' : undefined}
+        aria-busy={isAriaBusy ? 'true' : undefined}
+        // WCAG 2.5.3 („Label in Name"): Der zugängliche Name enthält die
+        // sichtbare Beschriftung als ganzes Wort (Technik G208). Kanonischer
+        // Name ist „Automatisch verbinden" (Spezifikation §16.2); die kompakte
+        // Kurzstufe nutzt „Verbinden" statt „Auto", weil ein bloßes Wortpräfix
+        // gegen WCAG 2.5.3 (F96) verstößt. Der Review-Dialog erklärt den
+        // Vorschlag selbst, der Knopf muss ihn nicht vorwegnehmen.
+        aria-label={ariaLabel}
+        className={`cad-btn cad-btn--primary min-h-11 shrink-0 whitespace-nowrap ${className}`}
+      >
+        {busy === 'wire' ? (
+          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        ) : (
+          <Wand2 className="h-4 w-4" aria-hidden="true" />
+        )}
+        <span className="tb-label tb-label--kurz">Verbinden</span>
+        <span className="tb-label tb-label--mittel">Automatisch verbinden</span>
+        <span className="tb-label tb-label--lang">Automatisch verbinden</span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -512,8 +513,9 @@ export function PlannerToolbar({
   );
 
   return (
-    <div className="cad-toolbar" role="toolbar" aria-label="Werkzeuge" data-testid="planner-toolbar">
-      {/*
+    <TooltipProvider>
+      <div className="cad-toolbar" role="toolbar" aria-label="Werkzeuge" data-testid="planner-toolbar">
+        {/*
         Zwei Zonen statt einer Scroll-Fläche (M12):
         `__actions` darf waagerecht durchlaufen, `__status` wird nie
         weggescrollt. Vorher lagen Verlauf, Ausgabe und Statuschips im selben
@@ -522,68 +524,68 @@ export function PlannerToolbar({
         unerreichbar, und die Leiste scrollte zusätzlich senkrecht (60 px Inhalt
         in 44 px Höhe), sodass Knöpfe abgeschnitten wirkten.
       */}
-      <div className="cad-toolbar__actions">
-        {leading}
-        <div className="cad-toolbar__group">
-          <ToolButton
-            label="Rückgängig"
-            hint="Strg+Z"
-            tooltip={isUndoDisabled ? resolvedReasons.undo : undefined}
-            icon={Undo2}
-            onClick={onUndo}
-            disabled={isUndoDisabled}
-            testId="toolbar-undo"
-            className="cad-toolbar__desktop-tool hidden md:inline-flex"
-          />
-          <ToolButton
-            label="Wiederholen"
-            hint="Strg+Y"
-            tooltip={isRedoDisabled ? resolvedReasons.redo : undefined}
-            icon={Redo2}
-            onClick={onRedo}
-            disabled={isRedoDisabled}
-            testId="toolbar-redo"
-            className="cad-toolbar__desktop-tool hidden md:inline-flex"
-          />
-        </div>
+        <div className="cad-toolbar__actions">
+          {leading}
+          <div className="cad-toolbar__group">
+            <ToolButton
+              label="Rückgängig"
+              hint="Strg+Z"
+              tooltip={isUndoDisabled ? resolvedReasons.undo : undefined}
+              icon={Undo2}
+              onClick={onUndo}
+              disabled={isUndoDisabled}
+              testId="toolbar-undo"
+              className="cad-toolbar__desktop-tool hidden md:inline-flex"
+            />
+            <ToolButton
+              label="Wiederholen"
+              hint="Strg+Y"
+              tooltip={isRedoDisabled ? resolvedReasons.redo : undefined}
+              icon={Redo2}
+              onClick={onRedo}
+              disabled={isRedoDisabled}
+              testId="toolbar-redo"
+              className="cad-toolbar__desktop-tool hidden md:inline-flex"
+            />
+          </div>
 
-        {/* Vorlagen und Teilen: Einstieg (volle Fläche statt leerer) und
+          {/* Vorlagen und Teilen: Einstieg (volle Fläche statt leerer) und
           Ausgang (Plan ins Forum). */}
-        {(onLoadTemplate || onShare) && (
-          <>
-            <span className="cad-toolbar__sep" aria-hidden="true" />
-            <div className="cad-toolbar__group">
-              {onLoadTemplate && (
-                <TemplateMenuButton
-                  onLoadTemplate={onLoadTemplate}
-                  onOpenEblWizard={onOpenEblWizard}
-                  disabled={isTemplatesDisabled}
-                  disabledReason={resolvedReasons.templates}
-                />
-              )}
-              {onShare && (
-                <ToolButton
-                  label="Teilen: Link zum Plan kopieren"
-                  visibleLabel="Teilen"
-                  showLabel
-                  hint="Nur-Lese-Link & Forum-Markdown (ohne Konto)"
-                  icon={Share2}
-                  onClick={onShare}
-                  testId="action-share"
-                />
-              )}
-            </div>
-          </>
-        )}
+          {(onLoadTemplate || onShare) && (
+            <>
+              <span className="cad-toolbar__sep" aria-hidden="true" />
+              <div className="cad-toolbar__group">
+                {onLoadTemplate && (
+                  <TemplateMenuButton
+                    onLoadTemplate={onLoadTemplate}
+                    onOpenEblWizard={onOpenEblWizard}
+                    disabled={isTemplatesDisabled}
+                    disabledReason={resolvedReasons.templates}
+                  />
+                )}
+                {onShare && (
+                  <ToolButton
+                    label="Teilen: Link zum Plan kopieren"
+                    visibleLabel="Teilen"
+                    showLabel
+                    hint="Nur-Lese-Link & Forum-Markdown (ohne Konto)"
+                    icon={Share2}
+                    onClick={onShare}
+                    testId="action-share"
+                  />
+                )}
+              </div>
+            </>
+          )}
 
-        {/* Nutzer-Rückmeldung 2026-11-06: Im geführten Modus war dieser Knopf
+          {/* Nutzer-Rückmeldung 2026-11-06: Im geführten Modus war dieser Knopf
             per `.cad-autowire-phone` auf Desktop ausgeblendet, und die
             Schrittleiste war der einzige Zugang. Die Leiste ist entfallen;
             die Aktionen stehen jetzt immer direkt in der Werkzeugleiste. */}
-        <span className="cad-toolbar__sep cad-toolbar__desktop-sep" aria-hidden="true" />
+          <span className="cad-toolbar__sep cad-toolbar__desktop-sep" aria-hidden="true" />
 
-        <div className="cad-toolbar__group">
-          {/*
+          <div className="cad-toolbar__group">
+            {/*
                 GENAU EIN Automatik-Einstieg in der Leiste (Nutzer-Rückmeldung
                 2026-10-26: „Knöpfe, die doppelt sind, wie Optimieren und
                 dieser andere Automatik-Knopf“).
@@ -599,133 +601,134 @@ export function PlannerToolbar({
                 (`usePlannerActions.menus.werkzeuge`) und sind damit über
                 Menüleiste → Werkzeuge UND `⋯` erreichbar.
               */}
-          <AutoWireButton
-            busy={busy}
-            onAutoWire={onAutoWire}
-            disabled={isAutoWireDisabled}
-            ariaDisabled={isAutoWireBusy}
-            ariaBusy={isAutoWireBusy}
-            disabledReason={resolvedReasons.autoWire}
-          />
-        </div>
+            <AutoWireButton
+              busy={busy}
+              onAutoWire={onAutoWire}
+              disabled={isAutoWireDisabled}
+              ariaDisabled={isAutoWireBusy}
+              ariaBusy={isAutoWireBusy}
+              disabledReason={resolvedReasons.autoWire}
+            />
+          </div>
 
-        <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
+          <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
 
-        <div className="cad-toolbar__group cad-toolbar__desktop-group">
-          <ToolButton
-            label="Prüfung"
-            visibleLabel="Prüfung"
-            showLabel
-            hint="Befunde und Empfehlungen"
-            icon={ScanSearch}
-            onClick={onCheck}
-            testId="action-check"
-          />
-          <ToolButton
-            label="Stückliste"
-            visibleLabel="Stückliste"
-            showLabel
-            hint="Bauteile und Leitungen"
-            icon={Package}
-            onClick={onBom}
-          />
-          {onToggleKabelplan && (
+          <div className="cad-toolbar__group cad-toolbar__desktop-group">
+            <ToolButton
+              label="Prüfung"
+              visibleLabel="Prüfung"
+              showLabel
+              hint="Befunde und Empfehlungen"
+              icon={ScanSearch}
+              onClick={onCheck}
+              testId="action-check"
+            />
+            <ToolButton
+              label="Stückliste"
+              visibleLabel="Stückliste"
+              showLabel
+              hint="Bauteile und Leitungen"
+              icon={Package}
+              onClick={onBom}
+            />
+            {onToggleKabelplan && (
+              <ToolButton
+                label={
+                  isKabelplanDisabled && resolvedReasons.kabelplan
+                    ? formatDisabledAriaLabel('Kabelplan', resolvedReasons.kabelplan)
+                    : 'Kabelplan'
+                }
+                visibleLabel="Kabelplan"
+                showLabel
+                hint="Leitungsliste, Querschnitte und Kabelschuhe"
+                tooltip={isKabelplanDisabled ? resolvedReasons.kabelplan : undefined}
+                icon={Cable}
+                active={isKabelplanOpen && domainCapabilities.hasKabelplan && planView !== 'circuits'}
+                disabled={isKabelplanDisabled}
+                onClick={onToggleKabelplan}
+                testId="action-kabelplan"
+              />
+            )}
             <ToolButton
               label={
-                isKabelplanDisabled && resolvedReasons.kabelplan
-                  ? formatDisabledAriaLabel('Kabelplan', resolvedReasons.kabelplan)
-                  : 'Kabelplan'
+                isExportUnavailable && resolvedReasons.exportPlan
+                  ? formatDisabledAriaLabel('Export', resolvedReasons.exportPlan)
+                  : 'Export: Plan als Bild exportieren'
               }
-              visibleLabel="Kabelplan"
+              visibleLabel="Export"
               showLabel
-              hint="Leitungsliste, Querschnitte und Kabelschuhe"
-              tooltip={isKabelplanDisabled ? resolvedReasons.kabelplan : undefined}
-              icon={Cable}
-              active={isKabelplanOpen && domainCapabilities.hasKabelplan && planView !== 'circuits'}
-              disabled={isKabelplanDisabled}
-              onClick={onToggleKabelplan}
-              testId="action-kabelplan"
+              tooltip={isExportUnavailable ? resolvedReasons.exportPlan : undefined}
+              icon={busy === 'export' ? Loader2 : Camera}
+              iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
+              disabled={isExportDisabled}
+              ariaDisabled={isExportBusy}
+              ariaBusy={isExportBusy}
+              onClick={onExport}
+              testId="action-export"
             />
-          )}
-          <ToolButton
-            label={
-              isExportUnavailable && resolvedReasons.exportPlan
-                ? formatDisabledAriaLabel('Export', resolvedReasons.exportPlan)
-                : 'Export: Plan als Bild exportieren'
-            }
-            visibleLabel="Export"
-            showLabel
-            tooltip={isExportUnavailable ? resolvedReasons.exportPlan : undefined}
-            icon={busy === 'export' ? Loader2 : Camera}
-            iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
-            disabled={isExportDisabled}
-            ariaDisabled={isExportBusy}
-            ariaBusy={isExportBusy}
-            onClick={onExport}
-            testId="action-export"
-          />
+          </div>
+
+          <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
         </div>
 
-        <span className="cad-toolbar__sep cad-toolbar__desktop-group-sep" aria-hidden="true" />
-      </div>
-
-      {/* Rechts festgenagelt: Status und der Zugang zu allen sekundären
+        {/* Rechts festgenagelt: Status und der Zugang zu allen sekundären
           Aktionen. Dieses Feld kennt kein `overflow-x` — es bleibt sichtbar.
           Der Bereichswechsel liegt aus demselben Grund hier: Am Ende der
           scrollenden Aktionsgruppe verschwand „Wasser“ bei 768 px hinter dem
           Speicherzustand (gemessen: Tab 373–417, Statusfeld ab 280). */}
-      <div className="cad-toolbar__status" data-testid="planner-toolbar-status">
-        {/* Symbole plus Beschriftung ab 1024 px (`lg`): Die Beschriftung
+        <div className="cad-toolbar__status" data-testid="planner-toolbar-status">
+          {/* Symbole plus Beschriftung ab 1024 px (`lg`): Die Beschriftung
             bleibt im DOM auf jeder Breite, wie der Komponententest
             (`getByText('Elektrik')`) sie verlangt. */}
-        <PlannerDomainTablist
-          variant="toolbar"
-          viewMode={viewMode}
-          onSelectViewMode={onSelectViewMode}
-          panelId={domainPanelId}
-          onActiveTabIdChange={onActiveDomainTabIdChange}
-        />
-        {statusArea}
-        <ToolButton
-          label="Im Plan suchen"
-          hint="Strg+F"
-          icon={Search}
-          onClick={handleSearch}
-          active={isSearchOpen}
-          testId="action-search"
-          className="hidden lg:inline-flex"
-        />
-        <ToolButton
-          label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
-          icon={focusMode ? Minimize2 : Frame}
-          onClick={onToggleFocusMode}
-          active={focusMode}
-          testId="action-focus-mode"
-          className="cad-toolbar__desktop-tool hidden md:inline-flex"
-        />
-        <div
-          className="relative"
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeMore();
-          }}
-        >
-          <button
-            ref={moreButtonRef}
-            type="button"
-            data-testid="action-more"
-            aria-label="Weitere Aktionen"
-            aria-haspopup="menu"
-            aria-expanded={openMenu === 'more'}
-            onClick={() => onOpenMenu(openMenu === 'more' ? null : 'more')}
-            className={`cad-btn tool-btn min-h-11 min-w-11 shrink-0 justify-center ${openMenu === 'more' ? 'cad-btn--active' : ''}`}
-            data-tooltip="Weitere Aktionen"
-            title="Weitere Aktionen"
+          <PlannerDomainTablist
+            variant="toolbar"
+            viewMode={viewMode}
+            onSelectViewMode={onSelectViewMode}
+            panelId={domainPanelId}
+            onActiveTabIdChange={onActiveDomainTabIdChange}
+          />
+          {statusArea}
+          <ToolButton
+            label="Im Plan suchen"
+            hint="Strg+F"
+            icon={Search}
+            onClick={handleSearch}
+            active={isSearchOpen}
+            testId="action-search"
+            className="hidden lg:inline-flex"
+          />
+          <ToolButton
+            label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
+            icon={focusMode ? Minimize2 : Frame}
+            onClick={onToggleFocusMode}
+            active={focusMode}
+            testId="action-focus-mode"
+            className="cad-toolbar__desktop-tool hidden md:inline-flex"
+          />
+          <div
+            className="relative"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeMore();
+            }}
           >
-            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-          </button>
-          {openMenu === 'more' && <OverflowMenu groups={overflow} onClose={closeMore} />}
+            <Tooltip content="Weitere Aktionen" disabled={openMenu === 'more'}>
+              <button
+                ref={moreButtonRef}
+                type="button"
+                data-testid="action-more"
+                aria-label="Weitere Aktionen"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'more'}
+                onClick={() => onOpenMenu(openMenu === 'more' ? null : 'more')}
+                className={`cad-btn tool-btn min-h-11 min-w-11 shrink-0 justify-center ${openMenu === 'more' ? 'cad-btn--active' : ''}`}
+              >
+                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
+            {openMenu === 'more' && <OverflowMenu groups={overflow} onClose={closeMore} />}
+          </div>
         </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 }
