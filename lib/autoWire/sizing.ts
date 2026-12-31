@@ -1011,6 +1011,13 @@ function resolveSolarEdgeFuseContext(
   return null;
 }
 
+function clearAutoEdgeFuseMetadata(data: NonNullable<CableEdge['data']>): void {
+  delete data.fuseType;
+  delete data.fuseMaxVoltageV;
+  delete data.fuseBreakingCapacity;
+  delete data.i2A;
+}
+
 export function applyFuseTypes(
   dcEdges: CableEdge[],
   nodes: Node[],
@@ -1050,10 +1057,7 @@ export function applyFuseTypes(
     let currentBreakingCapacityA = explicitBreakingCapacityA;
     let currentMaxVoltageV = explicitMaxVoltageV;
     if (isAutoEdge && currentFuseTypeValid && !isFuseTypeRatedForCurrent(data.fuseType, fuseSizeA)) {
-      delete data.fuseType;
-      delete data.fuseMaxVoltageV;
-      delete data.fuseBreakingCapacity;
-      delete data.i2A;
+      clearAutoEdgeFuseMetadata(data);
       currentFuseTypeValid = false;
       currentBreakingCapacityA = null;
       currentMaxVoltageV = null;
@@ -1068,7 +1072,10 @@ export function applyFuseTypes(
     if (isSolar) {
       solarTopology ??= solarArrayTopologyOf(nodes, allEdges);
       const pvContext = resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology);
-      if (!pvContext) continue; // Fehlende/unberechenbare Kalt-Voc oder Isc → ehrlich nichts erfinden
+      if (!pvContext) {
+        if (isAutoEdge) clearAutoEdgeFuseMetadata(data);
+        continue; // Fehlende/unberechenbare Kalt-Voc oder Isc → ehrlich nichts erfinden
+      }
       evalVoltage = pvContext.voltageV;
       ik = pvContext.faultCurrentA;
     } else {
@@ -1080,6 +1087,7 @@ export function applyFuseTypes(
           island.status === 'unassigned-bank-topology' ||
           island.nominalVoltageV === null)
       ) {
+        if (isAutoEdge) clearAutoEdgeFuseMetadata(data);
         continue; // Inselspannung / Banktopologie nicht eindeutig → ehrlich nichts erfinden
       }
       evalVoltage = island?.nominalVoltageV ?? sysVoltage;
@@ -1092,7 +1100,10 @@ export function applyFuseTypes(
         dcIslands.batteryBanks,
         bankId
       );
-      if (ik === null) continue; // Bank nicht schätzbar → ehrlich nichts erfinden
+      if (ik === null) {
+        if (isAutoEdge) clearAutoEdgeFuseMetadata(data);
+        continue; // Bank nicht schätzbar → ehrlich nichts erfinden
+      }
     }
 
     if (isAutoEdge) {
@@ -1110,10 +1121,7 @@ export function applyFuseTypes(
         if (voltageValid && breakingCapacityValid) {
           continue;
         }
-        delete data.fuseType;
-        delete data.fuseMaxVoltageV;
-        delete data.fuseBreakingCapacity;
-        delete data.i2A;
+        clearAutoEdgeFuseMetadata(data);
       } else if (currentBreakingCapacityA !== null) {
         const voltageValid = currentMaxVoltageV === null || evalVoltage <= currentMaxVoltageV;
         const breakingCapacityValid = currentBreakingCapacityA >= ik;

@@ -17,6 +17,7 @@ import { HEATER_CATALOG } from '../heaterCatalog';
 import { LADEBOOSTER_DEVICE_CLASS_THRESHOLDS } from '../ladeboosterSizing';
 import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { siteUrl } from '../site';
+import { SOLAR_REGIONS } from '../solarIrradiance';
 import { vehicleTemplates } from '../vehicleTemplates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../verify/acScope';
 import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
@@ -758,21 +759,22 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       }
     }
 
-    const dcIslandsCapability = PLANNER_CAPABILITIES.find((entry) => entry.id === 'dc-voltage-islands');
-    const regionalSolarCapability = PLANNER_CAPABILITIES.find(
-      (entry) => entry.id === 'regional-solar-energy-balance'
-    );
-    expect(dcIslandsCapability, 'dc-voltage-islands fehlt in PLANNER_CAPABILITIES').toBeDefined();
-    expect(
-      regionalSolarCapability,
-      'regional-solar-energy-balance fehlt in PLANNER_CAPABILITIES'
-    ).toBeDefined();
+    const requiredCapabilityIds = [
+      'dc-voltage-islands',
+      'regional-solar-energy-balance',
+      'readonly-forum-sharing',
+      'project-library-recovery',
+      'circuit-table-view',
+      'guided-autofix-review',
+    ] as const;
 
-    for (const capability of [dcIslandsCapability!, regionalSolarCapability!]) {
-      expect(planerInventory!.webApplication!.features).toContain(capability.manifestLabel);
-      expect(planerMd!.content).toContain(capability.staticDescription);
-      expect(llmsFull).toContain(capability.staticDescription);
-      expect(llms).toContain(capability.intentKeyword!);
+    for (const id of requiredCapabilityIds) {
+      const capability = PLANNER_CAPABILITIES.find((entry) => entry.id === id);
+      expect(capability, `${id} fehlt in PLANNER_CAPABILITIES`).toBeDefined();
+      expect(planerInventory!.webApplication!.features).toContain(capability!.manifestLabel);
+      expect(planerMd!.content).toContain(capability!.staticDescription);
+      expect(llmsFull).toContain(capability!.staticDescription);
+      expect(llms).toContain(capability!.intentKeyword!);
     }
 
     expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
@@ -1139,6 +1141,13 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     }
     expect(ladeboosterFeatures).toContain('60–70 A');
     expect(ladeboosterFeatures).toContain('100–120 A');
+
+    // 3b. WebApplication-Fähigkeiten des Solar-Rechners spiegeln alle 5 SOLAR_REGIONS und 12-Monats-Flachdachkurven
+    const solarFeatures = webApplicationForCalculator('solaranlage').features.join('\n');
+    for (const region of SOLAR_REGIONS) {
+      expect(solarFeatures, `Solarregion "${region.label}" fehlt in inventory.ts`).toContain(region.label);
+    }
+    expect(solarFeatures).toContain('12-Monats-Flachdach');
 
     // 4. Startseiten-Toolkarte deckt 12 V, 24 V, 48 V und 230 V ab; /rechner/-Zusammenfassung nennt alle 8 Rechner
     const schaltplanCard = HOME_TOOLS[0];

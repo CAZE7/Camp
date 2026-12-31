@@ -3,13 +3,15 @@ import AxeBuilder from '@axe-core/playwright';
 
 import { addComponent, autoWire, dismissOnboarding, openMenubar, openPlanner } from './helpers';
 
-async function expandLadeboosterSources(page: Page): Promise<void> {
-  const sources = page.locator('details#vergleich-quellen');
-  const isOpen = await sources.evaluate((el: HTMLDetailsElement) => el.open);
-  if (!isOpen) {
-    await sources.locator('summary').click();
+async function expandLadeboosterDisclosures(page: Page): Promise<void> {
+  for (const selector of ['details#vergleich-foren', 'details#vergleich-quellen']) {
+    const disclosure = page.locator(selector);
+    const isOpen = await disclosure.evaluate((el: HTMLDetailsElement) => el.open);
+    if (!isOpen) {
+      await disclosure.locator('summary').click();
+    }
+    await expect(disclosure).toHaveAttribute('open', '');
   }
-  await expect(sources).toHaveAttribute('open', '');
 }
 
 /**
@@ -53,7 +55,7 @@ for (const { path, name } of PAGES) {
     await page.waitForLoadState('networkidle');
 
     if (path === '/camper-elektrik/ladebooster/') {
-      await expandLadeboosterSources(page);
+      await expandLadeboosterDisclosures(page);
     }
 
     const builder = new AxeBuilder({ page }).withTags([
@@ -646,7 +648,7 @@ test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
     await page.goto('/camper-elektrik/ladebooster/');
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
-    await expandLadeboosterSources(page);
+    await expandLadeboosterDisclosures(page);
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -1240,18 +1242,56 @@ test.describe('axe & Tastatur: CustomPresetManagerModal', () => {
       ).toEqual([]);
     };
 
+    const isMobile = width < 768;
+    const mobileNav = modal.getByTestId('custom-preset-mobile-nav');
+    const listPane = modal.getByTestId('custom-preset-list-pane');
+    const editorPane = modal.getByTestId('custom-preset-editor-pane');
+
+    if (isMobile) {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await expect(mobileNav).toBeVisible();
+      await expect(editorPane).toBeVisible();
+      await expect(listPane).toBeHidden();
+      // Single-pane mobile editor must have adequate scroll height inside AccessibleDialog (375x667)
+      const editorScrollBox = await modal.getByTestId('custom-preset-editor-scroll').boundingBox();
+      expect(editorScrollBox).not.toBeNull();
+      expect(editorScrollBox!.height).toBeGreaterThanOrEqual(240);
+    } else {
+      await expect(mobileNav).toBeHidden();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeVisible();
+    }
+
     // Empty state axe check
     await expectNoBlockingModalAxe();
 
-    // Populate two presets and verify listbox semantics + arrow-key navigation
+    // Populate two presets and verify German comma decimal input + listbox semantics + arrow-key navigation
     await page.getByTestId('custom-preset-label').fill('Alpha 280Ah');
+    const voltageInput = modal.getByLabel('Nennspannung (V)');
+    await voltageInput.fill('12,8');
     await page.getByTestId('custom-preset-save').click();
     await expect(modal.getByRole('status')).toContainText('gespeichert');
 
+    if (isMobile) {
+      await modal.getByTestId('custom-preset-mobile-tab-list').click();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeHidden();
+    }
+
     await page.getByTestId('custom-preset-new').click();
+    if (isMobile) {
+      await expect(editorPane).toBeVisible();
+      await expect(listPane).toBeHidden();
+    }
     await page.getByTestId('custom-preset-label').fill('Beta 100Ah');
     await page.getByTestId('custom-preset-save').click();
     await expect(modal.getByRole('status')).toContainText('gespeichert');
+
+    if (isMobile) {
+      await modal.getByTestId('custom-preset-mobile-back').click();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeHidden();
+    }
 
     const listbox = modal.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
     await expect(listbox).toBeVisible();
@@ -2371,4 +2411,27 @@ test.describe('WCAG 2.2 SC 2.5.8: Kabelplan-Desktop-Tabelle hält 960 px Mindest
       });
     }
   }
+});
+
+test.describe('WCAG 2.2 SC 2.5.3: Heizlast-Rechner Aufheizzuschlag-Schalter trägt volles Label im Accessible Name', () => {
+  test('role="switch" auf /tools/heizung/ nutzt aria-labelledby statt gekürztem aria-label', async ({
+    page,
+  }) => {
+    await page.goto('/tools/heizung/', { waitUntil: 'load' });
+    await expect(page.locator('body')).not.toBeEmpty();
+
+    const quickHeatSwitch = page.getByRole('switch', {
+      name: 'Aufheizzuschlag (schnelles Warmwerden)',
+      exact: true,
+    });
+    await expect(quickHeatSwitch).toBeVisible();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-labelledby', 'quick-heat-label');
+    await expect(quickHeatSwitch).not.toHaveAttribute('aria-label');
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'false');
+
+    const quickHeatLabel = page.locator('label#quick-heat-label');
+    await expect(quickHeatLabel).toHaveText('Aufheizzuschlag (schnelles Warmwerden)');
+    await quickHeatLabel.click();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'true');
+  });
 });

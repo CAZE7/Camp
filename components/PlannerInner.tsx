@@ -25,6 +25,7 @@ import {
   type PhoneView,
 } from './planner/ui/PlannerPhoneShell';
 import { PhoneCanvasTools } from './planner/ui/PhoneCanvasTools';
+import { useDismissableLayer } from './planner/ui/useDismissableLayer';
 
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
@@ -38,7 +39,11 @@ import {
 import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
-import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/modalEvents';
+import {
+  ensureShareModalOpenPending,
+  hasPendingShareModalOpen,
+  OPEN_EBL_WIZARD_EVENT,
+} from './planner/utils/modalEvents';
 import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Lock, Minimize2, X } from 'lucide-react';
@@ -171,8 +176,8 @@ function EblRetrofitWizardShell() {
       returnFocusRef.current = active instanceof HTMLElement ? active : null;
       setOpen(true);
     };
-    window.addEventListener('open-ebl-wizard', onOpen);
-    return () => window.removeEventListener('open-ebl-wizard', onOpen);
+    window.addEventListener(OPEN_EBL_WIZARD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_EBL_WIZARD_EVENT, onOpen);
   }, []);
 
   return open ? (
@@ -890,6 +895,26 @@ function PlannerShell() {
 
   const effectiveActiveTab =
     activeTab === 'sidebar' && !capabilities.canUseComponentPalette ? 'canvas' : activeTab;
+
+  const dismissPhoneSheet = useCallback(() => {
+    if (effectiveActiveTab === 'inspector') {
+      setInspectorOpen(false);
+    }
+    setActiveTab('canvas');
+  }, [effectiveActiveTab, setInspectorOpen]);
+
+  useDismissableLayer({
+    open: phoneChrome && effectiveActiveTab !== 'canvas',
+    onDismiss: dismissPhoneSheet,
+    enableOutsidePointer: false,
+    enableEscape: true,
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    respectDefaultPrevented: true,
+    ignoreWhenModalOpen: true,
+    restoreFocusPolicy: 'never',
+  });
 
   // 56 px Kantenlänge – deutlich über den geforderten 44 px Touch-Target.
   /**

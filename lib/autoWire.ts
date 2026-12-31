@@ -644,6 +644,9 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
     fusedBusbars: existingFusedBusbars,
     fuseBox: fuseBoxNode,
   });
+  const fusedBusbarSlotAllocator = dcDistribution.fusedBusbar
+    ? new FusedBusbarSlotAllocator(dcDistribution.fusedBusbar, userEdges)
+    : undefined;
 
   if (dcDistribution.plusBusbar) {
     addDcEdge(
@@ -657,9 +660,12 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
       meters(1)
     );
     if (fuseBoxNode) {
-      if (dcDistribution.fusedBusbar && dcDistribution.plusBusbar.id === dcDistribution.fusedBusbar.id) {
-        const slotAllocator = new FusedBusbarSlotAllocator(dcDistribution.fusedBusbar, userEdges);
-        const fuseBoxSlot = slotAllocator.allocate(fuseBoxNode.id, 'fuse');
+      if (
+        dcDistribution.fusedBusbar &&
+        dcDistribution.plusBusbar.id === dcDistribution.fusedBusbar.id &&
+        fusedBusbarSlotAllocator
+      ) {
+        const fuseBoxSlot = fusedBusbarSlotAllocator.allocate(fuseBoxNode.id, 'fuse');
         if (fuseBoxSlot !== null) {
           const slotHandle = fusedBusbarSlotHandleId(fuseBoxSlot, 'plus');
           if (
@@ -746,7 +752,63 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
     );
 
   for (const consumer of stableNodeOrder(nodesByType['consumer'] || [])) {
-    if (!hasIncomingDcPolarity(consumer.id, 'plus')) {
+    const needsPlus = !hasIncomingDcPolarity(consumer.id, 'plus');
+    const needsMinus = !hasIncomingDcPolarity(consumer.id, 'minus');
+    if (!needsPlus && !needsMinus) continue;
+
+    if (dcDistribution.fusedBusbar && !fuseBoxNode && fusedBusbarSlotAllocator) {
+      const consumerSlot = fusedBusbarSlotAllocator.allocate(consumer.id, 'consumer');
+      if (consumerSlot !== null) {
+        if (needsPlus) {
+          const plusSlotHandle = fusedBusbarSlotHandleId(consumerSlot, 'plus');
+          if (
+            !existingConnections.has(`${consumer.id}|${dcDistribution.fusedBusbar.id}|plus|${plusSlotHandle}`)
+          ) {
+            addDcEdge(
+              newEdges,
+              dcEdges,
+              edgeIdRef,
+              existingConnections,
+              dcDistribution.fusedBusbar.id,
+              consumer.id,
+              { sourceHandle: plusSlotHandle, targetHandle: 'plus' },
+              meters(cableRuns.consumerBranchM)
+            );
+          }
+        }
+        if (needsMinus) {
+          const minusSlotHandle = fusedBusbarSlotHandleId(consumerSlot, 'minus');
+          if (
+            !existingConnections.has(
+              `${consumer.id}|${dcDistribution.fusedBusbar.id}|minus|${minusSlotHandle}`
+            )
+          ) {
+            addDcEdge(
+              newEdges,
+              dcEdges,
+              edgeIdRef,
+              existingConnections,
+              dcDistribution.fusedBusbar.id,
+              consumer.id,
+              { sourceHandle: minusSlotHandle, targetHandle: 'minus' },
+              meters(cableRuns.consumerBranchM)
+            );
+          }
+        }
+        continue;
+      }
+
+      conflicts.add({
+        kind: 'fused-busbar-slot-overflow',
+        severity: 'warning',
+        ruleId: 'AUTO-FUSED-BUSBAR-OVERFLOW',
+        message: `Alle 4 Sicherungsplätze am Sicherungsverteiler „${safeText(dcDistribution.fusedBusbar.data?.label) || dcDistribution.fusedBusbar.id}“ sind belegt — „${safeText(consumer.data?.label) || consumer.id}“ wurde auf die ungesicherte Durchgangsklemme (plus/minus) mit eigener Leitungssicherung gelegt.`,
+        edgeIds: [],
+        nodeIds: [dcDistribution.fusedBusbar.id, consumer.id],
+      });
+    }
+
+    if (needsPlus) {
       addDcEdge(
         newEdges,
         dcEdges,
@@ -758,7 +820,7 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
         meters(cableRuns.consumerBranchM)
       );
     }
-    if (!hasIncomingDcPolarity(consumer.id, 'minus')) {
+    if (needsMinus) {
       addDcEdge(
         newEdges,
         dcEdges,

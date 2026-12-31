@@ -913,6 +913,7 @@ interface AcSupplyPathInput {
   supplyProspectiveIkA: number | undefined;
   upstreamRcd: boolean;
   upstreamCableLoopOhm: number;
+  incompleteUpstreamCableIds: readonly string[];
 }
 
 function acTripVerdictRank(verdict: AcTripVerdict): number {
@@ -981,21 +982,36 @@ function pathHasValidRcd(rcdResidualCurrentsA: readonly number[]): boolean {
   );
 }
 
-function pathUpstreamCableLoopOhm(context: PassContext, cableIds: readonly string[]): number {
+interface UpstreamCableLoopResult {
+  ohm: number;
+  incompleteCableIds: string[];
+}
+
+function pathUpstreamCableLoopOhm(
+  context: PassContext,
+  cableIds: readonly string[]
+): UpstreamCableLoopResult {
   let pathOhm = 0;
+  const incompleteCableIds: string[] = [];
   for (const upstreamEdgeId of cableIds) {
     const upstreamCable = context.graph.cableById.get(upstreamEdgeId);
-    if (
-      upstreamCable &&
+    const hasLength =
+      upstreamCable !== undefined &&
       upstreamCable.lengthM !== null &&
-      upstreamCable.lengthM > 0 &&
+      Number.isFinite(upstreamCable.lengthM) &&
+      upstreamCable.lengthM > 0;
+    const hasCrossSection =
+      upstreamCable !== undefined &&
       upstreamCable.crossSectionMm2 !== null &&
-      upstreamCable.crossSectionMm2 > 0
-    ) {
-      pathOhm += cableLoopContributionOhm(upstreamCable.lengthM, upstreamCable.crossSectionMm2);
+      Number.isFinite(upstreamCable.crossSectionMm2) &&
+      upstreamCable.crossSectionMm2 > 0;
+    if (hasLength && hasCrossSection) {
+      pathOhm += cableLoopContributionOhm(upstreamCable.lengthM!, upstreamCable.crossSectionMm2!);
+    } else if (!incompleteCableIds.includes(upstreamEdgeId)) {
+      incompleteCableIds.push(upstreamEdgeId);
     }
   }
-  return pathOhm;
+  return { ohm: pathOhm, incompleteCableIds };
 }
 
 export function checkLoopImpedance(context: PassContext): CheckResult {
@@ -1047,11 +1063,13 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
               (terminalNodeId !== undefined
                 ? context.graph.components.get(terminalNodeId)?.nodeType
                 : undefined);
+            const upstreamLoop = pathUpstreamCableLoopOhm(context, path.cableIds);
             return {
               sourceKind: acSourceKindOf(terminalNodeType),
               supplyProspectiveIkA: prospectiveIkOf(terminalNode?.data),
               upstreamRcd: pathHasValidRcd(path.rcdResidualCurrentsA),
-              upstreamCableLoopOhm: pathUpstreamCableLoopOhm(context, path.cableIds),
+              upstreamCableLoopOhm: upstreamLoop.ohm,
+              incompleteUpstreamCableIds: upstreamLoop.incompleteCableIds,
             };
           })
         : [
@@ -1060,6 +1078,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
               supplyProspectiveIkA: prospectiveIkOf(nodeById.get(cable.from.nodeId)?.data),
               upstreamRcd: false,
               upstreamCableLoopOhm: 0,
+              incompleteUpstreamCableIds: [],
             },
           ];
 
@@ -1080,8 +1099,8 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
         );
         continue;
       }
-      const assessments = pathInputs.map((input) =>
-        evaluateAcEdgeProtection({
+      const assessments = pathInputs.map((input): AcTripAssessment => {
+        const result = evaluateAcEdgeProtection({
           ratedCurrentA: device.ratedCurrentA > 0 ? device.ratedCurrentA : undefined,
           descriptor,
           lengthM: cable.lengthM ?? undefined,
@@ -1090,8 +1109,28 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
           upstreamRcd: input.upstreamRcd,
           supplyProspectiveIkA: input.supplyProspectiveIkA,
           upstreamCableLoopOhm: input.upstreamCableLoopOhm,
-        })
-      );
+        });
+        if (input.incompleteUpstreamCableIds.length === 0) return result;
+        const preserveVerdict =
+          result.verdict === 'inverter-limited' ||
+          result.verdict === 'fail' ||
+          (result.verdict === 'breaking-capacity-fail' && result.prospectiveIkSource === 'declared');
+        if (preserveVerdict) return result;
+        return {
+          verdict: 'not-modeled',
+          iaA: null,
+          zsMaxOhm: null,
+          cableLoopOhm: result.cableLoopOhm,
+          zsEstimateOhm: null,
+          descriptor: null,
+          prospectiveIkA: null,
+          prospectiveIkUpperBoundA: null,
+          prospectiveIkSource: null,
+          limitation: undefined,
+          descriptorAssumed: false,
+          reason: `Vorgelagerte AC-Zuleitung(en) ${input.incompleteUpstreamCableIds.join(', ')} ohne vollständige Länge oder Querschnitt — Schleifenimpedanz und Abschaltbedingung sind nicht bewertbar (UNKNOWN).`,
+        };
+      });
       const assessment = pickStrictestAcAssessment(assessments);
       if (assessment.verdict === 'fail' || assessment.verdict === 'breaking-capacity-fail') {
         const isBreakingFail = assessment.verdict === 'breaking-capacity-fail';
@@ -1125,7 +1164,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
           autoFixRemedy:
             assessment.limitation === 'breaking-capacity-reach'
               ? 'Mit dem Versorgungsnetzbetreiber abgestimmten Messwert (prospektiver Kurzschlussstrom) eintragen.'
-              : 'Länge, Querschnitt und Schutzorgan-Datenblatt (Charakteristik, I_cn) der 230-V-Leitung vollständig eintragen.',
+              : 'Länge, Querschnitt und Schutzorgan-Datenblatt (Charakteristik, I_cn) der 230-V-Leitung sowie vorgelagerter AC-Zuleitungen vollständig eintragen.',
         })
       );
     }

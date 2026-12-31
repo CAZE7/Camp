@@ -134,6 +134,48 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
 
+  it('schließt das geöffnete Menü beim erneuten Klick auf den Auslöser ohne sofortiges Wiederöffnen', () => {
+    const { trigger } = renderToolbar();
+
+    fireEvent.click(trigger);
+    const firstItem = screen.getByTestId('toolbar-template-minimalist');
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(firstItem).toHaveFocus();
+
+    fireEvent.pointerDown(trigger);
+    fireEvent.blur(firstItem, { relatedTarget: trigger });
+    fireEvent.click(trigger);
+
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('schließt das Menü, wenn der Fokus aus Menü oder Auslöser nach außen wandert', () => {
+    const { trigger } = renderToolbar();
+    const outsideButton = screen.getByTestId('action-more');
+
+    // Fokus wandert aus dem portalierten Menü auf ein externes Element.
+    fireEvent.click(trigger);
+    const firstItem = screen.getByTestId('toolbar-template-minimalist');
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.blur(firstItem, { relatedTarget: outsideButton });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Fokus wandert zuerst auf den Auslöser (z. B. Mousedown ohne Click) und dann nach außen.
+    fireEvent.click(trigger);
+    const reopenedFirstItem = screen.getByTestId('toolbar-template-minimalist');
+    fireEvent.pointerDown(trigger);
+    fireEvent.blur(reopenedFirstItem, { relatedTarget: trigger });
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.blur(trigger, { relatedTarget: outsideButton });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('fokussiert den Vorlagen-Auslöser vor onOpenEblWizard und open-ebl-wizard', () => {
     let activeDuringCallback: Element | null = null;
     const onOpenEblWizard = vi.fn(() => {

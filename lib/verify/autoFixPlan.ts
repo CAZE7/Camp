@@ -42,7 +42,7 @@ import { isOvercurrentProtection } from './deviceClasses';
 import { isCoverageEvent } from './events';
 import { buildConductionGraph, labelOfNode, nominalVoltageOfCable, type PlanEdge } from './graph';
 import { sortedCables, upstreamChain, type OvercurrentPlacement, type UpstreamDevice } from './pathSearch';
-import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA } from './physics';
+import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA, voltageDropBudgetPercent } from './physics';
 import { verifyPlan } from './pipeline';
 import { findLowestDropPathToComponent } from './powerPath';
 import { buildPortGraph, type PortGraph } from './topology';
@@ -957,7 +957,8 @@ export function computeAutoFixPlan(
 
     const steppedInThisPassForVdr002 = new Set<string>();
     for (const event of vdr002Events) {
-      const path = findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id);
+      const domain = event.allowedLimit === voltageDropBudgetPercent('standard', 'ac') ? 'AC_LV' : 'DC_ELV';
+      const path = findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id, domain);
       if (!path || path.steps.length === 0) continue;
 
       const ranked = [...path.steps].sort((a, b) => {

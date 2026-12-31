@@ -16,7 +16,12 @@ import {
   resolveConverterEfficiency,
 } from '../../../lib/domain/converterEfficiency';
 import { getSystemVoltage } from '../../../lib/vde-standards';
-import { effectiveSurgeMultiplier, isInverterLoadCategory, sizeInverter } from '../../../lib/inverterSizing';
+import {
+  effectiveSurgeMultiplier,
+  evaluateAcConverterContinuousOverload,
+  isInverterLoadCategory,
+  sizeInverter,
+} from '../../../lib/inverterSizing';
 import type { PlannerFlowNode } from '../../nodes/types';
 import {
   type InspectorNode,
@@ -99,7 +104,14 @@ export function PowerstationInspector({
     });
   }, [consumerNodes, data.concurrentDevices, inverterVoltageV, resolvedEfficiency.fraction]);
 
-  const selectedWatts = concurrentSizing.continuousWatts;
+  const continuousOverload = React.useMemo(
+    () => evaluateAcConverterContinuousOverload(node, consumerNodes),
+    [node, consumerNodes]
+  );
+
+  const selectedWatts = continuousOverload.selectedWatts;
+  const validContinuousPower = continuousOverload.continuousPower;
+  const continuousExceeded = continuousOverload.isOverloaded;
   const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
   const validSurgePower =
     typeof surgePower === 'number' && Number.isFinite(surgePower) && surgePower > 0 ? surgePower : undefined;
@@ -571,11 +583,25 @@ export function PowerstationInspector({
                   data-testid="powerstation-concurrent-watts"
                   data-standalone-note="true"
                 >
-                  Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
-                  {typeof continuousPower === 'number' && continuousPower > 0 && (
-                    <> von dauerhaft {continuousPower} W</>
-                  )}
+                  Ausgewählt:{' '}
+                  <strong
+                    className={continuousExceeded ? 'font-medium text-signal' : 'font-medium text-foreground'}
+                  >
+                    {selectedWatts} W
+                  </strong>
+                  {validContinuousPower !== null && <> von dauerhaft {validContinuousPower} W</>}
                 </p>
+                {continuousExceeded && validContinuousPower !== null && (
+                  <div
+                    className="warn-card warn-card-critical mt-1 p-2 text-xs leading-relaxed"
+                    data-testid="powerstation-continuous-overload-warning"
+                  >
+                    <p>
+                      Die gewählte Dauerlast ({Math.round(selectedWatts)} W) überschreitet die Dauerleistung
+                      der Powerstation ({Math.round(validContinuousPower)} W).
+                    </p>
+                  </div>
+                )}
                 <p
                   className="insp-field__help"
                   data-testid="powerstation-concurrent-surge"

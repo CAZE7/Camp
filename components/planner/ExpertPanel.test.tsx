@@ -381,10 +381,34 @@ describe('ExpertPanel', () => {
     expect(screen.getByTestId('planner-bottom-nav')).not.toHaveAttribute('inert');
     expect(sheet).toHaveFocus();
 
-    // Escape closes and restores focus to the remounted action-help trigger.
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
-    expect(screen.getByTestId('action-help')).toHaveFocus();
+    // Escape closes in capture phase before document bubble listeners and restores focus to action-help.
+    const bubbleEscapeSpy = vi.fn();
+    const onBubbleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') bubbleEscapeSpy(event.defaultPrevented);
+    };
+    document.addEventListener('keydown', onBubbleKeyDown);
+    try {
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        fireEvent.keyDown(modal, { key: 'Escape' });
+        expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+      } finally {
+        modal.remove();
+      }
+
+      bubbleEscapeSpy.mockClear();
+      fireEvent.keyDown(sheet, { key: 'Escape' });
+      expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
+      expect(screen.getByTestId('action-help')).toHaveFocus();
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', onBubbleKeyDown);
+    }
 
     // Close button also restores focus to action-help.
     fireEvent.click(screen.getByTestId('action-help'));
