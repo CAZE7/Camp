@@ -743,6 +743,69 @@ describe('PlannerDashboard - Mission 3 feedback', () => {
       observeSpy.mockRestore();
     }
   });
+
+  it('pausiert den 5-Sekunden-Timer während ein AccessibleDialog offen ist und startet ihn erst nach dem Schließen', () => {
+    vi.useFakeTimers();
+    mockPlannerMessage = { type: 'info', message: 'Wartende Meldung überlebt Dialog.' };
+
+    try {
+      let dialogIsOpen = true;
+      const renderTree = () => (
+        <>
+          <PlannerDashboard />
+          <AccessibleDialog
+            open={dialogIsOpen}
+            onClose={vi.fn()}
+            title="Offener Dialog"
+            portalContainer={null}
+          >
+            <p>Inhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+
+      const view = render(renderTree());
+      rerenderDashboard = () => view.rerender(renderTree());
+
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+
+      // Über 5 Sekunden vergehen bei offenem Dialog -> Meldung bleibt im Store erhalten.
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(mockPlannerMessage).toEqual({
+        type: 'info',
+        message: 'Wartende Meldung überlebt Dialog.',
+      });
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+
+      // Dialog schließen -> Meldung wird im globalen Platz sichtbar.
+      dialogIsOpen = false;
+      view.rerender(renderTree());
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'false');
+      expect(screen.getByTestId('planner-message-slot')).toHaveTextContent(
+        'Wartende Meldung überlebt Dialog.'
+      );
+
+      // Kurz vor Ablauf der 5 Sekunden noch sichtbar.
+      act(() => {
+        vi.advanceTimersByTime(4999);
+      });
+      expect(mockPlannerMessage).not.toBeNull();
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'false');
+
+      // Nach vollen 5 Sekunden automatisch geleert.
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(mockPlannerMessage).toBeNull();
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('PlannerDashboard - Image Export', () => {
