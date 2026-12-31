@@ -69,3 +69,14 @@ export function formatFixedDe(value: number, digits: number): string {
 export function formatFixedComma(value: number, digits = 1): string {
   return value.toFixed(digits).replace('.', ',');
 }
+
+/**
+ * Zahl für deutsche CSV-Exporte (Dezimalkomma, ohne Tausendertrenner):
+ * Ganzzahlen ohne Nachkommastellen (`6`), Dezimalzahlen mit fester
+ * Nachkommastellenzahl (`6,5`), ungültige Werte (`null`/`undefined`/NaN/∞)
+ * als leerer String.
+ */
+export function formatDeNumber(value: number | null | undefined, decimals = 1): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '';
+  return Number.isInteger(value) ? String(value) : value.toFixed(decimals).replace('.', ',');
+}

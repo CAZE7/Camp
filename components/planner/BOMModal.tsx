@@ -4,6 +4,7 @@ import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectActiveProjectTitle, useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { WATER_VERIFICATION_SCOPE_SHORT } from '../../lib/water/verificationScope';
 import type { PlanView } from '../../store/slices/types';
 import { ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
@@ -71,6 +72,7 @@ const PRINT_REPORT_CIRCUITS_MESSAGE =
 export function BOMModal() {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<BomSnapshot | null>(null);
+  const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
   const bomData = snapshot?.bom ?? EMPTY_BOM;
   // AUDIT T1 (react-hooks/immutability): Zustände stehen über dem Effekt.
   // M6-4: Fehlerursache sichtbar machen statt stillem catch.
@@ -354,12 +356,13 @@ export function BOMModal() {
       return;
     }
 
+    const resolvedProjectName = activeProjectTitle?.trim() || '12V-Planer';
     const html = buildPrintReportHtml({
       bom: snapshot.bom,
       summary: snapshot.summary,
       assessment,
       generatedAt: formatReportTimestamp(new Date()),
-      projectName: '12V-Planer',
+      projectName: resolvedProjectName,
       planImage,
       planImageError,
       planViewMode: capturedViewMode,
