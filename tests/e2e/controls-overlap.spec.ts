@@ -101,29 +101,42 @@ test.describe('M10-2 Control-Überlappungen', () => {
   });
 });
 
+async function assertElementHitAtPoint(
+  locator: Locator,
+  point: { x: number; y: number },
+  label: string
+): Promise<void> {
+  const hitOk = await locator.evaluate((element, pt) => {
+    const hit = document.elementFromPoint(pt.x, pt.y);
+    return hit !== null && (hit === element || element.contains(hit));
+  }, point);
+  expect(hitOk, `${label} wird bei elementFromPoint überdeckt`).toBe(true);
+}
+
 async function assertElementHitAtCenter(locator: Locator, label: string): Promise<void> {
   await expect(locator).toBeVisible();
   const box = await locator.boundingBox();
   expect(box, `${label} ohne Bounding-Box`).not.toBeNull();
-  const hitOk = await locator.evaluate(
-    (element, point) => {
-      const hit = document.elementFromPoint(point.x, point.y);
-      return hit !== null && (hit === element || element.contains(hit));
-    },
-    { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }
-  );
-  expect(hitOk, `${label} wird bei elementFromPoint überdeckt`).toBe(true);
+  await assertElementHitAtPoint(locator, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }, label);
 }
 
 async function openShareDialog(page: Page): Promise<Locator> {
-  const toolbarShare = page.getByRole('button', { name: /^Teilen:/ });
-  if (await toolbarShare.isVisible().catch(() => false)) {
-    await toolbarShare.click();
+  const navMehr = page.getByTestId('nav-tab-mehr');
+  if (await navMehr.isVisible().catch(() => false)) {
+    await navMehr.click();
+    const phoneShare = page.getByTestId('action-share-plan');
+    await expect(phoneShare).toBeVisible();
+    await phoneShare.click();
   } else {
-    await openMenubar(page, 'datei');
-    const menuItem = page.getByRole('menu').getByTestId('action-share-plan');
-    await expect(menuItem).toBeVisible();
-    await menuItem.click();
+    const toolbarShare = page.getByRole('button', { name: /^Teilen:/ });
+    if (await toolbarShare.isVisible().catch(() => false)) {
+      await toolbarShare.click();
+    } else {
+      await openMenubar(page, 'datei');
+      const menuItem = page.getByRole('menu').getByTestId('action-share-plan');
+      await expect(menuItem).toBeVisible();
+      await menuItem.click();
+    }
   }
   const dialog = page.getByRole('dialog', { name: 'Teilen & Forum-Export' });
   await expect(dialog).toBeVisible();
@@ -272,5 +285,97 @@ test.describe('Stromkreise-Ansicht ohne überlagerndes Canvas-EmptyState', () =>
 
     await selectPlanView(page, 'single-line');
     await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toBeVisible();
+  });
+});
+
+async function enableFocusMode(page: Page): Promise<void> {
+  const phoneNavCanvas = page.getByTestId('nav-tab-schaltplan');
+  if (await phoneNavCanvas.isVisible().catch(() => false)) {
+    await showCanvas(page);
+    const controlsToggle = page.getByTestId('phone-controls-toggle');
+    const sheetToggle = (await controlsToggle.isVisible().catch(() => false))
+      ? controlsToggle
+      : page.getByTestId('phone-display-toggle');
+    await expect(sheetToggle).toBeVisible();
+    await sheetToggle.click();
+    const phoneFocusToggle = page.getByTestId('phone-focus-toggle');
+    await expect(phoneFocusToggle).toBeVisible();
+    await phoneFocusToggle.click();
+    return;
+  }
+
+  const toolbarFocus = page.getByRole('button', { name: 'Vollbild (Fokusmodus)' });
+  if (await toolbarFocus.isVisible().catch(() => false)) {
+    await toolbarFocus.click();
+    return;
+  }
+
+  await openMenubar(page, 'ansicht');
+  const menuFocus = page.getByRole('menuitemcheckbox', { name: 'Vollbild (Fokusmodus)' });
+  await expect(menuFocus).toBeVisible();
+  await menuFocus.click();
+}
+
+test.describe('Fokusmodus im Nur-Lese-Modus überlappt Banner nicht', () => {
+  test('focus-mode-exit liegt unterhalb des ReadOnlyShareBanner ohne Klick-Abfang', async ({ page }) => {
+    await openPlanner(page);
+    await addComponent(page, 'battery');
+
+    const shareDialog = await openShareDialog(page);
+    const shareUrlInput = shareDialog.getByTestId('share-url-input');
+    await expect(shareUrlInput).toBeVisible();
+    const shareUrl = await shareUrlInput.inputValue();
+    expect(shareUrl).toContain('#plan=');
+    expect(shareUrl).toContain('view=ro');
+    const shareHash = new URL(shareUrl).hash;
+
+    await page.goto('about:blank');
+    await page.goto(`/planer/${shareHash}`);
+    const shell = page.getByTestId('planner-shell');
+    await expect(shell).toBeVisible({ timeout: 30_000 });
+    await expect(shell).toHaveAttribute('data-plan-settled', 'true', { timeout: 30_000 });
+
+    const roBanner = page.getByTestId('readonly-share-banner');
+    const editAsCopyBtn = page.getByTestId('readonly-edit-as-copy');
+    await expect(roBanner).toBeVisible();
+    await expect(editAsCopyBtn).toBeVisible();
+
+    await enableFocusMode(page);
+    await expect(page.locator('.planner-shell--focus')).toBeVisible();
+
+    const exitBtn = page.getByTestId('focus-mode-exit');
+    await expect(exitBtn).toBeVisible();
+    await expect(roBanner).toBeVisible();
+    await expect(editAsCopyBtn).toBeVisible();
+
+    const bannerBox = await roBanner.boundingBox();
+    const editBox = await editAsCopyBtn.boundingBox();
+    const exitBox = await exitBtn.boundingBox();
+    const viewport = page.viewportSize()!;
+
+    expect(bannerBox, 'readonly-share-banner ohne Bounding-Box').not.toBeNull();
+    expect(editBox, 'readonly-edit-as-copy ohne Bounding-Box').not.toBeNull();
+    expect(exitBox, 'focus-mode-exit ohne Bounding-Box').not.toBeNull();
+
+    expect(overlap(exitBox!, bannerBox!), 'focus-mode-exit überlappt readonly-share-banner').toBe(false);
+    expect(overlap(exitBox!, editBox!), 'focus-mode-exit überlappt readonly-edit-as-copy').toBe(false);
+    expect(
+      exitBox!.y,
+      `focus-mode-exit (${exitBox!.y}) liegt nicht unterhalb readonly-share-banner (${bannerBox!.y + bannerBox!.height})`
+    ).toBeGreaterThanOrEqual(bannerBox!.y + bannerBox!.height - 1);
+    expect(exitBox!.x).toBeGreaterThanOrEqual(-1);
+    expect(exitBox!.x + exitBox!.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(exitBox!.y + exitBox!.height).toBeLessThanOrEqual(viewport.height + 1);
+
+    await assertElementHitAtCenter(exitBtn, 'focus-mode-exit');
+    await assertElementHitAtCenter(editAsCopyBtn, 'readonly-edit-as-copy');
+    await assertElementHitAtPoint(
+      editAsCopyBtn,
+      { x: editBox!.x + editBox!.width - 6, y: editBox!.y + editBox!.height / 2 },
+      'readonly-edit-as-copy (rechter Rand)'
+    );
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.planner-shell--focus')).toHaveCount(0);
   });
 });

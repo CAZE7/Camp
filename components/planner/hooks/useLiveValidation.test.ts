@@ -2478,4 +2478,95 @@ describe('AMP-010 & AMP-011 Live-Validierung für Sammelschienen und Batterie-Sh
     expect(shuntWarnings).toHaveLength(1);
     expect(shuntWarnings[0]!.unverified).toBe(true);
   });
+
+  it('meldet bei umgekehrten Kanten an Sammelschiene und Shunt keinen doppelten Strom und erkennt echte Überlast', () => {
+    const buildNodes = (busRating: number, shuntRating: number, watts: number): Node[] => [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', role: 'house', capacity: 200, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus Busbar', role: 'positive', rating: busRating },
+      },
+      {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 200, y: 120 },
+        data: { label: 'Smart Shunt', rating: shuntRating },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 420, y: 0 },
+        data: { label: 'Großlast', watts, hours: 1 },
+      },
+    ];
+    // Beide Lastkanten bewusst umgekehrt gezeichnet (load -> bus-plus, load -> shunt-1)
+    const reversedEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'bus-plus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 50, fuseSize: 200 },
+      },
+      {
+        id: 'e2-rev',
+        source: 'load',
+        target: 'bus-plus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 50, fuseSize: 200 },
+      },
+      {
+        id: 'e3',
+        source: 'bat',
+        target: 'shunt-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 50 },
+      },
+      {
+        id: 'e4-rev',
+        source: 'load',
+        target: 'shunt-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 50 },
+      },
+    ];
+
+    // 1920 W / 12 V = 160 A ≤ 250 A Busbar & ≤ 200 A Shunt → keine falschen Überlastwarnungen
+    const { result: okResult } = renderHook(() =>
+      useLiveValidation(buildNodes(250, 200, 1920), reversedEdges)
+    );
+    expect(
+      okResult.current.filter(
+        (w) => w.ruleId === 'AMP-010-busbar-ampacity' || w.ruleId === 'AMP-011-shunt-ampacity'
+      )
+    ).toEqual([]);
+
+    // 1920 W / 12 V = 160 A > 150 A Busbar & > 150 A Shunt → echte Überlast mit 160 A (nicht 320 A)
+    const { result: overResult } = renderHook(() =>
+      useLiveValidation(buildNodes(150, 150, 1920), reversedEdges)
+    );
+    const busOver = overResult.current.filter(
+      (w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-plus'
+    );
+    const shuntOver = overResult.current.filter(
+      (w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-1'
+    );
+    expect(busOver).toHaveLength(1);
+    expect(busOver[0]!.message).toContain('160');
+    expect(busOver[0]!.message).not.toContain('320');
+    expect(shuntOver).toHaveLength(1);
+    expect(shuntOver[0]!.message).toContain('160');
+    expect(shuntOver[0]!.message).not.toContain('320');
+  });
 });

@@ -3,6 +3,7 @@ import { restoreFallbackFocus } from '../../ui/AccessibleDialog';
 import {
   hasOpenModalDialog,
   resolveDismissableLayerTarget,
+  useDismissableLayer,
   type DismissableLayerTarget,
 } from './useDismissableLayer';
 
@@ -14,6 +15,12 @@ export interface UsePhoneSheetFocusOptions {
   sheetRef?: RefObject<HTMLElement | null>;
   /** Optional initial focus target (ref, getter, or CSS selector) preferred over `sheetRef` when opened. */
   initialFocusTarget?: DismissableLayerTarget | string;
+  /**
+   * Register the `Escape` listener in the `document` capture phase (default: `true`).
+   * Set to `false` for sheets containing inline-edit inputs (e.g. `LengthCellInput`)
+   * that intercept and stop the first `Escape` in the bubble phase.
+   */
+  escapeCapture?: boolean;
   /** Called when `Escape` is pressed while open and no modal dialog is mounted above the sheet. */
   onClose?: () => void;
   /** Trigger element ref or getter to restore focus to after `open` transitions from `true` to `false`. */
@@ -92,12 +99,12 @@ function tryFocusElement(target: HTMLElement | null): boolean {
 /**
  * Shared focus lifecycle hook for in-flow phone sheets (`role="region"`, `tabIndex={-1}` or `tabIndex={0}`).
  *
- * Mirrors the verified pattern from `ExpertPanelDrawer` / `ExpertPanel`:
  * - Moves focus into `initialFocusTarget` (if provided and focusable) or `sheetRef` on open
  *   (and when `focusKey` changes while open) (`preventScroll: true`).
- * - Listens for `Escape` on `window` (including when focus is inside `<input>`, `<textarea>`,
- *   or `<select>`), respecting `event.defaultPrevented`, `stopPropagation()`, and
- *   `[role="dialog"][aria-modal="true"]` modals above the sheet.
+ * - Delegates `Escape` dismissal to `useDismissableLayer` (defaulting to the `document` capture phase
+ *   to preempt mount-time bubble listeners, or bubble phase when `escapeCapture: false`), ignoring it
+ *   when a `[role="dialog"][aria-modal="true"]` modal is open above the sheet or when `defaultPrevented`
+ *   is already set.
  * - Restores focus to the originating trigger element (`isConnected` guarded,
  *   `preventScroll: true`) after `open` transitions from `true` to `false` or on unmount while open,
  *   retrying once on `requestAnimationFrame` when the trigger remounts and falling back to
@@ -108,6 +115,7 @@ export function usePhoneSheetFocus({
   focusKey,
   sheetRef,
   initialFocusTarget,
+  escapeCapture = true,
   onClose,
   returnFocusTo,
 }: UsePhoneSheetFocusOptions): void {
@@ -138,6 +146,7 @@ export function usePhoneSheetFocus({
     cancelPendingRestore();
     const closedViaEscape = closedViaEscapeRef.current;
     closedViaEscapeRef.current = false;
+    if (!latestRef.current.returnFocusTo) return;
     const sheetEl = latestRef.current.sheetRef?.current ?? null;
     const lastSheetEl = lastSheetElRef.current;
 
@@ -174,6 +183,22 @@ export function usePhoneSheetFocus({
     restoreFocusRef.current = restoreFocusNowOrRetry;
   });
 
+  useDismissableLayer({
+    open: open && Boolean(onClose),
+    onDismiss: () => {
+      closedViaEscapeRef.current = true;
+      latestRef.current.onClose?.();
+    },
+    enableOutsidePointer: false,
+    enableEscape: true,
+    escapeCapture,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    respectDefaultPrevented: true,
+    ignoreWhenModalOpen: true,
+    restoreFocusPolicy: 'never',
+  });
+
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
     const prevFocusKey = prevFocusKeyRef.current;
@@ -193,19 +218,7 @@ export function usePhoneSheetFocus({
           focusTarget.focus({ preventScroll: true });
         }
       }
-
-      const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        if (event.defaultPrevented) return;
-        if (hasOpenModalDialog()) return;
-        if (!latestRef.current.onClose) return;
-        event.preventDefault();
-        closedViaEscapeRef.current = true;
-        latestRef.current.onClose();
-      };
-
-      window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
+      return;
     }
 
     if (wasOpen) {

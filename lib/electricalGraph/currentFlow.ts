@@ -2929,6 +2929,96 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   return { byEdgeId, systemVoltageV, dcVoltageIslands: dcIslands, dualRoleTopology, notes };
 }
 
+/**
+ * Minimale Leitungsbeschreibung für die Durchgangsstrom-Berechnung an einem
+ * Knoten (Sammelschiene, Sicherungsverteiler, Batterie-Shunt).
+ *
+ * `CableCurrentExplanation` erfüllt dieses Interface direkt.
+ */
+export interface NodeThroughCurrentCable {
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+  readonly operatingCurrent: number | null;
+  readonly flowDirection: FlowDirection;
+  readonly path?: readonly string[];
+}
+
+/** Ergebnis der richtungstreuen Durchgangsstrom-Summierung an einem Knoten. */
+export interface NodeThroughCurrentSummary {
+  /** Maximaler Strom aus eingehender und ausgehender Flussseite in A. */
+  readonly currentA: number;
+  /** Summe der physikalisch in den Knoten fließenden Ströme in A. */
+  readonly incomingA: number;
+  /** Summe der physikalisch aus dem Knoten fließenden Ströme in A. */
+  readonly outgoingA: number;
+  /** `true`, wenn mindestens eine Leitung `operatingCurrent === null` hat (Regel M). */
+  readonly hasUnknown: boolean;
+}
+
+function resolveNodeFlowSide(cable: NodeThroughCurrentCable, nodeId: string): 'incoming' | 'outgoing' | null {
+  if (cable.fromNodeId !== nodeId && cable.toNodeId !== nodeId) return null;
+
+  if (cable.flowDirection === 'forward') {
+    return cable.toNodeId === nodeId ? 'incoming' : 'outgoing';
+  }
+  if (cable.flowDirection === 'reverse') {
+    return cable.fromNodeId === nodeId ? 'incoming' : 'outgoing';
+  }
+
+  // Bei `bidirectional` (und `unknown` mit vorhandenem Pfad) bestimmt das
+  // letzte Knotenpaar von `path` die Richtung des dominanten Flusses.
+  const path = cable.path;
+  if (path && path.length >= 2) {
+    const prev = path[path.length - 2];
+    const last = path[path.length - 1];
+    if (last === nodeId && prev !== nodeId) return 'incoming';
+    if (prev === nodeId && last !== nodeId) return 'outgoing';
+  }
+
+  // Fallback ohne Flussrichtung/Pfad (z. B. `explicit-totalAmps` oder minimale Test-Fixtures).
+  return cable.toNodeId === nodeId ? 'incoming' : 'outgoing';
+}
+
+/**
+ * Summiert eingehende und ausgehende Ströme an einem Durchgangsknoten anhand
+ * der physikalischen Flussrichtung (`flowDirection` / `path`) statt der
+ * gezeichneten Kantenrichtung (`fromNodeId` / `toNodeId`).
+ */
+export function summarizeNodeThroughCurrent(
+  cables: readonly NodeThroughCurrentCable[],
+  nodeId: string
+): NodeThroughCurrentSummary {
+  if (cables.length === 0) {
+    return { currentA: 0, incomingA: 0, outgoingA: 0, hasUnknown: false };
+  }
+  if (cables.some((cable) => cable.operatingCurrent === null)) {
+    return { currentA: 0, incomingA: 0, outgoingA: 0, hasUnknown: true };
+  }
+
+  let incomingA = 0;
+  let outgoingA = 0;
+
+  for (const cable of cables) {
+    // Selbstschleifen (fromNodeId === toNodeId) dürfen nicht doppelt gezählt werden.
+    if (cable.fromNodeId === cable.toNodeId) continue;
+
+    const current = cable.operatingCurrent ?? 0;
+    const side = resolveNodeFlowSide(cable, nodeId);
+    if (side === 'incoming') {
+      incomingA += current;
+    } else if (side === 'outgoing') {
+      outgoingA += current;
+    }
+  }
+
+  return {
+    currentA: Math.max(incomingA, outgoingA),
+    incomingA,
+    outgoingA,
+    hasUnknown: false,
+  };
+}
+
 function netContaining(
   plusNet: FlowNet,
   minusNet: FlowNet,

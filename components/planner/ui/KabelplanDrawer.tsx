@@ -200,6 +200,7 @@ function LengthCellInput({
           commitValue(event.currentTarget.value);
           event.currentTarget.blur();
         } else if (event.key === 'Escape') {
+          event.preventDefault();
           setDraft(null);
           event.currentTarget.blur();
         }
@@ -420,6 +421,7 @@ export function KabelplanDrawer({
   usePhoneSheetFocus({
     open: phoneSheet,
     sheetRef: drawerRef,
+    escapeCapture: false,
     onClose: handleClose,
     returnFocusTo: () => resolveKabelplanTriggerElement(returnFocusRef, returnFocusTestIdRef?.current),
   });

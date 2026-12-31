@@ -54,7 +54,7 @@ describe('usePhoneSheetFocus', () => {
     const sheet = screen.getByTestId('sheet');
     expect(document.activeElement).toBe(sheet);
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' });
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByTestId('trigger'));
 
@@ -76,13 +76,13 @@ describe('usePhoneSheetFocus', () => {
     document.body.appendChild(modal);
 
     try {
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.getByTestId('sheet')).toBeInTheDocument();
     } finally {
       modal.remove();
     }
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByTestId('trigger'));
   });
@@ -111,7 +111,7 @@ describe('usePhoneSheetFocus', () => {
     }
 
     render(<DetachedHost />);
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByTestId('closed')).toBeInTheDocument();
     expect(focusSpy).not.toHaveBeenCalled();
   });
@@ -192,7 +192,7 @@ describe('usePhoneSheetFocus', () => {
     fireEvent.click(tabB);
     expect(document.activeElement).toBe(sheet);
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(tabB);
   });
@@ -240,7 +240,7 @@ describe('usePhoneSheetFocus', () => {
     expect(document.activeElement).toBe(screen.getByTestId('open-search'));
   });
 
-  it('respects event.defaultPrevented and stopPropagation from nested inputs on Escape', () => {
+  it('respects event.defaultPrevented and stopPropagation from nested inputs on Escape when escapeCapture is false', () => {
     const onClose = vi.fn();
 
     function NestedInputSheet() {
@@ -250,6 +250,7 @@ describe('usePhoneSheetFocus', () => {
       usePhoneSheetFocus({
         open: true,
         sheetRef,
+        escapeCapture: false,
         onClose,
       });
 
@@ -283,11 +284,11 @@ describe('usePhoneSheetFocus', () => {
     // Already defaultPrevented Escape must also be ignored
     const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
     prevented.preventDefault();
-    window.dispatchEvent(prevented);
+    document.dispatchEvent(prevented);
     expect(onClose).not.toHaveBeenCalled();
 
     // Subsequent Escape closes the sheet
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -333,14 +334,14 @@ describe('usePhoneSheetFocus', () => {
     try {
       // Case 1: trigger is absent on close -> falls back to main#main after rAF
       const first = render(<DelayedTriggerHost remountTrigger={false} />);
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
       expect(document.activeElement).toBe(mainEl);
       first.unmount();
 
       // Case 2: trigger remounts on close -> restored synchronously
       render(<DelayedTriggerHost remountTrigger />);
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(document.activeElement).toBe(screen.getByTestId('remounted-trigger'));
     } finally {
       mainEl.remove();
@@ -385,7 +386,7 @@ describe('usePhoneSheetFocus', () => {
     fireEvent.click(trigger);
     expect(document.activeElement).toBe(screen.getByTestId('conditional-sheet'));
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('conditional-sheet')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByTestId('conditional-trigger'));
   });
@@ -435,5 +436,57 @@ describe('usePhoneSheetFocus', () => {
 
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(navTab);
+  });
+
+  it('preempts a mount-time document bubble Escape listener and yields to an open modal dialog', () => {
+    const bubbleEscapeSpy = vi.fn();
+    const onBubbleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        bubbleEscapeSpy(event.defaultPrevented);
+      }
+    };
+    document.addEventListener('keydown', onBubbleKeyDown);
+
+    try {
+      render(<TestPhoneSheetHost />);
+
+      const trigger = screen.getByTestId('trigger');
+      trigger.focus();
+      fireEvent.click(trigger);
+      const sheet = screen.getByTestId('sheet');
+      expect(document.activeElement).toBe(sheet);
+
+      // Outside pointer down must never close an in-flow phone sheet.
+      fireEvent.pointerDown(document.body);
+      expect(screen.getByTestId('sheet')).toBeInTheDocument();
+
+      // When a modal dialog sits above the sheet, Escape passes untouched to bubble listeners.
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        const modalEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        fireEvent(modal, modalEscape);
+        expect(screen.getByTestId('sheet')).toBeInTheDocument();
+        expect(modalEscape.defaultPrevented).toBe(false);
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+      } finally {
+        modal.remove();
+      }
+
+      bubbleEscapeSpy.mockClear();
+
+      // Without a modal, capture-phase Escape closes the sheet, restores focus, and blocks bubble listeners.
+      const sheetEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      fireEvent(sheet, sheetEscape);
+      expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger'));
+      expect(sheetEscape.defaultPrevented).toBe(true);
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', onBubbleKeyDown);
+    }
   });
 });

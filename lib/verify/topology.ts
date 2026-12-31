@@ -1253,7 +1253,7 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
  * Motor eine Parallelschleife zwischen Starter- und LiFePO4-Aufbaubatterie
  * (Rückstrom / Überlastung der EBL-Klemmen).
  */
-function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
+export function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
   if (graph.electroblocks.length === 0) {
     return passedCheck('TOPO-007-ebl-trennrelais-loop', 0);
   }

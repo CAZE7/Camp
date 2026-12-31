@@ -117,6 +117,8 @@ function ToolButton({
   iconClassName,
   onClick,
   disabled,
+  ariaDisabled = false,
+  ariaBusy = false,
   testId,
   active,
   visibleLabel,
@@ -130,6 +132,8 @@ function ToolButton({
   iconClassName?: string;
   onClick: () => void;
   disabled?: boolean;
+  ariaDisabled?: boolean;
+  ariaBusy?: boolean;
   testId?: string;
   active?: boolean;
   visibleLabel?: string;
@@ -137,12 +141,20 @@ function ToolButton({
   className?: string;
 }) {
   const resolvedTooltip = customTooltip ?? (hint ? `${label} (${hint})` : label);
+  const isAriaDisabled = !disabled && ariaDisabled;
+  const isAriaBusy = !disabled && ariaBusy;
+  const handleClick = () => {
+    if (disabled || isAriaDisabled) return;
+    onClick();
+  };
   return (
     <button
       type="button"
       {...(testId ? { 'data-testid': testId } : {})}
-      onClick={onClick}
+      onClick={handleClick}
       disabled={disabled}
+      aria-disabled={isAriaDisabled ? 'true' : undefined}
+      aria-busy={isAriaBusy ? 'true' : undefined}
       aria-label={label}
       aria-pressed={active}
       data-tooltip={resolvedTooltip}
@@ -326,7 +338,7 @@ function TemplateMenuButton({
               tabIndex={-1}
               data-testid="toolbar-template-ebl-wizard"
               onClick={() => {
-                close(false);
+                close(true);
                 if (onOpenEblWizard) {
                   onOpenEblWizard();
                 } else {
@@ -358,26 +370,37 @@ function AutoWireButton({
   busy,
   onAutoWire,
   disabled = false,
+  ariaDisabled = false,
+  ariaBusy = false,
   disabledReason,
   className = '',
 }: {
   busy: PlannerBusy;
   onAutoWire: () => void;
   disabled?: boolean;
+  ariaDisabled?: boolean;
+  ariaBusy?: boolean;
   disabledReason?: string;
   className?: string;
 }) {
-  const isDisabled = disabled || busy !== null;
+  const isAriaDisabled = !disabled && (ariaDisabled || busy !== null);
+  const isAriaBusy = !disabled && (ariaBusy || busy !== null);
   const tooltip = disabledReason ?? 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen';
   const ariaLabel = disabledReason
     ? formatDisabledAriaLabel('Automatisch verbinden', disabledReason)
     : 'Automatisch verbinden';
+  const handleClick = () => {
+    if (disabled || isAriaDisabled) return;
+    onAutoWire();
+  };
   return (
     <button
       type="button"
       data-testid="action-autowire"
-      onClick={onAutoWire}
-      disabled={isDisabled}
+      onClick={handleClick}
+      disabled={disabled}
+      aria-disabled={isAriaDisabled ? 'true' : undefined}
+      aria-busy={isAriaBusy ? 'true' : undefined}
       // WCAG 2.5.3 („Label in Name"): Der zugängliche Name enthält die
       // sichtbare Beschriftung als ganzes Wort (Technik G208). Kanonischer
       // Name ist „Automatisch verbinden" (Spezifikation §16.2); die kompakte
@@ -458,10 +481,12 @@ export function PlannerToolbar({
   const isUndoDisabled = readOnly || !canUndo;
   const isRedoDisabled = readOnly || !canRedo;
   const isTemplatesDisabled = readOnly || !domainCapabilities.canLoadTemplates;
-  const isAutoWireDisabled = autoWireDisabled || !capabilities.canEditDetailTopology || busy !== null;
+  const isAutoWireDisabled = autoWireDisabled || !capabilities.canEditDetailTopology;
+  const isAutoWireBusy = !isAutoWireDisabled && busy !== null;
   const isKabelplanDisabled = !domainCapabilities.hasKabelplan;
-  const isExportDisabled =
-    exportDisabled || busy === 'export' || (viewMode === 'electric' && planView === 'circuits');
+  const isExportDisabled = exportDisabled || (viewMode === 'electric' && planView === 'circuits');
+  const isExportBusy = !isExportDisabled && busy === 'export';
+  const isExportUnavailable = isExportDisabled || isExportBusy;
   const handleSearch = React.useCallback(() => {
     if (onSearch) {
       onSearch();
@@ -572,6 +597,8 @@ export function PlannerToolbar({
             busy={busy}
             onAutoWire={onAutoWire}
             disabled={isAutoWireDisabled}
+            ariaDisabled={isAutoWireBusy}
+            ariaBusy={isAutoWireBusy}
             disabledReason={resolvedReasons.autoWire}
           />
         </div>
@@ -616,16 +643,18 @@ export function PlannerToolbar({
           )}
           <ToolButton
             label={
-              isExportDisabled && resolvedReasons.exportPlan
+              isExportUnavailable && resolvedReasons.exportPlan
                 ? formatDisabledAriaLabel('Export', resolvedReasons.exportPlan)
                 : 'Export: Plan als Bild exportieren'
             }
             visibleLabel="Export"
             showLabel
-            tooltip={isExportDisabled ? resolvedReasons.exportPlan : undefined}
+            tooltip={isExportUnavailable ? resolvedReasons.exportPlan : undefined}
             icon={busy === 'export' ? Loader2 : Camera}
             iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
             disabled={isExportDisabled}
+            ariaDisabled={isExportBusy}
+            ariaBusy={isExportBusy}
             onClick={onExport}
             testId="action-export"
           />

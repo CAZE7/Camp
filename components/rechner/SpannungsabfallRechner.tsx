@@ -12,7 +12,12 @@ import {
   CalculatorShell,
   SystemVoltageSelect,
 } from './CalculatorPrimitives';
-import { VOLTAGE_DROP_BOUNDS, isWithinBounds, parseCalculatorInput, rangeMessage } from './inputBounds';
+import {
+  VOLTAGE_DROP_BOUNDS,
+  calculatorFieldError,
+  parseCalculatorInput,
+  summarizeFieldErrors,
+} from './inputBounds';
 import {
   parseVoltageDropQuery,
   serializeVoltageDropQuery,
@@ -45,8 +50,6 @@ const VERDICT_LABEL: Record<VoltageDropResult['verdict'], string> = {
 
 type State =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: VoltageDropResult };
-
-const ERROR_ID = 'spannung-fehler';
 
 const VOLTAGE_DROP_PRESETS: readonly {
   readonly id: string;
@@ -107,23 +110,20 @@ export function SpannungsabfallRechner() {
   const section = Number(crossSection);
   const systemVoltageV = Number(voltage);
 
+  const isEmpty = currentRaw.trim() === '' || lengthRaw.trim() === '';
+  const currentError = isEmpty
+    ? undefined
+    : calculatorFieldError(currentRaw, 'Der Betriebsstrom', VOLTAGE_DROP_BOUNDS.currentA, 'A');
+  const lengthError = isEmpty
+    ? undefined
+    : calculatorFieldError(lengthRaw, 'Die einfache Leitungslänge', VOLTAGE_DROP_BOUNDS.lengthM, 'm');
+  const errorSummary = summarizeFieldErrors([currentError, lengthError]);
+
   let state: State;
-  if (currentRaw.trim() === '' || lengthRaw.trim() === '') {
+  if (isEmpty) {
     state = { kind: 'empty' };
-  } else if (current === null || length === null) {
-    state = { kind: 'invalid', message: 'Bitte für Strom und Länge Zahlen eingeben.' };
-  } else if (current <= 0 || length <= 0) {
-    state = { kind: 'invalid', message: 'Strom und Länge müssen größer als null sein.' };
-  } else if (!isWithinBounds(current, VOLTAGE_DROP_BOUNDS.currentA)) {
-    state = {
-      kind: 'invalid',
-      message: rangeMessage('Der Betriebsstrom', VOLTAGE_DROP_BOUNDS.currentA, 'A'),
-    };
-  } else if (!isWithinBounds(length, VOLTAGE_DROP_BOUNDS.lengthM)) {
-    state = {
-      kind: 'invalid',
-      message: rangeMessage('Die einfache Leitungslänge', VOLTAGE_DROP_BOUNDS.lengthM, 'm'),
-    };
+  } else if (errorSummary !== undefined || current === null || length === null) {
+    state = { kind: 'invalid', message: errorSummary ?? 'Bitte für Strom und Länge Zahlen eingeben.' };
   } else {
     state = { kind: 'result', result: voltageDropFor(current, length, section, systemVoltageV) };
   }
@@ -139,12 +139,6 @@ export function SpannungsabfallRechner() {
       : null;
 
   useSyncCalculatorQuery(shareQuery, hasUserEdited);
-
-  const isInvalid = state.kind === 'invalid';
-  const currentInvalid =
-    isInvalid && (current === null || !isWithinBounds(current, VOLTAGE_DROP_BOUNDS.currentA));
-  const lengthInvalid =
-    isInvalid && (length === null || !isWithinBounds(length, VOLTAGE_DROP_BOUNDS.lengthM));
 
   return (
     <CalculatorShell
@@ -176,9 +170,8 @@ export function SpannungsabfallRechner() {
             step="0.1"
             value={currentRaw}
             onChange={setCurrentRaw}
-            invalid={currentInvalid}
+            error={currentError}
             hint="Nennstrom des Verbrauchers oder Summe eines Strangs."
-            errorId={ERROR_ID}
             placeholder="z. B. 10"
           />
 
@@ -190,9 +183,8 @@ export function SpannungsabfallRechner() {
             step="0.1"
             value={lengthRaw}
             onChange={setLengthRaw}
-            invalid={lengthInvalid}
+            error={lengthError}
             hint="Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken im Faktor 2."
-            errorId={ERROR_ID}
             placeholder="z. B. 5"
           />
 
@@ -222,7 +214,6 @@ export function SpannungsabfallRechner() {
         <CalculatorResultPanel
           state={state}
           emptyMessage="Strom, Länge und Querschnitt eintragen — der Rechner nennt den Spannungsfall und ordnet ihn ein."
-          errorId={ERROR_ID}
         >
           {state.kind === 'result' && (
             <div className="space-y-4">

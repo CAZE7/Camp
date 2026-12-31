@@ -949,7 +949,7 @@ describe('KabelplanDrawer', () => {
     expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
 
     // Zweites Escape schließt den mobilen Kabelplan und gibt den Fokus an action-kabelplan zurück
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByTestId('action-kabelplan'));
   });
