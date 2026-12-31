@@ -306,6 +306,7 @@ const defaultPlannerStoreState = {
   selectedEdges: [],
   setSelectedNodes: vi.fn(),
   setSelectedEdges: vi.fn(),
+  clearSelection: vi.fn(),
   calculatePathVoltageDrop: vi.fn(() => 0),
 } as unknown as PlannerState;
 
