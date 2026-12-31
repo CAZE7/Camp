@@ -823,7 +823,7 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
         locator: import('@playwright/test').Locator,
         borderTargetSelector?: string
       ) =>
-        locator.evaluate((el, innerSelector) => {
+        locator.evaluate(async (el, innerSelector) => {
           const toHex = (value: string): string | null => {
             const m = value.match(/rgba?\(([^)]+)\)/);
             if (!m) return null;
@@ -852,6 +852,15 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
             return colors;
           };
           const borderEl = innerSelector ? (el.querySelector(innerSelector) ?? el) : el;
+          // Under prefers-reduced-motion: reduce, globals.css sets transition-duration: 0.01ms,
+          // so box-shadow/border-color transitions still start at t=0 until the next frame ticks.
+          // Force style recalc and await any active transitions before reading computed styles.
+          void getComputedStyle(el).boxShadow;
+          void getComputedStyle(borderEl).borderTopColor;
+          const animations = [...el.getAnimations(), ...(borderEl !== el ? borderEl.getAnimations() : [])];
+          if (animations.length > 0) {
+            await Promise.allSettled(animations.map((animation) => animation.finished));
+          }
           const borderStyle = getComputedStyle(borderEl);
           const focusStyle = getComputedStyle(el);
           const outlineWidth =
