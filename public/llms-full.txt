@@ -3753,7 +3753,7 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | --- | --- | --- | --- |
 | Bordbatterie + → Plus-Sammelschiene | 0,5 m | 70 mm² | 100 A Class T |
 | Bordbatterie − → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
-| Solarmodul → MPPT | 4 m | 10 mm² | 25 A ATO |
+| Solarmodul → MPPT | 4 m | 10 mm² | 25 A (Datenblatt, 10 kA) |
 | MPPT → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
 | Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A MRBF |
 | Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
@@ -4272,7 +4272,7 @@ Tagesenergie aus den Startwerten: 810 Wh für Kompressor-Kühlbox (12 V) und Kaf
 
 | Leitung | Länge | Querschnitt | Sicherung / Schutz |
 | --- | --- | --- | --- |
-| Solarmodul + → Powerstation PV + | 4 m | 6 mm² | 15 A ATO |
+| Solarmodul + → Powerstation PV + | 4 m | 6 mm² | 15 A (Datenblatt, 10 kA) |
 | Solarmodul − → Powerstation PV − | 4 m | 6 mm² | – |
 | Starterbatterie + → Alternator Charger + | 3 m | 35 mm² | 60 A MRBF |
 | Starterbatterie − → Alternator Charger − | 3 m | 35 mm² | – |
