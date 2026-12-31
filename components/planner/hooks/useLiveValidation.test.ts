@@ -9,6 +9,7 @@ import { TEMPLATE_AUTARK } from '../templates';
 import { type Node, type Edge } from '@xyflow/react';
 import { type CableEdgeData } from '../../edges/CableEdge';
 import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
+import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 
 /**
  * Befunde der Verifikations-Engine tragen `verify-`-IDs. Dieses Helferchen
@@ -1267,6 +1268,264 @@ describe('useLiveValidation', () => {
       expect(warning?.type).toBe('critical');
       expect(warning?.ruleId).toBe('ELE-005-bms-charge');
       expect(warning?.measuredValue).toBe('50 A');
+    });
+
+    it('summiert getrennte Plus-Abgänge (70 A + 60 A = 130 A) gegen ein 100-A-BMS (ELE-005)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 100,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last A', amps: 70 },
+          position: { x: 200, y: 0 },
+        },
+        {
+          id: 'c2',
+          type: 'consumer',
+          data: { label: 'Last B', amps: 60 },
+          position: { x: 200, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'b1', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e2', source: 'b1', target: 'c2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'bms-discharge-b1',
+          category: 'safety',
+          type: 'critical',
+          focusId: 'b1',
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-discharge',
+          measuredValue: '130 A',
+          expectedValue: 'max. 100 A',
+          unit: 'A',
+        })
+      );
+      expect(bmsWarnings[0]?.message).toContain('130 A');
+    });
+
+    it('summiert getrennte Plus-Ladezweige (30 A + 30 A = 60 A) gegen ein 50-A-BMS (ELE-005)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 200,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'chg1',
+          type: 'acBatteryCharger',
+          data: { label: 'Ladegerät 1', amps: 30 },
+          position: { x: 200, y: 0 },
+        },
+        {
+          id: 'chg2',
+          type: 'acBatteryCharger',
+          data: { label: 'Ladegerät 2', amps: 30 },
+          position: { x: 200, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'chg1', target: 'b1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e2', source: 'chg2', target: 'b1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-charge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'bms-charge-b1',
+          category: 'safety',
+          type: 'critical',
+          focusId: 'b1',
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-charge',
+          measuredValue: '60 A',
+          expectedValue: 'max. 50 A',
+          unit: 'A',
+        })
+      );
+      expect(bmsWarnings[0]?.message).toContain('60 A');
+    });
+
+    it('bleibt bei Einzelleitung exakt paritätisch (130 A über Sammelschiene an 100-A-BMS)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 100,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus',
+          type: 'busbar',
+          data: { label: 'Plus-Schiene', role: 'positive' },
+          position: { x: 150, y: 0 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last A', amps: 70 },
+          position: { x: 300, y: 0 },
+        },
+        {
+          id: 'c2',
+          type: 'consumer',
+          data: { label: 'Last B', amps: 60 },
+          position: { x: 300, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'bat-bus', source: 'b1', target: 'bus', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'bus-c1', source: 'bus', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'bus-c2', source: 'bus', target: 'c2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]?.id).toBe('bms-discharge-b1');
+      expect(bmsWarnings[0]?.measuredValue).toBe('130 A');
+    });
+
+    it('deckelt Beiträge je Komponente bei konservativen Parallelpfaden (full-per-path-unknown)', () => {
+      // Zwei parallele Plus-Kabel mit ungleicher Datenlage (eines mit Länge/Querschnitt,
+      // eines ohne) führen in currentFlow.ts zu full-per-path-unknown: beide Kanten
+      // tragen konservativ 80 A für dieselbe Last c1. Die Batterie-Summe darf c1 nicht
+      // doppelt (160 A) zählen, sondern deckelt auf entry.current = 80 A.
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 100,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus',
+          type: 'busbar',
+          data: { label: 'Plus-Schiene', role: 'positive' },
+          position: { x: 150, y: 0 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last A', amps: 80 },
+          position: { x: 300, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-known',
+          source: 'b1',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 25 },
+        },
+        {
+          id: 'e-unknown',
+          source: 'b1',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {},
+        },
+        { id: 'bus-c1', source: 'bus', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const currentModel = getCableCurrents(nodes, edges);
+      expect(currentModel.byEdgeId.get('e-known')?.splitMethod).toBe('full-per-path-unknown');
+      expect(currentModel.byEdgeId.get('e-unknown')?.splitMethod).toBe('full-per-path-unknown');
+      expect(currentModel.byEdgeId.get('e-known')?.operatingCurrent).toBe(80);
+      expect(currentModel.byEdgeId.get('e-unknown')?.operatingCurrent).toBe(80);
+
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
+
+      // Gegen ein 50-A-BMS muss genau eine Warnung mit 80 A (nicht 160 A) erscheinen.
+      const tightNodes: Node[] = nodes.map((n) =>
+        n.id === 'b1' ? { ...n, data: { ...n.data, bmsContinuousDischarge: 50 } } : n
+      );
+      const { result: tightResult } = renderHook(() => useLiveValidation(tightNodes, edges));
+      const tightWarnings = tightResult.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(tightWarnings).toHaveLength(1);
+      expect(tightWarnings[0]?.id).toBe('bms-discharge-b1');
+      expect(tightWarnings[0]?.measuredValue).toBe('80 A');
+    });
+
+    it('ignoriert Durchgangsstrom auf positiven Batterie-Querverbindungen bei eigenen Abgängen', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Batterie 1',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 80,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Batterie 2',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 80,
+          },
+          position: { x: 0, y: 120 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last 1', amps: 60 },
+          position: { x: 250, y: 0 },
+        },
+        {
+          id: 'c2',
+          type: 'consumer',
+          data: { label: 'Last 2', amps: 60 },
+          position: { x: 250, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e-b1-c1', source: 'b1', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e-b2-c2', source: 'b2', target: 'c2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e-jump', source: 'b1', target: 'b2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
     });
 
     // V2-LIMIT-001: Vorher wurde AUSSCHLIESSLICH das BMS geprüft. Jede andere

@@ -993,73 +993,130 @@ export function useLiveValidation(
     // Die Batterie-/BMS-Grenzwerte sind im Datenmodell vorhanden, wurden aber
     // nie geprüft. Eine 50-A-BMS-Batterie mit einem 1,5-kW-Wechselrichter
     // (~138 A) wäre sonst ein „sicherer“ AutoWire-Plan. Bei explizit
-    // eingetragener Grenze prüfen wir die berechneten DC-Ströme der
-    // Batterie-Hauptleitungen.
+    // eingetragener Grenze summieren wir die berechneten DC-Ströme über alle
+    // Plus-Abgänge jeder Batterie (je Komponente auf deren Gesamtstrom
+    // gedeckelt, damit konservative Parallelpfad-Annahmen nicht doppelt
+    // gezählt werden).
     for (const battery of batteries) {
       const dischargeLimit = Number(battery.data?.bmsContinuousDischarge || 0);
       const chargeLimit = Number(battery.data?.bmsContinuousCharge || 0);
+      if (dischargeLimit <= 0 && chargeLimit <= 0) continue;
+
+      const positiveEdges: Array<{
+        edge: Edge<CableEdgeData>;
+        isBatterySourcePlus: boolean;
+        isBatteryTargetPlus: boolean;
+        isInterBatteryPlusLink: boolean;
+      }> = [];
+      let hasNonInterBatteryPlusEdge = false;
+
       for (const edge of edges) {
         const isBatterySourcePlus = edge.source === battery.id && !!edge.sourceHandle?.includes('plus');
         const isBatteryTargetPlus = edge.target === battery.id && !!edge.targetHandle?.includes('plus');
         if (!isBatterySourcePlus && !isBatteryTargetPlus) continue;
+
+        const otherNodeId = isBatterySourcePlus ? edge.target : edge.source;
+        const otherHandle = isBatterySourcePlus ? edge.targetHandle : edge.sourceHandle;
+        const otherNode = nodeMap.get(otherNodeId);
+        const isInterBatteryPlusLink = otherNode?.type === 'battery' && !!otherHandle?.includes('plus');
+        if (!isInterBatteryPlusLink) hasNonInterBatteryPlusEdge = true;
+
+        positiveEdges.push({
+          edge,
+          isBatterySourcePlus,
+          isBatteryTargetPlus,
+          isInterBatteryPlusLink,
+        });
+      }
+
+      const dischargeByComponent = new Map<string, { sum: number; cap: number }>();
+      const chargeByComponent = new Map<string, { sum: number; cap: number }>();
+      let fallbackDischargeA = 0;
+      let fallbackChargeA = 0;
+
+      for (const {
+        edge,
+        isBatterySourcePlus,
+        isBatteryTargetPlus,
+        isInterBatteryPlusLink,
+      } of positiveEdges) {
+        // Positive Querverbindungen zwischen parallelen Batterien tragen
+        // Durchgangsstrom anderer Batterien; wenn die Batterie eigene
+        // Plus-Abgänge hat, ignorieren wir den Querverbindungs-Durchgang.
+        if (isInterBatteryPlusLink && hasNonInterBatteryPlusEdge) continue;
+
         // Topologieabhängiger Strom aus dem gemeinsamen Modell. Die Richtung
         // wird aus den Beiträgen bestimmt, NICHT aus der Zeichenrichtung:
         // AutoWire zeichnet Batterie→Schiene auch dann, wenn geladen wird.
-        // Vorher wurde auf dieser Kante nur „Entladen“ geprüft — die
-        // Ladegrenze des BMS war damit im Auto-Plan nie wirksam.
         const explanation = currentModel.byEdgeId.get(edge.id);
         const I = explanation?.operatingCurrent ?? null;
         if (I === null) continue; // nicht bestimmbar — die Engine weist es aus
+
         const contributions = explanation?.contributingLoads ?? [];
-        const hasContributions = contributions.length > 0;
-        const dischargeA = contributions
-          .filter((entry) => entry.role === 'load')
-          .reduce((sum, entry) => sum + entry.contribution, 0);
-        const chargeA = contributions
-          .filter((entry) => entry.role === 'source')
-          .reduce((sum, entry) => sum + entry.contribution, 0);
-        // Fallback nur ohne Beiträge (z. B. expliziter totalAmps): dann
-        // entscheidet die Zeichenrichtung wie bisher.
-        const effectiveDischarge = hasContributions ? dischargeA : isBatterySourcePlus ? I : 0;
-        const effectiveCharge = hasContributions ? chargeA : isBatteryTargetPlus ? I : 0;
-        if (dischargeLimit > 0 && effectiveDischarge > dischargeLimit + 1e-9) {
-          warnings.push({
-            id: `bms-discharge-${battery.id}-${edge.id}`,
-            category: 'safety',
-            type: 'critical',
-            title: 'Batterie-/BMS-Dauerstrom überschritten',
-            focusId: battery.id,
-            focusType: 'node',
-            ruleId: 'ELE-005-bms-discharge',
-            measuredValue: `${Math.round(effectiveDischarge)} A`,
-            expectedValue: `max. ${dischargeLimit} A`,
-            unit: 'A',
-            source: 'Batteriemodell: bmsContinuousDischarge (BMS-Grenze)',
-            message: `Kritisch: Die Leitung von „${nodeLabel(
-              battery,
-              'Batterie'
-            )}“ wird mit ≈${Math.round(effectiveDischarge)} A belastet, das BMS erlaubt dauerhaft nur ${dischargeLimit} A. Kabeldimensionierung und Sicherung schützen das Kabel, nicht das BMS — die Batterie kann abgeschaltet werden oder Schaden nehmen.`,
-          });
+        if (contributions.length > 0) {
+          for (const entry of contributions) {
+            const targetMap = entry.role === 'load' ? dischargeByComponent : chargeByComponent;
+            const prev = targetMap.get(entry.componentId);
+            targetMap.set(entry.componentId, {
+              sum: (prev?.sum ?? 0) + entry.contribution,
+              cap: prev ? Math.max(prev.cap, entry.current) : entry.current,
+            });
+          }
+        } else {
+          // Fallback nur ohne Beiträge (z. B. expliziter totalAmps): dann
+          // entscheidet die Zeichenrichtung wie bisher.
+          if (isBatterySourcePlus) fallbackDischargeA += I;
+          if (isBatteryTargetPlus) fallbackChargeA += I;
         }
-        if (chargeLimit > 0 && effectiveCharge > chargeLimit + 1e-9) {
-          warnings.push({
-            id: `bms-charge-${battery.id}-${edge.id}`,
-            category: 'safety',
-            type: 'critical',
-            title: 'Batterie-/BMS-Ladestrom überschritten',
-            focusId: battery.id,
-            focusType: 'node',
-            ruleId: 'ELE-005-bms-charge',
-            measuredValue: `${Math.round(effectiveCharge)} A`,
-            expectedValue: `max. ${chargeLimit} A`,
-            unit: 'A',
-            source: 'Batteriemodell: bmsContinuousCharge (BMS-Grenze)',
-            message: `Kritisch: Der Ladezweig zu „${nodeLabel(
-              battery,
-              'Batterie'
-            )}“ führt ≈${Math.round(effectiveCharge)} A, das BMS erlaubt dauerhaft nur ${chargeLimit} A Ladestrom.`,
-          });
-        }
+      }
+
+      let totalDischargeA = fallbackDischargeA;
+      for (const { sum, cap } of dischargeByComponent.values()) {
+        totalDischargeA += Math.min(sum, cap);
+      }
+
+      let totalChargeA = fallbackChargeA;
+      for (const { sum, cap } of chargeByComponent.values()) {
+        totalChargeA += Math.min(sum, cap);
+      }
+
+      if (dischargeLimit > 0 && totalDischargeA > dischargeLimit + 1e-9) {
+        warnings.push({
+          id: `bms-discharge-${battery.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-/BMS-Dauerstrom überschritten',
+          focusId: battery.id,
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-discharge',
+          measuredValue: `${Math.round(totalDischargeA)} A`,
+          expectedValue: `max. ${dischargeLimit} A`,
+          unit: 'A',
+          source: 'Batteriemodell: bmsContinuousDischarge (BMS-Grenze)',
+          message: `Kritisch: Der gesamte Entladestrom von „${nodeLabel(
+            battery,
+            'Batterie'
+          )}“ beträgt ≈${Math.round(totalDischargeA)} A, das BMS erlaubt dauerhaft nur ${dischargeLimit} A. Kabeldimensionierung und Sicherung schützen das Kabel, nicht das BMS — die Batterie kann abgeschaltet werden oder Schaden nehmen.`,
+        });
+      }
+      if (chargeLimit > 0 && totalChargeA > chargeLimit + 1e-9) {
+        warnings.push({
+          id: `bms-charge-${battery.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-/BMS-Ladestrom überschritten',
+          focusId: battery.id,
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-charge',
+          measuredValue: `${Math.round(totalChargeA)} A`,
+          expectedValue: `max. ${chargeLimit} A`,
+          unit: 'A',
+          source: 'Batteriemodell: bmsContinuousCharge (BMS-Grenze)',
+          message: `Kritisch: Der gesamte Ladestrom zu „${nodeLabel(
+            battery,
+            'Batterie'
+          )}“ beträgt ≈${Math.round(totalChargeA)} A, das BMS erlaubt dauerhaft nur ${chargeLimit} A Ladestrom.`,
+        });
       }
     }
 
