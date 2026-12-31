@@ -159,7 +159,7 @@ function ToolButton({
         aria-busy={isAriaBusy ? 'true' : undefined}
         aria-label={label}
         aria-pressed={active}
-        className={`cad-btn tool-btn disabled:pointer-events-none ${active ? 'cad-btn--active' : ''} ${showLabel ? 'tool-btn--labeled' : ''} ${className}`}
+        className={`cad-btn tool-btn ${active ? 'cad-btn--active' : ''} ${showLabel ? 'tool-btn--labeled' : ''} ${className}`}
       >
         <Icon
           className={iconClassName ? `h-4 w-4 shrink-0 ${iconClassName}` : 'h-4 w-4 shrink-0'}
@@ -300,7 +300,7 @@ function TemplateMenuButton({
             if (disabled) return;
             setOpen((value) => !value);
           }}
-          className="cad-btn cad-btn--line disabled:pointer-events-none"
+          className="cad-btn cad-btn--line"
         >
           <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
           <span className="tb-label tb-label--kurz">Vorlage</span>
@@ -416,7 +416,7 @@ function AutoWireButton({
         // gegen WCAG 2.5.3 (F96) verstößt. Der Review-Dialog erklärt den
         // Vorschlag selbst, der Knopf muss ihn nicht vorwegnehmen.
         aria-label={ariaLabel}
-        className={`cad-btn cad-btn--primary min-h-11 shrink-0 whitespace-nowrap disabled:pointer-events-none ${className}`}
+        className={`cad-btn cad-btn--primary min-h-11 shrink-0 whitespace-nowrap ${className}`}
       >
         {busy === 'wire' ? (
           <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
