@@ -1044,6 +1044,116 @@ describe('FlowCanvas · ELK-Strukturierung nach dem Auto-Wire', () => {
     expect(mockStructureAutoWiring).not.toHaveBeenCalled();
     view.unmount();
   });
+
+  const singleLineFixture = (options?: { consumerMeasured?: boolean }) => {
+    const measured = { width: 192, height: 126 };
+    const consumerMeasured = options?.consumerMeasured ?? true;
+    const nodes = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' }, measured },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus-Schiene' },
+        measured,
+      },
+      // Im Einlinienplan ausgeblendet: React Flow mountet diesen Knoten nie, er bekommt keine `measured`-Maße.
+      { id: 'busbar-minus', type: 'busbar', position: { x: 200, y: 200 }, data: { label: 'Minus-Schiene' } },
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 500, y: 100 },
+        data: { label: 'Kühlbox', watts: 45 },
+        ...(consumerMeasured ? { measured } : {}),
+      },
+    ] as unknown as PlannerState['nodes'];
+    const edges = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'bus-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-bat-minus',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'busbar-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-c1-plus',
+        source: 'bus-plus',
+        sourceHandle: 'plus',
+        target: 'c-1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+      {
+        id: 'e-c1-minus',
+        source: 'busbar-minus',
+        sourceHandle: 'minus',
+        target: 'c-1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+    ] as unknown as PlannerState['edges'];
+    return { nodes, edges };
+  };
+
+  it('wartet im Einlinienplan auf sichtbare Knoten und startet trotz ungemessener ausgeblendeter Minus-Schiene (Vorlage)', async () => {
+    const unmeasuredVisible = singleLineFixture({ consumerMeasured: false });
+    const view = renderWith({
+      viewMode: 'electric',
+      planView: 'single-line',
+      templateStructurePending: true,
+      nodes: unmeasuredVisible.nodes,
+      edges: unmeasuredVisible.edges,
+      electricalRevision: 101,
+    });
+
+    // Auch nach dem Laden der Einlinien-Projektion bleibt der Riegel zu, solange ein sichtbarer Knoten ungemessen ist.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockStructureAutoWiring).not.toHaveBeenCalled();
+
+    const measuredVisible = singleLineFixture({ consumerMeasured: true });
+    const nextState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric' as const,
+      planView: 'single-line' as const,
+      templateStructurePending: true,
+      nodes: measuredVisible.nodes,
+      edges: measuredVisible.edges,
+      electricalRevision: 101,
+    };
+    vi.mocked(usePlannerStore).mockImplementation(
+      (selector: (s: typeof defaultPlannerStoreState) => unknown) => selector(nextState)
+    );
+    view.rerender(<FlowCanvas />);
+
+    await waitFor(() => expect(mockStructureAutoWiring).toHaveBeenCalledTimes(1));
+    view.unmount();
+  });
+
+  it('startet Auto-Wire-Strukturierung im Einlinienplan trotz ungemessener ausgeblendeter Minus-Schiene', async () => {
+    const measuredVisible = singleLineFixture({ consumerMeasured: true });
+    const view = renderWith({
+      viewMode: 'electric',
+      planView: 'single-line',
+      autoStructurePending: true,
+      nodes: measuredVisible.nodes,
+      edges: measuredVisible.edges,
+      electricalRevision: 102,
+    });
+
+    await waitFor(() => expect(mockStructureAutoWiring).toHaveBeenCalledTimes(1));
+    view.unmount();
+  });
 });
 
 /**

@@ -1453,10 +1453,11 @@ function buildFlowNet(
       case 'mpptController':
       case 'charger':
       case 'dcdcCharger':
-        // DC-Netz: fixe Quelle (Ladestrom-Ausgang). Eingangsbezug ist nur
-        // eine LAST, wenn die Speisung aus dem Batterienetz kommt (DC-DC
-        // ohne Solar-String): dann Last ≈ Ausgang/η. Mit Solar-String ist
-        // der Eingang die PV-Seite (separat berechnet) — kein Batteriebezug.
+        // DC-Netz: fixe Quelle (Ladestrom-Ausgang). Nur DC-gespeiste Wandler
+        // (`dcdcCharger` bzw. Legacy-`charger` ohne Solar-String) beziehen
+        // Leistung aus dem DC-Netz (Last ≈ Ausgang/η). Ein `mpptController`
+        // speist ausschließlich über seine Solar-Eingänge (handleDomains.ts)
+        // und ist im DC-Netz immer nur Quelle — auch ohne angeschlossenes Panel.
         if (kind === 'ac')
           return {
             ...base,
@@ -1469,10 +1470,21 @@ function buildFlowNet(
           };
         {
           const supply = chargerSupplyOf(node);
+          if (type === 'mpptController') {
+            return {
+              ...base,
+              nodeId: node.id,
+              isFlexibleSource: false,
+              isFixedSource: supply !== null,
+              isSink: false,
+              loadDemand: null,
+              supply,
+            };
+          }
           const hasSolarFeed = solarGraph.panelsFeedingNode(node.id).length > 0;
           const efficiency = numberField(node.data as Record<string, unknown>, 'efficiency');
           const eta = converterEfficiencyFraction(
-            type === 'mpptController' ? 'mpptController' : type === 'dcdcCharger' ? 'dcdcCharger' : 'charger',
+            type === 'dcdcCharger' ? 'dcdcCharger' : 'charger',
             efficiency
           );
           let loadDemand: number | null = null;
