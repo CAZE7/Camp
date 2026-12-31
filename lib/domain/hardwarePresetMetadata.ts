@@ -114,7 +114,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
   mpptController: ['amps', 'efficiency', 'maxPvVoltage', 'maxPvIsc', 'startupVoltageOffset'],
   dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
   acBatteryCharger: ['amps', 'efficiency'],
-  solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
+  solar: ['watts', 'vmp', 'voltage', 'amps', 'voc', 'isc', 'tempCoefficient'],
   inverter: [
     'nominalVoltage',
     'systemVoltageV',
@@ -174,6 +174,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
     'chemistry',
     'nominalVoltage',
     'continuousPower',
+    'watts',
     'surgePower',
     'idleWatts',
     'efficiency',
