@@ -462,6 +462,54 @@ describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen',
     expect(evaluation.sysVoltage).toBe(0);
     expect(evaluation.crossSection).toBe(16);
   });
+
+  it('deckt sysVoltage <= 0, outside-model ohne Querschnitt und Solar ohne nodes/edges ab', () => {
+    const zeroVoltage = hasVoltageDropError({
+      isAC: false,
+      I: 10,
+      length: 2,
+      crossSection: 2.5,
+      sysVoltage: 0,
+      cumulativeDropVolts: 0.5,
+    });
+    expect(zeroVoltage.totalDropPercentage).toBe(0);
+    expect(zeroVoltage.hasDropError).toBe(false);
+
+    const dcEdge: Edge<CableEdgeData> = {
+      id: 'e-huge',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 1, edgeDomain: 'DC_12V' },
+    };
+    const hugeEval = evaluateCableEdge({
+      edge: dcEdge,
+      sourceNode: { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: {} },
+      targetNode: { id: 'load', type: 'consumer', position: { x: 100, y: 0 }, data: {} },
+      operatingCurrent: 1000,
+      dcSystemVoltage: null,
+    });
+    expect(hugeEval.voltageUnverifiable).toBe(true);
+    expect(hugeEval.selection.beyondModeledRange).toBe(true);
+    expect(hugeEval.selection.requiredTableCurrentA).toBe(1000);
+
+    const solarEdge: Edge<CableEdgeData> = {
+      id: 'e-sol',
+      source: 'sol',
+      target: 'mppt',
+      sourceHandle: 'plus',
+      targetHandle: 'pv_in_plus',
+      data: { length: 2, edgeDomain: 'Solar' },
+    };
+    const solarEval = evaluateCableEdge({
+      edge: solarEdge,
+      sourceNode: { id: 'sol', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200 } },
+      targetNode: { id: 'mppt', type: 'mpptController', position: { x: 100, y: 0 }, data: { amps: 30 } },
+    });
+    expect(solarEval.I).toBe(0);
+    expect(solarEval.sysVoltage).toBeGreaterThan(0);
+  });
 });
 
 describe('PV-Durchführungen auf Solar-Vmp-Basis (solar-panel currentFlow)', () => {

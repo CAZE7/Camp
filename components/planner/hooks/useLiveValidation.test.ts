@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
-import { useLiveValidation, type ValidationWarning } from './useLiveValidation';
+import { useLiveValidation, useVerificationReport, type ValidationWarning } from './useLiveValidation';
+import type { AutoWireReport } from '../../../lib/autoWire';
 import { textContaining } from '../../../test-helpers/matchers'; // AUDIT T1
 import { performAutoWiring } from '../../../lib/autoWire';
 import { isStarterBattery } from '../../../lib/autoWire/validation';
@@ -2568,5 +2569,426 @@ describe('AMP-010 & AMP-011 Live-Validierung für Sammelschienen und Batterie-Sh
     expect(shuntOver).toHaveLength(1);
     expect(shuntOver[0]!.message).toContain('160');
     expect(shuntOver[0]!.message).not.toContain('320');
+  });
+});
+
+describe('useLiveValidation & useVerificationReport — Grenzfälle, Bank-Fragen, A5b, ALT-001, AutoWire & Routing', () => {
+  it('nutzt electricalRevision als Memo-Key in useVerificationReport und verarbeitet fehlende Labels/Typen', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '   ', role: 'house', capacity: 100, chemistry: true },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: '', watts: Number.NaN, amps: -5 },
+      },
+      {
+        id: 'c2',
+        position: { x: 400, y: 0 },
+        data: { label: 42, watts: -10 },
+      } as unknown as Node,
+    ];
+    const edges: Edge<CableEdgeData>[] = [];
+
+    const { result, rerender } = renderHook(
+      ({ rev }: { rev?: number }) => ({
+        report: useVerificationReport(nodes, edges, rev),
+        warnings: useLiveValidation(nodes, edges, undefined, undefined, rev),
+      }),
+      { initialProps: { rev: 1 as number | undefined } }
+    );
+    const firstReport = result.current.report;
+    rerender({ rev: 1 });
+    expect(result.current.report).toBe(firstReport);
+
+    rerender({ rev: undefined });
+    expect(result.current.report).toBeDefined();
+    const dataErrors = result.current.warnings.filter((w) => w.ruleId === 'DATA-001-invalid-load-value');
+    expect(dataErrors.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('meldet Batteriebank-Fragen (missing-counts, member-count-mismatch, declaration-mismatch) und Einpol-Polungsfehler (A5b)', () => {
+    const nodes: Node[] = [
+      // Bank 1: missing-counts (series-parallel ohne bankSeries/bankParallel)
+      {
+        id: 'b-mc-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'MC 1',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mc',
+          bankTopology: 'series-parallel',
+        },
+      },
+      {
+        id: 'b-mc-2',
+        type: 'battery',
+        position: { x: 0, y: 80 },
+        data: {
+          label: 'MC 2',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mc',
+          bankTopology: 'series-parallel',
+        },
+      },
+      // Bank 2: member-count-mismatch (2*2=4 aber nur 2 Mitglieder)
+      {
+        id: 'b-mm-1',
+        type: 'battery',
+        position: { x: 120, y: 0 },
+        data: {
+          label: 'MM 1',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mm',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        },
+      },
+      {
+        id: 'b-mm-2',
+        type: 'battery',
+        position: { x: 120, y: 80 },
+        data: {
+          label: 'MM 2',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mm',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        },
+      },
+      // Bank 3: declaration-mismatch (eine Batterie series, eine parallel)
+      {
+        id: 'b-dm-1',
+        type: 'battery',
+        position: { x: 240, y: 0 },
+        data: { label: 'DM 1', role: 'house', capacity: 100, bankId: 'bank-dm', bankTopology: 'series' },
+      },
+      {
+        id: 'b-dm-2',
+        type: 'battery',
+        position: { x: 240, y: 80 },
+        data: { label: 'DM 2', role: 'house', capacity: 100, bankId: 'bank-dm', bankTopology: 'parallel' },
+      },
+      // Einpolige Bauteile für Rule A5b
+      { id: 'f1', type: 'fuse', position: { x: 360, y: 0 }, data: { label: 'Sicherung', rating: 30 } },
+      { id: 'sh1', type: 'shunt', position: { x: 360, y: 80 }, data: { label: 'Shunt', rating: 500 } },
+      {
+        id: 'bus1',
+        type: 'busbar',
+        position: { x: 360, y: 160 },
+        data: { label: 'Plus-Bus', role: 'positive', rating: 200 },
+      },
+      {
+        id: 'sw1',
+        type: 'mainSwitch',
+        position: { x: 360, y: 240 },
+        data: { label: 'Hauptschalter', rating: 200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // fuse an minus (source)
+      {
+        id: 'e-f',
+        source: 'f1',
+        target: 'b-mc-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // shunt an plus (target)
+      {
+        id: 'e-sh',
+        source: 'b-mc-1',
+        target: 'sh1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // positive busbar an minus (target)
+      {
+        id: 'e-bus',
+        source: 'b-mc-1',
+        target: 'bus1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // mainSwitch an minus (target)
+      {
+        id: 'e-sw',
+        source: 'b-mc-1',
+        target: 'sw1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // AC_230V Kante wird in A5b übersprungen
+      {
+        id: 'e-ac-skip',
+        source: 'b-mc-1',
+        target: 'f1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'AC_230V', length: 1, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const rules = new Set(result.current.map((w) => w.ruleId));
+    expect(rules.has('BANK-MISSING-COUNTS')).toBe(true);
+    expect(rules.has('BANK-COUNT-MISMATCH')).toBe(true);
+    expect(rules.has('BANK-DECLARATION-MISMATCH')).toBe(true);
+    expect(result.current.filter((w) => w.id.startsWith('single-pole-mismatch-'))).toHaveLength(4);
+  });
+
+  it('durchläuft findConnectedStarterBatteries über Sammelschiene mit Entkopplung und ignoriert AC/Solar-Kanten', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 95,
+          alternatorAmps: 70,
+          smartAlternator: true,
+        },
+      },
+      {
+        id: 'bus-st',
+        type: 'busbar',
+        position: { x: 150, y: 0 },
+        data: { label: 'Starter-Bus', role: 'positive', rating: 200 },
+      },
+      {
+        id: 'inv-dec',
+        type: 'inverter',
+        position: { x: 150, y: 120 },
+        data: { label: 'WR', continuousPower: 500 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 300, y: 0 },
+        data: { label: 'Ladebooster 60A', amps: 60 },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 450, y: 0 },
+        data: { label: 'Aufbau', role: 'house', capacity: 200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-st-bus',
+        source: 'starter',
+        target: 'bus-st',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+      {
+        id: 'e-bus-inv',
+        source: 'bus-st',
+        target: 'inv-dec',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+      {
+        id: 'e-bus-ac',
+        source: 'bus-st',
+        target: 'inv-dec',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 1, crossSection: 2.5 },
+      },
+      {
+        id: 'e-bus-dcdc',
+        source: 'bus-st',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'in_plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      {
+        id: 'e-dcdc-ac-ignore',
+        source: 'inv-dec',
+        target: 'dcdc',
+        sourceHandle: 'ac_out',
+        targetHandle: 'in_plus',
+        data: { edgeDomain: 'AC_230V', length: 1, crossSection: 2.5 },
+      },
+      {
+        id: 'e-dcdc-house',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'out_plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const rules = new Set(result.current.map((w) => w.ruleId));
+    expect(rules.has('ALT-001-alternator-overload') || rules.has('ALT-002-smart-alternator-signal')).toBe(
+      true
+    );
+  });
+
+  it('bildet AutoWireReport-Konflikte/Fragen und alle Routing-Contract-/Lock-Violations (I1/I2/I3, contract, lock) ab', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau', role: 'house', capacity: 100 },
+      },
+      { id: 'load', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 24 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-locked',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 2.5,
+          intent: 'locked',
+          locked: true,
+        },
+      },
+      {
+        id: 'e-free',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+      },
+    ];
+
+    const autoWireReport: AutoWireReport = {
+      conflicts: [
+        {
+          kind: 'pinned-edge-violates-rule',
+          ruleId: 'AUTO-PROT-001',
+          severity: 'warning',
+          message: 'Kantenkonflikt',
+          nodeIds: ['bat'],
+          edgeIds: ['e-locked'],
+        },
+        {
+          kind: 'ambiguous-battery-topology',
+          ruleId: 'AUTO-CUSTOM-RULE',
+          severity: 'critical',
+          message: 'Knotenkonflikt',
+          nodeIds: ['bat'],
+          edgeIds: [],
+        },
+        {
+          kind: 'voltage-mismatch',
+          ruleId: 'AUTO-PLAN-RULE',
+          severity: 'info',
+          message: 'Plankonflikt ohne Ziel',
+          nodeIds: [],
+          edgeIds: [],
+        },
+        {
+          kind: 'dropped-user-edge',
+          ruleId: 'AUTO-STALE',
+          severity: 'warning',
+          message: 'Veralteter Konflikt',
+          nodeIds: ['deleted-node'],
+          edgeIds: [],
+        },
+      ],
+      questions: ['Welche Verschaltung soll verwendet werden?'],
+    };
+
+    act(() => clearCableRoutes());
+    publishCableRouteFinalValidation({
+      status: 'INVALID',
+      edgeCount: 2,
+      counts: {
+        edgeNodeCollisions: 1,
+        edgeEdgeOverlaps: 1,
+        clearanceViolations: 1,
+        lockedRouteViolations: 5,
+      },
+      violations: [
+        { invariant: 'I1', edgeId: 'e-free', otherId: 'e-locked', detail: 'Kollision über otherId' },
+        { invariant: 'I2', edgeId: 'e-locked', otherId: 'e-free', detail: 'Überdeckung I2' },
+        { invariant: 'I3', edgeId: 'e-locked', detail: 'Mindestabstand I3' },
+        { invariant: 'I1', edgeId: 'e-free', otherId: 'bat', detail: 'Nicht gesperrt -> überspringen' },
+      ],
+      contractViolations: [
+        {
+          code: 'ROUTE-MISSING-NODE',
+          edgeId: 'e-locked',
+          nodeId: 'bat',
+          detail: 'Fehlender Knoten',
+          remedy: 'Eigener Tipp',
+        },
+        {
+          code: 'ROUTE-UNKNOWN-HANDLE',
+          edgeId: 'e-locked',
+          handleId: 'ghost',
+          detail: 'Unbekannter Anschluss',
+        },
+        { code: 'ROUTE-OWN-NODE', edgeId: 'e-locked', detail: 'Layout-Vertrag -> nicht doppelt melden' },
+      ],
+      lockedRouteViolations: [
+        { code: 'ROUTE-LOCK-MISSING', edgeId: 'e-locked', detail: 'Snapshot fehlt' },
+        { code: 'ROUTE-LOCK-GEOMETRY', edgeId: 'e-locked', detail: 'Geometrie geändert' },
+        { code: 'ROUTE-LOCK-INVALID', edgeId: 'e-locked', detail: 'Weg ungültig' },
+        {
+          code: 'ROUTE-LOCK-OTHER' as 'ROUTE-LOCK-INVALID',
+          edgeId: 'e-locked',
+          detail: 'Unbekannter Lock-Code',
+        },
+        { code: 'ROUTE-LOCK-MISSING', edgeId: 'e-free', detail: 'Freie Kante -> überspringen' },
+      ],
+    });
+
+    try {
+      const { result } = renderHook(() => useLiveValidation(nodes, edges, undefined, autoWireReport));
+      const ids = result.current.map((w) => w.id);
+      const rules = new Set(result.current.map((w) => w.ruleId));
+
+      expect(ids).toContain('autowire-AUTO-PROT-001-e-locked');
+      expect(ids).toContain('autowire-AUTO-CUSTOM-RULE-bat');
+      expect(ids).toContain('autowire-AUTO-PLAN-RULE-plan');
+      expect(ids.some((id) => id.includes('AUTO-STALE'))).toBe(false);
+      expect(rules.has('AUTO-OPEN-QUESTION')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-I1')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-I2')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-I3')).toBe(true);
+      expect(rules.has('ROUTE-MISSING-NODE')).toBe(true);
+      expect(rules.has('ROUTE-UNKNOWN-HANDLE')).toBe(true);
+      expect(rules.has('ROUTE-OWN-NODE')).toBe(false);
+      expect(rules.has('ROUTE-LOCK-MISSING')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-GEOMETRY')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-INVALID')).toBe(true);
+    } finally {
+      act(() => clearCableRoutes());
+    }
   });
 });

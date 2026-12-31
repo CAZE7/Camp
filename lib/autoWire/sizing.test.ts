@@ -1618,4 +1618,77 @@ describe('Multi-String-PV-Dimensionierung und Sicherungsboden in AutoWire', () =
     expect(homePlus.data?.fuseWarning).toBe(true);
     expect(homeMinus.data?.fuseWarning).toBe(true);
   });
+
+  it('syncPairedDcBranchConductors hebt bei dickerem Rückleiter auch den Plus-Zweig an und überspringt Kanten außerhalb der dcEdges-Teilmenge', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 100, nominalVoltage: 12.8 }),
+      n('c1', 'consumer', { watts: 60 }),
+      n('c2', 'consumer', { watts: 60 }),
+    ];
+    // 1) 1:1-Verbraucherzweig mit dickerem Rückleiter (10 mm²) als Plus-Leitung (2,5 mm²) -> Plus wird auf 10 mm² angehoben
+    const pos1: CableEdge = {
+      id: 'e-c1-p',
+      source: 'bat',
+      target: 'c1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+    };
+    const neg1: CableEdge = {
+      id: 'e-c1-m',
+      source: 'bat',
+      target: 'c1',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 10 },
+    };
+    // 2) Zweiter Zweig, bei dem einmal nur Plus und einmal nur Minus in dcEdges liegt (allEdges enthält beide)
+    const pos2: CableEdge = {
+      id: 'e-c2-p',
+      source: 'bat',
+      target: 'c2',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6 },
+    };
+    const neg2: CableEdge = {
+      id: 'e-c2-m',
+      source: 'bat',
+      target: 'c2',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 1.5 },
+    };
+    const allEdges = [pos1, neg1, pos2, neg2];
+
+    // Subset ohne neg2 (hit !negEdge) und mit pos1+neg1 (hit pos < neg lift)
+    sizeDcEdges([pos1, neg1, pos2], nodes, allEdges, volts(12.8));
+    expect(pos1.data?.crossSection).toBeGreaterThanOrEqual(10);
+    expect(neg1.data?.crossSection).toBeGreaterThanOrEqual(10);
+    expect(neg2.data?.crossSection).toBe(1.5);
+
+    // Subset ohne pos2 (hit !posEdge und posEdges.length === 0)
+    sizeDcEdges([neg2], nodes, allEdges, volts(12.8));
+    expect(neg2.data?.crossSection).toBeGreaterThanOrEqual(1.5);
+
+    // Leeres allEdges-Fallback + Kante ohne data (Default-Länge) + Bestandskabel > MAX_CROSS_SECTION (240 mm²)
+    const noDataEdge: CableEdge = {
+      id: 'e-nodata',
+      source: 'bat',
+      target: 'c1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    };
+    const hugeEdge: CableEdge = {
+      id: 'e-huge',
+      source: 'bat',
+      target: 'c2',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 240 },
+    };
+    sizeDcEdges([noDataEdge, hugeEdge], nodes, [], volts(12.8));
+    expect(noDataEdge.data?.crossSection).toBeGreaterThanOrEqual(1.5);
+    expect(hugeEdge.data?.crossSection).toBe(240);
+  });
 });

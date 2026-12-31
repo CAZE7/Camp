@@ -1729,6 +1729,54 @@ describe('lib/verify/autoFixPlan', () => {
     }
   });
 
+  it('behandelt Kanten ohne fuseType mit explizitem fuseMaxVoltageV-Limit sowie ungetypte Standard-Sicherungsreihe', () => {
+    // 1) 48-V-Plan ohne fuseType, aber mit fuseMaxVoltageV: 32 -> voltage-exceeded mit generischem Label
+    const nodes48: Node[] = [
+      fixtureNode('b48', 'battery', {
+        label: '48V Bat',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+      }),
+      fixtureNode('l48', 'consumer', { label: 'Last', watts: 960, hours: 1 }),
+    ];
+    const edges48: PlanEdge[] = [
+      fixtureEdge('e48p', 'b48', 'plus', 'l48', 'plus', {
+        crossSection: 1.5,
+        length: 1,
+        fuseSize: 10,
+        fuseMaxVoltageV: 32,
+      }),
+      fixtureEdge('e48m', 'l48', 'minus', 'b48', 'minus', { crossSection: 1.5, length: 1 }),
+    ];
+    const plan48 = computeAutoFixPlan(nodes48, edges48, PRACTICE_OPTIONS);
+    expect(plan48.edgeDiffs.some((d) => d.edgeId === 'e48p' && d.patch.fuseSize !== undefined)).toBe(false);
+
+    // 2) 12-V-Plan ohne fuseType mit unterdimensioniertem Kabel + Sicherung -> nutzt STANDARD_FUSE_SIZES
+    const nodes12: Node[] = [
+      fixtureNode('b12', 'battery', {
+        label: '12V Bat',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('l12', 'consumer', { label: 'Last', watts: 240, hours: 1 }),
+    ];
+    const edges12: PlanEdge[] = [
+      fixtureEdge('e12p', 'b12', 'plus', 'l12', 'plus', {
+        crossSection: 1.5,
+        length: 1,
+        fuseSize: 10,
+      }),
+      fixtureEdge('e12m', 'l12', 'minus', 'b12', 'minus', { crossSection: 1.5, length: 1 }),
+    ];
+    const plan12 = computeAutoFixPlan(nodes12, edges12, PRACTICE_OPTIONS);
+    const diff12 = plan12.edgeDiffs.find((d) => d.edgeId === 'e12p');
+    expect(diff12?.patch.fuseSize).toBeGreaterThanOrEqual(20);
+  });
+
   it('hebt Shunt-geführte und Split-Busbar-Rückleiter über den gemeinsamen DC-Rückleiter-Resolver symmetrisch an', () => {
     const nodes: Node[] = [
       houseBattery('bat', 200, 15),

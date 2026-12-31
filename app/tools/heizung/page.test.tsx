@@ -1,6 +1,6 @@
 import type React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HeatingCalculatorPage from './page';
 import { HEIZUNG_BOUNDS } from '@/components/rechner/inputBounds';
 
@@ -36,6 +36,10 @@ if (typeof window !== 'undefined' && !window.PointerEvent) {
   }
   (window as unknown as { PointerEvent: unknown }).PointerEvent = PointerEvent;
 }
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+});
 
 describe('HeatingCalculatorPage', () => {
   beforeEach(() => {
@@ -223,7 +227,7 @@ describe('Heizlast — keine erfundene Leistung bei ΔT ≤ 0', () => {
     fireEvent.change(inside(), { target: { value: '20' } });
     fireEvent.change(outside(), { target: { value: '19' } });
 
-    expect(screen.getByText(/Benötigte Heizleistung/i)).toBeInTheDocument();
+    expect(screen.getByText('Benötigte Heizleistung')).toBeInTheDocument();
     expect(screen.queryByText(/Kein Heizbedarf/i)).toBeNull();
   });
 });
@@ -363,7 +367,8 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
     const summaries = Array.from(document.querySelectorAll('details > summary')).filter(
       (el) =>
         !el.closest('[aria-labelledby="heizung-faq-titel"]') &&
-        el.parentElement?.getAttribute('data-testid') !== 'heizung-details-disclosure'
+        el.parentElement?.getAttribute('data-testid') !== 'heizung-details-disclosure' &&
+        el.parentElement?.getAttribute('data-testid') !== 'heizung-advanced-disclosure'
     );
     expect(summaries).toHaveLength(expectedTitles.length);
 

@@ -370,4 +370,115 @@ describe('lib/electricalGraph/dcReturnPairs', () => {
       isGroundTie: false,
     });
   });
+
+  it('behandelt umgekehrte Shunt-Kanten, direkte Zielknoten sowie Sonderfälle bei parallelen Quellen und isolierten Minus-Sammelschienen', () => {
+    // 1) Umgekehrte Kante shunt -> bat (Quell-Shunt-Hauptstrang ohne Minus-Busbar)
+    const revNodes: Node[] = [
+      node('bat', 'battery', { capacity: 100 }),
+      node('shunt', 'shunt', { rating: 500 }),
+      node('fuse', 'fuse', { rating: 100 }),
+      node('c1', 'consumer', { watts: 60 }),
+    ];
+    const revEdges: Edge[] = [
+      edge('e-bat-fuse', 'bat', 'plus', 'fuse', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-fuse-c1', 'fuse', 'plus', 'c1', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-bat', 'shunt', 'minus', 'bat', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-c1', 'shunt', 'minus', 'c1', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+    const revModel = resolveDcReturnPairs(revNodes, revEdges);
+    expect(revModel.byNegativeEdgeId.get('e-shunt-bat')).toEqual({
+      negativeEdgeId: 'e-shunt-bat',
+      positiveEdgeIds: ['e-bat-fuse'],
+      reason: 'source-shunt-feeder',
+      isGroundTie: false,
+    });
+
+    // 2) Parallele Quellen am Shunt mit umgekehrter Kante fb -> shunt (direkter Zielknoten -> pass-through-chain)
+    const directNodes: Node[] = [
+      node('b1', 'battery', { capacity: 100 }),
+      node('b2', 'battery', { capacity: 100 }),
+      node('sw', 'mainSwitch', { rating: 250 }),
+      node('shunt', 'shunt', { rating: 500 }),
+      node('fb', 'fusedBusbar', { rating: 400 }),
+    ];
+    const directEdges: Edge[] = [
+      edge('e-b1-sw', 'b1', 'plus', 'sw', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b2-sw', 'b2', 'plus', 'sw', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-sw-fb', 'sw', 'plus', 'fb', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-b1', 'shunt', 'minus', 'b1', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-b2', 'shunt', 'minus', 'b2', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-fb-shunt', 'fb', 'minus', 'shunt', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+    const directModel = resolveDcReturnPairs(directNodes, directEdges);
+    expect(directModel.byNegativeEdgeId.get('e-fb-shunt')).toEqual({
+      negativeEdgeId: 'e-fb-shunt',
+      positiveEdgeIds: ['e-sw-fb'],
+      reason: 'pass-through-chain',
+      isGroundTie: false,
+    });
+
+    // 3) Parallele Quellen am Shunt ohne gemeinsame Plus-Kante (disjunkte Direktpfade) -> unmatched
+    const disjointEdges: Edge[] = [
+      edge('e-b1-fb', 'b1', 'plus', 'fb', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b2-fb', 'b2', 'plus', 'fb', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-b1', 'shunt', 'minus', 'b1', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-b2', 'shunt', 'minus', 'b2', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-fb-shunt', 'fb', 'minus', 'shunt', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+    expect(resolveDcReturnPairs(directNodes, disjointEdges).byNegativeEdgeId.get('e-fb-shunt')?.reason).toBe(
+      'unmatched'
+    );
+
+    // 4) Parallele Quellen am Shunt, aber zweite Batterie hat keinen Plus-Pfad -> unmatched
+    const missingPathEdges: Edge[] = [
+      edge('e-b1-sw', 'b1', 'plus', 'sw', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-sw-fb', 'sw', 'plus', 'fb', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-b1', 'shunt', 'minus', 'b1', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-b2', 'shunt', 'minus', 'b2', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-fb-shunt', 'fb', 'minus', 'shunt', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+    expect(
+      resolveDcReturnPairs(directNodes, missingPathEdges).byNegativeEdgeId.get('e-fb-shunt')?.reason
+    ).toBe('unmatched');
+
+    // 5) Parallele Quellen am Shunt an mehrdeutiger Minus-Sammelschiene -> ambiguous
+    const ambNodes: Node[] = [
+      node('b1', 'battery', { capacity: 100 }),
+      node('b2', 'battery', { capacity: 100 }),
+      node('shunt', 'shunt', { rating: 500 }),
+      node('busP1', 'busbar', { label: 'Plus 1' }),
+      node('busP2', 'busbar', { label: 'Plus 2' }),
+      node('busM', 'busbar', { label: 'Minus' }),
+      node('c1', 'consumer', { watts: 30 }),
+      node('c2', 'consumer', { watts: 30 }),
+    ];
+    const ambEdges: Edge[] = [
+      edge('e-p1-c1', 'busP1', 'plus', 'c1', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-p2-c2', 'busP2', 'plus', 'c2', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b1-shunt', 'b1', 'minus', 'shunt', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-b2-shunt', 'b2', 'minus', 'shunt', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shunt-busM', 'shunt', 'minus', 'busM', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-busM-c1', 'busM', 'minus', 'c1', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-busM-c2', 'busM', 'minus', 'c2', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+    expect(resolveDcReturnPairs(ambNodes, ambEdges).byNegativeEdgeId.get('e-shunt-busM')?.reason).toBe(
+      'ambiguous'
+    );
+
+    // 6) Minus-Sammelschiene nur an Masse bzw. ohne passenden Plus-Partner oder Fuse-Hub -> kein Partner
+    const isoNodes: Node[] = [
+      node('busM-gnd', 'busbar', { label: 'Nur Masse' }),
+      node('gnd', 'ground', {}),
+      node('busM-lonely', 'busbar', { label: 'Ohne Plus' }),
+      node('cLonely', 'consumer', { watts: 20 }),
+    ];
+    const isoEdges: Edge[] = [
+      edge('e-bm-gnd', 'busM-gnd', 'minus', 'gnd', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-bm-c', 'busM-lonely', 'minus', 'cLonely', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+    const isoModel = resolveDcReturnPairs(isoNodes, isoEdges);
+    expect(isoModel.plusBusbarByMinusBusbarId.size).toBe(0);
+    expect(isoModel.byNegativeEdgeId.get('e-bm-gnd')?.reason).toBe('reference-tie');
+    expect(isoModel.byNegativeEdgeId.get('e-bm-c')?.reason).toBe('unmatched');
+  });
 });

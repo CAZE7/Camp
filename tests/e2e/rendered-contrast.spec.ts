@@ -755,6 +755,8 @@ test.describe('WCAG 1.4.11 & G195 — Formularfeld-Kontrast und Fokusring', () =
 
 interface RouteControlGroups {
   route: string;
+  /** Optionale `<details>`-Container, die vor der Kontrastprüfung geöffnet werden (z. B. standardmäßig eingeklappte Sektionen). */
+  openDisclosures?: readonly string[];
   groups: readonly {
     label: string;
     selector: string;
@@ -773,6 +775,7 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
   },
   {
     route: '/tools/heizung/',
+    openDisclosures: ['[data-testid="heizung-advanced-disclosure"]'],
     groups: [
       {
         label: 'Heizung-Dämmstärke-Schalter (inaktiv)',
@@ -884,8 +887,19 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
           };
         }, borderTargetSelector);
 
-      for (const { route, groups } of INTERACTIVE_BUTTON_CONTRAST_ROUTES) {
+      for (const { route, openDisclosures, groups } of INTERACTIVE_BUTTON_CONTRAST_ROUTES) {
         await page.goto(route);
+
+        for (const disclosureSelector of openDisclosures ?? []) {
+          const disclosure = page.locator(disclosureSelector);
+          await expect(disclosure, `${route} Disclosure ${disclosureSelector} nicht gefunden`).toBeVisible({
+            timeout: 15_000,
+          });
+          if (!(await disclosure.evaluate((el) => el.hasAttribute('open')))) {
+            await disclosure.locator('> summary').click();
+            await expect(disclosure).toHaveAttribute('open', '');
+          }
+        }
 
         const collected: {
           label: string;
