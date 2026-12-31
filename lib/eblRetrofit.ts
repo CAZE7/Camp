@@ -339,7 +339,8 @@ function mainBackboneSpec(
   const dischargeCurrentA = inverterCurrentA + load12vCurrentA;
 
   const invFuse = inverterWatts > 0 ? inverterCableSpec(inverterWatts).fuseSize : undefined;
-  const selectivityFloorA = invFuse !== undefined ? invFuse * SELECTIVITY_RATIO : 0;
+  const boosterFuse = boosterAmps > 0 ? boosterCableSpec(boosterAmps).fuseSize : undefined;
+  const selectivityFloorA = Math.max(invFuse ?? 0, boosterFuse ?? 0) * SELECTIVITY_RATIO;
 
   // Hauptsicherung mindestens 100 A (70 mm²), damit Class T (ab 100 A) hohe
   // Kurzschlussströme bis 300 Ah LiFePO4 abdeckt und Selektivität zum 50-A-EBL-Zweig hält.

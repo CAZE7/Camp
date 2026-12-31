@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { findNonTrailingSlashSiteUrls, resolveRichText } from '../../lib/seo/llms';
 import { buildPinterestSaveUrl, type PinCard } from '../../lib/seo/pinCards';
 import {
   calculatorBundlesLoaded,
+  checkAppIconsAndManifest,
   checkCalculatorBundles,
   checkCapabilityParity,
   checkContentRevisionTime,
@@ -2318,5 +2320,95 @@ describe('checkRenderedPinCards', () => {
       '/Camp'
     );
     expect(findings.map((finding) => finding.rule)).toEqual(['pin-karte-bild', 'pin-karte-save-link']);
+  });
+});
+
+describe('Trailing-Slash-Prüfung für LLMs & JSON (findNonTrailingSlashSiteUrls)', () => {
+  it('erkennt Seiten-URLs ohne Trailing Slash und akzeptiert kanonische Seiten- sowie Datei-URLs', () => {
+    const sample = [
+      'OK Root: https://12v-planer.de/',
+      'OK Seite: https://12v-planer.de/planer/?template=kastenwagen',
+      'OK Datei: https://12v-planer.de/data/capabilities.json',
+      'OK LLMs: https://12v-planer.de/llms.txt',
+      'OK MD: https://12v-planer.de/camper-elektrik/kabelquerschnitt.md',
+      'BAD Root: "https://12v-planer.de"',
+      'BAD Seite: [Planer](https://12v-planer.de/planer)',
+      'BAD Query: https://12v-planer.de/tools/heizung?vehicle=ducato-l2h2',
+    ].join('\n');
+
+    expect(findNonTrailingSlashSiteUrls(sample)).toEqual([
+      'https://12v-planer.de',
+      'https://12v-planer.de/planer',
+      'https://12v-planer.de/tools/heizung?vehicle=ducato-l2h2',
+    ]);
+  });
+
+  it('normalisiert interne RichText-Seitenlinks automatisch auf Trailing Slash', () => {
+    expect(resolveRichText('Siehe [Heizung](/tools/heizung) und [Daten](/data/capabilities.json).', '')).toBe(
+      'Siehe [Heizung](https://12v-planer.de/tools/heizung/) und [Daten](https://12v-planer.de/data/capabilities.json).'
+    );
+  });
+
+  it('meldet fehlende Trailing Slashes über checkLlmsArtifact als Fehler', () => {
+    const badLlms = '# 12V-Planer\n- [Planer](https://12v-planer.de/planer)\n';
+    const findings = checkLlmsArtifact('out/llms.txt', badLlms, badLlms, []);
+    expect(findings.some((finding) => finding.rule === 'llms-trailing-slash')).toBe(true);
+  });
+});
+
+describe('checkAppIconsAndManifest', () => {
+  const validHtml =
+    '<!doctype html><html><head>' +
+    '<link rel="icon" href="/favicon.ico" type="image/x-icon" sizes="48x48"/>' +
+    '<link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any"/>' +
+    '<link rel="apple-touch-icon" href="/apple-icon.png" sizes="180x180" type="image/png"/>' +
+    '<link rel="manifest" href="/manifest.webmanifest"/>' +
+    '</head><body></body></html>';
+  const validManifest = JSON.stringify({
+    name: '12V-Planer',
+    short_name: '12V-Planer',
+    start_url: '/',
+    icons: [
+      { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+  });
+  const validPaths = [
+    '/favicon.ico',
+    '/icon.svg',
+    '/apple-icon.png',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/manifest.webmanifest',
+  ];
+
+  it('besteht bei vollständigen Favicon-, Apple-Touch-Icon- und Manifest-Einträgen', () => {
+    expect(
+      checkAppIconsAndManifest({
+        rootFile: 'out/index.html',
+        rootHtml: validHtml,
+        manifestFile: 'out/manifest.webmanifest',
+        manifestRaw: validManifest,
+        exportPaths: validPaths,
+      })
+    ).toEqual([]);
+  });
+
+  it('meldet fehlende Assets, Head-Links oder kaputte Manifest-Icon-Ziele als Fehler', () => {
+    const findings = checkAppIconsAndManifest({
+      rootFile: 'out/index.html',
+      rootHtml: '<html><head></head><body></body></html>',
+      manifestFile: 'out/manifest.webmanifest',
+      manifestRaw: JSON.stringify({ start_url: '/planer', icons: [{ src: '/missing.png' }] }),
+      exportPaths: ['/icon.svg'],
+    });
+    const rules = findings.map((finding) => finding.rule);
+    expect(rules).toContain('app-icon-asset-fehlt');
+    expect(rules).toContain('favicon-ico-verweis');
+    expect(rules).toContain('apple-touch-icon');
+    expect(rules).toContain('manifest-link');
+    expect(rules).toContain('manifest-start-url');
+    expect(rules).toContain('manifest-icon-ziel');
   });
 });

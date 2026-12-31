@@ -69,14 +69,14 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { generatePageMarkdownFiles } from '../../lib/seo/llms';
+import { findNonTrailingSlashSiteUrls, generatePageMarkdownFiles } from '../../lib/seo/llms';
 import {
   PLANNER_CAPABILITIES,
   PLANNER_CAPABILITY_MANIFEST_FEATURES,
   type PlannerCapabilityId,
 } from '../../lib/seo/plannerCapabilities';
 import { VEHICLE_TEMPLATE_IDS, toolDeepLinkById } from '../../lib/seo/toolDeepLinks';
-import { SITE_ORIGIN } from '../../lib/site';
+import { siteUrl } from '../../lib/site';
 import {
   DEFAULT_SOLAR_REGION_ID,
   DEFAULT_SUMMER_MONTH,
@@ -204,7 +204,8 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       const parsed = JSON.parse(JSON.stringify(datasets[fileName])) as Record<string, unknown>;
       expect(parsed.schemaVersion).toBe(DATA_SCHEMA_VERSION);
       expect(parsed.buildId).toBe('abc1234');
-      expect(parsed.source).toBe(SITE_ORIGIN);
+      expect(parsed.source).toBe(siteUrl('/'));
+      expect(findNonTrailingSlashSiteUrls(JSON.stringify(datasets[fileName]))).toEqual([]);
       expect(parsed.disclaimer).toBe(PLANNING_AID_DISCLAIMER);
       expect(Array.isArray(parsed.modelLimits)).toBe(true);
       expect((parsed.modelLimits as unknown[]).length).toBeGreaterThan(0);
