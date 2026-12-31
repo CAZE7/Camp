@@ -757,73 +757,110 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
     }
   });
 
-  it('Testfall A (Schlanker Van): nach AutoWire 0 kritische Fehler, alle Leitungen ≤ 3 % Spannungsfall, Back-up-Schutz statt CRITICAL', () => {
+  it('Testfall A (Schlanker Van): nach AutoWire 0 kritische Fehler, keine VDR-001/VDR-002-Verstöße (≤ 3 %), Back-up-Schutz statt CRITICAL', () => {
     const nodes = [
       {
         id: 'starter-1',
         type: 'battery',
         position: { x: 80, y: 100 },
-        data: { label: 'Starterbatterie', capacity: 80, chemistry: 'AGM', role: 'starter' },
+        data: {
+          label: 'Starterbatterie 90Ah',
+          capacity: 90,
+          chemistry: 'AGM',
+          role: 'starter',
+          nominalVoltage: 12,
+        },
       },
       {
         id: 'battery-1',
         type: 'battery',
         position: { x: 80, y: 400 },
-        data: { label: 'Aufbaubatterie 200Ah', capacity: 200, chemistry: 'LiFePO4' },
+        data: {
+          label: 'Aufbaubatterie 200Ah',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        },
+      },
+      {
+        id: 'switch-1',
+        type: 'mainSwitch',
+        position: { x: 240, y: 400 },
+        data: { label: 'Hauptschalter 250A', rating: 250 },
+      },
+      {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 240, y: 560 },
+        data: { label: 'Smart Shunt', rating: 500 },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 460, y: 360 },
+        data: { label: 'Plus-Sammelschiene', role: 'plus', rating: 250 },
+      },
+      {
+        id: 'bus-minus',
+        type: 'busbar',
+        position: { x: 460, y: 560 },
+        data: { label: 'Minus-Sammelschiene', role: 'minus', rating: 250 },
+      },
+      {
+        id: 'fusebox-1',
+        type: 'fuse',
+        position: { x: 700, y: 320 },
+        data: { label: 'ATO-Sicherungskasten', rating: 30, fuseType: 'ato' },
       },
       {
         id: 'dcdc-1',
         type: 'dcdcCharger',
         position: { x: 380, y: 100 },
-        data: { label: 'Ladebooster 30A', amps: 30 },
+        data: { label: 'DC-DC-Booster 30A', amps: 30 },
       },
       {
         id: 'solar-1',
         type: 'solar',
-        position: { x: 80, y: 700 },
-        data: { label: 'Solar 200W', watts: 200 },
+        position: { x: 80, y: 740 },
+        data: { label: 'Solar 400W', watts: 400, voltage: 36, amps: 11.1 },
       },
       {
         id: 'mppt-1',
         type: 'mpptController',
-        position: { x: 380, y: 700 },
-        data: { label: 'MPPT 75/15', maxCurrent: 15 },
+        position: { x: 380, y: 740 },
+        data: { label: 'MPPT 150/35', maxCurrent: 35, maxPvVoltage: 150 },
       },
       {
         id: 'cons-fridge',
         type: 'consumer',
-        position: { x: 900, y: 100 },
+        position: { x: 960, y: 120 },
         data: { label: 'Kühlschrank', watts: 60, hours: 10 },
       },
       {
         id: 'cons-led',
         type: 'consumer',
-        position: { x: 900, y: 260 },
-        data: { label: 'LED-Licht', watts: 24, hours: 4 },
+        position: { x: 960, y: 280 },
+        data: { label: 'LED', watts: 20, hours: 4 },
       },
       {
         id: 'cons-usb',
         type: 'consumer',
-        position: { x: 900, y: 420 },
-        data: { label: 'USB / 12V', watts: 36, hours: 3 },
-      },
-      {
-        id: 'cons-pump',
-        type: 'consumer',
-        position: { x: 900, y: 580 },
-        data: { label: 'Wasserpumpe', watts: 60, hours: 0.5 },
-      },
-      {
-        id: 'cons-heater',
-        type: 'consumer',
-        position: { x: 900, y: 740 },
-        data: { label: 'Standheizung', watts: 40, hours: 6 },
+        position: { x: 960, y: 440 },
+        data: { label: 'USB/12V', watts: 18, hours: 3 },
       },
     ];
 
     const wired = performAutoWiring(nodes, []);
     expect(wired).not.toBeNull();
     if (!wired) throw new Error('expected AutoWire result for Testfall A');
+
+    // AutoWire verbindet Hauptschalter, Smart Shunt, Plus-/Minus-Sammelschienen und ATO-Sicherungskasten
+    expect(wired.edges.some((edge) => edge.source === 'battery-1' && edge.target === 'switch-1')).toBe(true);
+    expect(wired.edges.some((edge) => edge.source === 'switch-1' && edge.target === 'bus-plus')).toBe(true);
+    expect(wired.edges.some((edge) => edge.source === 'battery-1' && edge.target === 'shunt-1')).toBe(true);
+    expect(wired.edges.some((edge) => edge.source === 'shunt-1' && edge.target === 'bus-minus')).toBe(true);
+    expect(wired.edges.some((edge) => edge.source === 'bus-plus' && edge.target === 'fusebox-1')).toBe(true);
+
     const report = verifyPlan({
       nodes: wired.nodes,
       edges: wired.edges,
@@ -832,6 +869,13 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
 
     expect(report.coverage.failed).toBe(0);
     expect(report.events.filter((ev) => ev.kind === 'VIOLATION')).toEqual([]);
+    expect(
+      report.events.filter(
+        (ev) =>
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path') &&
+          ev.kind === 'VIOLATION'
+      )
+    ).toEqual([]);
     expect(report.verdict).not.toBe('NON_COMPLIANT');
     expect(
       report.events.some(
@@ -839,6 +883,56 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
           ev.ruleId === 'AMP-004-breaking-capacity' &&
           ev.kind === 'INFO' &&
           ev.message.includes('Back-up-Schutz durch vorgeschaltete')
+      )
+    ).toBe(true);
+
+    // Gegenprobe mit expliziter 100-A-Class-T-Hauptsicherung direkt an der Batterie (0,1 m) auf 70-mm²-Hauptstrang
+    const backboneNodeIds = new Set(['battery-1', 'switch-1', 'shunt-1', 'bus-plus', 'bus-minus']);
+    const edgesWithClassT100 = wired.edges.map((edge) => {
+      if (edge.source === 'battery-1' && edge.target === 'switch-1') {
+        return {
+          ...edge,
+          data: {
+            ...edge.data,
+            crossSection: 70,
+            fuseSize: 100,
+            fuseType: 'classT' as const,
+            fuseOffset: 0.1,
+          },
+        };
+      }
+      if (backboneNodeIds.has(edge.source) && backboneNodeIds.has(edge.target)) {
+        return {
+          ...edge,
+          data: {
+            ...edge.data,
+            crossSection: Math.max(Number(edge.data?.crossSection ?? 0), 70),
+          },
+        };
+      }
+      return edge;
+    });
+    const classTReport = verifyPlan({
+      nodes: wired.nodes,
+      edges: edgesWithClassT100,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(classTReport.coverage.failed).toBe(0);
+    expect(classTReport.events.filter((ev) => ev.kind === 'VIOLATION')).toEqual([]);
+    expect(
+      classTReport.events.filter(
+        (ev) =>
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path') &&
+          ev.kind === 'VIOLATION'
+      )
+    ).toEqual([]);
+    expect(classTReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(
+      classTReport.events.some(
+        (ev) =>
+          ev.ruleId === 'AMP-004-breaking-capacity' &&
+          ev.kind === 'INFO' &&
+          ev.message.includes('Back-up-Schutz durch vorgeschaltete Class T 100 A')
       )
     ).toBe(true);
 
