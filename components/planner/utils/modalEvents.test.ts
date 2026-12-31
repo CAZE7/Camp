@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createLazyModalEvents,
+  ensureBomModalOpenPending,
   ensureShareModalOpenPending,
+  hasPendingBomModalOpen,
   hasPendingShareModalOpen,
+  OPEN_EBL_WIZARD_EVENT,
+  openEblRetrofitWizard,
   requestBomModalOpen,
   requestShareModalOpen,
   subscribeToBomModalOpen,
@@ -76,10 +80,27 @@ describe('createLazyModalEvents', () => {
     window.removeEventListener('show-bom-modal', bomListener);
     window.removeEventListener('show-share-modal', shareListener);
 
+    ensureBomModalOpenPending();
+    expect(hasPendingBomModalOpen()).toBe(true);
+    const drainBomUnsub = subscribeToBomModalOpen(() => undefined);
+    drainBomUnsub();
+    expect(hasPendingBomModalOpen()).toBe(false);
+
     ensureShareModalOpenPending();
     expect(hasPendingShareModalOpen()).toBe(true);
     const drainUnsub = subscribeToShareModalOpen(() => undefined);
     drainUnsub();
     expect(hasPendingShareModalOpen()).toBe(false);
+  });
+
+  it('dispatches OPEN_EBL_WIZARD_EVENT via openEblRetrofitWizard', () => {
+    const listener = vi.fn();
+    window.addEventListener(OPEN_EBL_WIZARD_EVENT, listener);
+
+    openEblRetrofitWizard();
+
+    expect(OPEN_EBL_WIZARD_EVENT).toBe('open-ebl-wizard');
+    expect(listener).toHaveBeenCalledTimes(1);
+    window.removeEventListener(OPEN_EBL_WIZARD_EVENT, listener);
   });
 });
