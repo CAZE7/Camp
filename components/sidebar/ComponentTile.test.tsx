@@ -108,3 +108,145 @@ describe('ComponentTile — Klick fügt hinzu (Nachtest, Desktop)', () => {
     expect(within(container).getByRole('button', { name: /Eigenes Modell löschen/ })).toBeInTheDocument();
   });
 });
+
+describe('ComponentTile — Fokus-Wiederherstellung nach Inline-Umbenennen (WCAG 2.4.3)', () => {
+  const customComp = {
+    ...comp,
+    label: 'Mein Custom Akku',
+    isCustomPreset: true,
+    presetId: 'custom:akku-1',
+  } as unknown as Comp;
+
+  it('stiehlt beim initialen Mount keinen Fokus', () => {
+    render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        onRenameCustomPreset={vi.fn()}
+        onDeleteCustomPreset={vi.fn()}
+      />
+    );
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('stellt den Fokus nach Escape im Eingabefeld auf den Umbenennen-Button wieder her ohne onSelect auszulösen', () => {
+    const onRename = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        onSelect={onSelect}
+        onRenameCustomPreset={onRename}
+        onDeleteCustomPreset={vi.fn()}
+      />
+    );
+
+    fireEvent.click(within(container).getByTestId('custom-preset-rename'));
+    const input = within(container).getByLabelText(/Neuer Name für Mein Custom Akku/);
+    fireEvent.change(input, { target: { value: 'Geänderter Name' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(onRename).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(within(container).queryByTestId('custom-preset-rename-form')).not.toBeInTheDocument();
+    expect(within(container).getByTestId('custom-preset-rename')).toHaveFocus();
+  });
+
+  it('stellt den Fokus nach Enter-Submit auf den Umbenennen-Button wieder her', () => {
+    const onRename = vi.fn();
+    const { container } = render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        onRenameCustomPreset={onRename}
+        onDeleteCustomPreset={vi.fn()}
+      />
+    );
+
+    fireEvent.click(within(container).getByTestId('custom-preset-rename'));
+    const input = within(container).getByLabelText(/Neuer Name für Mein Custom Akku/);
+    fireEvent.change(input, { target: { value: 'LiFePO4 280Ah' } });
+    fireEvent.submit(within(container).getByTestId('custom-preset-rename-form'));
+
+    expect(onRename).toHaveBeenCalledWith('custom:akku-1', 'LiFePO4 280Ah');
+    expect(within(container).getByTestId('custom-preset-rename')).toHaveFocus();
+  });
+
+  it('stellt den Fokus auch bei leerem oder reinem Leerzeichen-Entwurf auf den Umbenennen-Button wieder her', () => {
+    const onRename = vi.fn();
+    const { container } = render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        onRenameCustomPreset={onRename}
+        onDeleteCustomPreset={vi.fn()}
+      />
+    );
+
+    fireEvent.click(within(container).getByTestId('custom-preset-rename'));
+    const input = within(container).getByLabelText(/Neuer Name für Mein Custom Akku/);
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.submit(within(container).getByTestId('custom-preset-rename-form'));
+
+    expect(onRename).not.toHaveBeenCalled();
+    expect(within(container).getByTestId('custom-preset-rename')).toHaveFocus();
+  });
+
+  it('stellt den Fokus nach Klick auf den Bestätigen-Button wieder her', () => {
+    const onRename = vi.fn();
+    const { container } = render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        onRenameCustomPreset={onRename}
+        onDeleteCustomPreset={vi.fn()}
+      />
+    );
+
+    fireEvent.click(within(container).getByTestId('custom-preset-rename'));
+    const input = within(container).getByLabelText(/Neuer Name für Mein Custom Akku/);
+    fireEvent.change(input, { target: { value: 'LiFePO4 300Ah' } });
+    fireEvent.click(within(container).getByTestId('custom-preset-rename-confirm'));
+
+    expect(onRename).toHaveBeenCalledWith('custom:akku-1', 'LiFePO4 300Ah');
+    expect(within(container).getByTestId('custom-preset-rename')).toHaveFocus();
+  });
+
+  it('stellt den Fokus nach Klick auf den Abbrechen-Button wieder her', () => {
+    const onRename = vi.fn();
+    const { container } = render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        onRenameCustomPreset={onRename}
+        onDeleteCustomPreset={vi.fn()}
+      />
+    );
+
+    fireEvent.click(within(container).getByTestId('custom-preset-rename'));
+    fireEvent.click(within(container).getByRole('button', { name: 'Umbenennen abbrechen' }));
+
+    expect(onRename).not.toHaveBeenCalled();
+    expect(within(container).getByTestId('custom-preset-rename')).toHaveFocus();
+  });
+
+  it('fällt auf die Zeilen-Schaltfläche zurück, wenn die Umbenennen-Aktion beim Beenden entfällt', () => {
+    const onRename = vi.fn();
+    const { container, rerender } = render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        onRenameCustomPreset={onRename}
+        onDeleteCustomPreset={vi.fn()}
+      />
+    );
+
+    fireEvent.click(within(container).getByTestId('custom-preset-rename'));
+    rerender(<ComponentTile comp={customComp} accent="preset" onDeleteCustomPreset={vi.fn()} />);
+    fireEvent.click(within(container).getByRole('button', { name: 'Umbenennen abbrechen' }));
+
+    expect(within(container).queryByTestId('custom-preset-rename')).not.toBeInTheDocument();
+    expect(within(container).getByTestId('sidebar-item')).toHaveFocus();
+  });
+});
