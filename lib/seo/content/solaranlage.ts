@@ -80,8 +80,8 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
       id: 'formel',
       heading: 'Die Formel',
       formula: {
-        expression: 'P_erf = (Bedarf_Wh / Ertrag_Wh_je_kWp) · 1000 Wp · 1,15',
-        caption: `Der Faktor ${VDE_CHARGE_DERATING_FACTOR} ist der Ladezeit-Aufschlag des Modells (CC/CV, Wärme, Alterung).`,
+        expression: 'P_erf = (Bedarf_Wh / (Ertrag_Wh_je_kWp · η_MPPT)) · 1000 Wp · 1,15',
+        caption: `Der Faktor ${VDE_CHARGE_DERATING_FACTOR} ist der Ladezeit-Aufschlag des Modells (CC/CV, Wärme, Alterung); η_MPPT = 0,95 berücksichtigt den MPPT-Reglerwirkungsgrad.`,
       },
       body: [
         'Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Der erwartete MPPT-Ladestrom auf der Batterieseite ergibt sich aus der installierten Modulleistung mal 95 % Reglerwirkungsgrad geteilt durch die nominale Batteriespannung (12,8 V bei 12-V-Systemen, 400 Wp ≈ 30 A); die Reglerauslegung orientiert sich an diesem batterieseitigen Ausgangsstrom.',

@@ -910,4 +910,265 @@ describe('G6 — kein stilles UNVERIFIABLE → PASS', () => {
       }
     }
   });
+
+  it('RCD-005: rückwärts gezeichnete AC-Leitungen, unversorgte AC-Leitungen und Kombi-Wechselrichter-Durchschleifung fallen niemals still auf PASS zurück', () => {
+    // 1. Rückwärts gezeichnete 10-kA-Landstromleitung mit 6-kA-MCB -> CRITICAL_SAFETY VIOLATION
+    const reversedShoreReport = verifyPlan({
+      nodes: [
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 0 },
+          data: { label: 'Landstrom 10 kA', systemForm: 'TN-S', prospectiveIkA: 10000 },
+        },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 240, y: 0 },
+          data: { label: 'Steckdose', watts: 1000 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-shore-rev',
+          source: 'load1',
+          target: 'shore1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      reversedShoreReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.entity.id === 'e-shore-rev' &&
+          e.kind === 'VIOLATION' &&
+          e.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+    expect(reversedShoreReport.verdict).toBe('NON_COMPLIANT');
+
+    // 2. Rückwärts gezeichnete Wechselrichter-Leitung (1500 W, B16 6 kA RCBO) -> UNVERIFIABLE (inverter-limited)
+    const reversedInvReport = verifyPlan({
+      nodes: [
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { label: 'WR 1500W', continuousPower: 1500, neutralEarthBond: 'always' },
+        },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 240, y: 0 },
+          data: { label: 'Steckdose', watts: 800 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-inv-rev',
+          source: 'load1',
+          target: 'inv1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: {
+              kind: 'rcbo',
+              characteristic: 'B',
+              breakingCapacityKA: 6,
+              residualType: 'B',
+              poles: 2,
+            },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      reversedInvReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-inv-rev' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    expect(reversedInvReport.verdict).not.toBe('COMPLIANT');
+
+    // 3. Rückwärts gezeichneter Abzweig hinter 25 m 1,5 mm² Zuleitung mit C16 6 kA MCB -> CRITICAL_SAFETY VIOLATION
+    const reversedFeederBranchReport = verifyPlan({
+      nodes: [
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 0 },
+          data: { label: 'Landstrom', systemForm: 'TN-S' },
+        },
+        { id: 'bus1', type: 'busbar', position: { x: 180, y: 0 }, data: { label: 'AC-Verteiler' } },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 360, y: 0 },
+          data: { label: 'Steckdose', watts: 1000 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-feeder',
+          source: 'shore1',
+          target: 'bus1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 25,
+            crossSection: 1.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+        {
+          id: 'e-branch-rev',
+          source: 'load1',
+          target: 'bus1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      reversedFeederBranchReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.entity.id === 'e-branch-rev' &&
+          e.kind === 'VIOLATION' &&
+          e.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+    expect(reversedFeederBranchReport.verdict).toBe('NON_COMPLIANT');
+
+    // 4. Unversorgte geschützte AC-Leitung ohne AC-Quelle -> UNVERIFIABLE (niemals stilles PASS)
+    const disconnectedReport = verifyPlan({
+      nodes: [
+        { id: 'bus1', type: 'busbar', position: { x: 0, y: 0 }, data: { label: 'Verteiler' } },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 240, y: 0 },
+          data: { label: 'Steckdose', watts: 1000 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-unfed',
+          source: 'bus1',
+          target: 'load1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      disconnectedReport.events.some(
+        (e) => e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-unfed' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    expect(disconnectedReport.verdict).not.toBe('COMPLIANT');
+
+    // 5. Kombi-Wechselrichter (hasTransferSwitch: true) hinter 10-kA-Landstrom mit 6-kA-MCB am Ausgang -> CRITICAL_SAFETY VIOLATION
+    const combiPassThroughReport = verifyPlan({
+      nodes: [
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 0 },
+          data: { label: 'Landstrom 10 kA', systemForm: 'TN-S', prospectiveIkA: 10000 },
+        },
+        {
+          id: 'mp1',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: {
+            label: 'MultiPlus',
+            continuousPower: 1600,
+            hasTransferSwitch: true,
+            neutralEarthBond: 'dynamic',
+          },
+        },
+        {
+          id: 'load1',
+          type: 'consumer230v',
+          position: { x: 400, y: 0 },
+          data: { label: 'Steckdose', watts: 800 },
+        },
+      ] as never,
+      edges: [
+        {
+          id: 'e-shore-mp',
+          source: 'shore1',
+          target: 'mp1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_in',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 10 },
+          },
+        },
+        {
+          id: 'e-mp-load',
+          source: 'mp1',
+          target: 'load1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ] as never,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      combiPassThroughReport.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.entity.id === 'e-mp-load' &&
+          e.kind === 'VIOLATION' &&
+          e.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+    expect(combiPassThroughReport.verdict).toBe('NON_COMPLIANT');
+  });
 });

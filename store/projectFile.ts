@@ -185,6 +185,17 @@ export function projectFileName(now: Date = new Date()): string {
   return `camp-plan-${iso}.json`;
 }
 
+/** Liest eine lesbare Bauteil- oder Leitungsbezeichnung aus `data.label`, falls vorhanden. */
+function extractReadableLabel(item: unknown): string | undefined {
+  if (!item || typeof item !== 'object') return undefined;
+  const data = (item as { data?: unknown }).data;
+  if (!data || typeof data !== 'object') return undefined;
+  const label = (data as { label?: unknown }).label;
+  if (typeof label !== 'string') return undefined;
+  const trimmed = label.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 /**
  * Prüft die Elemente einer Knoten-/Kantenliste und sammelt Fehler in `errors`.
  * Duplikate der ID
@@ -192,25 +203,28 @@ export function projectFileName(now: Date = new Date()): string {
  * über die ID, zwei gleiche IDs würden sich gegenseitig überschreiben.
  */
 function checkElements(
-  label: 'Knoten' | 'Leitung' | 'Wasser-Knoten' | 'Wasserleitung',
+  label: 'Bauteil' | 'Leitung' | 'Wasser-Bauteil' | 'Wasserleitung',
   items: unknown[],
   isValid: (value: unknown) => boolean,
   errors: string[]
 ): void {
   const seen = new Set<string>();
   items.forEach((item, index) => {
+    const readableLabel = extractReadableLabel(item);
     if (!isValid(item)) {
-      const id =
-        item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string'
-          ? (item as { id: string }).id
-          : undefined;
       errors.push(
-        `${label} an Position ${index + 1}${id ? ` (ID „${id}“)` : ''} ist unvollständig oder hat ungültige Werte (z. B. Position oder Verbindungsenden).`
+        `${label}${readableLabel ? ` „${readableLabel}“` : ''} an Position ${index + 1} ist unvollständig oder hat ungültige Werte (z. B. Position oder Verbindungsenden).`
       );
       return;
     }
     const id = (item as { id: string }).id;
-    if (seen.has(id)) errors.push(`${label}-ID „${id}“ kommt mehrfach vor.`);
+    if (seen.has(id)) {
+      errors.push(
+        readableLabel
+          ? `Ein Eintrag für ${label} „${readableLabel}“ kommt mehrfach vor.`
+          : `Mindestens ein Eintrag (${label}) kommt mehrfach vor.`
+      );
+    }
     seen.add(id);
   });
 }
@@ -218,17 +232,15 @@ function checkElements(
 function checkEdgeReferences(
   edges: unknown[],
   nodeIds: ReadonlySet<string>,
-  label: string,
+  label: 'Leitung' | 'Wasserleitung',
   errors: string[]
 ): void {
-  for (const edge of edges) {
-    if (!isEdgeShape(edge)) continue; // bereits als Formfehler gemeldet
+  edges.forEach((edge, index) => {
+    if (!isEdgeShape(edge)) return; // bereits als Formfehler gemeldet
     if (!nodeIds.has(edge.source) || !nodeIds.has(edge.target)) {
-      errors.push(
-        `${label} „${edge.id}“ verweist auf einen fehlenden Knoten (${edge.source} → ${edge.target}).`
-      );
+      errors.push(`Eine ${label} an Position ${index + 1} verweist auf einen fehlenden Knoten.`);
     }
-  }
+  });
 }
 
 /**
@@ -261,50 +273,72 @@ export function parsePlannerProject(text: string): ProjectParseResult {
   if (document.format !== PROJECT_FILE_FORMAT) {
     return {
       ok: false,
-      errors: ['Die Datei ist keine Projektdatei des 12V-Planers (Feld „format“ fehlt oder ist falsch).'],
+      errors: [
+        'Die Datei ist keine Projektdatei des 12V-Planers. Bitte wähle eine aus dem Planer gespeicherte Projektdatei (.json).',
+      ],
     };
   }
 
   const version = document.formatVersion;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
-    return { ok: false, errors: ['Die Dateiversion („formatVersion“) fehlt oder ist ungültig.'] };
+    return {
+      ok: false,
+      errors: [
+        'Die Dateiversion fehlt oder ist ungültig. Bitte exportiere den Plan erneut aus dem 12V-Planer.',
+      ],
+    };
   }
   if (version > PROJECT_FILE_VERSION) {
     return {
       ok: false,
       errors: [
-        `Die Datei stammt aus einer neueren Version des Planers (Format ${version}); diese Version kennt nur Format ${PROJECT_FILE_VERSION}. Der aktuelle Plan bleibt unverändert.`,
+        `Die Datei stammt aus einer neueren Version des Planers (Version ${version}); diese Version unterstützt nur bis Version ${PROJECT_FILE_VERSION}. Bitte aktualisiere den Planer und versuche es erneut.`,
       ],
     };
   }
   for (let v = version; v < PROJECT_FILE_VERSION; v += 1) {
     const migrate = MIGRATIONS[v];
     if (!migrate) {
-      return { ok: false, errors: [`Für Format ${v} gibt es keinen Migrationspfad.`] };
+      return {
+        ok: false,
+        errors: [
+          `Diese ältere Dateiversion (Version ${v}) wird nicht mehr unterstützt. Bitte speichere den Plan in einer aktuellen Version neu.`,
+        ],
+      };
     }
     document = migrate(document);
   }
 
   const plan = document.plan;
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
-    return { ok: false, errors: ['Der Abschnitt „plan“ fehlt.'] };
+    return {
+      ok: false,
+      errors: [
+        'Die Datei enthält keine gültigen Plandaten. Bitte prüfe, ob die Projektdatei vollständig gespeichert wurde.',
+      ],
+    };
   }
   const p = plan as Record<string, unknown>;
   const errors: string[] = [];
 
   if (typeof p.viewMode !== 'string' || !VIEW_MODES.includes(p.viewMode)) {
-    errors.push('„viewMode“ fehlt oder ist weder „electric“ noch „water“.');
+    errors.push(
+      'Die eingestellte Ansicht (Elektrik oder Wasser) fehlt oder ist ungültig. Bitte exportiere die Projektdatei erneut.'
+    );
   }
   if (typeof p.season !== 'string' || !SEASONS.includes(p.season)) {
-    errors.push('„season“ fehlt oder ist weder „summer“ noch „winter“.');
+    errors.push(
+      'Die eingestellte Jahreszeit (Sommer oder Winter) fehlt oder ist ungültig. Bitte exportiere die Projektdatei erneut.'
+    );
   }
-  if (!Array.isArray(p.nodes)) errors.push('„nodes“ fehlt oder ist keine Liste.');
-  if (!Array.isArray(p.edges)) errors.push('„edges“ fehlt oder ist keine Liste.');
+  if (!Array.isArray(p.nodes)) errors.push('Die Bauteilliste des Elektrikplans fehlt oder ist beschädigt.');
+  if (!Array.isArray(p.edges))
+    errors.push('Die Verbindungsliste des Elektrikplans fehlt oder ist beschädigt.');
   // Wasserangaben dürfen fehlen (ältere Pläne ohne Wasserbereich).
   const waterNodes = p.waterNodes === undefined ? [] : p.waterNodes;
   const waterEdges = p.waterEdges === undefined ? [] : p.waterEdges;
-  if (!Array.isArray(waterNodes)) errors.push('„waterNodes“ ist keine Liste.');
-  if (!Array.isArray(waterEdges)) errors.push('„waterEdges“ ist keine Liste.');
+  if (!Array.isArray(waterNodes)) errors.push('Die Bauteilliste des Wasserplans ist beschädigt.');
+  if (!Array.isArray(waterEdges)) errors.push('Die Verbindungsliste des Wasserplans ist beschädigt.');
 
   if (errors.length > 0) return { ok: false, errors };
 
@@ -313,9 +347,9 @@ export function parsePlannerProject(text: string): ProjectParseResult {
   const wNodes = waterNodes as unknown[];
   const wEdges = waterEdges as unknown[];
 
-  checkElements('Knoten', nodes, isNodeShape, errors);
+  checkElements('Bauteil', nodes, isNodeShape, errors);
   checkElements('Leitung', edges, isEdgeShape, errors);
-  checkElements('Wasser-Knoten', wNodes, isNodeShape, errors);
+  checkElements('Wasser-Bauteil', wNodes, isNodeShape, errors);
   checkElements('Wasserleitung', wEdges, isEdgeShape, errors);
   if (errors.length > 0) return { ok: false, errors };
 
@@ -327,13 +361,21 @@ export function parsePlannerProject(text: string): ProjectParseResult {
   // außerhalb des Wertebereichs werden entfernt und gemeldet, unbekannte
   // Bauteiltypen (N9) gefiltert, Messwerte der Darstellung verworfen.
   const warnings: string[] = [];
-  const filterKnownNodes = (rawNodes: Node[], rawEdges: Edge[], domainLabel: string) => {
+  const filterKnownNodes = (
+    rawNodes: Node[],
+    rawEdges: Edge[],
+    domainLabel: 'Bauteil' | 'Wasser-Bauteil',
+    edgeLabel: 'Leitung' | 'Wasserleitung'
+  ) => {
     const keptIds = new Set<string>();
     const keptNodes: Node[] = [];
     for (const node of rawNodes) {
       if (!isKnownNodeType(node.type)) {
+        const readableLabel = extractReadableLabel(node);
         warnings.push(
-          `${domainLabel} „${node.id}“: unbekannter Bauteiltyp „${String(node.type ?? '(fehlt)')}“ wurde ignoriert.`
+          readableLabel
+            ? `${domainLabel} „${readableLabel}“ hat einen nicht unterstützten Typ und wurde beim Import übersprungen.`
+            : `Ein ${domainLabel} mit nicht unterstütztem Typ wurde beim Import übersprungen.`
         );
         continue;
       }
@@ -342,34 +384,54 @@ export function parsePlannerProject(text: string): ProjectParseResult {
     }
     const keptEdges = rawEdges.filter((edge) => {
       if (keptIds.has(edge.source) && keptIds.has(edge.target)) return true;
-      warnings.push(
-        `Leitung „${edge.id}“ zu ignoriertem Bauteil (${edge.source} → ${edge.target}) wurde entfernt.`
-      );
+      warnings.push(`Eine ${edgeLabel} zu einem übersprungenen Bauteil wurde entfernt.`);
       return false;
     });
     return { keptNodes, keptEdges };
   };
 
-  const sanitizeNode = (node: Node): Node => {
+  const sanitizeNode = (node: Node, domainLabel: 'Bauteil' | 'Wasser-Bauteil'): Node => {
     const raw = (node.data ?? {}) as Record<string, unknown>;
     const normalized = normalizeElectroblockNodeData(node.type, raw);
     const { data, removedFields } = sanitizeNodeDataBySchema(node.type, normalized);
     if (removedFields.length > 0) {
-      warnings.push(`Knoten „${node.id}“: ungültige Werte in ${removedFields.join(', ')} wurden verworfen.`);
+      const readableLabel = extractReadableLabel({ data });
+      if (readableLabel) {
+        warnings.push(
+          removedFields.length === 1
+            ? `${domainLabel} „${readableLabel}“: Ein ungültiger Wert wurde zurückgesetzt.`
+            : `${domainLabel} „${readableLabel}“: Ungültige Werte wurden zurückgesetzt.`
+        );
+      } else {
+        warnings.push(
+          removedFields.length === 1
+            ? `Bei einem ${domainLabel} wurde ein ungültiger Wert zurückgesetzt.`
+            : `Bei einem ${domainLabel} wurden ungültige Werte zurückgesetzt.`
+        );
+      }
     }
     return stripNodeMeasurement({ ...node, data } as Node);
   };
-  const sanitizeEdge = (edge: Edge): Edge => {
+  const sanitizeEdge = (edge: Edge, edgeLabel: 'Leitung' | 'Wasserleitung'): Edge => {
     const raw = (edge.data ?? {}) as Record<string, unknown>;
     const { data, removedFields } = sanitizeEdgeDataBySchema(raw);
     if (removedFields.length > 0) {
-      warnings.push(`Leitung „${edge.id}“: ungültige Werte in ${removedFields.join(', ')} wurden verworfen.`);
+      warnings.push(
+        removedFields.length === 1
+          ? `Bei einer ${edgeLabel} wurde ein ungültiger Wert zurückgesetzt.`
+          : `Bei einer ${edgeLabel} wurden ungültige Werte zurückgesetzt.`
+      );
     }
     return { ...edge, data } as Edge;
   };
 
-  const electricFiltered = filterKnownNodes(nodes as Node[], edges as Edge[], 'Knoten');
-  const waterFiltered = filterKnownNodes(wNodes as Node[], wEdges as Edge[], 'Wasser-Knoten');
+  const electricFiltered = filterKnownNodes(nodes as Node[], edges as Edge[], 'Bauteil', 'Leitung');
+  const waterFiltered = filterKnownNodes(
+    wNodes as Node[],
+    wEdges as Edge[],
+    'Wasser-Bauteil',
+    'Wasserleitung'
+  );
   const customPresetsResult =
     p.customPresets !== undefined ? sanitizeCustomPresetList(p.customPresets) : null;
   if (customPresetsResult && customPresetsResult.droppedCount > 0) {
@@ -402,10 +464,10 @@ export function parsePlannerProject(text: string): ProjectParseResult {
       season: p.season as PlannerSeason,
       ...(parsedRegionId !== undefined ? { energyBalanceRegionId: parsedRegionId } : {}),
       ...(parsedMonth !== undefined ? { energyBalanceMonth: parsedMonth } : {}),
-      nodes: electricFiltered.keptNodes.map(sanitizeNode),
-      edges: electricFiltered.keptEdges.map(sanitizeEdge),
-      waterNodes: waterFiltered.keptNodes.map(sanitizeNode),
-      waterEdges: waterFiltered.keptEdges.map(sanitizeEdge),
+      nodes: electricFiltered.keptNodes.map((node) => sanitizeNode(node, 'Bauteil')),
+      edges: electricFiltered.keptEdges.map((edge) => sanitizeEdge(edge, 'Leitung')),
+      waterNodes: waterFiltered.keptNodes.map((node) => sanitizeNode(node, 'Wasser-Bauteil')),
+      waterEdges: waterFiltered.keptEdges.map((edge) => sanitizeEdge(edge, 'Wasserleitung')),
       ...(customPresetsResult && customPresetsResult.presets.length > 0
         ? { customPresets: customPresetsResult.presets }
         : {}),
