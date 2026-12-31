@@ -873,24 +873,36 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       await regionToggle.click();
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
 
-      // WCAG 2.2 SC 4.1.2 (stabiler Name, Zustand über aria-checked) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
-      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom' });
+      // WCAG 2.2 SC 2.5.3 (sichtbarer Name im Accessible Name via aria-labelledby), SC 4.1.2 (eindeutiger Slider-Name) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
+      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom Aus', exact: true });
+      await expect(shoreSwitch).toHaveAttribute('aria-labelledby', 'eb-shore-label eb-shore-switch-state');
+      await expect(shoreSwitch).not.toHaveAttribute('aria-label');
       await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
       await expect(shoreSwitch).toContainText('Aus');
 
+      const shoreSlider = region.getByRole('slider', { name: 'Landstrom (h/Tag)', exact: true });
+      await expect(shoreSlider).toBeDisabled();
+
       const switchBox = await shoreSwitch.boundingBox();
-      const sliderBox = await region.locator('#eb-shore-hours').boundingBox();
+      const sliderBox = await shoreSlider.boundingBox();
       expect(switchBox).not.toBeNull();
       expect(sliderBox).not.toBeNull();
       expect(switchBox!.width).toBeGreaterThanOrEqual(24);
       expect(switchBox!.height).toBeGreaterThanOrEqual(24);
       expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(sliderBox!.y);
 
-      await shoreSwitch.click();
-      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-      await expect(shoreSwitch).toContainText('Aktiv');
-      await shoreSwitch.click();
+      const shoreLabel = region.locator('label#eb-shore-label');
+      await expect(shoreLabel).toHaveText('Landstrom');
+      await shoreLabel.click();
+      const activeShoreSwitch = region.getByRole('switch', { name: 'Landstrom Aktiv', exact: true });
+      await expect(activeShoreSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(activeShoreSwitch).toContainText('Aktiv');
+      await expect(shoreSlider).toBeEnabled();
+
+      await activeShoreSwitch.click();
       await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+      await expect(shoreSwitch).toContainText('Aus');
+      await expect(shoreSlider).toBeDisabled();
 
       const expectNoAxeViolations = async (label: string) => {
         const results = await new AxeBuilder({ page })
