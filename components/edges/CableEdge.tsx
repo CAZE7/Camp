@@ -27,6 +27,7 @@ import { PLANNER_SNAP_GRID } from '../planner/grid';
 import { useMediaQuery, MOBILE_QUERY } from '../planner/hooks/useMediaCapabilities';
 import { isBackboneConnection } from '../planner/utils/backbone';
 import { routeStatusDetailsFor } from '../planner/utils/leitungAria';
+import { toPlainGerman } from '../planner/utils/plainGerman';
 import { getWireColor } from './utils/edgeColors';
 import { evaluateCableEdge, hasVoltageDropError } from './utils/voltageDrop';
 import {
@@ -458,7 +459,7 @@ export const collectEdgeErrors = (input: {
           expectedValue: effectiveProvableMaxFuse,
           unit: 'A',
           source:
-            'Modellgrenze: Belastbarkeitstabelle ohne Zeile für diesen Nicht-Normquerschnitt — Datenlücke, kein Verstoß (ELE-011).',
+            'Modellgrenze: Belastbarkeitstabelle ohne Zeile für diesen Nicht-Normquerschnitt — Datenlücke, kein Verstoß.',
         });
       }
       const belowMinimum = isSolarRule
@@ -522,7 +523,7 @@ export const collectEdgeErrors = (input: {
         errors.push({
           ruleId: 'fuse-offset-missing',
           severity: 'critical',
-          message: 'Sicherungsabstand zum Pol fehlt — 20-cm-Regel nicht prüfbar (fuseOffset fehlt)!',
+          message: 'Sicherungsabstand zum Batteriepol fehlt — 20-cm-Regel nicht prüfbar!',
           measuredValue: undefined,
           expectedValue: FUSE_MAX_UNPROTECTED_LENGTH_M,
           unit: 'm',
@@ -1450,13 +1451,13 @@ const CableEdge = function ({
                 </span>
                 <span className="edge-label__note">
                   {data?.acProtection?.kind === 'rcbo'
-                    ? 'FI/LS gewählt (RCBO, 30 mA) — Abschaltung wird geschätzt (Hinweis A8)'
-                    : 'FI/LS (RCD ≤ 30 mA) einplanen — Abschaltung wird geschätzt (Hinweis A8)'}
+                    ? 'FI/LS gewählt (RCBO, 30 mA) — Abschaltung wird geschätzt'
+                    : 'FI/LS (RCD ≤ 30 mA) einplanen — Abschaltung wird geschätzt'}
                 </span>
                 {/* Auch AC-Kanten zeigen ihren Spannungsfall-Fehler (Bug 10). */}
                 {errors.map((err, idx) => (
                   <span key={`${err.ruleId}-${idx}`} className="edge-label__error-message">
-                    {err.message}
+                    {toPlainGerman(err.message)}
                   </span>
                 ))}
               </>
@@ -1473,7 +1474,7 @@ const CableEdge = function ({
                 {maxFuse > 0 && <span className="edge-label__hint">Max: {maxFuse}A</span>}
                 {errors.map((err, idx) => (
                   <span key={`${err.ruleId}-${idx}`} className="edge-label__error-message">
-                    {err.message}
+                    {toPlainGerman(err.message)}
                   </span>
                 ))}
               </>

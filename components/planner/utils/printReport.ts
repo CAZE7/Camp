@@ -330,10 +330,10 @@ function cableMarkersBlock(bom: BomData): string {
 function verificationBlock(summary: VerificationSummary | null): string {
   if (summary === null) return '<section><h2>Prüfbericht</h2><p>Keine Prüfung vorhanden.</p></section>';
   const findings = summary.findings
-    .map(
-      (finding) =>
-        `<li>${escapeHtml(toPlainGerman(finding.message))}${finding.source ? ` <em>(${escapeHtml(finding.source)})</em>` : ''}</li>`
-    )
+    .map((finding) => {
+      const plainSource = finding.source ? toPlainGerman(finding.source) : '';
+      return `<li>${escapeHtml(toPlainGerman(finding.message))}${plainSource ? ` <em>(${escapeHtml(plainSource)})</em>` : ''}</li>`;
+    })
     .join('');
   return `<section>
     <h2>Prüfbericht</h2>
