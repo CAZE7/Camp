@@ -90,8 +90,8 @@ export function organizationNode(input?: { legal?: SiteLegal; basePath?: string 
     '@type': 'Organization',
     '@id': siteNodeId('organization', basePath),
     name: SITE_NAME,
-    // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
-    alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
+    // Varianten der Marke/Domain sowie frühere Bezeichnung (Namensbrücke für Suchmaschinen).
+    alternateName: ['12v-planer.de', '12V Planer', 'Elektroplaner Camper', 'elektroplaner-camper.de'],
     description:
       'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
     url: siteUrl('/', basePath),

@@ -48,6 +48,7 @@
   --color-ok-on-inverted: var(--ok-on-inverted);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
+  --color-error: var(--error);
   --color-rule-strong: var(--rule-strong);
   --color-sheet-rule: var(--sheet-rule);
   --color-chrome: var(--chrome-surface);

@@ -29,7 +29,7 @@ const TONE: Record<
   },
   bad: {
     wrap: 'border-error/50 bg-error/10',
-    icon: <Repeat2 className="text-error h-4 w-4 shrink-0" aria-hidden="true" />,
+    icon: <Repeat2 className="h-4 w-4 shrink-0 text-error" aria-hidden="true" />,
     labelClass: 'text-error',
     heading: 'Kabeltrassen',
   },

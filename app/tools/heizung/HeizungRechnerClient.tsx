@@ -934,35 +934,47 @@ function ResultsView({
           </div>
         ) : (
           <>
-            {isStale && <CalculatorStaleBanner />}
-
-            {/* Main Result & Fit Status */}
-            <div
-              className={cn('space-y-2.5 border border-oxide/30 bg-paper p-3.5', isStale && 'text-ink-soft')}
-            >
-              <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2.5">
-                <p className={cn('kicker', isStale ? 'text-ink-soft' : 'text-oxide')}>
-                  Benötigte Heizleistung
-                </p>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p
-                    className={cn(
-                      'measure text-3xl leading-none font-semibold tracking-tight',
-                      isStale ? 'text-ink-soft' : 'text-ink'
-                    )}
-                  >
-                    {formatNumberDe(Q_total, 0)}{' '}
-                    <span className={cn('text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
-                      Watt
-                    </span>
-                  </p>
-                  <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
-                </div>
-                <p className="caption-xs text-ink-soft">
-                  Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
-                </p>
+            <div>
+              <div
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className={isStale ? 'mb-3.5' : 'sr-only'}
+              >
+                {isStale && <CalculatorStaleBanner />}
               </div>
-              <ValidationCard validation={validation} recommendedName={recommendedName} />
+
+              {/* Main Result & Fit Status */}
+              <div
+                className={cn(
+                  'space-y-2.5 border border-oxide/30 bg-paper p-3.5',
+                  isStale && 'text-ink-soft'
+                )}
+              >
+                <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2.5">
+                  <p className={cn('kicker', isStale ? 'text-ink-soft' : 'text-oxide')}>
+                    Benötigte Heizleistung
+                  </p>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p
+                      className={cn(
+                        'measure text-3xl leading-none font-semibold tracking-tight',
+                        isStale ? 'text-ink-soft' : 'text-ink'
+                      )}
+                    >
+                      {formatNumberDe(Q_total, 0)}{' '}
+                      <span className={cn('text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
+                        Watt
+                      </span>
+                    </p>
+                    <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
+                  </div>
+                  <p className="caption-xs text-ink-soft">
+                    Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
+                  </p>
+                </div>
+                <ValidationCard validation={validation} recommendedName={recommendedName} />
+              </div>
             </div>
 
             {/* Single consolidated planner handoff (visible above the fold at 1280x800) */}
