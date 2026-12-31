@@ -414,7 +414,7 @@ describe('WCAG 2.2 — Invertierte Flächen-Tokens (--surface-inverted) & Status
     expect(darkTokens.has(name), `--${name} fehlt in .dark`).toBe(true);
   });
 
-  it('registriert alle invertierten Tokens sowie --color-ok und --color-warn in @theme inline', () => {
+  it('registriert alle invertierten Tokens sowie --color-ok, --color-warn und --color-error in @theme inline', () => {
     const themeColors = new Map<string, string>();
     ast.walkAtRules('theme', (atRule) => {
       if (!atRule.params.split(/\s+/).includes('inline')) return;
@@ -433,6 +433,7 @@ describe('WCAG 2.2 — Invertierte Flächen-Tokens (--surface-inverted) & Status
       ['--color-ok-on-inverted', 'ok-on-inverted'],
       ['--color-ok', 'ok'],
       ['--color-warn', 'warn'],
+      ['--color-error', 'error'],
     ];
 
     for (const [themeProp, token] of expected) {
@@ -523,6 +524,298 @@ describe('D-1 — Tailwind v4 @theme inline Farbtokens (ohne RGB-Zwillinge)', ()
       });
     }
     expect(rgbDecls, rgbDecls.join('\n')).toEqual([]);
+  });
+
+  it('verwendet in app/ und components/ keine ungemappten Tailwind-Farb-Utilities', () => {
+    const themeColorNames = new Set<string>();
+    ast.walkAtRules('theme', (atRule) => {
+      if (!atRule.params.split(/\s+/).includes('inline')) return;
+      atRule.walkDecls((decl) => {
+        if (decl.prop.startsWith('--color-')) {
+          themeColorNames.add(decl.prop.slice('--color-'.length));
+        }
+      });
+    });
+
+    const BUILTIN_COLORS = new Set(['transparent', 'current', 'inherit', 'black', 'white']);
+    const TAILWIND_PALETTE = new Set([
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose',
+    ]);
+    const TAILWIND_SHADES = new Set([
+      '50',
+      '100',
+      '200',
+      '300',
+      '400',
+      '500',
+      '600',
+      '700',
+      '800',
+      '900',
+      '950',
+    ]);
+
+    const NON_COLOR_UTILITIES: Record<
+      'text' | 'bg' | 'border' | 'ring' | 'fill' | 'stroke' | 'outline',
+      ReadonlySet<string>
+    > = {
+      text: new Set([
+        'xs',
+        'sm',
+        'base',
+        'md',
+        'lg',
+        'xl',
+        '2xl',
+        '3xl',
+        '4xl',
+        '5xl',
+        '6xl',
+        '7xl',
+        '8xl',
+        '9xl',
+        'left',
+        'center',
+        'right',
+        'justify',
+        'start',
+        'end',
+        'wrap',
+        'nowrap',
+        'balance',
+        'pretty',
+        'ellipsis',
+        'clip',
+        'shadow',
+        'shadow-none',
+        'shadow-2xs',
+        'shadow-xs',
+        'shadow-sm',
+        'shadow-md',
+        'shadow-lg',
+      ]),
+      bg: new Set([
+        'none',
+        'auto',
+        'cover',
+        'contain',
+        'fixed',
+        'local',
+        'scroll',
+        'clip-border',
+        'clip-padding',
+        'clip-content',
+        'clip-text',
+        'origin-border',
+        'origin-padding',
+        'origin-content',
+        'bottom',
+        'center',
+        'left',
+        'left-bottom',
+        'left-top',
+        'right',
+        'right-bottom',
+        'right-top',
+        'top',
+        'repeat',
+        'no-repeat',
+        'repeat-x',
+        'repeat-y',
+        'repeat-round',
+        'repeat-space',
+        'linear-to-t',
+        'linear-to-tr',
+        'linear-to-r',
+        'linear-to-br',
+        'linear-to-b',
+        'linear-to-bl',
+        'linear-to-l',
+        'linear-to-tl',
+        'gradient-to-t',
+        'gradient-to-tr',
+        'gradient-to-r',
+        'gradient-to-br',
+        'gradient-to-b',
+        'gradient-to-bl',
+        'gradient-to-l',
+        'gradient-to-tl',
+        'radial',
+        'conic',
+      ]),
+      border: new Set([
+        'x',
+        'y',
+        's',
+        'e',
+        't',
+        'r',
+        'b',
+        'l',
+        'solid',
+        'dashed',
+        'dotted',
+        'double',
+        'hidden',
+        'none',
+        'collapse',
+        'separate',
+      ]),
+      ring: new Set(['inset']),
+      fill: new Set(['none']),
+      stroke: new Set(['none']),
+      outline: new Set(['none', 'solid', 'dashed', 'dotted', 'double', 'hidden']),
+    };
+
+    const CSS_STYLE_PROPS = new Set(['boxSizing', 'transition']);
+
+    const isAllowedUtilityValue = (
+      prefix: 'text' | 'bg' | 'border' | 'ring' | 'fill' | 'stroke' | 'outline',
+      rawValue: string
+    ): boolean => {
+      const value = rawValue.split('/')[0] ?? '';
+      if (!value) return true;
+      if (value.startsWith('[') || value.startsWith('(')) return true;
+      if (themeColorNames.has(value) || BUILTIN_COLORS.has(value)) return true;
+
+      const paletteMatch = value.match(/^([a-z]+)-(\d+)$/);
+      if (
+        paletteMatch?.[1] &&
+        paletteMatch[2] &&
+        TAILWIND_PALETTE.has(paletteMatch[1]) &&
+        TAILWIND_SHADES.has(paletteMatch[2])
+      ) {
+        return true;
+      }
+
+      if (NON_COLOR_UTILITIES[prefix].has(value)) return true;
+
+      if (prefix === 'border') {
+        if (/^\d+$/.test(value)) return true;
+        if (/^spacing(?:-[xy])?-(?:\d+|\[.+\])$/.test(value)) return true;
+        const sideMatch = value.match(/^(?:x|y|s|e|t|r|b|l)-(.+)$/);
+        if (sideMatch?.[1]) {
+          return /^\d+$/.test(sideMatch[1]) || isAllowedUtilityValue('border', sideMatch[1]);
+        }
+      }
+
+      if (prefix === 'ring') {
+        if (/^\d+$/.test(value)) return true;
+        if (value.startsWith('offset-')) {
+          const offsetVal = value.slice('offset-'.length);
+          return /^\d+$/.test(offsetVal) || isAllowedUtilityValue('ring', offsetVal);
+        }
+      }
+
+      if (prefix === 'outline') {
+        if (/^\d+$/.test(value)) return true;
+        if (value.startsWith('offset-')) {
+          const offsetVal = value.slice('offset-'.length);
+          return /^-?\d+$/.test(offsetVal) || offsetVal.startsWith('[');
+        }
+      }
+
+      if (prefix === 'stroke' && /^\d+(?:\.\d+)?$/.test(value)) return true;
+      if (prefix === 'bg' && /^linear-\d+$/.test(value)) return true;
+
+      return false;
+    };
+
+    const stripVariants = (token: string): string => {
+      let depth = 0;
+      let lastColon = -1;
+      for (let i = 0; i < token.length; i++) {
+        const ch = token[i];
+        if (ch === '[') depth++;
+        else if (ch === ']') depth = Math.max(0, depth - 1);
+        else if (ch === ':' && depth === 0) lastColon = i;
+      }
+      let base = lastColon === -1 ? token : token.slice(lastColon + 1);
+      if (base.startsWith('!')) base = base.slice(1);
+      if (base.endsWith('!')) base = base.slice(0, -1);
+      return base;
+    };
+
+    const ROOTS = ['app', 'components'] as const;
+    const IGNORED = /\.(test|spec|stories|dev)\.[jt]sx?$/;
+    const offenders: string[] = [];
+
+    const checkString = (file: string, text: string) => {
+      for (const token of text.split(/\s+/)) {
+        if (!token) continue;
+        const base = stripVariants(token);
+        const match = base.match(/^(text|bg|border|ring|fill|stroke|outline)-(.+)$/);
+        if (!match?.[1] || !match[2]) continue;
+        const prefix = match[1] as 'text' | 'bg' | 'border' | 'ring' | 'fill' | 'stroke' | 'outline';
+        const val = match[2];
+        if (!/^[a-z0-9[\]()/.,_%#-]+$/.test(val)) continue;
+        if (!isAllowedUtilityValue(prefix, val)) {
+          offenders.push(`${file}: ${token}`);
+        }
+      }
+    };
+
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry) && !IGNORED.test(entry)) {
+          const src = readFileSync(full, 'utf8');
+          const sf = ts.createSourceFile(
+            full,
+            src,
+            ts.ScriptTarget.Latest,
+            true,
+            entry.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+          );
+          const visit = (node: ts.Node) => {
+            if (
+              ts.isPropertyAssignment(node) &&
+              (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+              CSS_STYLE_PROPS.has(node.name.text)
+            ) {
+              return;
+            }
+            if (
+              ts.isStringLiteral(node) ||
+              ts.isNoSubstitutionTemplateLiteral(node) ||
+              ts.isTemplateHead(node) ||
+              ts.isTemplateMiddle(node) ||
+              ts.isTemplateTail(node)
+            ) {
+              checkString(full, node.text);
+            }
+            ts.forEachChild(node, visit);
+          };
+          visit(sf);
+        }
+      }
+    };
+
+    for (const root of ROOTS) walk(root);
+    expect(offenders, `Ungemappte Tailwind-Farb-Utilities:\n${offenders.join('\n')}`).toEqual([]);
   });
 });
 
