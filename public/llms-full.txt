@@ -1455,7 +1455,7 @@ Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, n
 
 Hinweis zur Tabelle: Die Sicherung folgt der Leitung, nicht dem Verbraucher: Sie darf den Querschnitt schützen, nicht ausreizen. Die Tabellenwerte sind ein gerundeter Modellauszug; das konkrete Normblatt geht vor.
 
-> **Praxiserfahrung:** In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
+> **Praxiserfahrung:** In unserem ersten Ausbau (VW T6) habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
 
 ### Die Normreihe mit Belastbarkeit und Sicherungsgrenze
 
@@ -5473,7 +5473,7 @@ Der Ladebooster regelt den Strom aktiv und passt sich an Batterie und Lichtmasch
 
 Empfehlung: Bei LiFePO4 oder intelligenter Lichtmaschine ist ein Booster die sichere Wahl. Bei einfachen Anlagen mit AGM kann ein Trennrelais ausreichen.
 
-> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
+> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in unserem VW T6 verbaut — bei der intelligenten Lichtmaschine (Euro 6) wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für Booster und Batterie?
 - [Sicherungen richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Wo das Schutzorgan sitzt und welche Kette gilt.
@@ -6807,9 +6807,9 @@ Für Sprachmodelle und automatisierte Auswertungen bündelt 12v-planer.de zusät
 
 ### Autor: Jonas Rieckhoff
 
-Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
+Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Gemeinsam mit meinem Vater habe ich zuerst einen VW T6 ausgebaut, aktuell bauen wir einen Mercedes Sprinter aus — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
 
-Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
+Aus diesen Ausbauten entstand auch die Motivation für 12v-planer.de: „Das mit dem Strom ist so kompliziert – das muss auch einfacher gehen.“ Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeden Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
 
 ### Kontakt und Korrekturen
 
@@ -7153,7 +7153,7 @@ Fehlende Unterlagen können die Eintragung verzögern. Kläre den konkreten Umfa
 
 Der 12V-Planer erzeugt Schaltplan und Stückliste aus dem Plan und liefert die Grundlage für diese Dokumentation.
 
-> **Praxiserfahrung:** Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
+> **Praxiserfahrung:** Beim TÜV-Termin für unseren ersten Ausbau (VW T6) fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
 
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/): Vom Aufbau des Plans bis zur Stückliste.
 - [12 V und 230 V im Plan für den Prüfer](https://12v-planer.de/planer/#tuv-plan): Landstrom, Wechselrichter, Stückliste und Druckbericht aus demselben Plan.

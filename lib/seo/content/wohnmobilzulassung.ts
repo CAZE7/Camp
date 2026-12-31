@@ -67,7 +67,7 @@ const WOHNMOBILZULASSUNG_SECTIONS: readonly ContentSection[] = [
     ],
     callout: {
       tone: 'experience',
-      text: 'Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.',
+      text: 'Beim TÜV-Termin für unseren ersten Ausbau (VW T6) fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.',
     },
     links: [
       {

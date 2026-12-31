@@ -1058,7 +1058,7 @@ Fehlende Unterlagen können die Eintragung verzögern. Kläre den konkreten Umfa
 
 Der 12V-Planer erzeugt Schaltplan und Stückliste aus dem Plan und liefert die Grundlage für diese Dokumentation.
 
-> **Praxiserfahrung:** Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
+> **Praxiserfahrung:** Beim TÜV-Termin für unseren ersten Ausbau (VW T6) fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
 
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/): Vom Aufbau des Plans bis zur Stückliste.
 - [12 V und 230 V im Plan für den Prüfer](https://12v-planer.de/planer/#tuv-plan): Landstrom, Wechselrichter, Stückliste und Druckbericht aus demselben Plan.

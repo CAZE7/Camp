@@ -69,7 +69,7 @@ describe('personNode', () => {
       url: siteUrl('/ueber-12v-planer/#autor', ''),
       jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
       description:
-        'Selbstausbauer und Betreiber von 12v-planer.de; Praxiserfahrung aus dem eigenen Ausbau eines Ducato L2H2 mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
+        'Selbstausbauer und Betreiber von 12v-planer.de; nach dem gemeinsamen Ausbau eines VW T6 mit seinem Vater baut er aktuell einen Mercedes Sprinter aus – mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
       knowsLanguage: 'de',
       knowsAbout: [
         'Camper-Selbstausbau',
