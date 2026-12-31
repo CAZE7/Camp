@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { metadataForPage } from '@/app/seoMetadata';
 import Planner from '@/components/Planner';
 import { PlanerSeoContent } from '@/components/planner/PlanerSeoContent';
+import { PlannerStartScreen } from '@/components/planner/PlannerStartScreen';
 import { PLANER_FAQ } from '@/components/planner/planerSeoTexte';
 import { richTextToPlain } from '@/components/seo/RichText';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
@@ -74,7 +75,7 @@ export default function PlanerSeite() {
             ohne der Zeichenfläche Höhe zu nehmen.
           */}
           <h1 className="sr-only">{PLANER_H1}</h1>
-          <Planner />
+          <Planner fallback={<PlannerStartScreen />} />
         </section>
 
         <PlanerSeoContent />
