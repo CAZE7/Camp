@@ -22,7 +22,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 35,
+          "crossSection": 70,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -102,7 +102,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 10,
+          "crossSection": 16,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -134,7 +134,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 16,
+          "crossSection": 25,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -630,10 +630,10 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:smart-shunt": 0.014,
+      "auto:0:smart-shunt": 0.007,
       "auto:1:batterie-hauptschalter": 0.007,
       "battery-1": 0,
-      "busbar-minus": 0.031,
+      "busbar-minus": 0.024,
       "busbar-plus": 0.024,
       "charger-1": 0,
       "charger-2": 0,
@@ -642,7 +642,7 @@
       "cons-heat": 0.164,
       "cons-induct": 0,
       "fusebox-1": 0.049,
-      "inverter-1": 0.089,
+      "inverter-1": 0.082,
       "shore-1": 0,
       "solar-1": 0,
       "starter-1": 0

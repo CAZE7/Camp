@@ -1694,4 +1694,53 @@ describe('lib/verify/autoFixPlan', () => {
     );
     expect(unassignedManual?.remedy).toContain('Banktopologie');
   });
+
+  it('hebt Shunt-geführte und Split-Busbar-Rückleiter über den gemeinsamen DC-Rückleiter-Resolver symmetrisch an', () => {
+    const nodes: Node[] = [
+      houseBattery('bat', 200, 15),
+      fixtureNode('sw', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+      fixtureNode('shunt', 'shunt', { label: 'Smart Shunt', rating: 500 }),
+      fixtureNode('busP', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 400 }),
+      fixtureNode('busM', 'busbar', { label: 'Minus-Schiene', role: 'minus', rating: 400 }),
+      fixtureNode('load', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-bat-sw', 'bat', 'plus', 'sw', 'plus', {
+        crossSection: 50,
+        length: 0.4,
+        fuseSize: 80,
+        fuseType: 'mega',
+        i2A: 120,
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-sw-busP', 'sw', 'plus', 'busP', 'plus', {
+        crossSection: 50,
+        length: 0.4,
+      }),
+      fixtureEdge('e-bat-shunt', 'bat', 'minus', 'shunt', 'minus', {
+        crossSection: 1.5,
+        length: 0.4,
+      }),
+      fixtureEdge('e-shunt-busM', 'shunt', 'minus', 'busM', 'minus', {
+        crossSection: 1.5,
+        length: 0.4,
+      }),
+      fixtureEdge('e-busP-load', 'busP', 'plus', 'load', 'plus', {
+        crossSection: 4,
+        length: 1.5,
+        fuseSize: 10,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-busM-load', 'busM', 'minus', 'load', 'minus', {
+        crossSection: 4,
+        length: 1.5,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const batShuntDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-bat-shunt');
+    const shuntBusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-shunt-busM');
+    expect(batShuntDiff?.proposed.crossSection).toBeGreaterThanOrEqual(50);
+    expect(shuntBusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(50);
+  });
 });
