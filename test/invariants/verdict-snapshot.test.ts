@@ -89,15 +89,17 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen (MPPT-Eingang);
     // AMP-001/AMP-002 prüfen gepaarte DC-Minus-Rückleiter (AMP-002|UNVERIFIABLE: 6 → 10).
     // Bug 3: AutoWire berücksichtigt 70-°C-Verifikationstemperatur, VDR-002|VIOLATION 1 → 0.
+    // AMP-004 prüft nun auch geschützte PV-Leitungen gegen Kalt-Voc & I_sc: auf `e-auto-8`
+    // (200W Solar → MPPT) fehlt Modul-Voc → ehrlich UNVERIFIABLE (6 → 7).
     verdict: 'INCOMPLETE',
-    certificateHash: 'bded9c4a471f6ed5',
+    certificateHash: 'f09d09ddd6219be2',
     decisionRatio: 0.8181818181818182,
     coverage: { passed: 18, failed: 0, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 10,
-      // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
-      // erhalten keine nicht existierende ANL-Bauform mehr (UNVERIFIABLE: 1 → 6).
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 6,
+      // Katalog-Nennstromgrenzen & PV-Kalt-Voc: 5/15/25-A-Kanten ohne Bauform +
+      // PV-Kante `e-auto-8` ohne Modul-Voc (UNVERIFIABLE: 6 → 7).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 7,
       'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
     },
@@ -147,15 +149,16 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   complex: {
     // Bug 2: Out-of-Catalog-Sicherungen (15 A MIDI, 25 A MRBF) werden von AutoWire
-    // nicht mehr beibehalten (AMP-004|VIOLATION: 2 → 0, failed: 2 → 1; 25-A-Starterstrang
-    // ohne passende Katalogbauform bei hohem I_k ehrlich UNVERIFIABLE).
+    // nicht mehr beibehalten; AMP-004 prüft nun auch geschützte PV-Leitungen gegen
+    // Kalt-Voc & I_sc (`e-solar-charger`, 42,83 V > 32 V ATO → 1 VIOLATION).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'c130945ca3feab95',
-    decisionRatio: 0.8709677419354839,
-    coverage: { passed: 26, failed: 1, unprovable: 4, notApplicable: 9 },
+    certificateHash: 'c2c2eed526a4083c',
+    decisionRatio: 0.9032258064516129,
+    coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
+      'AMP-004-breaking-capacity|VIOLATION': 1,
       'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,

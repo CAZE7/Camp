@@ -532,6 +532,44 @@ export interface CableSizingFacade {
   isFuseFeasible: (I: number, cs: number) => boolean;
 }
 
+export interface DatasheetInvalidationResult<T extends CableConditionFields> {
+  data: T;
+  cleared: boolean;
+}
+
+/**
+ * Entfernt eine querschnittsgebundene Datenblatt-Strombelastbarkeit
+ * (`manufacturerIzA`), sobald sich der Leitungsquerschnitt ändert.
+ *
+ * - War `installationCondition === 'datasheet'`, wird das Feld entfernt, weil
+ *   `resolveCableConditions` eine Datenblatt-Bedingung ohne `manufacturerIzA`
+ *   mit einem `RangeError` ablehnt.
+ * - Eigene Umweltbedingungen (`installationCondition === 'custom'` sowie
+ *   `ambientC`, `bundledCircuits`, `cableInsulation`) und Presets bleiben
+ *   erhalten, da sie zur Verlegesituation und nicht zum getauschten Querschnitt
+ *   gehören.
+ */
+export function clearDatasheetOnCrossSectionChange<T extends CableConditionFields>(
+  data: T,
+  previousCrossSection: number | undefined,
+  nextCrossSection: number | undefined
+): DatasheetInvalidationResult<T> {
+  if (previousCrossSection === nextCrossSection) {
+    return { data, cleared: false };
+  }
+  const hasManufacturerIz = data.manufacturerIzA !== undefined;
+  const isDatasheetMode = data.installationCondition === 'datasheet';
+  if (!hasManufacturerIz && !isDatasheetMode) {
+    return { data, cleared: false };
+  }
+  const next: T = { ...data };
+  delete next.manufacturerIzA;
+  if (isDatasheetMode) {
+    delete next.installationCondition;
+  }
+  return { data: next, cleared: true };
+}
+
 export function cableSizingFor(fields: CableConditionFields = {}): CableSizingFacade {
   let conditions: ResolvedCableConditions;
   let valid = true;

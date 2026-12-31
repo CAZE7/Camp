@@ -14,13 +14,13 @@ import {
   ShieldAlert,
   Sparkles,
   Sun,
-  X,
   Zap,
 } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
+import { InlineFeedbackBanner } from './ui/InlineFeedbackBanner';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -502,6 +502,7 @@ export function EblRetrofitWizard({
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousStepRef = useRef<EblWizardStep>(initialStep);
+  const resolveErrorDismissFocus = useCallback(() => stepHeadingRef.current, []);
 
   useEffect(() => {
     if (!open) return;
@@ -736,29 +737,15 @@ export function EblRetrofitWizard({
         </div>
       </nav>
 
-      <div
-        data-testid="ebl-action-error"
-        data-empty={actionError ? 'false' : 'true'}
-        role="alert"
-        aria-live="assertive"
-        aria-atomic="true"
-        className={actionError ? 'shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5' : ''}
-      >
-        {actionError && (
-          <div className="flex items-start gap-2 border border-l-4 border-border border-l-destructive bg-surface-panel px-3 py-2 text-sm text-foreground">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">{actionError}</span>
-            <button
-              type="button"
-              aria-label="Fehlermeldung schließen"
-              onClick={() => setActionError(null)}
-              className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
-      </div>
+      <InlineFeedbackBanner
+        testId="ebl-action-error"
+        message={actionError}
+        tone="error"
+        dismissLabel="Fehlermeldung schließen"
+        onDismiss={() => setActionError(null)}
+        resolveDismissFocus={resolveErrorDismissFocus}
+        className="shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5"
+      />
 
       {/* 2-Spalten-Hauptbereich */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
@@ -853,7 +840,7 @@ export function EblRetrofitWizard({
                       data-testid={`ebl-model-${model.id}`}
                       className="flex flex-col items-start rounded-lg border p-3 text-left"
                       selectedClassName="border-primary bg-primary/5 ring-1 ring-primary/30"
-                      unselectedClassName="border-border bg-card hover:border-foreground/30"
+                      unselectedClassName="border-control-border bg-card hover:border-foreground"
                     >
                       <div className="flex w-full items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
@@ -914,7 +901,7 @@ export function EblRetrofitWizard({
                         data-testid={`ebl-capacity-${ah}`}
                         className="flex min-h-12 flex-col items-center justify-center rounded-lg border px-2 py-2 text-center"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         <span className="font-mono text-sm">{ah} Ah</span>
                         <span className="text-[10px]">{formatFixedDe((ah * 12.8) / 1000, 1)} kWh</span>
@@ -941,7 +928,7 @@ export function EblRetrofitWizard({
                         data-testid={`ebl-booster-${amps}`}
                         className="flex min-h-12 flex-col items-center justify-center rounded-lg border px-2 py-2 text-center"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         <span className="font-mono text-sm">{amps === 0 ? 'Ohne' : `${amps} A`}</span>
                         <span className="text-[10px]">
@@ -1017,7 +1004,7 @@ export function EblRetrofitWizard({
                             ? 'border-destructive bg-destructive/10'
                             : 'border-primary bg-primary/5 ring-1 ring-primary/30'
                         }
-                        unselectedClassName="border-border bg-card hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card hover:border-foreground"
                       >
                         <span className="text-xs font-semibold text-foreground">{opt.title}</span>
                         <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
@@ -1062,7 +1049,7 @@ export function EblRetrofitWizard({
                         data-testid={`ebl-shunt-${opt.value}`}
                         className="flex flex-col items-start rounded-lg border px-3 py-2.5 text-left"
                         selectedClassName="border-primary bg-primary/5 ring-1 ring-primary/30"
-                        unselectedClassName="border-border bg-card hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card hover:border-foreground"
                       >
                         <span className="text-xs font-semibold text-foreground">{opt.title}</span>
                         <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
@@ -1110,7 +1097,7 @@ export function EblRetrofitWizard({
                         data-testid={`ebl-solar-${wp}`}
                         className="flex min-h-11 items-center justify-center rounded-lg border px-2 py-2 font-mono text-xs"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         {wp === 0 ? 'Ohne Solar' : `${wp} Wp`}
                       </RadioCardOption>
@@ -1149,7 +1136,7 @@ export function EblRetrofitWizard({
                         data-testid={`ebl-inverter-${watts}`}
                         className="flex min-h-11 items-center justify-center rounded-lg border px-2 py-2 font-mono text-xs"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         {watts === 0 ? 'Ohne' : `${watts} W`}
                       </RadioCardOption>

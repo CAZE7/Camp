@@ -6,6 +6,7 @@ import {
   CABLE_INSTALLATION_CONDITIONS,
   cableIzFor,
   cableSizingFor,
+  clearDatasheetOnCrossSectionChange,
   isFuseFeasibleForConditions,
   isReferenceConditions,
   maxFuseForConditions,
@@ -309,5 +310,74 @@ describe('Datenblatt-I_z gilt nur für den eigenen Querschnitt, nie für Kandida
     const choice40 = thermalCrossSectionForConditions(40, conditions);
     expect(choice40.status).toBe('within-model');
     expect(choice40.crossSectionMm2).toBe(35);
+  });
+});
+
+describe('clearDatasheetOnCrossSectionChange', () => {
+  it('behält Datenblatt-Iz bei unverändertem Querschnitt unverändert bei', () => {
+    const input = {
+      installationCondition: 'datasheet',
+      manufacturerIzA: 25,
+    };
+    const result = clearDatasheetOnCrossSectionChange(input, 2.5, 2.5);
+    expect(result.cleared).toBe(false);
+    expect(result.data).toBe(input);
+    expect(result.data.installationCondition).toBe('datasheet');
+    expect(result.data.manufacturerIzA).toBe(25);
+  });
+
+  it('entfernt manufacturerIzA und setzt datasheet auf Referenz zurück, wenn sich der Querschnitt ändert', () => {
+    const input = {
+      installationCondition: 'datasheet',
+      manufacturerIzA: 15,
+    };
+    const result = clearDatasheetOnCrossSectionChange(input, 2.5, 16);
+    expect(result.cleared).toBe(true);
+    expect(result.data).not.toBe(input);
+    expect(result.data.manufacturerIzA).toBeUndefined();
+    expect(result.data.installationCondition).toBeUndefined();
+    expect('manufacturerIzA' in result.data).toBe(false);
+    expect('installationCondition' in result.data).toBe(false);
+    // Eingabe bleibt unverändert (rein funktional)
+    expect(input.manufacturerIzA).toBe(15);
+    expect(input.installationCondition).toBe('datasheet');
+    // Ergebnis bleibt für resolveCableConditions gültig (kein RangeError)
+    expect(resolveCableConditions(result.data).kind).toBe('reference');
+  });
+
+  it('erhält custom-Umweltbedingungen (ambientC, bundledCircuits, cableInsulation) beim Entfernen von manufacturerIzA', () => {
+    const input = {
+      installationCondition: 'custom',
+      ambientC: 60,
+      bundledCircuits: 3,
+      cableInsulation: 'FLR2X-B',
+      manufacturerIzA: 45,
+    };
+    const result = clearDatasheetOnCrossSectionChange(input, 10, 25);
+    expect(result.cleared).toBe(true);
+    expect(result.data.manufacturerIzA).toBeUndefined();
+    expect('manufacturerIzA' in result.data).toBe(false);
+    expect(result.data.installationCondition).toBe('custom');
+    expect(result.data.ambientC).toBe(60);
+    expect(result.data.bundledCircuits).toBe(3);
+    expect(result.data.cableInsulation).toBe('FLR2X-B');
+    const resolved = resolveCableConditions(result.data);
+    expect(resolved.kind).toBe('custom');
+    expect(resolved.ambientC).toBe(60);
+    expect(resolved.bundledCircuits).toBe(3);
+    expect(resolved.insulationId).toBe('FLR2X-B');
+  });
+
+  it('lässt Presets ohne Datenblatt-Iz unverändert und bereinigt verwaistes datasheet', () => {
+    const preset = { installationCondition: 'engine-bay' };
+    const presetResult = clearDatasheetOnCrossSectionChange(preset, 6, 16);
+    expect(presetResult.cleared).toBe(false);
+    expect(presetResult.data).toBe(preset);
+
+    const danglingDatasheet = { installationCondition: 'datasheet' };
+    const cleaned = clearDatasheetOnCrossSectionChange(danglingDatasheet, 2.5, 6);
+    expect(cleaned.cleared).toBe(true);
+    expect(cleaned.data.installationCondition).toBeUndefined();
+    expect(() => resolveCableConditions(cleaned.data)).not.toThrow();
   });
 });

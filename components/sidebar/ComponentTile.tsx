@@ -106,7 +106,7 @@ export function ComponentTile({
           type="submit"
           aria-label="Umbenennen speichern"
           data-testid="custom-preset-rename-confirm"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-raised text-foreground hover:bg-accent"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-control-border bg-surface-raised text-foreground hover:bg-accent"
         >
           <Check className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -114,7 +114,7 @@ export function ComponentTile({
           type="button"
           aria-label="Umbenennen abbrechen"
           onClick={() => exitRename(true)}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-raised text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-control-border bg-surface-raised text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

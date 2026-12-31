@@ -3,35 +3,13 @@
  */
 
 @layer components {
-  /* --- D-6: Toolbar-Details — Tooltips & Shortcut-Badges --------------- */
-  /* Icon-Toolbar-Buttons: zentriertes Icon, Tooltip via ::after (CSS-only,
-     ressourcenlos, im Markenstil: Panel-Fläche, 1-px-Linie, Mono). */
+  /* --- D-6: Toolbar-Details — Shortcut-Badges --------------------------- */
+  /* Tooltips der Werkzeugleiste werden über das gemeinsame Base-UI-Portal
+     (`components/ui/Tooltip.tsx`) auf `document.body` gerendert, damit
+     `overflow: hidden` der Leiste nichts abschneidet und WCAG 2.2 SC 1.4.13
+     (Escape-Schließen, Hover auf Popup) erfüllt bleibt. */
   .tool-btn {
     position: relative;
-  }
-  .tool-btn::after {
-    content: attr(data-tooltip);
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 2px 6px;
-    border: 1px solid var(--rule);
-    border-radius: 4px;
-    background: var(--surface-raised);
-    color: var(--text-high);
-    font-family: var(--font-mono), ui-monospace, monospace;
-    font-size: 0.75rem; /* D-2-Lesbarkeitsfloor: kein Text unter 12 px */
-    line-height: 1rem;
-    white-space: nowrap;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 150ms ease;
-    z-index: var(--z-popover);
-  }
-  .tool-btn:hover::after,
-  .tool-btn:focus-visible::after {
-    opacity: 1;
   }
   /* Shortcut-Badge (kbd) im Markenstil */
   kbd.shortcut-key,
@@ -2772,18 +2750,6 @@ html.planner-root-active body {
   overscroll-behavior: contain;
 }
 
-/* --- 6. Keine unsichtbaren Tooltips in der Werkzeugleiste -----------------
-   `.tool-btn::after` (globals.css §D-6) positioniert die Blase *unter* ihrem
-   Knopf. In einer 44 px hohen Leiste mit `overflow: hidden` — die Leiste darf
-   nicht wachsen, sonst entsteht eine zweite Scroll-Achse — ist sie damit
-   grundsätzlich abgeschnitten: sie war nie sichtbar, erzeugte aber messbare
-   36 px Scrollbreite („Leiste läuft über“) und ließ Knöpfe abgeschnitten
-   wirken. Die Beschriftung trägt deshalb hier die native `title`-Blase und
-   `aria-label`; die Tooltip-Klasse bleibt außerhalb der Leiste erhalten. */
-.cad-toolbar .tool-btn::after {
-  display: none;
-}
-
 /* --- 7a. Breitenbudget der Werkzeugleiste ----------------------------------
    Die Leiste ist in JEDER Breite 100 % des Fensters breit (sie liegt über
    Katalog, Zeichenfläche und Inspektor, nicht darin). Gemessen 2026-10-14 am
@@ -4766,7 +4732,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
    touch.spec.ts). Es entfällt deshalb die KOPIE in der Werkzeugleiste, und
    zwar genau in dem Band, in dem beide sichtbar sind. */
 @media (orientation: landscape) and (max-height: 480px) and (min-height: 360px) {
-  .cad-toolbar__group:has(> [data-testid='toolbar-undo']) {
+  .cad-toolbar__group:has([data-testid='toolbar-undo']) {
     display: none !important;
   }
 }

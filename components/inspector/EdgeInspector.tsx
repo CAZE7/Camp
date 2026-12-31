@@ -515,7 +515,7 @@ export function EdgeInspector({
             {edge.data?.dropWarning === true && (
               <p
                 data-testid="drop-limit-70mm2-hint"
-                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+                className="rounded-md border border-oxide/40 bg-oxide/10 px-2.5 py-1.5 text-xs leading-relaxed text-oxide"
               >
                 Spannungsfall über 3 % trotz 70 mm²: Bitte kürzere Leitung wählen, Sammelschiene näher
                 platzieren oder eine höhere Systemspannung (24 V / 48 V) nutzen.

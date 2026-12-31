@@ -1028,3 +1028,229 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
     });
   }
 });
+
+test.describe('WCAG 1.4.11 & G195 — Planer-Assistenten, Canvas-HUD & Dachplaner-Sheet', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`Planer-Wizard-Karten, Minimap-Toggle und Dachplaner-Sheet-Schließen halten ≥ 3:1 (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({
+        colorScheme: schema === 'dunkel' ? 'dark' : 'light',
+        reducedMotion: 'reduce',
+      });
+
+      const borderViolations: string[] = [];
+      const hoverViolations: string[] = [];
+      const focusViolations: string[] = [];
+
+      const measureControl = async (locator: import('@playwright/test').Locator) =>
+        locator.evaluate(async (el) => {
+          const toHex = (value: string): string | null => {
+            const m = value.match(/rgba?\(([^)]+)\)/);
+            if (!m) return null;
+            const parts = (m[1] ?? '')
+              .split(/[,\s/]+/)
+              .filter(Boolean)
+              .map(Number);
+            if ((parts[3] ?? 1) < 0.02) return null;
+            const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+            return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+          };
+          const effectiveBg = (node: Element | null): string => {
+            for (let cur = node; cur; cur = cur.parentElement) {
+              const c = toHex(getComputedStyle(cur).backgroundColor);
+              if (c) return c;
+            }
+            return '#ffffff';
+          };
+          const opaqueColors = (value: string): string[] => {
+            const colors: string[] = [];
+            const matches = value.matchAll(/rgba?\(([^)]+)\)/g);
+            for (const m of matches) {
+              const candidate = toHex(`rgba(${m[1] ?? ''})`);
+              if (candidate) colors.push(candidate);
+            }
+            return colors;
+          };
+          void getComputedStyle(el).boxShadow;
+          void getComputedStyle(el).borderTopColor;
+          const animations = el.getAnimations();
+          if (animations.length > 0) {
+            await Promise.allSettled(animations.map((animation) => animation.finished));
+          }
+          const style = getComputedStyle(el);
+          const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
+          const outlineColor = outlineWidth > 0 ? toHex(style.outlineColor) : null;
+          const shadowColors = style.boxShadow !== 'none' ? opaqueColors(style.boxShadow) : [];
+          return {
+            name:
+              el.getAttribute('aria-label') ||
+              el.textContent?.trim().replace(/\s+/g, ' ').slice(0, 40) ||
+              el.tagName,
+            borderWidth: parseFloat(style.borderTopWidth) || 0,
+            borderColor: toHex(style.borderTopColor),
+            bg: effectiveBg(el),
+            parentBg: effectiveBg(el.parentElement),
+            outlineWidth,
+            outlineColor,
+            shadowColors,
+          };
+        });
+
+      const auditLocators = async (
+        contextLabel: string,
+        locator: import('@playwright/test').Locator,
+        maxCount?: number
+      ) => {
+        const total = await locator.count();
+        const limit = maxCount ? Math.min(total, maxCount) : total;
+        const visibleItems: import('@playwright/test').Locator[] = [];
+
+        await page.keyboard.press('Shift');
+        for (let i = 0; i < limit; i += 1) {
+          const item = locator.nth(i);
+          if (!(await item.isVisible().catch(() => false))) continue;
+          visibleItems.push(item);
+
+          const base = await measureControl(item);
+          if (base.borderWidth <= 0 || !base.borderColor) {
+            borderViolations.push(`${contextLabel} [${base.name}]: kein sichtbarer Rahmen`);
+          } else {
+            const best = Math.max(
+              kontrast(base.borderColor, base.bg),
+              kontrast(base.borderColor, base.parentBg)
+            );
+            if (best < 3) {
+              borderViolations.push(
+                `${contextLabel} [${base.name}]: Rand ${base.borderColor} auf ${base.bg}/${base.parentBg} = ${best.toFixed(2)}:1 (< 3:1)`
+              );
+            }
+          }
+
+          await item.scrollIntoViewIfNeeded();
+          await expect(async () => {
+            await page.keyboard.press('Shift');
+            await item.focus();
+            const isFocusVisible = await item.evaluate((el) => el.matches(':focus-visible'));
+            expect(isFocusVisible).toBe(true);
+          }).toPass({ timeout: 5_000 });
+
+          const focused = await measureControl(item);
+          if (focused.borderWidth <= 0 || !focused.borderColor) {
+            focusViolations.push(
+              `${contextLabel} [${focused.name}]: kein sichtbarer Rahmen bei :focus-visible`
+            );
+          } else {
+            const focusBorderRatio = Math.max(
+              kontrast(focused.borderColor, focused.bg),
+              kontrast(focused.borderColor, focused.parentBg)
+            );
+            if (focusBorderRatio < 3) {
+              focusViolations.push(
+                `${contextLabel} [${focused.name}]: :focus-visible-Rand ${focused.borderColor} auf ${focused.bg}/${focused.parentBg} = ${focusBorderRatio.toFixed(2)}:1 (< 3:1)`
+              );
+            }
+          }
+
+          const outlineRatio = focused.outlineColor
+            ? Math.max(
+                kontrast(focused.outlineColor, focused.bg),
+                kontrast(focused.outlineColor, focused.parentBg)
+              )
+            : 0;
+          const shadowRatio = focused.shadowColors.reduce(
+            (best, color) => Math.max(best, kontrast(color, focused.bg), kontrast(color, focused.parentBg)),
+            0
+          );
+          if (outlineRatio < 3 && shadowRatio < 3) {
+            focusViolations.push(
+              `${contextLabel} [${focused.name}]: kein Fokusring ≥ 3:1 (outline=${focused.outlineWidth}px ${focused.outlineColor ?? 'none'}, shadows=${focused.shadowColors.join(',') || 'none'})`
+            );
+          }
+        }
+
+        expect(visibleItems.length, `${contextLabel} hatte keine sichtbaren Elemente`).toBeGreaterThan(0);
+
+        for (const item of visibleItems) {
+          await item.scrollIntoViewIfNeeded();
+          await item.hover();
+          const hovered = await measureControl(item);
+          if (hovered.borderWidth <= 0 || !hovered.borderColor) {
+            hoverViolations.push(`${contextLabel} [${hovered.name}]: kein sichtbarer Rahmen bei :hover`);
+          } else {
+            const hoverRatio = Math.max(
+              kontrast(hovered.borderColor, hovered.bg),
+              kontrast(hovered.borderColor, hovered.parentBg)
+            );
+            if (hoverRatio < 3) {
+              hoverViolations.push(
+                `${contextLabel} [${hovered.name}]: :hover-Rand ${hovered.borderColor} auf ${hovered.bg}/${hovered.parentBg} = ${hoverRatio.toFixed(2)}:1 (< 3:1)`
+              );
+            }
+          }
+        }
+      };
+
+      // 1. /planer/ — OnboardingWizard (unselected RadioCardOption & vehicle toggles) + EblRetrofitWizard
+      await page.goto(PLANNER_URL);
+      const onboardingDialog = page.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+      await expect(onboardingDialog).toBeVisible({ timeout: 30_000 });
+
+      await auditLocators(
+        '/planer/ OnboardingWizard Spannungskarten',
+        onboardingDialog.locator(
+          '[data-testid="onboarding-voltage-grid"] [role="radio"][aria-checked="false"]'
+        )
+      );
+      await auditLocators(
+        '/planer/ OnboardingWizard Fahrzeugkarten',
+        onboardingDialog.locator('[data-testid="onboarding-vehicle-grid"] button[aria-pressed="false"]'),
+        2
+      );
+
+      await onboardingDialog.getByTestId('onboarding-open-ebl-wizard').click();
+      const eblDialog = page.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+      await expect(eblDialog).toBeVisible({ timeout: 15_000 });
+      await auditLocators(
+        '/planer/ EblRetrofitWizard EBL-Modelle',
+        eblDialog.locator('[data-testid^="ebl-model-"][aria-checked="false"]'),
+        2
+      );
+
+      // 2. /planer/?template=kastenwagen — FlowCanvas minimap-toggle (auf kompakten Tablet-Viewports)
+      await page.goto(`${PLANNER_URL}?template=kastenwagen`);
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.react-flow__node').first()).toBeAttached({ timeout: 30_000 });
+      const minimapToggle = page.getByTestId('minimap-toggle');
+      if (await minimapToggle.isVisible().catch(() => false)) {
+        await auditLocators('/planer/ FlowCanvas minimap-toggle', minimapToggle);
+      }
+
+      // 3. /tools/dach/ — Mobiles Sheet Schließen-Button (auf Tablet/Mobile-Viewports)
+      await page.goto('/tools/dach/');
+      const bauteileTrigger = page.getByRole('button', { name: 'Bauteile' });
+      if (await bauteileTrigger.isVisible().catch(() => false)) {
+        await bauteileTrigger.click();
+        const mobileSheet = page.getByTestId('dach-mobile-sheet');
+        await expect(mobileSheet).toBeVisible({ timeout: 15_000 });
+        await auditLocators(
+          '/tools/dach/ Mobile-Sheet Schließen',
+          mobileSheet.getByRole('button', { name: 'Unteres Panel schließen' })
+        );
+      }
+
+      expect(
+        borderViolations,
+        `Planer-/Dachplaner-Steuerelemente unter 3:1 (${schema}):\n${borderViolations.join('\n')}`
+      ).toEqual([]);
+      expect(
+        hoverViolations,
+        `Planer-/Dachplaner-Hover-Ränder unter 3:1 (${schema}):\n${hoverViolations.join('\n')}`
+      ).toEqual([]);
+      expect(
+        focusViolations,
+        `Planer-/Dachplaner-Fokus-Zustände unter 3:1 (${schema}):\n${focusViolations.join('\n')}`
+      ).toEqual([]);
+    });
+  }
+});

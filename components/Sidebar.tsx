@@ -439,7 +439,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                   handleBrandSelect(null);
                   brandSelectRef.current?.focus();
                 }}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-control-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -551,7 +551,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                   type="button"
                   data-testid="sidebar-manage-custom-presets"
                   onClick={() => setPresetManagerOpen(true)}
-                  className="inline-flex h-7 shrink-0 items-center rounded border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="inline-flex h-7 shrink-0 items-center rounded border border-control-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   Verwalten
                 </button>

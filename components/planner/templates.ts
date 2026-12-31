@@ -22,6 +22,14 @@ const DEFAULT_EBL_MODEL =
 const MIDI_ISO_40A_I2 = 54;
 
 /**
+ * Konventioneller Auslösestrom nach IEC 60269-6 (gPV-Zylindersicherungen
+ * 10×38 mm, I_f = 1,45 × I_n innerhalb 1 h für I_n ≤ 63 A) für PV-Strings
+ * oberhalb der 32-V-DC-Grenze von ATO-Flachsicherungen.
+ */
+const GPV_25A_I2 = 36.25;
+const GPV_15A_I2 = 21.75;
+
+/**
  * Vorlagen-Pläne (Wizard + Vorlagen-Seiten).
  *
  * Nachtest 2026-10-16: Die Vorlagen starteten mit 0 h/Tag an allen
@@ -501,7 +509,15 @@ export const TEMPLATE_AUTARK = {
       target: 'charger-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'ato', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 10,
+        fuseSize: 25,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+        i2A: GPV_25A_I2,
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-charger-busbar',
@@ -1958,7 +1974,15 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
       target: 'ps-1',
       targetHandle: 'pv_plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 6, fuseSize: 15, fuseType: 'ato', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 6,
+        fuseSize: 15,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+        i2A: GPV_15A_I2,
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-solar-ps-minus',

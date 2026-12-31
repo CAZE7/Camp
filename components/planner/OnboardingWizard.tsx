@@ -1,7 +1,7 @@
 'use client';
 
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Cpu, X } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Cpu } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
@@ -23,6 +23,7 @@ import {
 } from './onboardingPlanBuilder';
 import { EMPTY_SIZING_HANDOFF, type SizingHandoffState } from '../../lib/sizingHandoffCore';
 import { verificationReportFor } from './utils/verificationWarnings';
+import { InlineFeedbackBanner } from './ui/InlineFeedbackBanner';
 
 function resolveHandoffSystemVoltage(handoff: SizingHandoffState): SystemVoltage {
   const candidates = [
@@ -184,6 +185,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusKeyRef = useRef(`${view}-${step}`);
   const brandTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const resolveErrorDismissFocus = useCallback(() => stepHeadingRef.current, []);
 
   const focusKey = `${view}-${step}`;
   useEffect(() => {
@@ -396,29 +398,15 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       showClose
       closeOnBackdrop
     >
-      <div
-        data-testid="onboarding-action-error"
-        data-empty={actionError ? 'false' : 'true'}
-        role="alert"
-        aria-live="assertive"
-        aria-atomic="true"
-        className={actionError ? 'shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5' : ''}
-      >
-        {actionError && (
-          <div className="flex items-start gap-2 border border-l-4 border-border border-l-destructive bg-surface-panel px-3 py-2 text-sm text-foreground">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">{actionError}</span>
-            <button
-              type="button"
-              aria-label="Fehlermeldung schließen"
-              onClick={() => setActionError(null)}
-              className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
-      </div>
+      <InlineFeedbackBanner
+        testId="onboarding-action-error"
+        message={actionError}
+        tone="error"
+        dismissLabel="Fehlermeldung schließen"
+        onDismiss={() => setActionError(null)}
+        resolveDismissFocus={resolveErrorDismissFocus}
+        className="shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5"
+      />
 
       <div
         data-testid="onboarding-scroll-body"
@@ -540,7 +528,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             data-testid={`voltage-card-${voltage}v`}
                             className="flex min-h-11 items-start justify-between gap-2.5 rounded-lg border p-3 text-left"
                             selectedClassName="border-2 border-primary bg-primary/8"
-                            unselectedClassName="border-border bg-card hover:border-foreground/30 hover:bg-accent/50"
+                            unselectedClassName="border-control-border bg-card hover:border-foreground hover:bg-accent/50"
                           >
                             {({ selected }) => (
                               <>
@@ -636,7 +624,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             className={`relative flex min-h-11 flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                               isSelected
                                 ? 'border-2 border-primary bg-primary/8'
-                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
+                                : 'border-control-border bg-card hover:border-foreground hover:bg-accent/50'
                             }`}
                           >
                             {isSelected && (
@@ -1038,7 +1026,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       className={`flex min-h-11 w-full flex-col items-start gap-1 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                         template.id === recommendedId
                           ? 'border-moss bg-moss/10 ring-1 ring-moss'
-                          : 'border-border hover:bg-accent'
+                          : 'border-control-border hover:bg-accent'
                       }`}
                     >
                       <span className="font-semibold text-foreground">

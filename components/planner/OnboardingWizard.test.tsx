@@ -8,6 +8,7 @@ import { usePlannerStore } from '../../store/usePlannerStore';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../../lib/verify/acScope';
 import { ConfirmDialogHost } from '../ui/ConfirmDialog';
 import { hasPendingAutoFit, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
+import * as verificationWarnings from './utils/verificationWarnings';
 
 describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', () => {
   beforeEach(() => {
@@ -574,29 +575,64 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       expect(successEvent?.message).toContain('DIN VDE 0100-721');
       unmount();
 
-      // 12V plan with solar + booster + 3 consumers without vehicle template triggers VDR-002 -> warning toast
-      useAppStore.setState({ hasOnboarded: false });
-      usePlannerStore.setState({
-        nodes: [],
-        edges: [],
-        waterNodes: [],
-        waterEdges: [],
-        vehicleTemplateId: null,
-      });
-      render(<OnboardingWizard />);
-      fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
-      fireEvent.click(screen.getByLabelText('Solar'));
-      fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
-      fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
-      fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
-      fireEvent.click(screen.getByLabelText('Standheizung'));
-      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+      // NON_COMPLIANT report triggers warning toast pointing to Warnzentrum
+      // (after fixing 70 °C voltage-drop sizing in AutoWire, the default 12V wizard plan is compliant,
+      // so we verify the NON_COMPLIANT toast branch with a real NON_COMPLIANT verification report).
+      const realVerificationReportFor = verificationWarnings.verificationReportFor;
+      const reportSpy = vi.spyOn(verificationWarnings, 'verificationReportFor').mockImplementationOnce(() =>
+        realVerificationReportFor(
+          [
+            {
+              id: 'nc-bat',
+              type: 'battery',
+              position: { x: 0, y: 0 },
+              data: { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            },
+            {
+              id: 'nc-load',
+              type: 'consumer',
+              position: { x: 200, y: 0 },
+              data: { label: 'Heizung', watts: 360, hours: 2 },
+            },
+          ],
+          [
+            {
+              id: 'nc-e-plus',
+              source: 'nc-bat',
+              target: 'nc-load',
+              sourceHandle: 'plus',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 2, fuseSize: 30, fuseType: 'ato' },
+            },
+          ]
+        )
+      );
+      try {
+        useAppStore.setState({ hasOnboarded: false });
+        usePlannerStore.setState({
+          nodes: [],
+          edges: [],
+          waterNodes: [],
+          waterEdges: [],
+          vehicleTemplateId: null,
+        });
+        render(<OnboardingWizard />);
+        fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
+        fireEvent.click(screen.getByLabelText('Solar'));
+        fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
+        fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+        fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
+        fireEvent.click(screen.getByLabelText('Standheizung'));
+        fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
 
-      await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
-      const warningEvent = events[events.length - 1];
-      expect(warningEvent?.type).toBe('warning');
-      expect(warningEvent?.message).toContain('Warnzentrum');
+        await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+        const warningEvent = events[events.length - 1];
+        expect(warningEvent?.type).toBe('warning');
+        expect(warningEvent?.message).toContain('Warnzentrum');
+      } finally {
+        reportSpy.mockRestore();
+      }
     } finally {
       window.removeEventListener('planner-action-feedback', listener);
     }
@@ -901,5 +937,53 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
     // Schrittwechsel zurück leert den Inline-Fehler
     fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
     expect(errorBanner).toHaveAttribute('data-empty', 'true');
+  });
+
+  it('übergibt den Tastaturfokus beim Schließen der Inline-Fehlermeldung an die Schritt-Überschrift im Dialog', async () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ] as never,
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ] as never,
+    });
+
+    render(
+      <>
+        <OnboardingWizard onComplete={vi.fn()} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const errorBanner = screen.getByTestId('onboarding-action-error');
+    fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
+    const templatesRegion = screen.getByRole('region', { name: 'Feste Vorlagen' });
+    fireEvent.click(within(templatesRegion).getByRole('button', { name: /Kastenwagen/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+
+    const dismissButton = screen.getByRole('button', { name: 'Fehlermeldung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+    const dialog = screen.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toBe('H3');
   });
 });

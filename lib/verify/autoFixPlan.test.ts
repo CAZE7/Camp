@@ -507,6 +507,105 @@ describe('lib/verify/autoFixPlan', () => {
     expect(manual?.remedy).toContain('32 V');
   });
 
+  it('verweigert Sicherungs-Hochstufung auf 3S-PV-String (76,39 V Kalt-Voc) mit 10-A-MRBF-Sicherung (voltage-exceeded)', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+      }),
+      fixtureNode('pv1', 'solar', { label: 'PV 1', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+      fixtureNode('pv2', 'solar', { label: 'PV 2', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+      fixtureNode('pv3', 'solar', { label: 'PV 3', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+      fixtureNode('mppt1', 'mpptController', { label: 'MPPT 100/50', amps: 50, maxPvVoltage: 100 }),
+    ];
+    // 3S-String: Vmp = 54 V (< 58 V MRBF), aber Kalt-Voc = 76,39 V (> 58 V MRBF).
+    // 10-A-MRBF verletzt AMP-001 (I_b > 10 A) — AutoFix darf NICHT auf 30 A MRBF hochstufen.
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-s1', 'pv1', 'plus', 'pv2', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 0.5,
+      }),
+      fixtureEdge('e-s2', 'pv2', 'plus', 'pv3', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 0.5,
+      }),
+      fixtureEdge('e-pv', 'pv3', 'plus', 'mppt1', 'plus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+        fuseSize: 10,
+        fuseType: 'mrbf',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-pv-neg', 'mppt1', 'minus', 'pv1', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+      }),
+      fixtureEdge('e-bat-pos', 'mppt1', 'out', 'bat1', 'plus', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 60,
+        fuseType: 'mrbf',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-neg', 'bat1', 'minus', 'mppt1', 'out_minus', {
+        crossSection: 16,
+        length: 1,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const pvDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pv');
+
+    expect(pvDiff?.proposed.fuseSize).toBeUndefined();
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-pv'
+    );
+    expect(manual).toBeDefined();
+    expect(manual?.remedy).toContain('58 V');
+    expect(manual?.remedy).toContain('76,39 V');
+    expect(manual?.remedy).toContain('PV-Kalt-Leerlaufspannung');
+  });
+
+  it('blockiert automatische Sicherungsanpassung auf PV-Kabel bei fehlender Modul-Voc (Regel M)', () => {
+    const nodes: Node[] = [
+      fixtureNode('pv1', 'solar', { label: 'PV ohne Voc', watts: 200, vmp: 18, isc: 11.7 }),
+      fixtureNode('mppt1', 'mpptController', { label: 'MPPT', amps: 30, maxPvVoltage: 100 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pv', 'pv1', 'plus', 'mppt1', 'plus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+        fuseSize: 5,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-pv-neg', 'mppt1', 'minus', 'pv1', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const pvDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pv');
+
+    expect(pvDiff?.proposed.fuseSize).toBeUndefined();
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-pv'
+    );
+    expect(manual).toBeDefined();
+    expect(manual?.remedy).toContain('Modul-Voc fehlt');
+  });
+
   it('Fall 2 (230 V, 2760 W, 45 m AC): wählt niemals 15 A und führt keine CRITICAL_SAFETY RCD-005-Regression ein', () => {
     const nodes: Node[] = [
       fixtureNode('shore1', 'shorePower', {
@@ -1858,6 +1957,98 @@ describe('lib/verify/autoFixPlan', () => {
     const minusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-load-m');
     expect(plusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(6);
     expect(minusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(6);
+  });
+
+  it('Szenario 1: verwirft veraltetes Datenblatt-Iz bei Querschnittsänderung und konvergiert ohne 70-mm²-Eskalation oder AMP-004', () => {
+    const nodes: Node[] = [
+      houseBattery('bat', 100, 15),
+      fixtureNode('load', 'consumer', { label: 'Heizlüfter', watts: 384, hours: 1 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-plus', 'bat', 'plus', 'load', 'plus', {
+        crossSection: 2.5,
+        length: 0.5,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.15,
+        installationCondition: 'datasheet',
+        manufacturerIzA: 15,
+      }),
+      fixtureEdge('e-minus', 'load', 'minus', 'bat', 'minus', {
+        crossSection: 2.5,
+        length: 0.5,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    expect(plan.converged).toBe(true);
+    expect(plan.passesExecuted).toBe(1);
+
+    const plusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-plus');
+    expect(plusDiff).toBeDefined();
+    expect(plusDiff!.proposed.crossSection).toBeGreaterThan(2.5);
+    expect(plusDiff!.proposed.crossSection).toBeLessThan(70);
+    expect(
+      plusDiff!.reasons.some((reason) => reason.includes('Datenblatt-Strombelastbarkeit wurde zurückgesetzt'))
+    ).toBe(true);
+
+    const amp001After = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-001-ib-in-iz'
+    );
+    const amp004After = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-004-breaking-capacity'
+    );
+    expect(amp001After).toHaveLength(0);
+    expect(amp004After).toHaveLength(0);
+
+    // simulateAutoFixSelection liefert dasselbe konvergente Ergebnis ohne verwaistes datasheet
+    const selectedIds = new Set(plan.edgeDiffs.map((diff) => diff.edgeId));
+    const selectionSim = simulateAutoFixSelection(
+      nodes,
+      edges,
+      plan.edgeDiffs,
+      selectedIds,
+      PRACTICE_OPTIONS
+    );
+    expect(selectionSim.simulatedSummary).toEqual(plan.simulatedSummary);
+    expect(
+      selectionSim.simulatedReport.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-001-ib-in-iz'
+      )
+    ).toHaveLength(0);
+  });
+
+  it('behält custom-Umweltbedingungen (ambientC) bei, wenn AutoFix manufacturerIzA verwirft', () => {
+    const nodes: Node[] = [
+      houseBattery('bat', 100, 15),
+      fixtureNode('load', 'consumer', { label: 'Pumpe', watts: 240, hours: 1 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-plus', 'bat', 'plus', 'load', 'plus', {
+        crossSection: 2.5,
+        length: 0.5,
+        fuseSize: 25,
+        fuseType: 'ato',
+        fuseOffset: 0.15,
+        installationCondition: 'custom',
+        ambientC: 60,
+        manufacturerIzA: 15,
+      }),
+      fixtureEdge('e-minus', 'load', 'minus', 'bat', 'minus', {
+        crossSection: 2.5,
+        length: 0.5,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    expect(plan.converged).toBe(true);
+    const plusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-plus');
+    expect(plusDiff).toBeDefined();
+    // Bei 60 °C / PVC (f₁ = 0,5) braucht 25 A mindestens 16 mm² (76 × 0,5 = 38 A; 10 mm² wären 28,5 A ≥ 25 A → ≥ 10 mm²)
+    expect(plusDiff!.proposed.crossSection).toBeGreaterThanOrEqual(10);
+    expect(
+      plusDiff!.reasons.some((reason) => reason.includes('Datenblatt-Strombelastbarkeit wurde zurückgesetzt'))
+    ).toBe(true);
   });
 
   it('behebt VDR-002 auf dem überbudgetierten Wechselrichter-AC-Zweig am Umschalter trotz kurzem Landstrom-Zweig', () => {

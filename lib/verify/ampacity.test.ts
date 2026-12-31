@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { verificationOptions, type PassContext } from './context';
 import { buildConductionGraph } from './graph';
+import { verifyPlan } from './pipeline';
 import {
   I2_IZ_FACTOR,
   checkConduitFill,
@@ -908,6 +909,233 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     );
     expect(customCheck.status).toBe('PASS');
     expect(customCheck.events).toEqual([]);
+  });
+
+  describe('PV-Sicherungen gegen Kalt-Voc und Strang-I_sc (inkl. batterieloser Pläne)', () => {
+    const build3sSolarPlan = (
+      pvEdgePatch: Record<string, unknown>,
+      options: { includeBattery?: boolean } = {}
+    ): FixturePlan => {
+      const includeBattery = options.includeBattery ?? true;
+      return {
+        nodes: [
+          ...(includeBattery
+            ? [
+                fixtureNode('bat1', 'battery', {
+                  label: 'Aufbaubatterie',
+                  role: 'house',
+                  capacity: 200,
+                  chemistry: 'LiFePO4',
+                  nominalVoltage: 12.8,
+                  internalResistance: 4,
+                }),
+              ]
+            : []),
+          fixtureNode('pv1', 'solar', { label: 'PV 1', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+          fixtureNode('pv2', 'solar', { label: 'PV 2', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+          fixtureNode('pv3', 'solar', { label: 'PV 3', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+          fixtureNode('mppt1', 'mpptController', { label: 'MPPT 100/50', amps: 50, maxPvVoltage: 100 }),
+        ],
+        edges: [
+          fixtureEdge('e-s1', 'pv1', 'plus', 'pv2', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 0.5,
+          }),
+          fixtureEdge('e-s2', 'pv2', 'plus', 'pv3', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 0.5,
+          }),
+          fixtureEdge('e-pv', 'pv3', 'plus', 'mppt1', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+            fuseSize: 20,
+            fuseType: 'ato',
+            ...pvEdgePatch,
+          }),
+          fixtureEdge('e-pv-neg', 'mppt1', 'minus', 'pv1', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+          ...(includeBattery
+            ? [
+                fixtureEdge('e-bat-pos', 'mppt1', 'out', 'bat1', 'plus', {
+                  crossSection: 16,
+                  length: 1,
+                  fuseSize: 60,
+                  fuseType: 'mrbf',
+                  fuseOffset: 0.1,
+                }),
+                fixtureEdge('e-bat-neg', 'bat1', 'minus', 'mppt1', 'out_minus', {
+                  crossSection: 16,
+                  length: 1,
+                }),
+              ]
+            : []),
+        ],
+      };
+    };
+
+    it('meldet AMP-004 VIOLATION bei 3S-String (76,39 V Kalt-Voc) mit 32-V-ATO-Sicherung über verifyPlan', () => {
+      const plan = build3sSolarPlan({ fuseSize: 20, fuseType: 'ato' });
+      const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+      const amp004Events = report.events.filter(
+        (event) => event.ruleId === 'AMP-004-breaking-capacity' && event.entity.id === 'e-pv'
+      );
+
+      expect(amp004Events).toHaveLength(1);
+      expect(amp004Events[0]).toMatchObject({
+        ruleId: 'AMP-004-breaking-capacity',
+        severity: 'CRITICAL_SAFETY',
+        kind: 'VIOLATION',
+        allowedLimit: 32,
+        unit: 'V',
+      });
+      expect(amp004Events[0]?.calculatedValue).toBeCloseTo(76.395, 3);
+      expect(amp004Events[0]?.message).toContain('76.39 V');
+      expect(amp004Events[0]?.message).toContain('32 V DC');
+      expect(amp004Events[0]?.autoFixRemedy).toContain('fuseMaxVoltageV');
+      expect(amp004Events[0]?.autoFixRemedy).toContain('fuseBreakingCapacity');
+    });
+
+    it('meldet AMP-004 VIOLATION bei 3S-String (76,39 V Kalt-Voc) mit 58-V-20-A-MRBF-Sicherung statt PASS', () => {
+      const plan = build3sSolarPlan({ fuseSize: 20, fuseType: 'mrbf' });
+      const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+      const amp004Events = report.events.filter(
+        (event) => event.ruleId === 'AMP-004-breaking-capacity' && event.entity.id === 'e-pv'
+      );
+
+      expect(amp004Events).toHaveLength(1);
+      expect(amp004Events[0]).toMatchObject({
+        ruleId: 'AMP-004-breaking-capacity',
+        severity: 'CRITICAL_SAFETY',
+        kind: 'VIOLATION',
+        allowedLimit: 58,
+        unit: 'V',
+      });
+      expect(amp004Events[0]?.message).toContain('76.39 V');
+      expect(amp004Events[0]?.message).toContain('58 V DC');
+    });
+
+    it('besteht AMP-004 auf dem 3S-String mit geleertem fuseType und expliziten PV-Datenblattwerten', () => {
+      const plan = build3sSolarPlan({
+        fuseSize: 20,
+        fuseType: undefined,
+        fuseMaxVoltageV: 1000,
+        fuseBreakingCapacity: 10_000,
+      });
+      const check = checkBreakingCapacity(contextOf(plan));
+      expect(check.events.filter((event) => event.entity.id === 'e-pv')).toEqual([]);
+    });
+
+    it('prüft geschützte Solar-Kabel auch in batterielosen Plänen (0 Batterien)', () => {
+      const violationPlan = build3sSolarPlan({ fuseSize: 20, fuseType: 'ato' }, { includeBattery: false });
+      const violationCheck = checkBreakingCapacity(contextOf(violationPlan));
+      expect(violationCheck.status).toBe('FAIL');
+      expect(violationCheck.evaluatedEntities).toBe(1);
+      expect(violationCheck.events[0]).toMatchObject({
+        ruleId: 'AMP-004-breaking-capacity',
+        kind: 'VIOLATION',
+        entity: { kind: 'edge', id: 'e-pv' },
+      });
+
+      const valid1sBatteryLess: FixturePlan = {
+        nodes: [
+          fixtureNode('pv1', 'solar', { label: 'Panel', watts: 200, voc: 22.5, isc: 11.7 }),
+          fixtureNode('ps1', 'powerstation', { label: 'Powerstation', capacityWh: 1000 }),
+        ],
+        edges: [
+          fixtureEdge('e-pv', 'pv1', 'plus', 'ps1', 'solar_in_plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+        ],
+      };
+      const passCheck = checkBreakingCapacity(contextOf(valid1sBatteryLess));
+      expect(passCheck.status).toBe('PASS');
+      expect(passCheck.evaluatedEntities).toBe(1);
+      expect(passCheck.events).toEqual([]);
+
+      // Batterieloser Plan ohne geschützte Solar-Kabel: 0 bewertete Schutzorgane, keine Events
+      const unprotectedSolarOnly: FixturePlan = {
+        nodes: valid1sBatteryLess.nodes,
+        edges: [
+          fixtureEdge('e-pv', 'pv1', 'plus', 'ps1', 'solar_in_plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+        ],
+      };
+      const naCheck = checkBreakingCapacity(contextOf(unprotectedSolarOnly));
+      expect(naCheck.status).toBe('PASS');
+      expect(naCheck.evaluatedEntities).toBe(0);
+      expect(naCheck.events).toEqual([]);
+    });
+
+    it('meldet AMP-004 UNVERIFIABLE bei Solarmodul ohne Datenblatt-Voc (Regel M, kein stiller Pass)', () => {
+      const noVocPlan: FixturePlan = {
+        nodes: [
+          fixtureNode('pv1', 'solar', { label: 'Panel ohne Voc', watts: 200, vmp: 18, isc: 11.7 }),
+          fixtureNode('mppt1', 'mpptController', { label: 'MPPT', amps: 30, maxPvVoltage: 100 }),
+        ],
+        edges: [
+          fixtureEdge('e-pv', 'pv1', 'plus', 'mppt1', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+        ],
+      };
+      const report = verifyPlan({ nodes: noVocPlan.nodes, edges: noVocPlan.edges });
+      const amp004Events = report.events.filter(
+        (event) => event.ruleId === 'AMP-004-breaking-capacity' && event.entity.id === 'e-pv'
+      );
+      expect(amp004Events).toHaveLength(1);
+      expect(amp004Events[0]?.kind).toBe('UNVERIFIABLE');
+      expect(amp004Events[0]?.message).toContain('Voc');
+    });
+
+    it('meldet AMP-004 VIOLATION bei PV-Sicherung mit Abschaltvermögen unter Strang-I_sc und UNVERIFIABLE ohne Bauform/I_cn', () => {
+      const underBreakingPlan = build3sSolarPlan(
+        {
+          fuseSize: 20,
+          fuseType: undefined,
+          fuseMaxVoltageV: 1000,
+          fuseBreakingCapacity: 5, // < 11,7 A Isc
+        },
+        { includeBattery: false }
+      );
+      const underBreakingCheck = checkBreakingCapacity(contextOf(underBreakingPlan));
+      expect(underBreakingCheck.status).toBe('FAIL');
+      expect(underBreakingCheck.events[0]).toMatchObject({
+        kind: 'VIOLATION',
+        calculatedValue: 5,
+        unit: 'A',
+      });
+      expect(underBreakingCheck.events[0]?.allowedLimit).toBeCloseTo(11.7, 4);
+
+      const missingBreakingPlan = build3sSolarPlan(
+        {
+          fuseSize: 20,
+          fuseType: undefined,
+          fuseMaxVoltageV: 1000,
+          fuseBreakingCapacity: undefined,
+        },
+        { includeBattery: false }
+      );
+      const missingBreakingCheck = checkBreakingCapacity(contextOf(missingBreakingPlan));
+      expect(missingBreakingCheck.status).toBe('UNPROVABLE');
+      expect(missingBreakingCheck.events[0]?.kind).toBe('UNVERIFIABLE');
+    });
   });
 });
 

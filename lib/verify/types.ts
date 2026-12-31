@@ -31,6 +31,7 @@ import type { AcSystemModel } from '../electricalGraph/acSystem';
 import type { BankRole, BatteryBankModel } from '../electricalGraph/batteryBank';
 import type { CableCurrentExplanation } from '../electricalGraph/currentFlow';
 import type { DcIslandReason, DcVoltageIslandModel } from '../electricalGraph/dcVoltageIslands';
+import type { SolarEdgeFuseContext } from '../solar';
 import type { RootCause } from './rootCauses';
 
 // ============================================================================
@@ -467,6 +468,8 @@ export interface CableModel {
   carrier: 'dc' | 'ac' | 'solar' | 'water';
   /** Aufgelöste String-Vmp für Solar-Kabel (V); fehlt bei nicht-Solar-Kabeln. */
   solarBasisVoltageV?: number;
+  /** Aufgelöster PV-Sicherungskontext (Kalt-Voc und I_sc) für Solar-Kabel; fehlt bei nicht-Solar-Kabeln. */
+  solarFuseContext?: SolarEdgeFuseContext;
   /**
    * Aufgelöste Nennspannung der DC-Spannungsinsel (V); `null` bei Spannungskonflikt
    * oder unentschiedener Banktopologie; `undefined` für AC/Solar/Wasser oder

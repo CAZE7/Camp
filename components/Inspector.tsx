@@ -1,19 +1,19 @@
 'use client';
 
-import { findFirstFocusableElement } from './ui/AccessibleDialog';
+import { findFirstFocusableElement, restoreFallbackFocus } from './ui/AccessibleDialog';
 import { requestConfirm } from './ui/ConfirmDialog';
+import { InlineFeedbackBanner } from './planner/ui/InlineFeedbackBanner';
 import {
   formatDeleteBundledEdgeConfirmMessage,
   formatDeleteSelectionConfirmMessage,
 } from './planner/utils/editCommands';
 import type React from 'react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import {
   BookmarkPlus,
   Car,
-  CheckCircle2,
   CopyPlus,
   Layers,
   Lock,
@@ -459,7 +459,7 @@ const MultiSelectionSummary = ({
                 aria-label={label}
                 disabled={!canAlign}
                 onClick={() => onAlign(mode)}
-                className="flex min-h-9 items-center justify-center rounded border border-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-9 items-center justify-center rounded border border-control-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -483,7 +483,7 @@ const MultiSelectionSummary = ({
                 aria-label={label}
                 disabled={!canDistribute}
                 onClick={() => onDistribute(mode)}
-                className="flex min-h-9 items-center justify-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-9 items-center justify-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{shortLabel}</span>
@@ -720,6 +720,32 @@ const NodeInspector = ({
   const [presetModel, setPresetModel] = useState(node.data?.model || '');
   const [presetVoltages, setPresetVoltages] = useState<CustomPresetVoltage[]>([...CUSTOM_PRESET_VOLTAGES]);
   const [presetSavedMessage, setPresetSavedMessage] = useState<string | null>(null);
+  const savePresetButtonRef = useRef<HTMLButtonElement>(null);
+  const presetLabelInputRef = useRef<HTMLInputElement>(null);
+  const pendingPresetFocusRef = useRef<'label-input' | 'save-button' | null>(null);
+
+  const resolveSavePresetFocusTarget = useCallback((): HTMLElement | null => {
+    const saveButton = savePresetButtonRef.current;
+    if (saveButton && saveButton.isConnected && !saveButton.disabled) {
+      return saveButton;
+    }
+    return returnFocusOnConfirm?.() ?? null;
+  }, [returnFocusOnConfirm]);
+
+  useEffect(() => {
+    const pendingTarget = pendingPresetFocusRef.current;
+    if (!pendingTarget) return;
+    if (pendingTarget === 'label-input' && savingPresetOpen) {
+      pendingPresetFocusRef.current = null;
+      presetLabelInputRef.current?.focus();
+    } else if (pendingTarget === 'save-button' && !savingPresetOpen) {
+      pendingPresetFocusRef.current = null;
+      restoreFallbackFocus({
+        resolveReturnFocus: resolveSavePresetFocusTarget,
+        preventScroll: true,
+      });
+    }
+  }, [savingPresetOpen, node.id, resolveSavePresetFocusTarget]);
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> Preset-UI-State
   // nur bei Knotenwechsel (`node.id`) zurücksetzen; externes Label separat
@@ -815,7 +841,13 @@ const NodeInspector = ({
     setPresetModel(typeof node.data?.model === 'string' ? node.data.model : currentLabel);
     setPresetVoltages(baseDraft?.supportedVoltages ? [...baseDraft.supportedVoltages] : []);
     setPresetSavedMessage(null);
+    pendingPresetFocusRef.current = 'label-input';
     setSavingPresetOpen(true);
+  };
+
+  const cancelSavePresetForm = () => {
+    pendingPresetFocusRef.current = 'save-button';
+    setSavingPresetOpen(false);
   };
 
   const togglePresetVoltage = (voltage: CustomPresetVoltage) => {
@@ -849,6 +881,7 @@ const NodeInspector = ({
       manufacturer: saved.manufacturer,
       model: saved.model,
     });
+    pendingPresetFocusRef.current = 'save-button';
     setSavingPresetOpen(false);
     setPresetSavedMessage(`„${saved.label}“ unter Eigene Modelle gespeichert.`);
   };
@@ -898,7 +931,7 @@ const NodeInspector = ({
                     type="button"
                     data-testid="inspector-preset-reset"
                     onClick={handleResetToPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Auf Modellwerte zurücksetzen</span>
@@ -907,7 +940,7 @@ const NodeInspector = ({
                     type="button"
                     data-testid="inspector-preset-detach"
                     onClick={handleDetachPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Vom Modell lösen</span>
@@ -963,6 +996,7 @@ const NodeInspector = ({
           {canSaveAsCustomPreset &&
             (!savingPresetOpen ? (
               <Button
+                ref={savePresetButtonRef}
                 type="button"
                 variant="outline"
                 size="sm"
@@ -985,6 +1019,7 @@ const NodeInspector = ({
                     Modellname
                   </label>
                   <input
+                    ref={presetLabelInputRef}
                     id={`${node.id}-preset-label`}
                     type="text"
                     required
@@ -1037,7 +1072,7 @@ const NodeInspector = ({
                               'flex min-h-11 items-center justify-center rounded border px-2 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                               active
                                 ? 'border-primary bg-primary/10 text-primary'
-                                : 'border-border bg-surface-raised text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                : 'border-control-border bg-surface-raised text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                             )}
                           >
                             {voltage} V
@@ -1057,36 +1092,23 @@ const NodeInspector = ({
                   >
                     Speichern
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSavingPresetOpen(false)}
-                  >
+                  <Button type="button" variant="outline" size="sm" onClick={cancelSavePresetForm}>
                     Abbrechen
                   </Button>
                 </div>
               </form>
             ))}
-          {presetSavedMessage && (
-            <div
-              role="status"
-              data-testid="inspector-save-custom-preset-status"
-              className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-2 text-xs text-foreground"
-            >
-              <CheckCircle2 size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
-              <p className="min-w-0 flex-1 leading-snug font-medium break-words">{presetSavedMessage}</p>
-              <button
-                type="button"
-                data-testid="inspector-save-custom-preset-status-dismiss"
-                aria-label="Hinweis schließen"
-                onClick={() => setPresetSavedMessage(null)}
-                className="-mt-0.5 -mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-          )}
+          <InlineFeedbackBanner
+            variant="compact"
+            tone="success"
+            message={presetSavedMessage}
+            testId="inspector-save-custom-preset-live-region"
+            bannerTestId="inspector-save-custom-preset-status"
+            dismissTestId="inspector-save-custom-preset-status-dismiss"
+            dismissLabel="Hinweis schließen"
+            onDismiss={() => setPresetSavedMessage(null)}
+            resolveDismissFocus={resolveSavePresetFocusTarget}
+          />
           {onDelete && (
             <Button
               variant="outline"
