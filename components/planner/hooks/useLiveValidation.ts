@@ -728,7 +728,7 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-voc-window-unknown',
-          measuredValue: 'maxPvVoltage fehlt',
+          measuredValue: 'max. PV-Eingangsspannung fehlt',
           expectedValue: 'max. PV-Eingangsspannung laut Datenblatt',
           unit: '',
           source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Voc(T_min) gegen maxPvVoltage',
@@ -806,14 +806,14 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-isc-limit-unknown',
-          measuredValue: 'maxPvIsc fehlt',
+          measuredValue: 'max. PV-Kurzschlussstrom fehlt',
           expectedValue: 'max. PV-Kurzschlussstrom Isc laut Datenblatt',
           unit: '',
           source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Σ Isc paralleler Strings gegen maxPvIsc',
           message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} „${nodeLabel(
             mppt,
             deviceFallback
-          )}“ ist der maximal zulässige PV-Kurzschlussstrom (maxPvIsc) nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
+          )}“ ist der maximal zulässige PV-Kurzschlussstrom nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
             1
           )} A) ist damit unbewertet. Datenblattwert im Inspektor ergänzen.`,
         });

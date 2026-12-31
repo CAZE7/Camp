@@ -628,9 +628,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         disabled={clearSelectionDisabled}
         aria-disabled={clearSelectionDisabled ? 'true' : undefined}
         onClick={() => {
-          const store = usePlannerStore.getState();
-          store.setSelectedNodes([]);
-          store.setSelectedEdges([]);
+          usePlannerStore.getState().clearSelection();
           closeMenu(true);
         }}
       >
