@@ -42,11 +42,13 @@ describe('HeizungRechnerClient handoff', () => {
   const originalIntersectionObserver = globalThis.IntersectionObserver;
 
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     window.localStorage.clear();
     useAppStore.getState().clearSizingHandoff();
   });
 
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     if (originalMatchMediaDescriptor) {
       Object.defineProperty(window, 'matchMedia', originalMatchMediaDescriptor);
     } else {
@@ -227,5 +229,161 @@ describe('HeizungRechnerClient handoff', () => {
 
     fireEvent.click(quickHeatLabel);
     expect(quickHeatSwitch).not.toBeChecked();
+  });
+
+  it('preserves last valid heating load, recommendation, and mobile summary bar with CalculatorStaleBanner when clearing a field', () => {
+    render(<HeizungRechnerClient />);
+
+    const resultsCard = document.getElementById('section-ergebnis')!;
+    const initialWattMatch = resultsCard.textContent?.match(/(\d[\d.]*)\s+Watt/);
+    expect(initialWattMatch).not.toBeNull();
+    const initialWattText = initialWattMatch![0];
+
+    const mobileBar = screen.getByTestId('heizung-mobile-summary-bar');
+    expect(mobileBar.textContent).toContain(`${initialWattMatch![1]} W`);
+
+    const tempInsideInput = screen.getByLabelText(/Innentemperatur/i, { selector: '#temp-inside' });
+    fireEvent.change(tempInsideInput, { target: { value: '' } });
+
+    expect(document.getElementById('temp-inside-fehler')).toHaveAttribute('role', 'alert');
+    expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-fehler');
+    expect(tempInsideInput).toHaveAttribute('aria-invalid', 'true');
+
+    // Results card remains visible in stale state with last valid Watt value and ValidationCard
+    expect(within(resultsCard).getByText(/Letztes gültiges Ergebnis/i)).toBeInTheDocument();
+    expect(resultsCard.textContent).toContain(initialWattText);
+    expect(within(resultsCard).getByText(/Auslegung passt/i)).toBeInTheDocument();
+
+    // Recommended heater and mobile summary bar stay populated
+    expect(screen.getByText(/Empfohlen für dein Setup:/i)).toBeInTheDocument();
+    expect(mobileBar.textContent).toContain(`${initialWattMatch![1]} W`);
+
+    // Planner handoff button is disabled while stale
+    expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeNull();
+  });
+
+  it('shows informational no-heating-demand notice without stale Watt load or handoff footer when tempInside <= tempOutside', () => {
+    render(<HeizungRechnerClient />);
+
+    const tempInsideInput = screen.getByLabelText(/Innentemperatur/i, { selector: '#temp-inside' });
+    const tempOutsideInput = screen.getByLabelText(/Außentemperatur/i, { selector: '#temp-outside' });
+    fireEvent.change(tempInsideInput, { target: { value: '10' } });
+    fireEvent.change(tempOutsideInput, { target: { value: '15' } });
+
+    const resultsCard = document.getElementById('section-ergebnis')!;
+    expect(within(resultsCard).getByText('Kein Heizbedarf bei diesen Temperaturen')).toBeInTheDocument();
+    expect(within(resultsCard).queryByText(/Letztes gültiges Ergebnis/i)).toBeNull();
+    expect(screen.queryByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeNull();
+    expect(screen.getByTestId('heizung-mobile-summary-bar').textContent).toContain('Kein Bedarf');
+  });
+
+  it('writes German comma decimals from StepperSliders and formats Quick-Heat helper copy with space before °C', () => {
+    render(<HeizungRechnerClient />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Innentemperatur erhöhen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Außentemperatur verringern' }));
+
+    const tempInsideInput = screen.getByLabelText(/Innentemperatur/i, {
+      selector: '#temp-inside',
+    }) as HTMLInputElement;
+    const tempOutsideInput = screen.getByLabelText(/Außentemperatur/i, {
+      selector: '#temp-outside',
+    }) as HTMLInputElement;
+
+    expect(tempInsideInput.value).toBe('20,5');
+    expect(tempOutsideInput.value).toBe('-10,5');
+    expect(document.getElementById('temp-inside-fehler')).toBeNull();
+    expect(document.getElementById('temp-outside-fehler')).toBeNull();
+
+    // Open AdvancedParameters and increment windowArea
+    const advancedDetails = screen.getByTestId('heizung-advanced-disclosure') as HTMLDetailsElement;
+    advancedDetails.open = true;
+    fireEvent(advancedDetails, new Event('toggle'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fensterfläche erhöhen' }));
+    const windowAreaInput = screen.getByLabelText(/Fensterfläche/i, {
+      selector: '#window-area',
+    }) as HTMLInputElement;
+    expect(windowAreaInput.value).toBe('1,1');
+    expect(document.getElementById('window-area-fehler')).toBeNull();
+
+    expect(
+      screen.getByText(/um von -10,5 °C auf 20,5 °C zu kommen \(\+30 % Reserve\)\./i)
+    ).toBeInTheDocument();
+  });
+
+  it('syncs edits to URL, copies share link via Link kopieren, and hydrates all fields including ?vehicle=', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { unmount } = render(<HeizungRechnerClient />);
+    expect(window.location.search).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Fahrzeug'), { target: { value: 'sprinter-l3' } });
+    fireEvent.change(screen.getByLabelText(/Innentemperatur/i, { selector: '#temp-inside' }), {
+      target: { value: '22,5' },
+    });
+
+    await waitFor(() => {
+      expect(window.location.search).toContain('vehicle=sprinter-l3');
+      expect(window.location.search).toContain('tempInsideC=22.5');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Link kopieren/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    const copiedUrl = writeText.mock.calls[0]?.[0] as string;
+    expect(copiedUrl).toContain('vehicle=sprinter-l3');
+    expect(copiedUrl).toContain('tempInsideC=22.5');
+    unmount();
+
+    // Hydrate from copied query string
+    const queryIndex = copiedUrl.indexOf('?');
+    window.history.replaceState(null, '', `/${copiedUrl.slice(queryIndex)}`);
+    render(<HeizungRechnerClient />);
+
+    expect(screen.getByLabelText('Fahrzeug')).toHaveValue('sprinter-l3');
+    expect(
+      (screen.getByLabelText(/Innentemperatur/i, { selector: '#temp-inside' }) as HTMLInputElement).value
+    ).toBe('22.5');
+  });
+
+  it('renders AdvancedParameters collapsed by default with summary values and auto-opens on custom URL params, errors, or section anchor click', () => {
+    const { unmount } = render(<HeizungRechnerClient />);
+    const advancedDetails = screen.getByTestId('heizung-advanced-disclosure') as HTMLDetailsElement;
+    expect(advancedDetails.open).toBe(false);
+    expect(advancedDetails.textContent).toContain('Fensterfläche: 1 m²');
+    expect(advancedDetails.textContent).toContain('Abdeckungsgrad: 85 %');
+    expect(advancedDetails.textContent).toContain('Aufheizzuschlag: Aus');
+
+    // Clicking the #section-erweitert anchor opens AdvancedParameters
+    fireEvent.click(screen.getByRole('link', { name: 'Erweitert' }));
+    expect(advancedDetails.open).toBe(true);
+    unmount();
+
+    // Custom advanced URL parameter auto-opens AdvancedParameters
+    window.history.replaceState(null, '', '/?windowAreaM2=2.5&quickHeat=true');
+    const { unmount: unmountCustom } = render(<HeizungRechnerClient />);
+    const customAdvanced = screen.getByTestId('heizung-advanced-disclosure') as HTMLDetailsElement;
+    expect(customAdvanced.open).toBe(true);
+    expect(customAdvanced.textContent).toContain('Aufheizzuschlag: Aktiv (+30 %)');
+    unmountCustom();
+
+    // Invalid advanced field auto-opens AdvancedParameters
+    window.history.replaceState(null, '', '/');
+    render(<HeizungRechnerClient />);
+    const errorAdvanced = screen.getByTestId('heizung-advanced-disclosure') as HTMLDetailsElement;
+    expect(errorAdvanced.open).toBe(false);
+    fireEvent.change(screen.getByLabelText(/Fensterfläche/i, { selector: '#window-area' }), {
+      target: { value: '99' },
+    });
+    expect(errorAdvanced.open).toBe(true);
+    expect(document.getElementById('window-area-fehler')).toHaveAttribute('role', 'alert');
   });
 });
