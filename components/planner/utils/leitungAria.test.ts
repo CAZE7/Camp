@@ -292,7 +292,9 @@ describe('applyLeitungAria', () => {
 
     expect(currentsSpy).toHaveBeenCalledTimes(1);
     expect(voltageSpy).toHaveBeenCalledTimes(1);
-    expect(solarSpy).toHaveBeenCalledTimes(1);
+    // Wenn getCableCurrents bereits eine aufgelöste Vmp liefert, ist kein zusätzlicher
+    // solarArrayTopologyOf-Aufruf nötig (höchstens 1 Aufruf pro Durchlauf).
+    expect(solarSpy.mock.calls.length).toBeLessThanOrEqual(1);
 
     const perEdge = edges.map((edge) => withLeitungAria(edge, { nodes, edges, viewMode: 'electric' }));
     expect(batched.map((edge) => edge.ariaLabel)).toEqual(perEdge.map((edge) => edge.ariaLabel));

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
+import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { hasVoltageDropError, edgeDropInputs, evaluateCableEdge, resolveCableLength } from './voltageDrop';
 
 describe('hasVoltageDropError', () => {
@@ -460,5 +461,298 @@ describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen',
     expect(evaluation.voltageUnverifiable).toBe(true);
     expect(evaluation.sysVoltage).toBe(0);
     expect(evaluation.crossSection).toBe(16);
+  });
+});
+
+describe('PV-Durchführungen auf Solar-Vmp-Basis (solar-panel currentFlow)', () => {
+  it('bewertet solar -> fuse -> mpptController (2S 40 V, 10 A, 3 m, 1,5 mm²) an 40 V mit ~1,724 % Spannungsfall', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: { rating: 15 } },
+      { id: 'm1', type: 'mpptController', position: { x: 300, y: 0 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-f1',
+        source: 's2',
+        target: 'f1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f1-m1',
+        source: 'f1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+      {
+        id: 'e-m1-bat',
+        source: 'm1',
+        target: 'bat1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 10, edgeDomain: 'DC_12V' as const },
+      },
+    ];
+
+    const f1ToM1 = edges[2]!;
+    const evaluation = evaluateCableEdge({
+      edge: f1ToM1,
+      sourceNode: nodes[3],
+      targetNode: nodes[4],
+      nodes,
+      edges,
+    });
+    expect(evaluation.edgeDomain).toBe('Solar');
+    expect(evaluation.sysVoltage).toBeCloseTo(40, 6);
+    expect(evaluation.I).toBeCloseTo(10, 6);
+    expect(evaluation.recommendedCrossSection).toBe(1.5);
+    expect(evaluation.undersized).toBe(false);
+
+    const drop = hasVoltageDropError({ ...evaluation, cumulativeDropVolts: 0 });
+    expect(drop.totalDropPercentage).toBeCloseTo(1.724, 3);
+    expect(drop.hasDropError).toBe(false);
+
+    const cableCurrents = getCableCurrents(nodes, edges);
+    const viaPassContext = edgeDropInputs(f1ToM1, nodes[3], nodes[4], nodes, edges, undefined, {
+      cableCurrents,
+      dcSystemVoltage: 12.8,
+    });
+    expect(viaPassContext.sysVoltage).toBeCloseTo(40, 6);
+    expect(viaPassContext.recommendedCrossSection).toBe(1.5);
+  });
+
+  it('bewertet solar -> fuse -> busbar -> mpptController (2S 40 V) auf allen PV-Zwischenkanten an 40 V', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 500, y: 0 },
+        data: { nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: { rating: 15 } },
+      { id: 'pvBus', type: 'busbar', position: { x: 250, y: 0 }, data: {} },
+      { id: 'm1', type: 'mpptController', position: { x: 350, y: 0 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-f1',
+        source: 's2',
+        target: 'f1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f1-bus',
+        source: 'f1',
+        target: 'pvBus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+      {
+        id: 'e-bus-m1',
+        source: 'pvBus',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+    ];
+
+    const f1ToBus = evaluateCableEdge({
+      edge: edges[2]!,
+      sourceNode: nodes[3],
+      targetNode: nodes[4],
+      nodes,
+      edges,
+    });
+    const busToM1 = evaluateCableEdge({
+      edge: edges[3]!,
+      sourceNode: nodes[4],
+      targetNode: nodes[5],
+      nodes,
+      edges,
+    });
+
+    expect(f1ToBus.edgeDomain).toBe('Solar');
+    expect(f1ToBus.sysVoltage).toBeCloseTo(40, 6);
+    expect(f1ToBus.I).toBeCloseTo(10, 6);
+    expect(busToM1.edgeDomain).toBe('Solar');
+    expect(busToM1.sysVoltage).toBeCloseTo(40, 6);
+    expect(busToM1.I).toBeCloseTo(10, 6);
+  });
+
+  it('bewertet solar -> conduit -> mpptController (2S 40 V) an 40 V', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'c1', type: 'conduit', position: { x: 150, y: 0 }, data: {} },
+      { id: 'm1', type: 'mpptController', position: { x: 300, y: 0 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-c1',
+        source: 's2',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-c1-m1',
+        source: 'c1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+    ];
+
+    const c1ToM1 = evaluateCableEdge({
+      edge: edges[2]!,
+      sourceNode: nodes[3],
+      targetNode: nodes[4],
+      nodes,
+      edges,
+    });
+    expect(c1ToM1.edgeDomain).toBe('Solar');
+    expect(c1ToM1.sysVoltage).toBeCloseTo(40, 6);
+    expect(c1ToM1.I).toBeCloseTo(10, 6);
+  });
+
+  it('nutzt bei Dual-MPPT mit 40 V und 20 V jeweils die String-Vmp der eigenen Kante statt globaler arrayVmp', () => {
+    const nodes: Node[] = [
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: { rating: 15 } },
+      { id: 'm1', type: 'mpptController', position: { x: 300, y: 0 }, data: {} },
+      { id: 's3', type: 'solar', position: { x: 0, y: 200 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f2', type: 'fuse', position: { x: 150, y: 200 }, data: { rating: 15 } },
+      { id: 'm2', type: 'mpptController', position: { x: 300, y: 200 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-f1',
+        source: 's2',
+        target: 'f1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f1-m1',
+        source: 'f1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+      {
+        id: 'e-s3-f2',
+        source: 's3',
+        target: 'f2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f2-m2',
+        source: 'f2',
+        target: 'm2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+    ];
+
+    const evalMppt1 = evaluateCableEdge({
+      edge: edges[2]!,
+      sourceNode: nodes[2],
+      targetNode: nodes[3],
+      nodes,
+      edges,
+    });
+    const evalMppt2 = evaluateCableEdge({
+      edge: edges[4]!,
+      sourceNode: nodes[5],
+      targetNode: nodes[6],
+      nodes,
+      edges,
+    });
+
+    expect(evalMppt1.edgeDomain).toBe('Solar');
+    expect(evalMppt1.sysVoltage).toBeCloseTo(40, 6);
+    expect(evalMppt2.edgeDomain).toBe('Solar');
+    expect(evalMppt2.sysVoltage).toBeCloseTo(20, 6);
+  });
+
+  it('behält den solarDropBasisVoltageOf-Fallback bei direkter Solar-Kante ohne nodes/edges', () => {
+    const evaluation = evaluateCableEdge({
+      edge: {
+        id: 'e-solar-standalone',
+        source: 's1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      sourceNode: { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200 } },
+      targetNode: { id: 'm1', type: 'mpptController', position: { x: 100, y: 0 }, data: {} },
+    });
+
+    expect(evaluation.edgeDomain).toBe('Solar');
+    expect(evaluation.sysVoltage).toBe(18);
   });
 });

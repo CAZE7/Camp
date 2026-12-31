@@ -610,6 +610,7 @@ const CableEdge = function ({
     systemLoad,
     cumulativeDrop,
     electricalVersion,
+    currentExplanation,
     modelCurrent,
     dcSystemVoltage,
     wireId,
@@ -619,6 +620,7 @@ const CableEdge = function ({
       const s = snapshot.nodesMap.get(source) || snapshot.waterNodesMap.get(source);
       const t = snapshot.nodesMap.get(target) || snapshot.waterNodesMap.get(target);
       const cumulativeDrop = getSnapshotCumulativeDrop(snapshot, source);
+      const currentExplanation = snapshot.currentModel.byEdgeId.get(id);
 
       return {
         sourceNodeType: s?.type,
@@ -631,7 +633,8 @@ const CableEdge = function ({
         // Direkt als WERT aus dem revisions-gecachten Snapshot (getCableCurrents)
         // gewählt: Alle Kanten teilen sich EINE Ableitung je electricalRevision;
         // ein Drag ändert den Wert nicht und rendert unbeteiligte Kanten nicht neu.
-        modelCurrent: snapshot.currentModel.byEdgeId.get(id)?.operatingCurrent ?? null,
+        currentExplanation,
+        modelCurrent: currentExplanation?.operatingCurrent ?? null,
         dcSystemVoltage: resolveDcVoltageForElement(snapshot, { edgeId: id }),
         wireId: snapshot.wireIdByEdgeId.get(id),
       };
@@ -819,6 +822,7 @@ const CableEdge = function ({
       sourcePosition: { x: sourceX, y: sourceY },
       targetPosition: { x: targetX, y: targetY },
       operatingCurrent: I,
+      currentExplanation,
       dcSystemVoltage,
       fallbackLengthMeters: 1,
     });
@@ -870,6 +874,7 @@ const CableEdge = function ({
   }, [
     id,
     getNode,
+    currentExplanation,
     modelCurrent,
     dcSystemVoltage,
     data?.length,
