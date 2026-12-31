@@ -145,6 +145,7 @@ const CAPABILITY_PARITY_ROUTES = new Set<string>([
   '/planer/',
   '/beispiele/',
   '/camper-elektrik/schaltplan-programme/',
+  '/ki-assistent/',
 ]);
 
 /** Wortzahl, unter der eine Inhaltsseite als dünn gilt (Hinweis, kein Fehler). */
