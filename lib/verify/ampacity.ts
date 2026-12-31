@@ -2104,12 +2104,20 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 // ============================================================================
 
 function cableToThroughCurrentInput(cable: CableModel): NodeThroughCurrentCable {
+  const explanation = cable.currentExplanation;
   return {
     fromNodeId: cable.from.nodeId,
     toNodeId: cable.to.nodeId,
     operatingCurrent: cable.currentA,
-    flowDirection: cable.currentExplanation?.flowDirection ?? 'unknown',
-    path: cable.currentExplanation?.path,
+    flowDirection: explanation?.flowDirection ?? 'unknown',
+    path: explanation?.path,
+    ...(explanation?.loadFlow !== undefined ? { loadFlow: explanation.loadFlow } : {}),
+    ...(explanation?.altLoadFlow !== undefined ? { altLoadFlow: explanation.altLoadFlow } : {}),
+    ...(explanation?.chargeFlow !== undefined ? { chargeFlow: explanation.chargeFlow } : {}),
+    ...(explanation?.loadDirection !== undefined ? { loadDirection: explanation.loadDirection } : {}),
+    ...(explanation?.chargeDirection !== undefined ? { chargeDirection: explanation.chargeDirection } : {}),
+    ...(explanation?.loadPath !== undefined ? { loadPath: explanation.loadPath } : {}),
+    ...(explanation?.chargePath !== undefined ? { chargePath: explanation.chargePath } : {}),
   };
 }
 
