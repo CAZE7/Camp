@@ -202,6 +202,7 @@ export function plannerErrorCodeFromRuleId(ruleId: string | undefined): PlannerE
   if (/BANK-COUNT-MISMATCH/i.test(ruleId)) return 'BANK_MEMBER_COUNT_MISMATCH';
   if (/BANK-DECLARATION-MISMATCH/i.test(ruleId)) return 'BANK_DECLARATION_MISMATCH';
   if (/BANK-MISSING-COUNTS/i.test(ruleId)) return 'BANK_MISSING_COUNTS';
+  if (/BANK-MIXED-CHEMISTRY|AUTO-003-parallel-chemistry/i.test(ruleId)) return 'BANK_MIXED_CHEMISTRY';
   if (/ROUTE-LOCK-MUTATION/i.test(ruleId)) return 'ROUTING_LOCKED_MUTATION';
   if (/ROUTE-LOCK-MISSING/i.test(ruleId)) return 'ROUTING_LOCKED_MISSING_PATH';
   if (/ROUTE-LOCK-I3|ROUTE-LOCK-CLEARANCE/i.test(ruleId)) return 'ROUTING_LOCKED_CLEARANCE_VIOLATION';
