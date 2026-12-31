@@ -182,7 +182,11 @@ describe('Projektdatei — Ablehnung fehlerhafter Dateien', () => {
       })
     );
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.join(' ')).toMatch(/cons-1/);
+    if (!result.ok) {
+      const message = result.errors.join(' ');
+      expect(message).toMatch(/Kühlbox/);
+      expect(message).not.toMatch(/cons-1/);
+    }
   });
 
   it('lehnt doppelte Knoten-IDs ab', () => {
@@ -230,7 +234,10 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.plan.nodes[1]?.data).not.toHaveProperty('watts');
-    expect(result.warnings.join(' ')).toMatch(/watts/);
+    const message = result.warnings.join(' ');
+    expect(message).toMatch(/Kühlbox/);
+    expect(message).toMatch(/ungültiger Wert/i);
+    expect(message).not.toMatch(/watts|cons-1/);
   });
 
   it('akzeptiert Dateien ohne Wasserbereich (ältere Pläne)', () => {
@@ -269,8 +276,11 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
     if (!result.ok) return;
     expect(result.plan.nodes.map((n) => n.id)).toEqual(['battery-1', 'cons-1']);
     expect(result.plan.edges.map((e) => e.id)).toEqual(['e1']);
-    expect(result.warnings.join(' ')).toMatch(/warpDrive/);
-    expect(result.warnings.join(' ')).toMatch(/e-evil/);
+    expect(result.warnings).toHaveLength(2);
+    const message = result.warnings.join(' ');
+    expect(message).toMatch(/nicht unterstütztem Typ/i);
+    expect(message).toMatch(/Leitung.*entfernt/i);
+    expect(message).not.toMatch(/warpDrive|evil-1|e-evil|battery-1/);
   });
 
   it('K3: verwirft negative Leistungswerte (z. B. watts = -5) beim Import mit Hinweis', () => {
@@ -283,7 +293,10 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.plan.nodes[1]?.data).not.toHaveProperty('watts');
-    expect(result.warnings.join(' ')).toMatch(/watts/);
+    const message = result.warnings.join(' ');
+    expect(message).toMatch(/Kühlbox/);
+    expect(message).toMatch(/zurückgesetzt/i);
+    expect(message).not.toMatch(/watts|cons-1/);
   });
 
   it('lässt customPresets beim Export weg, wenn keine vorhanden sind, und bereinigt sie beim Import', () => {
@@ -427,5 +440,105 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
       expect(withInvalid.plan.energyBalanceMonth).toBeUndefined();
       expect(withInvalid.warnings).toHaveLength(2);
     }
+  });
+});
+
+describe('Projektdatei — Klartext-Vertrag ohne rohe Schema-Schlüssel, Enums oder IDs', () => {
+  const RAW_TOKEN_PATTERN =
+    /\b(format|formatVersion|plan|viewMode|season|nodes|edges|waterNodes|waterEdges|electric|water|summer|winter|watts|hours|capacity|crossSection|fuseSize|length|warpDrive|battery-1|cons-1|e1|evil-1|e-evil|gibt-es-nicht|anon-node|anon-edge)\b/;
+
+  it('enthält in keinem Validierungsfehler rohe JSON-Schlüssel, englische Enum-Werte oder interne IDs', () => {
+    const invalidDocs: string[] = [
+      JSON.stringify({ format: 'fremd', formatVersion: 1, plan: {} }),
+      docWith((doc) => delete doc.formatVersion),
+      docWith((doc) => (doc.formatVersion = PROJECT_FILE_VERSION + 2)),
+      docWith((doc) => delete doc.plan),
+      docWith((doc) => {
+        const plan = doc.plan as Record<string, unknown>;
+        plan.viewMode = 'xray';
+        plan.season = 'spring';
+        plan.nodes = 'keine-liste';
+        plan.edges = null;
+        plan.waterNodes = 123;
+        plan.waterEdges = {};
+      }),
+      docWith((doc) => {
+        const plan = doc.plan as { nodes: Array<Record<string, unknown>> };
+        plan.nodes[1]!.position = { x: 'kaputt', y: 0 };
+      }),
+      docWith((doc) => {
+        const plan = doc.plan as { nodes: Array<Record<string, unknown>> };
+        plan.nodes.push({
+          id: 'anon-node',
+          type: 'consumer',
+          position: { x: 'x', y: 0 },
+          data: { label: '   ' },
+        });
+      }),
+      docWith((doc) => {
+        const plan = doc.plan as { nodes: Array<Record<string, unknown>> };
+        plan.nodes[1]!.id = 'battery-1';
+      }),
+      docWith((doc) => {
+        const plan = doc.plan as { edges: Array<Record<string, unknown>> };
+        plan.edges[0]!.target = 'gibt-es-nicht';
+      }),
+    ];
+
+    for (const rawDoc of invalidDocs) {
+      const result = parsePlannerProject(rawDoc);
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.errors.length).toBeGreaterThan(0);
+      for (const message of result.errors) {
+        expect(message).not.toMatch(RAW_TOKEN_PATTERN);
+      }
+    }
+  });
+
+  it('enthält in Bereinigungshinweisen keine internen IDs, Typ-Schlüssel oder Feldnamen und fällt ohne Label auf Bauteil/Leitung zurück', () => {
+    const result = parsePlannerProject(
+      docWith((doc) => {
+        const plan = doc.plan as {
+          nodes: Array<Record<string, unknown>>;
+          edges: Array<Record<string, unknown>>;
+        };
+        // Knoten ohne Label (bzw. Leerzeichen) mit mehreren ungültigen Feldern
+        plan.nodes.push({
+          id: 'anon-node',
+          type: 'consumer',
+          position: { x: 100, y: 100 },
+          data: { label: '   ', watts: -10, hours: 'immer' },
+        });
+        // Unbekannter Bauteiltyp mit Label + hängende Leitung
+        plan.nodes.push({
+          id: 'evil-1',
+          type: 'warpDrive',
+          position: { x: 200, y: 200 },
+          data: { label: 'Fluxkompensator' },
+        });
+        plan.edges.push({
+          id: 'e-evil',
+          source: 'battery-1',
+          target: 'evil-1',
+          data: {},
+        });
+        // Leitung mit ungültigen Feldern
+        plan.edges[0]!.data = { length: -2, crossSection: 'dick', fuseSize: -1 };
+      })
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    // 4 Hinweise: 1 unbekannter Typ, 1 hängende Leitung, 1 Knoten-Bereinigung, 1 Leitungs-Bereinigung
+    expect(result.warnings).toHaveLength(4);
+    for (const warning of result.warnings) {
+      expect(warning).not.toMatch(RAW_TOKEN_PATTERN);
+    }
+    const joined = result.warnings.join(' ');
+    expect(joined).toMatch(/Fluxkompensator/);
+    expect(joined).toMatch(/Bei einem Bauteil wurden ungültige Werte zurückgesetzt/);
+    expect(joined).toMatch(/Bei einer Leitung wurden ungültige Werte zurückgesetzt/);
   });
 });

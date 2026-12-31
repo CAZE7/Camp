@@ -114,8 +114,9 @@ function cableName(edge: Edge, context?: LeitungAriaContext): string {
   const sourceNode = findNode(edge.source, context);
   const targetNode = findNode(edge.target, context);
   const passContext = context?.passContext;
+  const currentExplanation = passContext?.cableCurrents?.byEdgeId.get(edge.id);
   const operatingCurrent = passContext?.cableCurrents
-    ? (passContext.cableCurrents.byEdgeId.get(edge.id)?.operatingCurrent ?? 0)
+    ? (currentExplanation?.operatingCurrent ?? 0)
     : undefined;
 
   const evaluation = evaluateCableEdge({
@@ -126,6 +127,7 @@ function cableName(edge: Edge, context?: LeitungAriaContext): string {
     edges: context?.edges,
     routeLengthPx: context?.route?.length,
     operatingCurrent,
+    currentExplanation,
     dcSystemVoltage: passContext?.dcSystemVoltage,
     solarTopology: passContext?.solarTopology,
     getSolarTopology: passContext?.getSolarTopology,

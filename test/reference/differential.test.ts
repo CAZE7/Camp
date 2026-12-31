@@ -1338,7 +1338,16 @@ describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Re
         fc.constantFrom(100, 150, 200, 400),
         fc.boolean(),
         fc.integer({ min: 0, max: 50 }),
-        (dailyEnergyWh, yieldKwhPerKwpDay, systemVoltageV, panelWatts, winterDesign, deratePercent) => {
+        fc.double({ min: 0.5, max: 1.0, noNaN: true }),
+        (
+          dailyEnergyWh,
+          yieldKwhPerKwpDay,
+          systemVoltageV,
+          panelWatts,
+          winterDesign,
+          deratePercent,
+          mpptEfficiency
+        ) => {
           const prod = sizeSolarArray({
             dailyEnergyWh,
             yieldKwhPerKwpDay,
@@ -1346,6 +1355,7 @@ describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Re
             panelWatts,
             winterDesign,
             deratePercent,
+            mpptEfficiency,
           });
           const ref = refSizeSolarArray({
             dailyEnergyWh,
@@ -1354,7 +1364,9 @@ describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Re
             panelWatts,
             winterDesign,
             deratePercent,
+            mpptEfficiency,
           });
+          expect(closeTo(prod.requiredPeakWatts, ref.requiredPeakWatts)).toBe(true);
           expect(prod.panelCount).toBe(ref.panelCount);
           expect(prod.recommendedPeakWatts).toBe(ref.recommendedPeakWatts);
           expect(prod.effectiveMppVoltageV).toBeCloseTo(ref.effectiveMppVoltageV, 9);

@@ -1594,7 +1594,7 @@ describe('lib/verify/protection — Datenlücken und Randfälle', () => {
     expect(limitedDownstream?.message).toContain('inverter-limited');
   });
 
-  it('bewertet unversorgte AC-Leitungen ohne Versorgungspfad weiterhin konservativ über den Startknoten', () => {
+  it('meldet UNVERIFIABLE (fail-closed) für unversorgte AC-Leitungen ohne erreichbare 230-V-Quelle', () => {
     const disconnectedPlan = (lengthM: number): FixturePlan => ({
       nodes: [
         fixtureNode('bus1', 'busbar', { label: 'Insel-Verteiler' }),
@@ -1611,13 +1611,14 @@ describe('lib/verify/protection — Datenlücken und Randfälle', () => {
       ],
     });
 
-    const shortDisconnected = checkLoopImpedance(contextOf(disconnectedPlan(5)));
-    expect(shortDisconnected.status).toBe('PASS');
-    expect(shortDisconnected.evaluatedEntities).toBe(1);
-
-    const longDisconnected = checkLoopImpedance(contextOf(disconnectedPlan(200)));
-    expect(longDisconnected.status).toBe('FAIL');
-    expect(longDisconnected.events.some((event) => event.entity.id === 'e-bus-load')).toBe(true);
+    for (const lengthM of [5, 200]) {
+      const check = checkLoopImpedance(contextOf(disconnectedPlan(lengthM)));
+      expect(check.status).toBe('UNPROVABLE');
+      expect(check.evaluatedEntities).toBe(1);
+      const event = check.events.find((entry) => entry.entity.id === 'e-bus-load');
+      expect(event?.ruleId).toBe('RCD-005-loop-impedance');
+      expect(event?.kind).toBe('UNVERIFIABLE');
+    }
   });
 });
 
@@ -3008,5 +3009,308 @@ describe('lib/verify/protection — RCD-005 Multi-Quellen-Ranking, Tie-Breaker u
     const ctx = contextOf(plan);
     expect(checkRcdType(ctx).status).toBe('PASS');
     expect(checkIslandFaultLoop(ctx).status).toBe('PASS');
+  });
+});
+
+describe('lib/verify/protection — RCD-005 Endpunkt-agnostische Suche und Kombi-Wechselrichter-Durchschleifung', () => {
+  it('liefert identische RCD-005-Verdikte für vorwärts und rückwärts gezeichnete AC-Leitungen (Landstrom 10 kA, WR 1500 W, Abzweig hinter 25-m-Zuleitung)', () => {
+    const expectSameRcd005 = (forward: FixturePlan, reversed: FixturePlan, edgeId: string): void => {
+      const fwd = checkLoopImpedance(contextOf(forward));
+      const rev = checkLoopImpedance(contextOf(reversed));
+      expect(rev.status).toBe(fwd.status);
+      const fwdEvent = fwd.events.find((event) => event.entity.id === edgeId);
+      const revEvent = rev.events.find((event) => event.entity.id === edgeId);
+      expect(fwdEvent).toBeDefined();
+      expect(revEvent).toBeDefined();
+      expect(revEvent?.kind).toBe(fwdEvent?.kind);
+      expect(revEvent?.severity).toBe(fwdEvent?.severity);
+      expect(revEvent?.calculatedValue).toBe(fwdEvent?.calculatedValue);
+      expect(revEvent?.allowedLimit).toBe(fwdEvent?.allowedLimit);
+      expect(revEvent?.unit).toBe(fwdEvent?.unit);
+    };
+
+    // 1. Landstrom 10 kA mit B16 6 kA MCB (breaking-capacity-fail)
+    const shoreNodes = [
+      fixtureNode('shore1', 'shorePower', {
+        label: 'Landstrom 10 kA',
+        systemForm: 'TN-S',
+        prospectiveIkA: 10000,
+      }),
+      fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+    ];
+    const shoreEdgeData = {
+      edgeDomain: 'AC_230V' as const,
+      crossSection: 2.5,
+      length: 2,
+      fuseSize: 16,
+      acProtection: { kind: 'mcb' as const, characteristic: 'B' as const, breakingCapacityKA: 6 },
+    };
+    const shoreFwd: FixturePlan = {
+      nodes: shoreNodes,
+      edges: [fixtureEdge('e-shore', 'shore1', 'plus', 'load1', 'plus', shoreEdgeData)],
+    };
+    const shoreRev: FixturePlan = {
+      nodes: shoreNodes,
+      edges: [fixtureEdge('e-shore', 'load1', 'plus', 'shore1', 'plus', shoreEdgeData)],
+    };
+    expectSameRcd005(shoreFwd, shoreRev, 'e-shore');
+    const shoreRevCheck = checkLoopImpedance(contextOf(shoreRev));
+    expect(shoreRevCheck.status).toBe('FAIL');
+    expect(shoreRevCheck.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(shoreRevCheck.events[0]?.calculatedValue).toBe(10000);
+    expect(shoreRevCheck.events[0]?.allowedLimit).toBe(6000);
+
+    // 2. Wechselrichter 1500 W mit B16 6 kA RCBO (inverter-limited -> UNVERIFIABLE)
+    const invNodes = [
+      fixtureNode('inv1', 'inverter', { label: 'WR 1500W', continuousPower: 1500 }),
+      fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+    ];
+    const invEdgeData = {
+      edgeDomain: 'AC_230V' as const,
+      crossSection: 2.5,
+      length: 2,
+      fuseSize: 16,
+      acProtection: {
+        kind: 'rcbo' as const,
+        characteristic: 'B' as const,
+        breakingCapacityKA: 6,
+        residualType: 'B' as const,
+        poles: 2 as const,
+      },
+    };
+    const invFwd: FixturePlan = {
+      nodes: invNodes,
+      edges: [fixtureEdge('e-inv', 'inv1', 'plus', 'load1', 'plus', invEdgeData)],
+    };
+    const invRev: FixturePlan = {
+      nodes: invNodes,
+      edges: [fixtureEdge('e-inv', 'load1', 'plus', 'inv1', 'plus', invEdgeData)],
+    };
+    expectSameRcd005(invFwd, invRev, 'e-inv');
+    const invRevCheck = checkLoopImpedance(contextOf(invRev));
+    expect(invRevCheck.status).toBe('UNPROVABLE');
+    expect(invRevCheck.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(invRevCheck.events[0]?.message).toContain('inverter-limited');
+
+    // 3. Abzweig hinter 25 m 1,5 mm² Zuleitung mit C16 6 kA MCB (loop impedance fail)
+    const feederNodes = [
+      fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+      fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+    ];
+    const feederEdge = fixtureEdge('e-feeder', 'shore1', 'plus', 'bus1', 'plus', {
+      edgeDomain: 'AC_230V',
+      crossSection: 1.5,
+      length: 25,
+      fuseSize: 16,
+      acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+    });
+    const branchData = {
+      edgeDomain: 'AC_230V' as const,
+      crossSection: 2.5,
+      length: 2,
+      fuseSize: 16,
+      acProtection: { kind: 'mcb' as const, characteristic: 'C' as const, breakingCapacityKA: 6 },
+    };
+    const branchFwd: FixturePlan = {
+      nodes: feederNodes,
+      edges: [feederEdge, fixtureEdge('e-branch', 'bus1', 'plus', 'load1', 'plus', branchData)],
+    };
+    const branchRev: FixturePlan = {
+      nodes: feederNodes,
+      edges: [feederEdge, fixtureEdge('e-branch', 'load1', 'plus', 'bus1', 'plus', branchData)],
+    };
+    expectSameRcd005(branchFwd, branchRev, 'e-branch');
+    const branchRevCheck = checkLoopImpedance(contextOf(branchRev));
+    expect(branchRevCheck.status).toBe('FAIL');
+    const branchRevEvent = branchRevCheck.events.find((event) => event.entity.id === 'e-branch');
+    expect(branchRevEvent?.kind).toBe('VIOLATION');
+    expect(branchRevEvent?.severity).toBe('CRITICAL_SAFETY');
+  });
+
+  it('Kombi-Wechselrichter (hasTransferSwitch: true): prüft nachgelagerte Kante gegen Insel- UND Landstrom-Durchschleifbetrieb und wertet ac_in nur gegen Landstrom', () => {
+    const buildCombiPlan = (params: {
+      shoreProspectiveIkA?: number;
+      hasTransferSwitch: boolean;
+      reverseInput?: boolean;
+      reverseOutput?: boolean;
+      inputBreakingKA?: number;
+      converterType?: 'inverter' | 'powerstation';
+    }): FixturePlan => {
+      const converterNode =
+        params.converterType === 'powerstation'
+          ? fixtureNode('mp1', 'powerstation', {
+              label: 'Powerstation Combi',
+              capacityWh: 2048,
+              chemistry: 'LiFePO4',
+              nominalVoltage: 12.8,
+              continuousPower: 2000,
+              hasTransferSwitch: params.hasTransferSwitch,
+              neutralEarthBond: 'dynamic',
+            })
+          : fixtureNode('mp1', 'inverter', {
+              label: 'MultiPlus',
+              continuousPower: 1600,
+              hasTransferSwitch: params.hasTransferSwitch,
+              neutralEarthBond: 'dynamic',
+            });
+      const outHandle = params.converterType === 'powerstation' ? 'ac_out' : 'plus';
+      const inEdgeData = {
+        edgeDomain: 'AC_230V' as const,
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+        acProtection: {
+          kind: 'mcb' as const,
+          characteristic: 'B' as const,
+          breakingCapacityKA: params.inputBreakingKA ?? 10,
+        },
+      };
+      const outEdgeData = {
+        edgeDomain: 'AC_230V' as const,
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb' as const, characteristic: 'B' as const, breakingCapacityKA: 6 },
+      };
+      return {
+        nodes: [
+          fixtureNode('shore1', 'shorePower', {
+            label: 'Landstrom',
+            systemForm: 'TN-S',
+            ...(params.shoreProspectiveIkA !== undefined
+              ? { prospectiveIkA: params.shoreProspectiveIkA }
+              : {}),
+          }),
+          converterNode,
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+        ],
+        edges: [
+          params.reverseInput
+            ? fixtureEdge('e-in', 'mp1', 'ac_in', 'shore1', 'plus', inEdgeData)
+            : fixtureEdge('e-in', 'shore1', 'plus', 'mp1', 'ac_in', inEdgeData),
+          params.reverseOutput
+            ? fixtureEdge('e-out', 'load1', 'plus', 'mp1', outHandle, outEdgeData)
+            : fixtureEdge('e-out', 'mp1', outHandle, 'load1', 'plus', outEdgeData),
+        ],
+      };
+    };
+
+    // 1. 10 kA Landstrom + hasTransferSwitch: true -> e-out (6 kA MCB) meldet CRITICAL_SAFETY breaking-capacity-fail
+    for (const reverseOutput of [false, true]) {
+      for (const converterType of ['inverter', 'powerstation'] as const) {
+        const check = checkLoopImpedance(
+          contextOf(
+            buildCombiPlan({
+              shoreProspectiveIkA: 10000,
+              hasTransferSwitch: true,
+              reverseOutput,
+              converterType,
+            })
+          )
+        );
+        expect(check.status).toBe('FAIL');
+        const outEvent = check.events.find((event) => event.entity.id === 'e-out');
+        expect(outEvent?.kind).toBe('VIOLATION');
+        expect(outEvent?.severity).toBe('CRITICAL_SAFETY');
+        expect(outEvent?.calculatedValue).toBe(10000);
+        expect(outEvent?.allowedLimit).toBe(6000);
+        // e-in mit 10 kA MCB besteht gegen 10 kA Landstrom und wird NICHT als inverter-limited gewertet
+        expect(check.events.some((event) => event.entity.id === 'e-in')).toBe(false);
+      }
+    }
+
+    // 2. Normaler Landstrom (ohne I_k-Fehler) + hasTransferSwitch: true -> e-out bleibt inverter-limited, e-in besteht (auch rückwärts)
+    for (const reverseInput of [false, true]) {
+      const check = checkLoopImpedance(
+        contextOf(
+          buildCombiPlan({
+            shoreProspectiveIkA: undefined,
+            hasTransferSwitch: true,
+            reverseInput,
+            inputBreakingKA: 6,
+          })
+        )
+      );
+      expect(check.status).toBe('UNPROVABLE');
+      expect(check.events.some((event) => event.entity.id === 'e-in')).toBe(false);
+      const outEvent = check.events.find((event) => event.entity.id === 'e-out');
+      expect(outEvent?.kind).toBe('UNVERIFIABLE');
+      expect(outEvent?.message).toContain('inverter-limited');
+    }
+
+    // 3. Ohne Transfer-Switch (hasTransferSwitch: false): keine Durchschleifung von 10 kA Landstrom auf e-out
+    const noTsCheck = checkLoopImpedance(
+      contextOf(
+        buildCombiPlan({
+          shoreProspectiveIkA: 10000,
+          hasTransferSwitch: false,
+        })
+      )
+    );
+    expect(noTsCheck.status).toBe('UNPROVABLE');
+    const noTsOutEvent = noTsCheck.events.find((event) => event.entity.id === 'e-out');
+    expect(noTsOutEvent?.kind).toBe('UNVERIFIABLE');
+    expect(noTsOutEvent?.message).toContain('inverter-limited');
+  });
+
+  it('analyseAcProtectionChains bleibt bei Kombi-Wechselrichter (hasTransferSwitch: true) für Insel- und Durchschleifpfad präzise', () => {
+    const rcdOnInputOnly: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('mp1', 'inverter', {
+          label: 'MultiPlus',
+          continuousPower: 1600,
+          hasTransferSwitch: true,
+          hasRcd: false,
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'shore1', 'plus', 'mp1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+        fixtureEdge('e-out', 'mp1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+        }),
+      ],
+    };
+
+    const [chainInputOnly] = analyseAcProtectionChains(contextOf(rcdOnInputOnly));
+    expect(chainInputOnly?.paths.length).toBe(2);
+    expect(chainInputOnly?.rcdPresent).toBe(false);
+    expect(chainInputOnly?.status).toBe('violated');
+    expect(chainInputOnly?.exampleUnprotectedPath).toEqual(['load1', 'mp1']);
+
+    const integratedRcdPlan: FixturePlan = {
+      ...rcdOnInputOnly,
+      nodes: rcdOnInputOnly.nodes.map((node) =>
+        node.id === 'mp1' ? { ...node, data: { ...node.data, hasRcd: true } } : node
+      ),
+      edges: rcdOnInputOnly.edges.map((edge) =>
+        edge.id === 'e-in'
+          ? fixtureEdge('e-in', 'shore1', 'plus', 'mp1', 'ac_in', {
+              edgeDomain: 'AC_230V',
+              crossSection: 2.5,
+              length: 2,
+              fuseSize: 16,
+              acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+            })
+          : edge
+      ),
+    };
+
+    const [chainIntegrated] = analyseAcProtectionChains(contextOf(integratedRcdPlan));
+    expect(chainIntegrated?.paths.length).toBe(2);
+    expect(chainIntegrated?.rcdPresent).toBe(true);
+    expect(chainIntegrated?.status).toBe('satisfied');
   });
 });

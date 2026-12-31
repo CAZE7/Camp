@@ -566,6 +566,7 @@ export function buildCableSchedule(
       fallbackSystemVoltageV
     );
 
+    const currentExplanation = currentsByEdgeId.get(edge.id);
     const evaluation = evaluateCableEdge({
       edge,
       sourceNode,
@@ -573,7 +574,8 @@ export function buildCableSchedule(
       nodes: nodesList,
       edges: edgesList,
       routeLengthPx: routed?.length,
-      operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
+      operatingCurrent: currentExplanation?.operatingCurrent ?? 0,
+      currentExplanation,
       dcSystemVoltage: edgeDcVoltage.voltageV,
       resolvedLengthMeters: lengthInfo.meters,
     });

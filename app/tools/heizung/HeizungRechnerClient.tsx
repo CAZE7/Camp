@@ -1303,13 +1303,13 @@ export function HeizungRechnerClient() {
       </div>
 
       {/* Two-Column Calculator Layout */}
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] print:grid-cols-1">
         {/* Left Input Column */}
         <div className="min-w-0 space-y-6">
           {/* Non-sticky inline section jump row */}
           <nav
             aria-label="Abschnitte"
-            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2"
+            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2 print:hidden"
           >
             <SectionAnchor id="section-fahrzeug" label="Fahrzeug" icon={<Home className="h-4 w-4" />} />
             <SectionAnchor id="section-heizgeraet" label="Heizgerät" icon={<Flame className="h-4 w-4" />} />
@@ -1366,7 +1366,7 @@ export function HeizungRechnerClient() {
         {/* Right Sticky Live Result Rail */}
         <aside
           ref={resultsAsideRef}
-          className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay lg:max-h-[calc(100dvh-var(--site-header-height)-2rem)] lg:overflow-y-auto"
+          className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay lg:max-h-[calc(100dvh-var(--site-header-height)-2rem)] lg:overflow-y-auto print:static print:top-auto print:z-auto print:max-h-none print:overflow-visible"
         >
           <ResultsView
             area={area}
@@ -1389,7 +1389,7 @@ export function HeizungRechnerClient() {
       {!isResultsVisible && (
         <div
           data-testid="heizung-mobile-summary-bar"
-          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden"
+          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden print:hidden"
         >
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="flex min-w-0 items-baseline gap-2">
