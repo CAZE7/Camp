@@ -341,12 +341,18 @@ export function DachHandoffCard({
 
   const handleTransferAll = () => {
     saveRoofHandoff();
+    if (totalValuesToTransfer > 0) {
+      useAppStore.getState().markSizingHandoffArrival();
+    }
   };
 
   const handleTransferRoofOnly = () => {
     const store = useAppStore.getState();
     store.clearSizingHandoff();
     saveRoofHandoff();
+    if (totalRoofSolarWatts > 0) {
+      store.markSizingHandoffArrival();
+    }
   };
 
   const barRatio =

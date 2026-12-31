@@ -99,6 +99,12 @@ describe('organizationNode', () => {
     expect(node['@type']).toBe('Organization');
     expect(node['@id']).toBe(siteNodeId('organization', ''));
     expect(node['name']).toBe(SITE_NAME);
+    expect(node['alternateName']).toEqual([
+      '12v-planer.de',
+      '12V Planer',
+      'Elektroplaner Camper',
+      'elektroplaner-camper.de',
+    ]);
     expect(node['url']).toBe(siteUrl('/', ''));
     expect(node['founder']).toEqual({ '@id': siteNodeId('author', '') });
     expect(node['knowsLanguage']).toBe('de');

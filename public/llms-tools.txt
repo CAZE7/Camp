@@ -45,17 +45,17 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 
 ---
 
-## Camper-Elektrik & 12V-Schaltplan: Wohnmobil-Elektroplaner
+## 12V-Planer: Camper-Elektrik, 12V-Schaltplan & Wohnmobil-Elektroplaner
 
 - **URL:** https://12v-planer.de/
-- **Titel:** Camper-Ausbau planen: Elektrik, Dach und Heizlast
-- **Beschreibung:** Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen: 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer und Heizlast-Rechner nach DIN VDE 0298-4 im Browser.
+- **Titel:** 12V-Planer – Camper-Elektrik, 12V-Schaltplan & Elektroplaner
+- **Beschreibung:** 12V-Planer: Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen – 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer & Heizlast nach DIN VDE 0298-4 im Browser.
 - **Suchintention:** Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.
 - **Seitenart:** start
 - **Thema:** Startseite
 - **Stand:** 2026-12
 
-Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir, den Camper-Ausbau strukturiert vorzubereiten. Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.
+12V-Planer ist dein Camper-Elektroplaner: Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir beim strukturierten Ausbau. Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.
 
 ### Fokus-Themen
 

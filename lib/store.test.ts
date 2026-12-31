@@ -11,6 +11,7 @@ describe('useAppStore', () => {
       calculatedSolarWatts: 0,
       hasOnboarded: false,
       sizingHandoff: EMPTY_SIZING_HANDOFF,
+      pendingHandoffArrival: false,
     });
   });
 
@@ -18,6 +19,36 @@ describe('useAppStore', () => {
     const { result } = renderHook(() => useAppStore());
     expect(result.current.calculatedSolarWatts).toBe(0);
     expect(result.current.sizingHandoff).toEqual({});
+    expect(result.current.pendingHandoffArrival).toBe(false);
+  });
+
+  it('marks, persists, consumes, and clears pendingHandoffArrival', () => {
+    const { result } = renderHook(() => useAppStore());
+
+    act(() => {
+      result.current.setSizingHandoff('roofSolar', { totalWatts: 300, panelCount: 2, updatedAt: 99 });
+      result.current.markSizingHandoffArrival();
+    });
+    expect(result.current.pendingHandoffArrival).toBe(true);
+    expect(window.localStorage.getItem(APP_PREFERENCES_STORAGE_KEY)).toContain(
+      '"pendingHandoffArrival":true'
+    );
+
+    act(() => {
+      result.current.consumeSizingHandoffArrival();
+    });
+    expect(result.current.pendingHandoffArrival).toBe(false);
+
+    act(() => {
+      result.current.markSizingHandoffArrival();
+      result.current.clearSizingHandoff();
+    });
+    expect(result.current.pendingHandoffArrival).toBe(false);
+    expect(result.current.sizingHandoff).toEqual({});
+
+    // Valid persisted boolean survives migration; invalid values are ignored.
+    expect(migrateAppPersisted({ pendingHandoffArrival: true }, 3).pendingHandoffArrival).toBe(true);
+    expect(migrateAppPersisted({ pendingHandoffArrival: 'yes' }, 3).pendingHandoffArrival).toBeUndefined();
   });
 
   it('should set calculatedSolarWatts', () => {

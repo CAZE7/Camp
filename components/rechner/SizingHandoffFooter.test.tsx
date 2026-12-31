@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useAppStore } from '@/lib/store';
 import { SizingHandoffFooter } from './SizingHandoffFooter';
 
 describe('SizingHandoffFooter', () => {
@@ -8,6 +9,7 @@ describe('SizingHandoffFooter', () => {
 
   beforeEach(() => {
     window.history.replaceState(null, '', '/rechner/ladebooster/');
+    useAppStore.setState({ pendingHandoffArrival: false });
   });
 
   afterEach(() => {
@@ -215,5 +217,17 @@ describe('SizingHandoffFooter', () => {
       expect(icon).not.toBeNull();
       expect(icon).toHaveClass('shrink-0');
     }
+  });
+
+  it('markiert beim Klick auf den primären Schaltplan-Link eine frische Übergabe-Ankunft', () => {
+    const onTransfer = vi.fn();
+    render(
+      <SizingHandoffFooter summary="Übergibt 200 Ah LiFePO4 an den Schaltplan." onTransfer={onTransfer} />
+    );
+
+    expect(useAppStore.getState().pendingHandoffArrival).toBe(false);
+    fireEvent.click(screen.getByRole('link', { name: 'In den Schaltplan übernehmen' }));
+    expect(onTransfer).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().pendingHandoffArrival).toBe(true);
   });
 });

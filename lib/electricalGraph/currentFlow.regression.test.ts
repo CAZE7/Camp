@@ -1933,3 +1933,78 @@ describe('summarizeNodeThroughCurrent — Partitionierung nach Flussrichtung', (
     });
   });
 });
+
+describe('mpptController als reine DC-Ladequelle', () => {
+  it('modelliert mpptController ohne angeschlossenes Solarmodul als reine DC-Ladequelle ohne Phantomlast', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bmsContinuousDischarge: 25,
+        bmsContinuousCharge: 50,
+      }),
+      node('bus-plus', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+      node('bus-minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+      node('mppt', 'mpptController', { label: 'MPPT 30A', amps: 30, efficiency: 98 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-p', 'bat', 'bus-plus', 'plus', 'plus'),
+      edge('e-bat-m', 'bat', 'bus-minus', 'minus', 'minus'),
+      edge('e-mppt-p', 'mppt', 'bus-plus', 'out_plus', 'plus'),
+      edge('e-mppt-m', 'mppt', 'bus-minus', 'out_minus', 'minus'),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    for (const edgeId of ['e-bat-p', 'e-bat-m', 'e-mppt-p', 'e-mppt-m']) {
+      const entry = result.byEdgeId.get(edgeId);
+      expect(entry).toBeDefined();
+      expect(entry!.operatingCurrent).toBe(30);
+      expect(entry!.chargeFlow).toBe(30);
+      expect(entry!.loadFlow).toBe(0);
+      expect(entry!.contributingLoads.some((c) => c.role === 'load')).toBe(false);
+      expect(entry!.contributingLoads).toContainEqual(
+        expect.objectContaining({ componentId: 'mppt', role: 'source', contribution: 30 })
+      );
+    }
+  });
+
+  it('behält Regel M für mpptController ohne Leistungsangabe und mit 0-W-Solarmodul bei (kein stiller Fallback)', () => {
+    const unattachedNodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 100, nominalVoltage: 12.8 }),
+      node('mppt', 'mpptController', { label: 'MPPT ohne Daten' }),
+    ];
+    const unattachedEdges: PlanEdge[] = [
+      edge('e-p', 'mppt', 'bat', 'out_plus', 'plus'),
+      edge('e-m', 'mppt', 'bat', 'out_minus', 'minus'),
+    ];
+    const unattachedResult = getCableCurrents(unattachedNodes, unattachedEdges);
+    for (const edgeId of ['e-p', 'e-m']) {
+      const entry = unattachedResult.byEdgeId.get(edgeId);
+      expect(entry?.operatingCurrent).toBe(0);
+      expect(entry?.chargeFlow ?? 0).toBe(0);
+      expect(entry?.loadFlow ?? 0).toBe(0);
+      expect(entry?.contributingLoads).toEqual([]);
+    }
+
+    const zeroSolarNodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 100, nominalVoltage: 12.8 }),
+      node('mppt', 'mpptController', { label: 'MPPT 30A', amps: 30, efficiency: 98 }),
+      node('pv', 'solar', { label: 'Solar ohne Leistung', watts: 0 }),
+    ];
+    const zeroSolarEdges: PlanEdge[] = [
+      edge('e-pv-p', 'pv', 'mppt', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-pv-m', 'pv', 'mppt', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-dc-p', 'mppt', 'bat', 'out_plus', 'plus'),
+      edge('e-dc-m', 'mppt', 'bat', 'out_minus', 'minus'),
+    ];
+    const zeroSolarResult = getCableCurrents(zeroSolarNodes, zeroSolarEdges);
+    for (const edgeId of ['e-dc-p', 'e-dc-m']) {
+      const entry = zeroSolarResult.byEdgeId.get(edgeId);
+      expect(entry?.operatingCurrent).toBe(0);
+      expect(entry?.chargeFlow ?? 0).toBe(0);
+      expect(entry?.loadFlow ?? 0).toBe(0);
+      expect(entry?.contributingLoads).toEqual([]);
+    }
+  });
+});
