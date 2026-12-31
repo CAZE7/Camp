@@ -1339,3 +1339,162 @@ summary:active {
     margin-inline: 0;
   }
 }
+
+/* ==========================================================================
+   SHARED PRINT STYLES — Light-Paper Tokens & Clean Pagination
+   ==========================================================================
+   Stellt alle Ratgeber, Checklisten, Beispiele und Einzelrechner im Druck
+   auf helles Papier und dunkle Tinte um — auch bei aktivem `.dark`-Theme.
+   Der kombinierte Selektor lässt `tokensBySelector(':root' | '.dark')` in
+   `lib/designTokens.test.ts` unangetastet; die Planer-Druckregeln in
+   `app/planer/planner.css` bleiben isoliert und unverändert.
+   ========================================================================== */
+@media print {
+  :root,
+  html.dark,
+  :root[data-theme='dark-engineering'] {
+    color-scheme: light;
+
+    /* 1 · Helle Papierflächen (sparsamer Tintenverbrauch) */
+    --surface-canvas: #ffffff;
+    --surface-panel: #fafafa;
+    --surface-raised: #ffffff;
+    --surface-hover: #f4f4f5;
+    --surface-page: #ffffff;
+    --surface-sheet: #ffffff;
+    --surface-drawing: #ffffff;
+    --surface-0: #ffffff;
+    --surface-1: #fafafa;
+    --surface-2: #ffffff;
+    --surface-inverted: #f4f4f5;
+    --soot: #f4f4f5;
+    --ink-on-inverted: #16181a;
+    --ink-on-inverted-muted: #3d434a;
+    --warn-on-inverted: #8a5a0a;
+    --ok-on-inverted: #1e6b4f;
+
+    /* 2 · Klare graue Trenn- und Rahmenlinien */
+    --rule: #cfd4d8;
+    --rule-strong: #9aa2aa;
+    --sheet-rule: #cfd4d8;
+    --border: var(--rule);
+    --control-border: #5c646b;
+    --input: var(--control-border);
+
+    /* 3 · Kontrastreiche dunkle Tinte (≥ 7:1 auf #ffffff / #fafafa) */
+    --text-high: #16181a;
+    --text-med: #3d434a;
+    --text-low: #525960;
+    --oxide: #8a3d1d;
+    --accent-line: var(--oxide);
+    --moss: #1e6b4f;
+    --signal: #b3261e;
+    --on-signal: #ffffff;
+    --primary: var(--oxide);
+    --primary-foreground: var(--on-signal);
+    --destructive-foreground: #ffffff;
+
+    /* 4 · Hinweis- und Warnkarten ohne dunkle Flächenfüllung */
+    --warn-critical: #b3261e;
+    --warn-critical-bg: #ffffff;
+    --warn-critical-border: #b3261e;
+    --warn-warning: #8a5a0a;
+    --warn-warning-bg: #ffffff;
+    --warn-warning-border: #8a5a0a;
+    --warn-info: var(--text-med);
+    --warn-info-bg: #fafafa;
+    --warn-info-border: var(--rule-strong);
+
+    /* 5 · Planer- und Canvas-Rückfallwerte auf helles Papier */
+    --canvas-bg: #ffffff;
+    --de-surface-0: #ffffff;
+    --de-rule-strong: #9aa2aa;
+  }
+
+  html,
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-high);
+  }
+
+  html:not(:has(.planner-shell)),
+  body:not(:has(.planner-shell)) {
+    min-height: 0;
+    height: auto;
+  }
+
+  /* Status-Utilities (über @theme inline direkt an --ok/--warn/--error gebunden)
+     auf drucktaugliche dunkle Tinte umstellen, ohne AP-2-Tokenzählung zu stören */
+  .text-moss,
+  .text-ok {
+    color: var(--moss);
+  }
+
+  .text-signal,
+  .text-error {
+    color: var(--signal);
+  }
+
+  .text-warn,
+  .text-warn-warning {
+    color: var(--warn-warning);
+  }
+
+  .border-signal {
+    border-color: var(--signal);
+  }
+
+  /* Nicht druckbare schwebende Overlays und Einwilligungsbanner ausblenden */
+  .analytics-consent,
+  .chat-window,
+  .assistant-launcher-button,
+  .chat-window-launcher,
+  .assistant-load-error {
+    display: none !important;
+  }
+
+  /* Volle Lesebreite und keine abgeschnittenen Scroll-Container im Druck */
+  .container-page {
+    max-width: none;
+    padding-inline: 0;
+    padding-block: 0;
+  }
+
+  .prose-measure {
+    max-width: none;
+  }
+
+  [role='group'][tabindex='0'].overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  /* Saubere Seitenumbrüche ohne verwaiste Überschriften oder zerrissene Blöcke */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  table,
+  tr,
+  figure,
+  blockquote,
+  pre,
+  li,
+  [data-slot='card'],
+  .warn-card,
+  .node-card,
+  .aw-tone,
+  .aw-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
