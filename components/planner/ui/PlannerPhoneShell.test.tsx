@@ -145,6 +145,8 @@ const actionSpies = vi.hoisted(() => ({
   runOptimizeRouting: vi.fn(),
   exportDisabled: false,
   autoWireDisabled: false,
+  exportMenuDisabled: undefined as boolean | undefined,
+  autoWireMenuDisabled: undefined as boolean | undefined,
   layoutDisabled: false,
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
@@ -217,6 +219,8 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     actionSpies.disabledReasons = undefined;
     actionSpies.exportDisabled = false;
     actionSpies.autoWireDisabled = false;
+    actionSpies.exportMenuDisabled = undefined;
+    actionSpies.autoWireMenuDisabled = undefined;
     actionSpies.layoutDisabled = false;
     actionSpies.optimizeRoutingDisabled = false;
     actionSpies.copyDisabled = false;
@@ -1445,5 +1449,65 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(onboardingReadOnly).toHaveTextContent(PLANNER_DISABLED_COPY.readOnlyReason);
     expect(onboardingReadOnly).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
     planState.readOnlyShare = false;
+  });
+
+  it('Mehr: sperrt Automatisch verbinden und Export-Zeilen auf gefülltem Plan bei laufender Aktion mit busyHint', () => {
+    const exportRows = [
+      { testId: 'action-export-image', enabledHint: 'PNG, für Foren und Doku' },
+      { testId: 'action-export-svg', enabledHint: 'Skalierbarer Schaltplan für Druck & Doku' },
+      { testId: 'action-export-pinterest', enabledHint: 'Hochformat-Karte zum Teilen oder Hochladen' },
+    ];
+
+    planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+    actionSpies.exportDisabled = false;
+    actionSpies.autoWireDisabled = false;
+    actionSpies.busy = 'export';
+
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    // 1. busy === 'export' (Fallback ohne explizite Menü-Flags): alle vier Zeilen gesperrt mit busyHint.
+    const autoWireDuringExport = screen.getByTestId('action-autowire');
+    expect(autoWireDuringExport).toBeDisabled();
+    expect(autoWireDuringExport).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    expect(autoWireDuringExport).toHaveAttribute('title', PLANNER_DISABLED_COPY.busyHint);
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+      expect(btn).toHaveAttribute('title', PLANNER_DISABLED_COPY.busyHint);
+    }
+
+    // 2. Nicht-Export-Aktion (busy === 'wire'): nur Automatisch verbinden gesperrt, Exporte bleiben aktiv.
+    actionSpies.busy = 'wire';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    const autoWireDuringWire = screen.getByTestId('action-autowire');
+    expect(autoWireDuringWire).toBeDisabled();
+    expect(autoWireDuringWire).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    for (const { testId, enabledHint } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).not.toBeDisabled();
+      expect(btn).toHaveTextContent(enabledHint);
+    }
+
+    // 3. Explizite busy-aware Flags aus usePlannerActions sperren alle vier Zeilen auf gefülltem Plan.
+    actionSpies.busy = 'export';
+    actionSpies.exportMenuDisabled = true;
+    actionSpies.autoWireMenuDisabled = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(screen.getByTestId('action-autowire')).toBeDisabled();
+    expect(screen.getByTestId('action-autowire')).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    }
   });
 });

@@ -891,6 +891,10 @@ function PhoneMoreView({
       hasRoutableEdges: !actions.optimizeRoutingDisabled,
       busy: actions.busy,
     });
+  const isAutoWireDisabled =
+    actions.autoWireMenuDisabled ?? (actions.autoWireDisabled || actions.busy !== null);
+  const isExportDisabled =
+    actions.exportMenuDisabled ?? (actions.exportDisabled || actions.busy === 'export');
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
@@ -962,7 +966,7 @@ function PhoneMoreView({
               automationHints.autoWire,
               actions.runAutoWire,
               'action-autowire',
-              actions.autoWireDisabled
+              isAutoWireDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
@@ -1097,30 +1101,30 @@ function PhoneMoreView({
           )}
           {row(
             'Plan als Bild exportieren',
-            actions.exportDisabled
+            isExportDisabled
               ? (disabledReasons.exportPlanHint ?? 'PNG, für Foren und Doku')
               : 'PNG, für Foren und Doku',
             () => void actions.exportImage(),
             'action-export-image',
-            actions.exportDisabled
+            isExportDisabled
           )}
           {row(
             'Plan als Vektorgrafik exportieren (SVG)',
-            actions.exportDisabled
+            isExportDisabled
               ? (disabledReasons.exportPlanHint ?? 'Skalierbarer Schaltplan für Druck & Doku')
               : 'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
             'action-export-svg',
-            actions.exportDisabled
+            isExportDisabled
           )}
           {row(
             'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
-            actions.exportDisabled
+            isExportDisabled
               ? (disabledReasons.exportPlanHint ?? 'Hochformat-Karte zum Teilen oder Hochladen')
               : 'Hochformat-Karte zum Teilen oder Hochladen',
             () => void actions.exportPinterest(),
             'action-export-pinterest',
-            actions.exportDisabled
+            isExportDisabled
           )}
           {row(
             'Teilen & Forum-Export…',
