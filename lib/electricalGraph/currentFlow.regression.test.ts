@@ -1241,7 +1241,9 @@ describe('DC-DC-Wandler — Handle-vor-Richtung für Seitenklassifikation und AM
           ev.kind === 'VIOLATION' &&
           ev.entity.id === 'e-in-m'
       );
-      expect(starterMinusAmp001).toHaveLength(1);
+      // Rückleiter e-in-m erbt die 35-A-Sicherung der gepaarten Plus-Leitung e-in-p
+      // (symmetrisch zu e-in-p: sowohl I_b > I_z als auch I_b > I_n).
+      expect(starterMinusAmp001).toHaveLength(2);
     }
   );
 });
