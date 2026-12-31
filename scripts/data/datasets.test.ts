@@ -296,12 +296,14 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       default: DEFAULT_MPPT_EFFICIENCY,
       bounds: { min: 0.01, max: 1 },
     });
+    expect(solarCalc?.formulas.requiredPeakWatts).toContain(String(DEFAULT_MPPT_EFFICIENCY));
     expect(solarCalc?.formulas.effectiveChargeVoltageV).toContain(String(Number(DEFAULT_SYSTEM_VOLTAGE)));
     expect(solarCalc?.formulas.expectedChargeCurrentA).toContain(String(DEFAULT_MPPT_EFFICIENCY));
-    expect(solarCalc?.modelLimits.join('\n')).toContain(
-      Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE')
-    );
-    expect(solarCalc?.modelLimits.join('\n')).toContain(`${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} %`);
+    const solarModelLimitsText = solarCalc?.modelLimits.join('\n') ?? '';
+    expect(solarModelLimitsText).toContain(Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE'));
+    expect(solarModelLimitsText).toContain(`${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} %`);
+    expect(solarModelLimitsText).toContain('requiredPeakWatts');
+    expect(solarModelLimitsText).toContain('monthlyCoverage');
     expect(solarCalc?.outputs.map((output) => output.name)).toEqual(
       expect.arrayContaining(['regionId', 'month', 'seasonFactor', 'monthlyCoverage'])
     );
@@ -549,6 +551,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.constants.DEFAULT_CHARGE_WINDOW_HOURS).toBe(DEFAULT_CHARGE_WINDOW_HOURS);
     expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).toContain('SOLAR_REGIONS');
     expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).not.toContain('0.35');
+    expect(dataset.formulas.solarRequiredPeakWatts).toContain(String(DEFAULT_MPPT_EFFICIENCY));
     expect(dataset.formulas.solarEffectiveChargeVoltageV).toContain(String(Number(DEFAULT_SYSTEM_VOLTAGE)));
     expect(dataset.formulas.solarExpectedChargeCurrentA).toContain(String(DEFAULT_MPPT_EFFICIENCY));
   });
