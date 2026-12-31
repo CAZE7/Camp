@@ -50,7 +50,8 @@ import {
   DC_ISOLATING_CONVERTER_TYPES,
   resolveDcVoltageIslands,
 } from '../../lib/electricalGraph/dcVoltageIslands';
-import { HEATER_CATALOG } from '../../lib/heaterCatalog';
+import { serializeHeizungQuery } from '../../components/rechner/queryParams';
+import { DEFAULT_HEATER, HEATER_CATALOG } from '../../lib/heaterCatalog';
 import {
   DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
   HEIZLAST_CONSTANTS,
@@ -69,14 +70,14 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { generatePageMarkdownFiles } from '../../lib/seo/llms';
+import { findNonTrailingSlashSiteUrls, generatePageMarkdownFiles } from '../../lib/seo/llms';
 import {
   PLANNER_CAPABILITIES,
   PLANNER_CAPABILITY_MANIFEST_FEATURES,
   type PlannerCapabilityId,
 } from '../../lib/seo/plannerCapabilities';
 import { VEHICLE_TEMPLATE_IDS, toolDeepLinkById } from '../../lib/seo/toolDeepLinks';
-import { SITE_ORIGIN } from '../../lib/site';
+import { siteUrl } from '../../lib/site';
 import {
   DEFAULT_SOLAR_REGION_ID,
   DEFAULT_SUMMER_MONTH,
@@ -204,7 +205,8 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       const parsed = JSON.parse(JSON.stringify(datasets[fileName])) as Record<string, unknown>;
       expect(parsed.schemaVersion).toBe(DATA_SCHEMA_VERSION);
       expect(parsed.buildId).toBe('abc1234');
-      expect(parsed.source).toBe(SITE_ORIGIN);
+      expect(parsed.source).toBe(siteUrl('/'));
+      expect(findNonTrailingSlashSiteUrls(JSON.stringify(datasets[fileName]))).toEqual([]);
       expect(parsed.disclaimer).toBe(PLANNING_AID_DISCLAIMER);
       expect(Array.isArray(parsed.modelLimits)).toBe(true);
       expect((parsed.modelLimits as unknown[]).length).toBeGreaterThan(0);
@@ -295,12 +297,14 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       default: DEFAULT_MPPT_EFFICIENCY,
       bounds: { min: 0.01, max: 1 },
     });
+    expect(solarCalc?.formulas.requiredPeakWatts).toContain(String(DEFAULT_MPPT_EFFICIENCY));
     expect(solarCalc?.formulas.effectiveChargeVoltageV).toContain(String(Number(DEFAULT_SYSTEM_VOLTAGE)));
     expect(solarCalc?.formulas.expectedChargeCurrentA).toContain(String(DEFAULT_MPPT_EFFICIENCY));
-    expect(solarCalc?.modelLimits.join('\n')).toContain(
-      Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE')
-    );
-    expect(solarCalc?.modelLimits.join('\n')).toContain(`${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} %`);
+    const solarModelLimitsText = solarCalc?.modelLimits.join('\n') ?? '';
+    expect(solarModelLimitsText).toContain(Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE'));
+    expect(solarModelLimitsText).toContain(`${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} %`);
+    expect(solarModelLimitsText).toContain('requiredPeakWatts');
+    expect(solarModelLimitsText).toContain('monthlyCoverage');
     expect(solarCalc?.outputs.map((output) => output.name)).toEqual(
       expect.arrayContaining(['regionId', 'month', 'seasonFactor', 'monthlyCoverage'])
     );
@@ -310,7 +314,32 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const heatLoadCalc = cap.calculators.find((entry) => entry.id === 'heat-load');
     expect(heatLoadCalc).toBeDefined();
     const heatLoadDeepLink = toolDeepLinkById('heat-load');
+    const serializedHeizungKeys = [
+      ...new URLSearchParams(
+        serializeHeizungQuery({
+          vehicleId: DEFAULT_VEHICLE_TEMPLATE.id,
+          heaterId: DEFAULT_HEATER.id,
+          insulationThicknessMm: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+          tempInsideC: 20,
+          tempOutsideC: -5,
+          windowAreaM2: 2,
+          insulationCoveragePercent: 80,
+          quickHeat: false,
+        })
+      ).keys(),
+    ];
     expect(heatLoadCalc?.deepLink.queryParams).toEqual([...heatLoadDeepLink.queryParams]);
+    expect(heatLoadCalc?.deepLink.queryParams).toEqual(serializedHeizungKeys);
+
+    const heatLoadUrlInputs = (heatLoadCalc?.inputs ?? []).filter(
+      (input) => 'urlParam' in input && input.urlParam
+    );
+    expect(heatLoadUrlInputs.map((input) => input.name)).toEqual(serializedHeizungKeys);
+    for (const input of heatLoadUrlInputs) {
+      expect(input.description).not.toContain('einziger URL-Query-Parameter');
+      expect(input.description).not.toContain('kein URL-Query-Parameter');
+    }
+
     const heatLoadVehicleInput = heatLoadCalc?.inputs.find((input) => input.name === 'vehicle');
     expect(heatLoadVehicleInput).toMatchObject({
       name: 'vehicle',
@@ -320,13 +349,25 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       default: DEFAULT_VEHICLE_TEMPLATE.id,
       enum: [...VEHICLE_TEMPLATE_IDS],
     });
-    const heatLoadNonUrlInputs = (heatLoadCalc?.inputs ?? []).filter((input) => input.name !== 'vehicle');
-    expect(heatLoadNonUrlInputs).toHaveLength(9);
-    for (const input of heatLoadNonUrlInputs) {
-      expect(input, `heat-load input ${input.name} muss urlParam: false tragen`).toMatchObject({
-        urlParam: false,
-      });
-    }
+    const heatLoadHeaterInput = heatLoadCalc?.inputs.find((input) => input.name === 'heater');
+    expect(heatLoadHeaterInput).toMatchObject({
+      name: 'heater',
+      type: 'string',
+      unit: 'heaterId',
+      required: false,
+      urlParam: true,
+      default: DEFAULT_HEATER.id,
+      enum: HEATER_CATALOG.map((heater) => heater.id),
+    });
+    const heatLoadNonUrlInputs = (heatLoadCalc?.inputs ?? []).filter(
+      (input) => 'urlParam' in input && input.urlParam === false
+    );
+    expect(heatLoadNonUrlInputs.map((input) => input.name)).toEqual([
+      'vehicle.length',
+      'vehicle.width',
+      'vehicle.height',
+    ]);
+    expect(heatLoadUrlInputs.length + heatLoadNonUrlInputs.length).toBe(heatLoadCalc?.inputs.length);
     const heatLoadInsulationInput = heatLoadCalc?.inputs.find(
       (input) => input.name === 'insulationThicknessMm'
     );
@@ -335,7 +376,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       type: 'number',
       unit: 'mm',
       required: true,
-      urlParam: false,
+      urlParam: true,
       default: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
       enum: [...HEIZUNG_INSULATION_THICKNESS_OPTIONS],
     });
@@ -548,6 +589,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.constants.DEFAULT_CHARGE_WINDOW_HOURS).toBe(DEFAULT_CHARGE_WINDOW_HOURS);
     expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).toContain('SOLAR_REGIONS');
     expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).not.toContain('0.35');
+    expect(dataset.formulas.solarRequiredPeakWatts).toContain(String(DEFAULT_MPPT_EFFICIENCY));
     expect(dataset.formulas.solarEffectiveChargeVoltageV).toContain(String(Number(DEFAULT_SYSTEM_VOLTAGE)));
     expect(dataset.formulas.solarExpectedChargeCurrentA).toContain(String(DEFAULT_MPPT_EFFICIENCY));
   });
@@ -872,7 +914,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBe(105);
+    expect(dataset.summary.totalCount).toBe(103);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
     expect(Object.keys(dataset.summary.byManufacturer).sort()).toEqual(

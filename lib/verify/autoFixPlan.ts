@@ -15,7 +15,7 @@
 
 import { STANDARD_MCB_RATINGS_A } from '../acProtection';
 import { FUSE_MAX_UNPROTECTED_LENGTH_M, STANDARD_FUSE_SIZES, VDE_SIZES } from '../electrical';
-import { cableIzFor } from '../cableConditions';
+import { cableIzFor, tableCableIzFor } from '../cableConditions';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import type { Node } from '../domain/graph';
@@ -34,6 +34,7 @@ import {
   bundledCircuitsFor,
   cableConditionsFor,
   createPassContext,
+  dcReturnPairsFor,
   verificationOptions,
   type PassContext,
   type VerificationOptions,
@@ -350,12 +351,19 @@ function nextVdeCrossSection(currentMm2: number): number | null {
 }
 
 /** Berechnet `I_z` für eine Leitung bei gegebenem Querschnitt unter denselben Lauf-/Kabelbedingungen. */
-function effectiveIzForEdge(context: PassContext, edgeId: string, crossSectionMm2: number): number | null {
+function effectiveIzForEdge(
+  context: PassContext,
+  edgeId: string,
+  crossSectionMm2: number,
+  options?: { useTableAmpacity?: boolean }
+): number | null {
   const own = cableConditionsFor(context, edgeId);
   if (own.kind === 'invalid') return null;
   if (own.kind === 'resolved') {
     try {
-      return cableIzFor(crossSectionMm2, own.conditions).correctedIz;
+      return options?.useTableAmpacity
+        ? tableCableIzFor(crossSectionMm2, own.conditions).correctedIz
+        : cableIzFor(crossSectionMm2, own.conditions).correctedIz;
     } catch {
       return null;
     }
@@ -381,7 +389,9 @@ function smallestVdeCrossSectionForCurrent(
 ): { size: number; izA: number } | null {
   for (const size of VDE_SIZES) {
     if (size < minMm2 - EPSILON) continue;
-    const izA = effectiveIzForEdge(context, edgeId, size);
+    const izA = effectiveIzForEdge(context, edgeId, size, {
+      useTableAmpacity: size > minMm2 + EPSILON,
+    });
     if (izA !== null && izA + EPSILON >= requiredA) {
       return { size, izA };
     }
@@ -642,20 +652,27 @@ function downstreamSelectivityFloorMap(
 /**
  * Findet die zugehörige DC-/Solar-Minus-Rückleitung(en) einer positiven Leitung,
  * damit Querschnittserhöhungen auf Hin- und Rückleiter symmetrisch bleiben.
+ *
+ * DC-Kanten delegieren an den gemeinsamen Rückleiter-Resolver
+ * (`dcReturnPairsFor`, `lib/electricalGraph/dcReturnPairs.ts`), damit auch
+ * Shunt-geführte und Split-Busbar-Hauptstränge symmetrisch angehoben werden.
  */
 function findPairedNegativeReturnEdgeIds(context: PassContext, posEdgeId: string): readonly string[] {
   const posCable = context.graph.cableById.get(posEdgeId);
   if (!posCable) return [];
-  if (posCable.carrier !== 'dc' && posCable.carrier !== 'solar') return [];
   if (posCable.from.polarity !== 'positive' || posCable.to.polarity !== 'positive') return [];
 
-  const cables = sortedCables(context.graph);
+  if (posCable.carrier === 'dc') {
+    return dcReturnPairsFor(context).negativeEdgeIdsByPositiveEdgeId.get(posEdgeId) ?? [];
+  }
 
-  // 1. Direkter Paar-Treffer: gleiche Endknoten {from, to}, negative Polarität, gleicher Träger.
+  if (posCable.carrier !== 'solar') return [];
+
+  // Solar-Rückleiter: direkte Endpunkt-Paarung (eigene Domänenregeln).
   const directMatches: string[] = [];
-  for (const cable of cables) {
+  for (const cable of sortedCables(context.graph)) {
     if (cable.edgeId === posEdgeId) continue;
-    if (cable.carrier !== posCable.carrier) continue;
+    if (cable.carrier !== 'solar') continue;
     if (cable.from.polarity !== 'negative' || cable.to.polarity !== 'negative') continue;
     const sameOrder = cable.from.nodeId === posCable.from.nodeId && cable.to.nodeId === posCable.to.nodeId;
     const reverseOrder = cable.from.nodeId === posCable.to.nodeId && cable.to.nodeId === posCable.from.nodeId;
@@ -663,28 +680,7 @@ function findPairedNegativeReturnEdgeIds(context: PassContext, posEdgeId: string
       directMatches.push(cable.edgeId);
     }
   }
-  if (directMatches.length > 0) return directMatches;
-
-  // 2. Eindeutige Rückleitung an einem Verbraucher oder Wandler (z. B. über Shunt/Minus-Schiene).
-  const targetNodeId = posCable.to.nodeId;
-  const targetComp = context.graph.components.get(targetNodeId);
-  if (targetComp && (targetComp.behavior.kind === 'LOAD' || targetComp.behavior.kind === 'CONVERTER')) {
-    const endpointMatches: string[] = [];
-    for (const cable of cables) {
-      if (cable.edgeId === posEdgeId) continue;
-      if (cable.carrier !== posCable.carrier) continue;
-      if (cable.from.polarity !== 'negative' || cable.to.polarity !== 'negative') continue;
-      const touchesTarget = cable.from.nodeId === targetNodeId || cable.to.nodeId === targetNodeId;
-      if (!touchesTarget) continue;
-      const otherNodeId = cable.from.nodeId === targetNodeId ? cable.to.nodeId : cable.from.nodeId;
-      const otherComp = context.graph.components.get(otherNodeId);
-      if (otherComp?.behavior.kind === 'REFERENCE') continue;
-      endpointMatches.push(cable.edgeId);
-    }
-    if (endpointMatches.length === 1) return endpointMatches;
-  }
-
-  return [];
+  return directMatches;
 }
 
 function buildPairedReturnSteps(

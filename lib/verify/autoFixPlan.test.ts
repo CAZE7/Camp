@@ -1694,4 +1694,135 @@ describe('lib/verify/autoFixPlan', () => {
     );
     expect(unassignedManual?.remedy).toContain('Banktopologie');
   });
+
+  it('projiziert manufacturerIzA bei Kandidaten-Querschnitten in AutoFix nicht auf dünne Normstufen', () => {
+    // 100 A Last auf 2,5 mm² mit Datenblatt-I_z = 150 A und zu kleiner Sicherung (10 A, ATO bis 40 A):
+    // Ohne Eingrenzung würde smallestVdeCrossSectionForCurrent 4 mm² (mit projiziertem I_z = 150 A)
+    // als ausreichend bewerten. Mit Tabellen-I_z für Kandidaten wird 4 mm² abgelehnt.
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('load-hi', 'consumer', { label: 'Wechselrichter-Last', amps: 100, hours: 1 }),
+      fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-hi', 'bat1', 'plus', 'load-hi', 'plus', {
+        crossSection: 2.5,
+        length: 0.2,
+        fuseSize: 160,
+        fuseType: 'mega',
+        fuseOffset: 0.1,
+        installationCondition: 'datasheet',
+        manufacturerIzA: 150,
+      }),
+      fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 70, length: 0.5 }),
+      fixtureEdge('e-shunt-hi', 'shunt1', 'minus', 'load-hi', 'minus', { crossSection: 70, length: 0.2 }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const diff = plan.edgeDiffs.find((d) => d.edgeId === 'e-hi');
+    // Falls AutoFix den Querschnitt anhebt, darf es niemals auf 4 mm² oder einen zu kleinen
+    // Querschnitt unterhalb des VDE-Tabellenwerts (für 160 A mindestens 120 mm²) gehen.
+    if (diff?.proposed.crossSection !== undefined) {
+      expect(diff.proposed.crossSection).toBeGreaterThanOrEqual(120);
+    }
+  });
+
+  it('behandelt Kanten ohne fuseType mit explizitem fuseMaxVoltageV-Limit sowie ungetypte Standard-Sicherungsreihe', () => {
+    // 1) 48-V-Plan ohne fuseType, aber mit fuseMaxVoltageV: 32 -> voltage-exceeded mit generischem Label
+    const nodes48: Node[] = [
+      fixtureNode('b48', 'battery', {
+        label: '48V Bat',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+      }),
+      fixtureNode('l48', 'consumer', { label: 'Last', watts: 960, hours: 1 }),
+    ];
+    const edges48: PlanEdge[] = [
+      fixtureEdge('e48p', 'b48', 'plus', 'l48', 'plus', {
+        crossSection: 1.5,
+        length: 1,
+        fuseSize: 10,
+        fuseMaxVoltageV: 32,
+      }),
+      fixtureEdge('e48m', 'l48', 'minus', 'b48', 'minus', { crossSection: 1.5, length: 1 }),
+    ];
+    const plan48 = computeAutoFixPlan(nodes48, edges48, PRACTICE_OPTIONS);
+    expect(plan48.edgeDiffs.some((d) => d.edgeId === 'e48p' && d.patch.fuseSize !== undefined)).toBe(false);
+
+    // 2) 12-V-Plan ohne fuseType mit unterdimensioniertem Kabel + Sicherung -> nutzt STANDARD_FUSE_SIZES
+    const nodes12: Node[] = [
+      fixtureNode('b12', 'battery', {
+        label: '12V Bat',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('l12', 'consumer', { label: 'Last', watts: 240, hours: 1 }),
+    ];
+    const edges12: PlanEdge[] = [
+      fixtureEdge('e12p', 'b12', 'plus', 'l12', 'plus', {
+        crossSection: 1.5,
+        length: 1,
+        fuseSize: 10,
+      }),
+      fixtureEdge('e12m', 'l12', 'minus', 'b12', 'minus', { crossSection: 1.5, length: 1 }),
+    ];
+    const plan12 = computeAutoFixPlan(nodes12, edges12, PRACTICE_OPTIONS);
+    const diff12 = plan12.edgeDiffs.find((d) => d.edgeId === 'e12p');
+    expect(diff12?.patch.fuseSize).toBeGreaterThanOrEqual(20);
+  });
+
+  it('hebt Shunt-geführte und Split-Busbar-Rückleiter über den gemeinsamen DC-Rückleiter-Resolver symmetrisch an', () => {
+    const nodes: Node[] = [
+      houseBattery('bat', 200, 15),
+      fixtureNode('sw', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+      fixtureNode('shunt', 'shunt', { label: 'Smart Shunt', rating: 500 }),
+      fixtureNode('busP', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 400 }),
+      fixtureNode('busM', 'busbar', { label: 'Minus-Schiene', role: 'minus', rating: 400 }),
+      fixtureNode('load', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-bat-sw', 'bat', 'plus', 'sw', 'plus', {
+        crossSection: 50,
+        length: 0.4,
+        fuseSize: 80,
+        fuseType: 'mega',
+        i2A: 120,
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-sw-busP', 'sw', 'plus', 'busP', 'plus', {
+        crossSection: 50,
+        length: 0.4,
+      }),
+      fixtureEdge('e-bat-shunt', 'bat', 'minus', 'shunt', 'minus', {
+        crossSection: 1.5,
+        length: 0.4,
+      }),
+      fixtureEdge('e-shunt-busM', 'shunt', 'minus', 'busM', 'minus', {
+        crossSection: 1.5,
+        length: 0.4,
+      }),
+      fixtureEdge('e-busP-load', 'busP', 'plus', 'load', 'plus', {
+        crossSection: 4,
+        length: 1.5,
+        fuseSize: 10,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-busM-load', 'busM', 'minus', 'load', 'minus', {
+        crossSection: 4,
+        length: 1.5,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const batShuntDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-bat-shunt');
+    const shuntBusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-shunt-busM');
+    expect(batShuntDiff?.proposed.crossSection).toBeGreaterThanOrEqual(50);
+    expect(shuntBusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(50);
+  });
 });

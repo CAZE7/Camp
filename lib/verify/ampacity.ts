@@ -64,6 +64,7 @@ import {
 import {
   bundledCircuitsFor,
   cableConditionsFor,
+  dcReturnPairsFor,
   explicitBundledCircuitsFor,
   explicitCableConditionsFor,
   type PassContext,
@@ -79,12 +80,13 @@ import {
 import { auditEvent, checkOrNotApplicable } from './events';
 import { behaviorOf, cablesAt, labelOfNode } from './graph';
 import { calculateCorrectedIz, effectiveAmpacityA, type AmpacityResult } from './physics';
-import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
+import { cableIzFor, tableCableIzFor, type ResolvedCableConditions } from '../cableConditions';
 import { countDistinctConduitCircuits } from '../conduitAssignments';
 import type { AuditEventDetails } from './types';
 import {
   cachedUpstreamChain,
   effectiveOvercurrentDevice,
+  isAdjacentUpstreamNodeType,
   protectionsOnCable,
   sortedCables,
   type OvercurrentPlacement,
@@ -512,7 +514,11 @@ function ampacityOfNextCrossSection(context: PassContext, cable: CableModel): nu
   const own = cableConditionsFor(context, cable.edgeId);
   if (own.kind === 'invalid') return null;
   if (own.kind === 'resolved' && next !== null) {
-    return ampacityFromConditions(next, own.conditions)?.izA ?? null;
+    try {
+      return tableCableIzFor(next, own.conditions).correctedIz;
+    } catch {
+      return null;
+    }
   }
   const result = ampacityAt(next, {
     ambientC: context.options.ampacity.ambientC,
@@ -520,6 +526,119 @@ function ampacityOfNextCrossSection(context: PassContext, cable: CableModel): nu
     bundledCircuits: bundledCircuitsFor(context, cable.edgeId),
   });
   return result?.izA ?? null;
+}
+
+type GoverningOvercurrentResolution =
+  | { kind: 'direct'; placement: OvercurrentPlacement }
+  | { kind: 'paired'; placement: OvercurrentPlacement; pairedPositiveEdgeIds: readonly string[] }
+  | { kind: 'reference-tie' }
+  | { kind: 'missing-positive' }
+  | { kind: 'unmatched-return' }
+  | { kind: 'ambiguous-return'; pairedPositiveEdgeIds: readonly string[] }
+  | { kind: 'none' };
+
+function isNegativeDcReturnCable(cable: CableModel): boolean {
+  return cable.carrier === 'dc' && cable.from.polarity === 'negative' && cable.to.polarity === 'negative';
+}
+
+/**
+ * Bestimmt das wirksame Überstrom-Schutzorgan einer Leitung für AMP-001 und
+ * AMP-002. Für unabgesicherte DC-Minus-Rückleiter wird das Schutzorgan über
+ * den gemeinsamen Rückleiter-Resolver (`dcReturnPairsFor`) aus der gepaarten
+ * Plus-Zuleitung ermittelt. Reine, stromlose Masse-/Referenzverbindungen
+ * (`ground` mit `I_b = 0`) bleiben ausgenommen; offene oder mehrdeutige
+ * Rückleiter liefern einen expliziten Zustand für Regel M (`UNVERIFIABLE`).
+ */
+function resolveGoverningOvercurrentDevice(
+  context: PassContext,
+  cable: CableModel,
+  chain: ReturnType<typeof cachedUpstreamChain>,
+  allowUpstreamCable: boolean
+): GoverningOvercurrentResolution {
+  const direct = effectiveOvercurrentDevice(cable, chain, allowUpstreamCable);
+  if (direct) return { kind: 'direct', placement: direct };
+
+  if (isNegativeDcReturnCable(cable)) {
+    const pair = dcReturnPairsFor(context).byNegativeEdgeId.get(cable.edgeId);
+    const isNonCurrentGroundTie =
+      pair?.isGroundTie === true && (cable.currentA === null || cable.currentA <= EPSILON_A);
+    if (isNonCurrentGroundTie) {
+      return { kind: 'reference-tie' };
+    }
+    if (!pair || pair.reason === 'unmatched' || pair.isGroundTie) {
+      return { kind: 'unmatched-return' };
+    }
+    if (pair.reason === 'ambiguous') {
+      return { kind: 'ambiguous-return', pairedPositiveEdgeIds: pair.positiveEdgeIds };
+    }
+
+    const distinctDevices = new Map<string, OvercurrentPlacement>();
+    for (const posEdgeId of pair.positiveEdgeIds) {
+      const posCable = context.graph.cableById.get(posEdgeId);
+      if (!posCable) continue;
+      const posChain = cachedUpstreamChain(context, posCable);
+      const posUpstreamIsMainSwitch = isAdjacentUpstreamNodeType(
+        context.graph,
+        posCable,
+        posChain,
+        'mainSwitch'
+      );
+      const posEffective = effectiveOvercurrentDevice(posCable, posChain, posUpstreamIsMainSwitch);
+      if (!posEffective) continue;
+      const key = `${posEffective.host}:${posEffective.hostId}:${posEffective.device.ratedCurrentA}`;
+      if (!distinctDevices.has(key)) {
+        distinctDevices.set(key, posEffective);
+      }
+    }
+
+    if (distinctDevices.size === 0) {
+      return { kind: 'unmatched-return' };
+    }
+    if (distinctDevices.size > 1) {
+      // Auf derselben eindeutigen Plus-Reihenkette (z. B. Inline-Sicherung auf
+      // Batterie-Zuleitung unmittelbar vor einem Sicherungs-Knoten identischer
+      // Nennung/Kennlinie wie im EBL-Retrofit) gelten elektrisch identische
+      // Schutzorgane als eindeutig bestimmbar — unterschiedliche Nennströme
+      // oder I_2-Werte bleiben strikt `ambiguous-return` (Regel M).
+      const electricalSignatures = new Set(
+        [...distinctDevices.values()].map((p) => {
+          const subtype =
+            p.device.type === 'mcb'
+              ? (p.device.characteristic ?? 'mcb')
+              : `${p.device.productClass ?? 'none'}:${p.device.variant ?? 'none'}`;
+          return `${p.device.type}:${p.device.ratedCurrentA}:${p.device.i2A ?? 'null'}:${subtype}`;
+        })
+      );
+      if (electricalSignatures.size > 1) {
+        return { kind: 'ambiguous-return', pairedPositiveEdgeIds: pair.positiveEdgeIds };
+      }
+      const preferred =
+        [...distinctDevices.values()].find((p) => p.host === 'node') ?? [...distinctDevices.values()][0]!;
+      return { kind: 'paired', placement: preferred, pairedPositiveEdgeIds: pair.positiveEdgeIds };
+    }
+    const placement = [...distinctDevices.values()][0]!;
+    return { kind: 'paired', placement, pairedPositiveEdgeIds: pair.positiveEdgeIds };
+  }
+
+  if (cable.from.polarity === 'positive' || cable.to.polarity === 'positive') {
+    return { kind: 'missing-positive' };
+  }
+  return { kind: 'none' };
+}
+
+function describeEffectiveHost(
+  context: PassContext,
+  effective: OvercurrentPlacement,
+  isPairedReturn: boolean
+): string {
+  if (effective.host === 'node') {
+    return isPairedReturn
+      ? `über das gepaarte Plus-Schutzorgan im Bauteil „${labelOfNode(context.graph, effective.hostId)}“`
+      : `im Bauteil „${labelOfNode(context.graph, effective.hostId)}“`;
+  }
+  return isPairedReturn
+    ? `über das gepaarte Plus-Schutzorgan auf Leitung „${effective.hostId}“`
+    : `auf Leitung „${effective.hostId}“`;
 }
 
 // ============================================================================
@@ -645,26 +764,49 @@ export function checkIbInIz(context: PassContext): CheckResult {
     }
 
     const chain = cachedUpstreamChain(context, cable);
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const effective = effectiveOvercurrentDevice(cable, chain, fromIsMainSwitch);
-    if (!effective) {
-      // Rückleiter (Minus/Masse) sind über das Schutzorgan ihres Stromkreises
-      // geschützt; ihre I_n-Prüfung wäre eine Doppelforderung. Auf der
-      // Plusseite ist das Fehlen eines Schutzorgans dagegen ein Datenloch.
-      if (cable.from.polarity === 'positive' || cable.to.polarity === 'positive') {
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const resolved = resolveGoverningOvercurrentDevice(context, cable, chain, upstreamIsMainSwitch);
+    if (resolved.kind !== 'direct' && resolved.kind !== 'paired') {
+      if (resolved.kind === 'missing-positive') {
         events.push(
           auditEvent({
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            message: `Kabel ${label}: kein Überstrom-Schutzorgan gefunden — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft). Die fehlende Absicherung an der Quelle meldet AMP-003.`,
+            message: `Kabel ${label}: kein Überstrom-Schutzorgan gefunden — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft). Die fehlende Absicherung an der Quelle wird separat gemeldet.`,
             autoFixRemedy:
               'Sicherung bzw. Schutzschalter in die Leitung setzen (Nennstrom mindestens so hoch wie der Betriebsstrom und höchstens so hoch wie die zulässige Strombelastbarkeit) oder die Leitung an ein vorhandenes, passend bemessenes Schutzorgan anschließen.',
+          })
+        );
+      } else if (resolved.kind === 'ambiguous-return') {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Kabel ${label}: negativer DC-Rückleiter lässt sich nicht eindeutig einem einzelnen Plus-Schutzorgan zuordnen — I_n ist nicht prüfbar (Regel M).`,
+            autoFixRemedy:
+              'Rückleiter eindeutig einem geschützten Plus-Stromkreis zuordnen (z. B. über gemeinsame Minus-Sammelschiene/Shunt oder getrennte Rückleiter je Stromkreis).',
+          })
+        );
+      } else if (resolved.kind === 'unmatched-return') {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Kabel ${label}: kein Überstrom-Schutzorgan über eine gepaarte Plus-Leitung identifizierbar — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft).`,
+            autoFixRemedy:
+              'Zugehörige Plus-Leitung vollständig verbinden und mit einem passenden Überstrom-Schutzorgan absichern.',
           })
         );
       }
       continue;
     }
+
+    const effective = resolved.placement;
+    const isPairedReturn = resolved.kind === 'paired';
+    const hostDescription = describeEffectiveHost(context, effective, isPairedReturn);
 
     const device = effective.device;
     if (!(device.ratedCurrentA > 0)) {
@@ -675,7 +817,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Kabel ${label}: das Schutzorgan (${describeDevice(device)}) hat keinen Nennstrom — ohne I_n ist die Ungleichung nicht prüfbar.`,
           autoFixRemedy:
-            'Bemessungsstrom des Schutzorgans eintragen (Sicherungskasten: Feld „rating“, Kabel: Feld „fuseSize“).',
+            'Bemessungsstrom des Schutzorgans eintragen (Sicherungskasten: Nennstrom, Kabel: Sicherungsgröße).',
         })
       );
       continue;
@@ -697,7 +839,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
           unit: 'A',
           equation: 'I_b ≤ I_n ≤ I_z (hier: I_b > I_n)',
           details: ibInIzDetails(context, cable, ampacity, device.ratedCurrentA),
-          message: `Kabel ${label}: Betriebsstrom I_b = ${ib.toFixed(1)} A liegt über dem Nennstrom I_n = ${device.ratedCurrentA} A des wirksamen Schutzorgans (${describeDevice(device)})${effective.host === 'node' ? ` im Bauteil „${labelOfNode(context.graph, effective.hostId)}“` : ` auf Leitung „${effective.hostId}“`}.`,
+          message: `Kabel ${label}: Betriebsstrom I_b = ${ib.toFixed(1)} A liegt über dem Nennstrom I_n = ${device.ratedCurrentA} A des wirksamen Schutzorgans (${describeDevice(device)}) ${hostDescription}.`,
           autoFixRemedy: `Schutzorgan mit einem Nennstrom von mindestens ${ib.toFixed(1)} A einsetzen (Vorschlag ${selectFuseSize(ib, cable.crossSectionMm2)} A), sofern dieser Nennstrom die zulässige Strombelastbarkeit von ${ampacity.izA.toFixed(1)} A nicht übersteigt — sonst Querschnitt erhöhen.`,
         })
       );
@@ -713,7 +855,9 @@ export function checkIbInIz(context: PassContext): CheckResult {
           unit: 'A',
           equation: 'I_b ≤ I_n ≤ I_z (hier: I_n > I_z)',
           details: ibInIzDetails(context, cable, ampacity, device.ratedCurrentA),
-          message: `Kabel ${label}: Nennstrom I_n = ${device.ratedCurrentA} A des Schutzorgans liegt über der Leitungsbelastbarkeit I_z = ${ampacity.izA.toFixed(1)} A.`,
+          message: isPairedReturn
+            ? `Kabel ${label}: Nennstrom I_n = ${device.ratedCurrentA} A des Schutzorgans (${describeDevice(device)}) ${hostDescription} liegt über der Leitungsbelastbarkeit I_z = ${ampacity.izA.toFixed(1)} A.`
+            : `Kabel ${label}: Nennstrom I_n = ${device.ratedCurrentA} A des Schutzorgans liegt über der Leitungsbelastbarkeit I_z = ${ampacity.izA.toFixed(1)} A.`,
           autoFixRemedy: remedyForFuseLargerThanAmpacity(
             ib,
             cable.crossSectionMm2,
@@ -742,13 +886,13 @@ export function checkI2VsIz(context: PassContext): CheckResult {
     // Belastbarkeit geprüft (eigene Leitung, sonst das nächstgelegene
     // vorgelagerte) — sonst würde ein zusätzliches Organ am Leitungsanfang die
     // nachgelagerte Leitung doppelt bewerten (Fehlalarm).
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placement = effectiveOvercurrentDevice(
-      cable,
-      cachedUpstreamChain(context, cable),
-      fromIsMainSwitch
-    );
-    if (!placement) continue;
+    const chain = cachedUpstreamChain(context, cable);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const resolved = resolveGoverningOvercurrentDevice(context, cable, chain, upstreamIsMainSwitch);
+    if (resolved.kind !== 'direct' && resolved.kind !== 'paired') continue;
+    const placement = resolved.placement;
+    const isPairedReturn = resolved.kind === 'paired';
+    const hostDescription = describeEffectiveHost(context, placement, isPairedReturn);
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = cableLabel(context, cable);
 
@@ -831,7 +975,9 @@ export function checkI2VsIz(context: PassContext): CheckResult {
             calculatedValue: conventional.i2A,
             allowedLimit: limit,
             unit: 'A',
-            message: `Kabel ${label}: I_2 = ${conventional.i2A.toFixed(1)} A (${conventional.source}) überschreitet 1,45 · I_z = ${limit.toFixed(1)} A.`,
+            message: isPairedReturn
+              ? `Kabel ${label}: I_2 = ${conventional.i2A.toFixed(1)} A (${conventional.source}) ${hostDescription} überschreitet 1,45 · I_z = ${limit.toFixed(1)} A.`
+              : `Kabel ${label}: I_2 = ${conventional.i2A.toFixed(1)} A (${conventional.source}) überschreitet 1,45 · I_z = ${limit.toFixed(1)} A.`,
             autoFixRemedy: `Schutzorgan mit kleinerem I_2 wählen (I_n ≤ ${(limit / (conventional.ratio ?? I2_IZ_FACTOR)).toFixed(1)} A) oder Querschnitt erhöhen.`,
           })
         );
@@ -1001,9 +1147,9 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
               ruleId,
               entity,
               kind: 'UNVERIFIABLE',
-              message: `Leitung ${label} ab ${sourceLabel}: Schutzorgan vorhanden, aber ohne Einbauposition („fuseOffset“ fehlt und ist nicht als Polnähe markiert) — die 0,2-m-Regel ist nicht prüfbar.`,
+              message: `Leitung ${label} ab ${sourceLabel}: Schutzorgan vorhanden, aber ohne Einbauposition (Sicherungsabstand zum Pol fehlt und ist nicht als Polnähe markiert) — die 0,2-m-Regel ist nicht prüfbar.`,
               autoFixRemedy:
-                'Einbauposition ab Quelle in Metern eintragen (Feld `fuseOffset`) — oder die Sicherung am Pol belassen, dann gilt der Vertrag „am Pol“ (≤ 0,2 m).',
+                'Sicherungsabstand ab Quelle in Metern im Kabel-Inspektor eintragen — oder die Sicherung am Pol belassen, dann gilt der Vertrag „am Pol“ (≤ 0,2 m).',
             })
           );
           return;
@@ -1020,7 +1166,7 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
               allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
               unit: 'm',
               message: `Leitung ${label} ab ${sourceLabel}: erstes Schutzorgan sitzt ${totalProtectionDistanceM.toFixed(2)} m von der Quelle entfernt${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
-              autoFixRemedy: `Sicherung an den ${sourceLabel}-Pol versetzen („fuseOffset“ = 0) oder einen zweiten Schutz unmittelbar am Pol ergänzen.`,
+              autoFixRemedy: `Sicherung an den ${sourceLabel}-Pol versetzen (Sicherungsabstand 0 m) oder einen zweiten Schutz unmittelbar am Pol ergänzen.`,
             })
           );
         }
@@ -1067,7 +1213,7 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
             allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
             unit: 'm',
             message: `Leitung ${label} ab ${sourceLabel}: ${nextDistanceM.toFixed(2)} m ohne Schutzorgan${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
-            autoFixRemedy: `Sicherung mit I_n ≤ ${maxFuseForDisplay(cable.crossSectionMm2 ?? 2.5)} A unmittelbar am ${sourceLabel}-Pol anordnen (Feld „fuseSize“/„fuseOffset“) oder die Leitung auf ≤ 0,2 m kürzen.`,
+            autoFixRemedy: `Sicherung mit I_n ≤ ${maxFuseForDisplay(cable.crossSectionMm2 ?? 2.5)} A unmittelbar am ${sourceLabel}-Pol anordnen (Sicherungsgröße und Abstand zum Pol im Kabel-Inspektor eintragen) oder die Leitung auf ≤ 0,2 m kürzen.`,
           })
         );
         return;
@@ -1168,8 +1314,9 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // DC-Inseln ohne Batterie (z. B. isolierter Powerstation-Kreis) sehen keinen
     // Kurzschlussstrom einer unverbundenen Batteriebank im selben Plan.
     if (cable.dcIslandStatus === 'no-battery') continue;
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placements = protectingPlacements(cable, cachedUpstreamChain(context, cable), fromIsMainSwitch);
+    const chain = cachedUpstreamChain(context, cable);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const placements = protectingPlacements(cable, chain, upstreamIsMainSwitch);
     for (const placement of dedupeByHost(placements)) {
       const device = placement.device;
       if (!(device.ratedCurrentA > 0)) continue;
@@ -2104,12 +2251,20 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 // ============================================================================
 
 function cableToThroughCurrentInput(cable: CableModel): NodeThroughCurrentCable {
+  const explanation = cable.currentExplanation;
   return {
     fromNodeId: cable.from.nodeId,
     toNodeId: cable.to.nodeId,
     operatingCurrent: cable.currentA,
-    flowDirection: cable.currentExplanation?.flowDirection ?? 'unknown',
-    path: cable.currentExplanation?.path,
+    flowDirection: explanation?.flowDirection ?? 'unknown',
+    path: explanation?.path,
+    ...(explanation?.loadFlow !== undefined ? { loadFlow: explanation.loadFlow } : {}),
+    ...(explanation?.altLoadFlow !== undefined ? { altLoadFlow: explanation.altLoadFlow } : {}),
+    ...(explanation?.chargeFlow !== undefined ? { chargeFlow: explanation.chargeFlow } : {}),
+    ...(explanation?.loadDirection !== undefined ? { loadDirection: explanation.loadDirection } : {}),
+    ...(explanation?.chargeDirection !== undefined ? { chargeDirection: explanation.chargeDirection } : {}),
+    ...(explanation?.loadPath !== undefined ? { loadPath: explanation.loadPath } : {}),
+    ...(explanation?.chargePath !== undefined ? { chargePath: explanation.chargePath } : {}),
   };
 }
 
@@ -2358,7 +2513,7 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom (maxDcOutAmps) fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
+          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
           autoFixRemedy:
             'Maximalen 12-V-DC-Ausgangsstrom (A) laut Datenblatt im Powerstation-Inspektor eintragen.',
         })

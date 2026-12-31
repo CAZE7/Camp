@@ -854,8 +854,7 @@ export function FlowCanvas() {
     firstTappedHandle,
     selectedNodes,
     selectedEdges,
-    setSelectedNodes,
-    setSelectedEdges,
+    clearSelection,
     alignSelectedNodes,
     distributeSelectedNodes,
     highlightedNodeId,
@@ -900,8 +899,7 @@ export function FlowCanvas() {
       firstTappedHandle: state.firstTappedHandle,
       selectedNodes: state.selectedNodes,
       selectedEdges: state.selectedEdges,
-      setSelectedNodes: state.setSelectedNodes,
-      setSelectedEdges: state.setSelectedEdges,
+      clearSelection: state.clearSelection,
       alignSelectedNodes: state.alignSelectedNodes,
       distributeSelectedNodes: state.distributeSelectedNodes,
       highlightedNodeId: state.highlightedNodeId,
@@ -1012,6 +1010,7 @@ export function FlowCanvas() {
     const placeAtCanvasCenter = (detail: AddAtCanvasCenterDetail, attempt = 0) => {
       if (cancelled) return;
       const state = usePlannerStore.getState();
+      if (!selectPlannerCapabilities(state).canUseComponentPalette) return;
       const pane = document.querySelector<HTMLElement>('.planner-canvas .react-flow__pane');
       const bounds = pane?.getBoundingClientRect();
       const type = typeof detail.type === 'string' ? detail.type : '';
@@ -1882,14 +1881,27 @@ export function FlowCanvas() {
               ? 'Jede Anlage startet mit der Aufbaubatterie. Danach führt dich der Planer Schritt für Schritt weiter.'
               : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'
           }
-          actionLabel={capabilities.canMutatePlan ? 'Batterie hinzufügen' : undefined}
+          actionLabel={
+            capabilities.canUseComponentPalette
+              ? 'Batterie hinzufügen'
+              : isSingleLineView && capabilities.canMutatePlan
+                ? 'Zum Detailplan'
+                : undefined
+          }
           onAction={
-            capabilities.canMutatePlan
+            capabilities.canUseComponentPalette
               ? () => {
-                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
                   addNode('battery', 'Batterie', { x: 0, y: 0 });
                   requestAutoFit();
                 }
+              : isSingleLineView && capabilities.canMutatePlan
+                ? () => handleSelectPlanView('detail')
+                : undefined
+          }
+          hint={
+            !capabilities.canUseComponentPalette && isSingleLineView && capabilities.canMutatePlan
+              ? disabledReasons.componentPalette
               : undefined
           }
         />
@@ -1909,11 +1921,11 @@ export function FlowCanvas() {
               ? `Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. ${WATER_VERIFICATION_SCOPE_LONG}`
               : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile im Wasserplan.'
           }
-          actionLabel={capabilities.canMutatePlan ? 'Frischwassertank hinzufügen' : undefined}
+          actionLabel={capabilities.canUseComponentPalette ? 'Frischwassertank hinzufügen' : undefined}
           onAction={
-            capabilities.canMutatePlan
+            capabilities.canUseComponentPalette
               ? () => {
-                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
                   addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
                   requestAutoFit();
                 }
@@ -2026,8 +2038,7 @@ export function FlowCanvas() {
               onNodeDragStop={handleNodeDragStop}
               onPaneClick={() => {
                 setContextMenu(null);
-                setSelectedNodes([]);
-                setSelectedEdges([]);
+                clearSelection();
               }}
               aria-label={`${viewMode === 'water' ? 'Wasserplan' : 'Elektrik-Schaltplan'} Arbeitsfläche`}
               ariaLabelConfig={FLOW_ARIA_LABEL_CONFIG}

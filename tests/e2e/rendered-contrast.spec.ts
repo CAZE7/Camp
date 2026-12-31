@@ -755,6 +755,8 @@ test.describe('WCAG 1.4.11 & G195 — Formularfeld-Kontrast und Fokusring', () =
 
 interface RouteControlGroups {
   route: string;
+  /** Optionale `<details>`-Container, die vor der Kontrastprüfung geöffnet werden (z. B. standardmäßig eingeklappte Sektionen). */
+  openDisclosures?: readonly string[];
   groups: readonly {
     label: string;
     selector: string;
@@ -773,6 +775,7 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
   },
   {
     route: '/tools/heizung/',
+    openDisclosures: ['[data-testid="heizung-advanced-disclosure"]'],
     groups: [
       {
         label: 'Heizung-Dämmstärke-Schalter (inaktiv)',
@@ -823,7 +826,7 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
         locator: import('@playwright/test').Locator,
         borderTargetSelector?: string
       ) =>
-        locator.evaluate((el, innerSelector) => {
+        locator.evaluate(async (el, innerSelector) => {
           const toHex = (value: string): string | null => {
             const m = value.match(/rgba?\(([^)]+)\)/);
             if (!m) return null;
@@ -852,6 +855,15 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
             return colors;
           };
           const borderEl = innerSelector ? (el.querySelector(innerSelector) ?? el) : el;
+          // Under prefers-reduced-motion: reduce, globals.css sets transition-duration: 0.01ms,
+          // so box-shadow/border-color transitions still start at t=0 until the next frame ticks.
+          // Force style recalc and await any active transitions before reading computed styles.
+          void getComputedStyle(el).boxShadow;
+          void getComputedStyle(borderEl).borderTopColor;
+          const animations = [...el.getAnimations(), ...(borderEl !== el ? borderEl.getAnimations() : [])];
+          if (animations.length > 0) {
+            await Promise.allSettled(animations.map((animation) => animation.finished));
+          }
           const borderStyle = getComputedStyle(borderEl);
           const focusStyle = getComputedStyle(el);
           const outlineWidth =
@@ -875,8 +887,19 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
           };
         }, borderTargetSelector);
 
-      for (const { route, groups } of INTERACTIVE_BUTTON_CONTRAST_ROUTES) {
+      for (const { route, openDisclosures, groups } of INTERACTIVE_BUTTON_CONTRAST_ROUTES) {
         await page.goto(route);
+
+        for (const disclosureSelector of openDisclosures ?? []) {
+          const disclosure = page.locator(disclosureSelector);
+          await expect(disclosure, `${route} Disclosure ${disclosureSelector} nicht gefunden`).toBeVisible({
+            timeout: 15_000,
+          });
+          if (!(await disclosure.evaluate((el) => el.hasAttribute('open')))) {
+            await disclosure.locator('> summary').click();
+            await expect(disclosure).toHaveAttribute('open', '');
+          }
+        }
 
         const collected: {
           label: string;

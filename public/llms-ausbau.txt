@@ -27,7 +27,7 @@ Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 ### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
 
 Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden — gültige Vorlagen-IDs stehen in [templates.json](https://12v-planer.de/data/templates.json), gültige Fahrzeug-IDs in [heater-catalog.json](https://12v-planer.de/data/heater-catalog.json):
-- **Heizlast-Rechner Camper:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
+- **Heizlast-Rechner Camper:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}&heater={heater}&insulationThicknessMm={insulationThicknessMm}&tempInsideC={tempInsideC}&tempOutsideC={tempOutsideC}&windowAreaM2={windowAreaM2}&insulationCoveragePercent={insulationCoveragePercent}&quickHeat={quickHeat}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2&heater=autoterm-2d&insulationThicknessMm=19&tempInsideC=20&tempOutsideC=-5&windowAreaM2=2&insulationCoveragePercent=80&quickHeat=false)
 - **12V-Planer (Schaltplan-Editor):** `https://12v-planer.de/planer/?template={template}` (Werte: [/data/templates.json](https://12v-planer.de/data/templates.json)) — Beispiel: [12V-Planer (Schaltplan-Editor) öffnen](https://12v-planer.de/planer/?template=kastenwagen)
 - **Dach-Planer:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
 
@@ -131,9 +131,9 @@ Alle gültig innerhalb der Safe Zone platzierten Solarmodule werden automatisch 
 
 ### Direktaufruf & URL-Parameter (Deep-Link)
 
-- **URL-Vorlage:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}`
-- **Beispiel:** [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
-- **Unterstützte Parameter:** `vehicle`
+- **URL-Vorlage:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}&heater={heater}&insulationThicknessMm={insulationThicknessMm}&tempInsideC={tempInsideC}&tempOutsideC={tempOutsideC}&windowAreaM2={windowAreaM2}&insulationCoveragePercent={insulationCoveragePercent}&quickHeat={quickHeat}`
+- **Beispiel:** [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2&heater=autoterm-2d&insulationThicknessMm=19&tempInsideC=20&tempOutsideC=-5&windowAreaM2=2&insulationCoveragePercent=80&quickHeat=false)
+- **Unterstützte Parameter:** `vehicle`, `heater`, `insulationThicknessMm`, `tempInsideC`, `tempOutsideC`, `windowAreaM2`, `insulationCoveragePercent`, `quickHeat`
 - **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 - **Gültige Parameterwerte:** [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)
 
@@ -212,7 +212,7 @@ Der Aufheizzuschlag multipliziert die stationäre Heizlast mit 1,3 (+30 % Leistu
 - **Beschreibung:** Vom Entkernen bis zum Möbelbau: die Reihenfolge für den Camper-Ausbau, mit den Fehlern, die dich sonst zwei Schritte zurückwerfen.
 - **Suchintention:** die Reihenfolge der Gewerke beim Camper-Ausbau kennen.
 - **Seitenart:** ratgeber
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
@@ -376,7 +376,7 @@ Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 - **Beschreibung:** Der Camper-Ausbau in der richtigen Reihenfolge: Fahrzeugwahl, Karosserie, Dämmung, 12-V-Elektrik, Heizung und Zulassung — mit Normbezug und Grenzen.
 - **Suchintention:** den Camper-Ausbau von der Planung bis zur Zulassung strukturiert durchgehen.
 - **Seitenart:** ratgeber
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 ### Worum es in diesem Guide geht
@@ -503,7 +503,7 @@ Für die Umschreibung zum Wohnmobil prüft der TÜV je nach Fahrzeug und Prüfst
 - **Beschreibung:** Möbelbau im Camper in sechs Schritten: Unterkonstruktion, Wandverkleidung, Stauraum, Befestigung und Oberflächen — mit Materialwahl.
 - **Suchintention:** Möbelbau im Camper in sechs Schritten umsetzen.
 - **Seitenart:** ratgeber
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-10
 
 Reihenfolge: entkernen, Kabel, Luken, Verankerung, Wasser, dann Holz.
@@ -554,10 +554,10 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 
 - **URL:** https://12v-planer.de/guides/
 - **Titel:** Guides für den Camper-Ausbau: Reihenfolge
-- **Beschreibung:** Alle Leitfäden für den Camper-Ausbau: Reihenfolge der Gewerke, Technik mit Normbezug und Möbelbau — in der Reihenfolge, in der du sie brauchst.
+- **Beschreibung:** 3 Praxis-Leitfäden für den Camper-Ausbau: Ausbau-Fahrplan, Technik-Guide mit DIN-VDE-Normbezug und Holzausbau in 6 Schritten — klar gegliedert.
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
@@ -597,7 +597,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **URL:** https://12v-planer.de/camper-ausbau/
 - **Titel:** Camper-Ausbau: 12-V-Elektrik dokumentieren
 - **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — mit eigenen Einbau-Entscheidungen und Praxishinweisen.
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält eigene Praxiserfahrungen aus dem Ausbau und technische Grundlagen.
@@ -1058,7 +1058,7 @@ Fehlende Unterlagen können die Eintragung verzögern. Kläre den konkreten Umfa
 
 Der 12V-Planer erzeugt Schaltplan und Stückliste aus dem Plan und liefert die Grundlage für diese Dokumentation.
 
-> **Praxiserfahrung:** Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
+> **Praxiserfahrung:** Beim TÜV-Termin für unseren ersten Ausbau (VW T6) fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
 
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/): Vom Aufbau des Plans bis zur Stückliste.
 - [12 V und 230 V im Plan für den Prüfer](https://12v-planer.de/planer/#tuv-plan): Landstrom, Wechselrichter, Stückliste und Druckbericht aus demselben Plan.

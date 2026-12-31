@@ -589,4 +589,100 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await expect(kabelplanDrawer).toBeHidden();
     await expect(page.getByTestId('action-kabelplan')).toBeFocused();
   });
+
+  test('Escape, Auswahl aufheben und Moduswechsel leeren .react-flow__node.selected ohne klebende Auswahl', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Die Auswahl-Synchronisation wird einmal im Desktop-Projekt geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole('button', { name: /Feste Vorlagen ansehen/i }).click();
+    await page
+      .getByRole('button', { name: /Wochenend/i })
+      .first()
+      .click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBeGreaterThan(2);
+
+    const nodes = page.locator(NODE_SELECTOR);
+    const firstNode = nodes.nth(0);
+    const secondNode = nodes.nth(1);
+    const selectedNodes = page.locator('.react-flow__node.selected');
+    const inspector = page.getByTestId('inspector-panel');
+
+    // 1. Escape after focusing action-focus-mode clears .selected and allows clean re-select & shift-click.
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+    await expect(inspector).toBeVisible();
+
+    await page.getByTestId('action-focus-mode').focus();
+    await page.keyboard.press('Escape');
+    await expect(selectedNodes).toHaveCount(0);
+    await expect(firstNode).not.toHaveClass(/selected/);
+
+    // Single-clicking the same node again re-selects it and repopulates the inspector.
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+    await expect(inspector).toBeVisible();
+
+    // Clear with Escape again, then Shift+click second node -> only second node is selected.
+    await page.getByTestId('action-focus-mode').focus();
+    await page.keyboard.press('Escape');
+    await expect(selectedNodes).toHaveCount(0);
+
+    await secondNode.click({ modifiers: ['Shift'] });
+    await expect(selectedNodes).toHaveCount(1);
+    await expect(secondNode).toHaveClass(/selected/);
+    await expect(firstNode).not.toHaveClass(/selected/);
+
+    // 2. Pane context menu "Auswahl aufheben" clears .selected and restores single-click + shift-click.
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    const pane = page.locator('.react-flow__pane');
+    await pane.dispatchEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 600, clientY: 220 });
+    const clearMenuItem = page.getByRole('menuitem', { name: 'Auswahl aufheben' });
+    await expect(clearMenuItem).toBeVisible();
+    await clearMenuItem.click();
+    await expect(selectedNodes).toHaveCount(0);
+    await expect(firstNode).not.toHaveClass(/selected/);
+
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+    await expect(inspector).toBeVisible();
+
+    await pane.dispatchEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 600, clientY: 220 });
+    await expect(clearMenuItem).toBeVisible();
+    await clearMenuItem.click();
+    await expect(selectedNodes).toHaveCount(0);
+
+    await secondNode.click({ modifiers: ['Shift'] });
+    await expect(selectedNodes).toHaveCount(1);
+    await expect(secondNode).toHaveClass(/selected/);
+    await expect(firstNode).not.toHaveClass(/selected/);
+
+    // 3. Switching electric -> water -> electric leaves zero stale highlights and clean shift-click.
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    await page.getByRole('tab', { name: 'Wasser' }).click();
+    await expect(selectedNodes).toHaveCount(0);
+
+    await page.getByRole('tab', { name: 'Elektrik' }).click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBeGreaterThan(2);
+    await expect(selectedNodes).toHaveCount(0);
+    await expect(firstNode).not.toHaveClass(/selected/);
+
+    await secondNode.click({ modifiers: ['Shift'] });
+    await expect(selectedNodes).toHaveCount(1);
+    await expect(secondNode).toHaveClass(/selected/);
+    await expect(firstNode).not.toHaveClass(/selected/);
+  });
 });

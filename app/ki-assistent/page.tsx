@@ -5,8 +5,11 @@ import { ArrowRight, Calculator, Sun, Thermometer, Workflow } from 'lucide-react
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { pageByPath } from '@/lib/seo/inventory';
+import { SITE_BASE_PATH } from '@/lib/site';
 import { cn } from '@/lib/utils';
+import { formatHyphenatedVoltageList } from '@/lib/voltageFormat';
 
 /**
  * Statische Einstiegsseite für frühere `/ki-assistent/`-Lesezeichen.
@@ -18,12 +21,13 @@ import { cn } from '@/lib/utils';
 export const metadata: Metadata = metadataForPage('/ki-assistent/');
 
 const PAGE = pageByPath('/ki-assistent/');
+const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
 
 const TOOLS = [
   {
     href: '/planer/',
     title: 'Schaltplan-Planer',
-    description: '12V- und 230V-Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.',
+    description: `${ALL_SYSTEM_HYPHEN_UND}Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.`,
     cta: 'Schaltplan starten',
     icon: Workflow,
     primary: true,
@@ -31,7 +35,8 @@ const TOOLS = [
   {
     href: '/rechner/',
     title: 'Elektro-Rechner',
-    description: 'Batteriekapazität, Solaranlage und Spannungsabfall schnell berechnen.',
+    description:
+      'Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solaranlage, Wechselrichter und Ladebooster direkt berechnen.',
     cta: 'Rechner öffnen',
     icon: Calculator,
     primary: false,
@@ -39,7 +44,7 @@ const TOOLS = [
   {
     href: '/tools/dach/',
     title: 'Dach-Planer',
-    description: 'Solarmodule, Dachluken und Markise maßstabsgetreu anordnen.',
+    description: 'Solarmodule und Dachluken maßstabsgetreu auf dem Fahrzeugdach anordnen.',
     cta: 'Dach planen',
     icon: Sun,
     primary: false,
@@ -70,6 +75,10 @@ const QUICK_LINKS = [
   {
     href: '/guides/',
     label: 'Alle Guides & Leitfäden',
+  },
+  {
+    href: '/ueber-12v-planer/',
+    label: 'Über 12V-Planer & Methodik',
   },
 ] as const;
 
@@ -145,6 +154,13 @@ export default function KiAssistent() {
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </Link>
             ))}
+            <a
+              href={`${SITE_BASE_PATH}/llms.txt`}
+              className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
+            >
+              <span>Maschinenlesbare Übersicht (llms.txt)</span>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </a>
           </div>
         </section>
       </div>

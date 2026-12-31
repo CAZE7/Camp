@@ -63,6 +63,38 @@ function samePlannerErrorList(a: readonly PlannerError[], b: readonly PlannerErr
 }
 
 /**
+ * Entfernt `.selected` nur bei tatsächlich markierten Elementen und bewahrt
+ * Objekt- sowie Array-Identität für unberührte Elemente (Regel Q).
+ */
+function clearElementSelection<T extends { selected?: boolean }>(items: T[]): T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (!item.selected) return item;
+    changed = true;
+    return { ...item, selected: false };
+  });
+  return changed ? next : items;
+}
+
+/**
+ * Synchronisiert `.selected` mit einer Zielmenge von IDs, ohne unveränderte
+ * Elemente oder Arrays zu klonen (Regel Q).
+ */
+function syncElementSelection<T extends { id: string; selected?: boolean }>(
+  items: T[],
+  selectedIds: ReadonlySet<string>
+): T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    const shouldSelect = selectedIds.has(item.id);
+    if ((item.selected ?? false) === shouldSelect) return item;
+    changed = true;
+    return { ...item, selected: shouldSelect };
+  });
+  return changed ? next : items;
+}
+
+/**
  * UI-Slice: alles, was die Anordnung/Oberfläche des Planers beschreibt —
  * Modus, Panel-Offen-Zustände, Saison, Hinweismeldungen, Selektion und
  * Anzeigeschalter. Bewusst frei von Graphmutationen; die Selektions-Setter
@@ -115,6 +147,7 @@ export type UiSlice = Pick<
   | 'selectedEdges'
   | 'setSelectedNodes'
   | 'setSelectedEdges'
+  | 'clearSelection'
   | 'highlightedNodeId'
   | 'highlightedEdgeId'
   | 'setHighlightedNodeId'
@@ -160,18 +193,25 @@ export type UiSlice = Pick<
 export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   viewMode: 'electric',
   setViewMode: (mode) =>
-    set((state) =>
-      state.viewMode === mode
-        ? state
-        : {
-            viewMode: mode,
-            firstTappedHandle: null,
-            selectedNodes: [],
-            selectedEdges: [],
-            highlightedNodeId: null,
-            highlightedEdgeId: null,
-          }
-    ),
+    set((state) => {
+      if (state.viewMode === mode) return state;
+      const nextNodes = clearElementSelection(state.nodes);
+      const nextEdges = clearElementSelection(state.edges);
+      const nextWaterNodes = clearElementSelection(state.waterNodes);
+      const nextWaterEdges = clearElementSelection(state.waterEdges);
+      return {
+        viewMode: mode,
+        firstTappedHandle: null,
+        selectedNodes: state.selectedNodes.length > 0 ? [] : state.selectedNodes,
+        selectedEdges: state.selectedEdges.length > 0 ? [] : state.selectedEdges,
+        highlightedNodeId: null,
+        highlightedEdgeId: null,
+        ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
+        ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
+        ...(nextWaterNodes !== state.waterNodes ? { waterNodes: nextWaterNodes } : {}),
+        ...(nextWaterEdges !== state.waterEdges ? { waterEdges: nextWaterEdges } : {}),
+      };
+    }),
   isSidebarOpen: true,
   setSidebarOpen: (isOpen) => set({ isSidebarOpen: isOpen }),
   toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
@@ -262,8 +302,69 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setIsLayoutPending: (pending) => set({ isLayoutPending: pending }),
   selectedNodes: [],
   selectedEdges: [],
-  setSelectedNodes: (nodes) => set({ selectedNodes: nodes }),
-  setSelectedEdges: (edges) => set({ selectedEdges: edges }),
+  setSelectedNodes: (nodes) =>
+    set((state) => {
+      const selectedIds = new Set(nodes.map((node) => node.id));
+      const nextNodes = syncElementSelection(state.nodes, selectedIds);
+      const nextWaterNodes = syncElementSelection(state.waterNodes, selectedIds);
+      if (
+        nodes.length === 0 &&
+        state.selectedNodes.length === 0 &&
+        nextNodes === state.nodes &&
+        nextWaterNodes === state.waterNodes
+      ) {
+        return state;
+      }
+      return {
+        selectedNodes: nodes,
+        ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
+        ...(nextWaterNodes !== state.waterNodes ? { waterNodes: nextWaterNodes } : {}),
+      };
+    }),
+  setSelectedEdges: (edges) =>
+    set((state) => {
+      const selectedIds = new Set(edges.map((edge) => edge.id));
+      const nextEdges = syncElementSelection(state.edges, selectedIds);
+      const nextWaterEdges = syncElementSelection(state.waterEdges, selectedIds);
+      if (
+        edges.length === 0 &&
+        state.selectedEdges.length === 0 &&
+        nextEdges === state.edges &&
+        nextWaterEdges === state.waterEdges
+      ) {
+        return state;
+      }
+      return {
+        selectedEdges: edges,
+        ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
+        ...(nextWaterEdges !== state.waterEdges ? { waterEdges: nextWaterEdges } : {}),
+      };
+    }),
+  clearSelection: () =>
+    set((state) => {
+      const nextNodes = clearElementSelection(state.nodes);
+      const nextEdges = clearElementSelection(state.edges);
+      const nextWaterNodes = clearElementSelection(state.waterNodes);
+      const nextWaterEdges = clearElementSelection(state.waterEdges);
+      const hasSelectedMirror = state.selectedNodes.length > 0 || state.selectedEdges.length > 0;
+      if (
+        !hasSelectedMirror &&
+        nextNodes === state.nodes &&
+        nextEdges === state.edges &&
+        nextWaterNodes === state.waterNodes &&
+        nextWaterEdges === state.waterEdges
+      ) {
+        return state;
+      }
+      return {
+        ...(state.selectedNodes.length > 0 ? { selectedNodes: [] } : {}),
+        ...(state.selectedEdges.length > 0 ? { selectedEdges: [] } : {}),
+        ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
+        ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
+        ...(nextWaterNodes !== state.waterNodes ? { waterNodes: nextWaterNodes } : {}),
+        ...(nextWaterEdges !== state.waterEdges ? { waterEdges: nextWaterEdges } : {}),
+      };
+    }),
   highlightedNodeId: null,
   highlightedEdgeId: null,
   setHighlightedNodeId: (id) => set({ highlightedNodeId: id }),

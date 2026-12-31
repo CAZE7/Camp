@@ -52,7 +52,7 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
-import { formatFixedComma } from '../../nodes/formatNumber';
+import { formatDeNumber, formatFixedComma } from '../../nodes/formatNumber';
 import { loadCustomPresets, type CustomHardwarePreset } from '../../../lib/domain/customPresets';
 import { compareNodeToPreset, getComponentSpec } from '../../registry';
 import { collectProtectionSummary, isSolarNode, summarizeSolarNodes } from './planSummary';
@@ -251,6 +251,15 @@ export function sortedCableEntries(cableLengths: Record<string, number>): Array<
 /** Formatiert eine Querschnitts-Stufe mit deutschem Dezimalkomma (N1). */
 export function formatCrossSectionDe(crossSection: string | number): string {
   return String(crossSection).replace('.', ',');
+}
+
+/** Formatiert eine Querschnitts-Zelle für den CSV-Export über `formatDeNumber` mit sicherem Fallback. */
+function formatCsvCrossSection(crossSection: string | number): string {
+  if (typeof crossSection === 'number') return formatDeNumber(crossSection, 1);
+  const trimmed = crossSection.trim();
+  if (trimmed === '') return '';
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? formatDeNumber(parsed, 1) : formatCrossSectionDe(crossSection);
 }
 
 /** Formatiert einen Kabelplan-Endpunkt inkl. Betriebsmittelkennzeichen und Polarität. */
@@ -566,6 +575,7 @@ export function buildCableSchedule(
       fallbackSystemVoltageV
     );
 
+    const currentExplanation = currentsByEdgeId.get(edge.id);
     const evaluation = evaluateCableEdge({
       edge,
       sourceNode,
@@ -573,7 +583,8 @@ export function buildCableSchedule(
       nodes: nodesList,
       edges: edgesList,
       routeLengthPx: routed?.length,
-      operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
+      operatingCurrent: currentExplanation?.operatingCurrent ?? 0,
+      currentExplanation,
       dcSystemVoltage: edgeDcVoltage.voltageV,
       resolvedLengthMeters: lengthInfo.meters,
     });
@@ -1423,8 +1434,8 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       `DC-Einzelader ${formatCrossSectionDe(crossSection)} mm²`,
       '',
       'm',
-      crossSection,
-      totalMeters.toFixed(1),
+      formatCsvCrossSection(crossSection),
+      formatDeNumber(totalMeters, 1),
       returnMeters > 0 ? 'Summe inkl. Minus-Rückleitung' : 'Summe der Strecken',
     ]);
   });
@@ -1435,16 +1446,19 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
         `230-V-Mantelleitung 3G ${formatCrossSectionDe(crossSection)} mm²`,
         '',
         'm',
-        crossSection,
-        meters.toFixed(1),
+        formatCsvCrossSection(crossSection),
+        formatDeNumber(meters, 1),
         'Summe der 230-V-Strecken (3-adrig L/N/PE)',
       ]);
     });
   }
   (bom.cableSchedule ?? []).forEach((row) => {
     const dropText =
-      row.voltageDropPercent === null ? '—' : `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %`;
-    const details = `${row.currentA} A · ΔU ${dropText} · Sicherung ${row.fuseLabel} · ${row.terminationSummary}`;
+      row.voltageDropPercent === null || !Number.isFinite(row.voltageDropPercent)
+        ? '—'
+        : `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %`;
+    const currentText = formatDeNumber(row.currentA, 1);
+    const details = `${currentText ? `${currentText} A` : '—'} · ΔU ${dropText} · Sicherung ${row.fuseLabel} · ${row.terminationSummary}`;
     const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
     const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
     push([
@@ -1452,8 +1466,8 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       `${row.wireId} ${fromText} → ${toText}`,
       '',
       'm',
-      row.crossSectionMm2,
-      row.lengthM.toFixed(1),
+      formatDeNumber(row.crossSectionMm2, 1),
+      formatDeNumber(row.lengthM, 1),
       details,
     ]);
   });
@@ -1463,7 +1477,7 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       lug.label,
       lug.count,
       'Stk',
-      lug.crossSection,
+      formatCsvCrossSection(lug.crossSection),
       '',
       'Aus Kabelplan abgeleitet',
     ]);
@@ -1473,13 +1487,14 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
   });
   if (bom.waterPipes && bom.waterPipes.length > 0) {
     bom.waterPipes.forEach((pipe) => {
+      const diameterText = formatDeNumber(pipe.innerDiameterMm, 1);
       push([
         'Wasserleitung',
         pipe.label,
         '',
         'm',
-        pipe.innerDiameterMm !== null ? `${pipe.innerDiameterMm} mm` : '',
-        pipe.meters.toFixed(1),
+        diameterText ? `${diameterText} mm` : '',
+        formatDeNumber(pipe.meters, 1),
         `Summe aus ${pipe.segmentCount} ${pipe.segmentCount === 1 ? 'Strecke' : 'Strecken'}`,
       ]);
     });
@@ -1487,12 +1502,13 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
     Object.entries(bom.pipeLengths).forEach(([pipeType, meters]) => {
       const label =
         pipeType === 'gray' ? 'Abwasserrohr' : pipeType === 'hot' ? 'Warmwasserrohr' : 'Frischwasserrohr';
-      push(['Wasserleitung', label, '', 'm', '', meters.toFixed(1), 'Summe der Strecken']);
+      push(['Wasserleitung', label, '', 'm', '', formatDeNumber(meters, 1), 'Summe der Strecken']);
     });
   }
   (bom.waterFittings ?? []).forEach((fitting) => {
-    const diameterLabel = fitting.innerDiameterMm !== null ? `Ø ${fitting.innerDiameterMm} mm` : '(Ø prüfen)';
-    const dimCol = fitting.innerDiameterMm !== null ? `${fitting.innerDiameterMm} mm` : '';
+    const diameterText = formatDeNumber(fitting.innerDiameterMm, 1);
+    const diameterLabel = diameterText ? `Ø ${diameterText} mm` : '(Ø prüfen)';
+    const dimCol = diameterText ? `${diameterText} mm` : '';
     push([
       'Wasserzubehoer',
       `Schlauchschellen (Edelstahl W4) ${diameterLabel}`,
@@ -1519,7 +1535,7 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       entry.count,
       entry.estimatedLengthM !== null ? 'm' : 'Stk',
       '',
-      entry.estimatedLengthM !== null ? entry.estimatedLengthM.toFixed(1) : '',
+      formatDeNumber(entry.estimatedLengthM, 1),
       entry.lengthSource === 'assigned-cables'
         ? 'aus Kabelstrecken geschätzt'
         : 'keine Kabellängen vorhanden',
@@ -1538,7 +1554,7 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
           : entry.source === 'routed'
             ? 'geroutete Länge (weicht von Eintrag ab)'
             : 'eingetragen (weicht von Route ab)';
-    push(['Laengenhinweis', entry.label, '', 'm', '', entry.meters.toFixed(1), source]);
+    push(['Laengenhinweis', entry.label, '', 'm', '', formatDeNumber(entry.meters, 1), source]);
   });
 
   return `\uFEFF${rows.join('\r\n')}\r\n`;

@@ -53,7 +53,7 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
   });
 
   it('hält Hersteller, Knotentypen und Labels exakt synchron mit lib/domain/hardwarePresetMetadata', () => {
-    expect(HARDWARE_PRESETS).toHaveLength(105);
+    expect(HARDWARE_PRESETS).toHaveLength(103);
 
     const liveManufacturers = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.manufacturer));
     const canonicalManufacturers = new Set<string>(HARDWARE_PRESET_MANUFACTURERS);
@@ -85,6 +85,70 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       seenLabels.add(label);
     }
     expect(duplicateLabels, `Doppelte Preset-Labels gefunden: ${duplicateLabels.join(', ')}`).toEqual([]);
+
+    // Keine doppelten elektrischen Signaturen (Hersteller, Typ, Spannungen, elektrische Daten).
+    // Dokumentierte Ausnahme: SmartShunt 500A (ohne Display) vs. BMV-712 Smart (mit Runddisplay)
+    // sind zwei verschiedene Victron-Produkte, deren Shunt-Datenmodell nur `rating: 500` erfasst.
+    const ALLOWED_SHARED_ELECTRICAL_PAIRS = new Set([
+      'victron-bmv-712-smart-500a <-> victron-smartshunt-500a',
+    ]);
+    const METADATA_KEYS = new Set(['presetId', 'manufacturer', 'model']);
+    const seenElectricalSignatures = new Map<string, string>();
+    const duplicateElectricalSignatures: string[] = [];
+    for (const preset of HARDWARE_PRESETS) {
+      const voltages = [...(preset.supportedVoltages ?? [])].sort((a, b) => a - b);
+      const electricalEntries = Object.entries(preset.data)
+        .filter(([key]) => !METADATA_KEYS.has(key))
+        .sort(([a], [b]) => a.localeCompare(b));
+      const signature = JSON.stringify([preset.manufacturer, preset.type, voltages, electricalEntries]);
+      const existingId = seenElectricalSignatures.get(signature);
+      if (existingId) {
+        const pairKey = [existingId, preset.id].sort().join(' <-> ');
+        if (!ALLOWED_SHARED_ELECTRICAL_PAIRS.has(pairKey)) {
+          duplicateElectricalSignatures.push(pairKey);
+        }
+      } else {
+        seenElectricalSignatures.set(signature, preset.id);
+      }
+    }
+    expect(
+      duplicateElectricalSignatures,
+      `Doppelte elektrische Preset-Signaturen gefunden: ${duplicateElectricalSignatures.join(', ')}`
+    ).toEqual([]);
+
+    // Keine normalisierten Produktfamilien-Kollisionen innerhalb verwandter Typen (z. B. busbar vs. fusedBusbar)
+    const RELATED_TYPE_GROUP: Readonly<Record<string, string>> = {
+      busbar: 'dc-distribution',
+      fusedBusbar: 'dc-distribution',
+    };
+    const normalizeProductFamily = (model: string): string =>
+      model
+        .toLowerCase()
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const seenProductFamilies = new Map<string, string>();
+    const duplicateProductFamilies: string[] = [];
+    for (const preset of HARDWARE_PRESETS) {
+      const typeGroup = RELATED_TYPE_GROUP[preset.type] ?? preset.type;
+      const voltages = [...(preset.supportedVoltages ?? [])].sort((a, b) => a - b);
+      const familyKey = JSON.stringify([
+        preset.manufacturer,
+        typeGroup,
+        normalizeProductFamily(preset.model),
+        voltages,
+      ]);
+      const existingId = seenProductFamilies.get(familyKey);
+      if (existingId) {
+        duplicateProductFamilies.push(`${existingId} <-> ${preset.id}`);
+      } else {
+        seenProductFamilies.set(familyKey, preset.id);
+      }
+    }
+    expect(
+      duplicateProductFamilies,
+      `Doppelte Produktfamilien-Presets gefunden: ${duplicateProductFamilies.join(', ')}`
+    ).toEqual([]);
   });
 
   it('löst die entfernte Duplikat-ID bluesea-m-series-6006-300a rückwärtskompatibel auf blue-sea-m-series-6006 auf', () => {
@@ -109,6 +173,32 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     const comparison = compareNodeToPreset(legacySavedNode);
     expect(comparison.hasPresetId).toBe(true);
     expect(comparison.preset?.id).toBe('blue-sea-m-series-6006');
+    expect(comparison.isModified).toBe(false);
+  });
+
+  it('löst die entfernte Duplikat-ID ective-us-12-12a rückwärtskompatibel auf ective-us-12-ats auf', () => {
+    expect(HARDWARE_PRESETS.some((preset) => preset.id === 'ective-us-12-12a')).toBe(false);
+
+    const canonical = getHardwarePreset('ective-us-12-ats');
+    const viaRetiredAlias = getHardwarePreset('ective-us-12-12a');
+    expect(canonical).toBeDefined();
+    expect(canonical?.manufacturer).toBe('Ective');
+    expect(viaRetiredAlias).toBe(canonical);
+
+    const legacySavedNode = {
+      type: 'transferSwitch',
+      data: {
+        label: 'Ective US 12 (12A ATS)',
+        presetId: 'ective-us-12-12a',
+        manufacturer: 'Ective',
+        model: 'US 12 (230V / 12A ATS)',
+        transferSwitchAmps: 12,
+        interlocked: true,
+      },
+    };
+    const comparison = compareNodeToPreset(legacySavedNode);
+    expect(comparison.hasPresetId).toBe(true);
+    expect(comparison.preset?.id).toBe('ective-us-12-ats');
     expect(comparison.isModified).toBe(false);
   });
 
@@ -240,15 +330,27 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       expect(preset.supportedVoltages?.length, `${preset.id}: supportedVoltages leer`).toBeGreaterThan(0);
     }
 
-    const lynx = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-1000');
-    expect(lynx?.data).toMatchObject({
+    expect(HARDWARE_PRESETS.some((p) => p.id === 'victron-lynx-distributor-1000')).toBe(false);
+    const lynxLegacy = getHardwarePreset('victron-lynx-distributor-1000');
+    expect(lynxLegacy?.type).toBe('busbar');
+    expect(lynxLegacy?.data).toMatchObject({
       role: 'dual',
       rating: 1000,
       fused: true,
       fuseSlots: 4,
       fuseType: 'mega',
     });
-    expect(lynx?.supportedVoltages).toEqual([12, 24]);
+    expect(lynxLegacy?.supportedVoltages).toEqual([12, 24]);
+    const legacyLynxComparison = compareNodeToPreset({
+      type: 'busbar',
+      data: {
+        label: 'Victron Lynx Distributor (1000A)',
+        ...lynxLegacy!.data,
+      },
+    });
+    expect(legacyLynxComparison.hasPresetId).toBe(true);
+    expect(legacyLynxComparison.preset?.id).toBe('victron-lynx-distributor-1000');
+    expect(legacyLynxComparison.isModified).toBe(false);
 
     const lynxM10 = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-m10');
     expect(lynxM10?.supportedVoltages).toEqual([12, 24]);
@@ -636,9 +738,47 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
         ).toBe(true);
       }
     }
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.solar).toContain('voltage');
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.powerstation).toContain('watts');
     expect(USER_OWNED_PRESET_SWAP_KEYS.has('role')).toBe(false);
     expect(isUserOwnedPresetSwapKey('battery', 'role')).toBe(true);
     expect(isUserOwnedPresetSwapKey('busbar', 'role')).toBe(false);
+  });
+
+  it('löscht Legacy-Alias voltage beim Solar-Preset-Wechsel', () => {
+    const solarPreset = getHardwarePresetById('victron-bluesolar-115w-mono')!;
+    const legacySolarData: Record<string, unknown> = {
+      label: 'Solarpanel',
+      watts: 200,
+      voltage: 22,
+      designator: 'PV-1',
+    };
+
+    const patch = buildHardwarePresetPatch(solarPreset, legacySolarData);
+
+    expect('voltage' in patch).toBe(true);
+    expect(patch.voltage).toBeUndefined();
+    expect(patch.vmp).toBe(solarPreset.data.vmp);
+    expect(patch.watts).toBe(solarPreset.data.watts);
+    expect(patch.presetId).toBe(solarPreset.id);
+  });
+
+  it('löscht Legacy-Alias watts beim Powerstation-Preset-Wechsel', () => {
+    const powerstationPreset = getHardwarePresetById('ecoflow-delta-2-max')!;
+    const legacyPowerstationData: Record<string, unknown> = {
+      label: 'Powerstation',
+      capacityWh: 1000,
+      watts: 1200,
+      designator: 'PS-1',
+    };
+
+    const patch = buildHardwarePresetPatch(powerstationPreset, legacyPowerstationData);
+
+    expect('watts' in patch).toBe(true);
+    expect(patch.watts).toBeUndefined();
+    expect(patch.continuousPower).toBe(powerstationPreset.data.continuousPower);
+    expect(patch.capacityWh).toBe(powerstationPreset.data.capacityWh);
+    expect(patch.presetId).toBe(powerstationPreset.id);
   });
 
   it('löscht veraltete BMS-Felder beim Wechsel von LiFePO4 auf AGM und bewahrt Nutzerfelder', () => {
@@ -981,7 +1121,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
   });
 
   it('aktualisiert busbar role beim Preset-Wechsel, trennt inkompatible Kanten im Store und meldet keinen Drift', () => {
-    const dualBusbar = getHardwarePresetById('victron-lynx-distributor-1000')!;
+    const dualBusbar = getHardwarePresetById('blue-sea-dualbus-plus-150a')!;
     const negativeBusbar = getHardwarePresetById('bluesea-2301-busbar-150a')!;
 
     // 1. Wechsel von positiver Standard-Sammelschiene auf zweipoliges Preset bewahrt benutzerdefiniertes Label

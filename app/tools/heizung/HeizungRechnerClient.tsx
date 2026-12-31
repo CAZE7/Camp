@@ -33,14 +33,22 @@ import {
   Check,
   Gauge,
 } from 'lucide-react';
-import { DecimalInput } from '../../../components/ui/DecimalInput';
 import { formatNumberDe } from '@/components/nodes/formatNumber';
-import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
+import { CalculatorField, CalculatorStaleBanner } from '@/components/rechner/CalculatorBasePrimitives';
+import { calculatorFieldError, HEIZUNG_BOUNDS, parseCalculatorInput } from '@/components/rechner/inputBounds';
+import {
+  parseHeizungQuery,
+  serializeHeizungQuery,
+  useLocationSearch,
+  useSyncCalculatorQuery,
+} from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { useLastValidCalculation } from '@/components/rechner/useLastValidCalculation';
 import {
   assessHeizlast,
   DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
   HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+  type HeatLoadMetrics,
   type HeizlastReason,
 } from '@/lib/heizlast';
 import {
@@ -92,6 +100,16 @@ function getDesktopLgServerSnapshot() {
 const INFO_HINT_MARGIN = 16;
 const INFO_HINT_OFFSET_Y = 4;
 const INFO_HINT_FALLBACK_WIDTH = 240;
+
+const ALLOWED_VEHICLE_IDS = vehicleTemplates.map((v) => v.id);
+const ALLOWED_HEATER_IDS = HEATER_CATALOG.map((h) => h.id);
+const DEFAULT_TEMP_INSIDE = '20';
+const DEFAULT_TEMP_OUTSIDE = '-10';
+const DEFAULT_WINDOW_AREA = '1';
+const DEFAULT_INSULATION_COVERAGE = '85';
+const DEFAULT_QUICK_HEAT = false;
+const HEIZUNG_INPUT_CLASS =
+  'h-11 border-control-border bg-paper text-base font-semibold text-ink tabular-nums';
 
 // --- Helper: Info-Tooltip via native <details> (keine JS-Abhängigkeit, keyboard-accessible) ---
 function InfoHint({
@@ -246,15 +264,18 @@ function SectionAnchor({
   label,
   icon,
   className,
+  onClick,
 }: {
   id: string;
   label: string;
   icon: React.ReactNode;
   className?: string;
+  onClick?: () => void;
 }) {
   return (
     <a
       href={`#${id}`}
+      onClick={onClick}
       className={cn(
         'flex min-h-11 items-center gap-1.5 border border-control-border bg-bone px-2.5 py-2 text-xs font-medium text-ink hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none',
         className
@@ -392,80 +413,23 @@ function HeaterSelection({
   );
 }
 
-/**
- * Zahlenfeld mit geprüfter Obergrenze.
- *
- * `min`/`max` an einem `DecimalInput` sind Dekoration — das Feld erzwingt
- * `type="text"` (Komma-Fix, siehe `components/ui/DecimalInput.tsx`), und ein
- * HTML-`max` in einem Textfeld wirkt nicht. Die Grenze wird deshalb hier
- * geprüft und als Text ausgewiesen; der Wertverzicht bleibt sichtbar, statt
- * dass eine Zahl stillschweigend durchrechnet wird.
- */
-function BoundedField({
-  id,
-  label,
-  unit,
-  bounds,
-  labelForRange,
-  value,
-  onValueChange,
-}: {
-  id: string;
-  label: React.ReactNode;
-  unit: string;
-  bounds: { min: number; max: number };
-  labelForRange: string;
-  value: string;
-  onValueChange: (raw: string) => void;
-}) {
-  const message = fieldIssue(value, labelForRange, bounds, unit);
-
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-3">
-        {label}
-        <div className="relative shrink-0">
-          <DecimalInput
-            id={id}
-            min={bounds.min}
-            max={bounds.max}
-            value={value}
-            onChange={(event) => onValueChange(event.target.value)}
-            className="h-11 w-24 border-control-border bg-paper pr-9 text-center text-lg font-semibold text-ink"
-            aria-describedby={message ? `${id}-fehler` : `${id}-einheit`}
-            aria-invalid={message ? true : undefined}
-          />
-          <span
-            id={`${id}-einheit`}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
-          >
-            {unit}
-          </span>
-        </div>
-      </div>
-      {message && (
-        <p id={`${id}-fehler`} role="alert" className="mt-1.5 text-xs text-signal">
-          {message}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function TemperatureInputs({
   tempInside,
   setTempInside,
+  tempInsideError,
   tempOutside,
   setTempOutside,
+  tempOutsideError,
 }: {
   tempInside: string;
   setTempInside: (val: string) => void;
+  tempInsideError?: string;
   tempOutside: string;
   setTempOutside: (val: string) => void;
+  tempOutsideError?: string;
 }) {
-  const tempInsideValue = parseDecimal(tempInside) ?? HEIZUNG_BOUNDS.tempInsideC.min;
-  const tempOutsideValue = parseDecimal(tempOutside) ?? HEIZUNG_BOUNDS.tempOutsideC.min;
+  const tempInsideValue = parseCalculatorInput(tempInside) ?? HEIZUNG_BOUNDS.tempInsideC.min;
+  const tempOutsideValue = parseCalculatorInput(tempOutside) ?? HEIZUNG_BOUNDS.tempOutsideC.min;
   return (
     <div className="grid scroll-mt-24 grid-cols-1 gap-6 md:grid-cols-2" id="section-temperatur">
       <Card className="rounded-none border border-rule bg-bone shadow-none ring-0">
@@ -476,25 +440,24 @@ function TemperatureInputs({
           </legend>
           <p className="mt-1 px-4 text-sm text-ink-soft">Gemütliche Innenraum-Temperatur.</p>
           <CardContent className="mt-4 space-y-4">
-            <BoundedField
+            <CalculatorField
               id="temp-inside"
-              label={
-                <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
-                  Innentemperatur
-                </Label>
-              }
+              label="Innentemperatur"
               unit="°C"
-              bounds={HEIZUNG_BOUNDS.tempInsideC}
-              labelForRange="Die Wunsch-Temperatur"
+              min={HEIZUNG_BOUNDS.tempInsideC.min}
+              max={HEIZUNG_BOUNDS.tempInsideC.max}
+              step={0.5}
               value={tempInside}
-              onValueChange={setTempInside}
+              onChange={setTempInside}
+              error={tempInsideError}
+              inputClassName={HEIZUNG_INPUT_CLASS}
             />
             <StepperSlider
               min={HEIZUNG_BOUNDS.tempInsideC.min}
               max={HEIZUNG_BOUNDS.tempInsideC.max}
               step={0.5}
               value={tempInsideValue}
-              onChange={(val) => setTempInside(String(val))}
+              onChange={(val) => setTempInside(formatNumberDe(val, 1))}
               unit="°C"
               ariaLabel="Innentemperatur"
               className="mt-2"
@@ -511,25 +474,24 @@ function TemperatureInputs({
           </legend>
           <p className="mt-1 px-4 text-sm text-ink-soft">Extremwert für den Auslegungsfall.</p>
           <CardContent className="mt-4 space-y-4">
-            <BoundedField
+            <CalculatorField
               id="temp-outside"
-              label={
-                <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
-                  Außentemperatur
-                </Label>
-              }
+              label="Außentemperatur"
               unit="°C"
-              bounds={HEIZUNG_BOUNDS.tempOutsideC}
-              labelForRange="Die Außen-Temperatur"
+              min={HEIZUNG_BOUNDS.tempOutsideC.min}
+              max={HEIZUNG_BOUNDS.tempOutsideC.max}
+              step={0.5}
               value={tempOutside}
-              onValueChange={setTempOutside}
+              onChange={setTempOutside}
+              error={tempOutsideError}
+              inputClassName={HEIZUNG_INPUT_CLASS}
             />
             <StepperSlider
               min={HEIZUNG_BOUNDS.tempOutsideC.min}
               max={HEIZUNG_BOUNDS.tempOutsideC.max}
               step={0.5}
               value={tempOutsideValue}
-              onChange={(val) => setTempOutside(String(val))}
+              onChange={(val) => setTempOutside(formatNumberDe(val, 1))}
               unit="°C"
               ariaLabel="Außentemperatur"
               className="mt-2"
@@ -595,135 +557,172 @@ function InsulationInputs({
 function AdvancedParameters({
   windowArea,
   setWindowArea,
+  windowAreaError,
   insulationCoverage,
   setInsulationCoverage,
+  insulationCoverageError,
   quickHeat,
   setQuickHeat,
   tempOutside,
   tempInside,
+  open,
+  onOpenChange,
 }: {
   windowArea: string;
   setWindowArea: (val: string) => void;
+  windowAreaError?: string;
   insulationCoverage: string;
   setInsulationCoverage: (val: string) => void;
+  insulationCoverageError?: string;
   quickHeat: boolean;
   setQuickHeat: (val: boolean) => void;
   tempOutside: string;
   tempInside: string;
+  open: boolean;
+  onOpenChange: (nextOpen: boolean) => void;
 }) {
-  const windowAreaValue = parseDecimal(windowArea) ?? HEIZUNG_BOUNDS.windowAreaM2.min;
-  const coverageValue = parseDecimal(insulationCoverage) ?? HEIZUNG_BOUNDS.insulationCoveragePercent.min;
-  const insideText = parseDecimal(tempInside);
-  const outsideText = parseDecimal(tempOutside);
+  const windowAreaParsed = parseCalculatorInput(windowArea);
+  const coverageParsed = parseCalculatorInput(insulationCoverage);
+  const windowAreaValue = windowAreaParsed ?? HEIZUNG_BOUNDS.windowAreaM2.min;
+  const coverageValue = coverageParsed ?? HEIZUNG_BOUNDS.insulationCoveragePercent.min;
+  const insideText = parseCalculatorInput(tempInside);
+  const outsideText = parseCalculatorInput(tempOutside);
+
+  const summaryWindow = windowAreaParsed !== null ? `${formatNumberDe(windowAreaParsed, 1)} m²` : '—';
+  const summaryCoverage = coverageParsed !== null ? `${formatNumberDe(coverageParsed, 0)} %` : '—';
+  const summaryQuickHeat = quickHeat ? 'Aktiv (+30 %)' : 'Aus';
+
   return (
     <Card
-      className="scroll-mt-24 rounded-none border border-rule bg-bone shadow-none ring-0"
+      className="scroll-mt-24 gap-0 rounded-none border border-rule bg-bone py-0 shadow-none ring-0"
       id="section-erweitert"
     >
-      <CardHeader>
-        <CardTitle className="kicker flex items-center gap-2 text-ink-soft">
-          <Wind className="h-4 w-4" aria-hidden="true" />
-          Erweiterte Parameter
-        </CardTitle>
-        <CardDescription className="text-sm text-ink-soft">
-          Feinjustierung — die Voreinstellungen liefern realistische Werte.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-8">
-        {/* Fensterfläche */}
-        <div className="space-y-4">
-          <BoundedField
-            id="window-area"
-            label={
-              <div className="flex items-center gap-2">
-                <Label htmlFor="window-area" className="text-sm font-medium text-ink">
-                  Fensterfläche
-                </Label>
+      <details
+        data-testid="heizung-advanced-disclosure"
+        open={open}
+        onToggle={(event) => {
+          const nextOpen = event.currentTarget.open;
+          if (nextOpen !== open) {
+            onOpenChange(nextOpen);
+          }
+        }}
+        className="group/advanced"
+      >
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 text-left transition-colors hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+          <div className="min-w-0">
+            <span className="kicker flex items-center gap-2 text-ink-soft">
+              <Wind className="h-4 w-4" aria-hidden="true" />
+              Erweiterte Parameter
+            </span>
+            <span className="mt-1 block text-xs text-ink-soft">
+              Fensterfläche: <strong className="font-medium text-ink">{summaryWindow}</strong> ·
+              Abdeckungsgrad: <strong className="font-medium text-ink">{summaryCoverage}</strong> ·
+              Aufheizzuschlag: <strong className="font-medium text-ink">{summaryQuickHeat}</strong>
+            </span>
+          </div>
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-ink-soft transition-transform group-open/advanced:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+
+        <CardContent className="space-y-8 border-t border-rule px-4 py-5">
+          <p className="text-sm text-ink-soft">
+            Feinjustierung — die Voreinstellungen liefern realistische Werte.
+          </p>
+
+          {/* Fensterfläche */}
+          <div className="space-y-4">
+            <CalculatorField
+              id="window-area"
+              label="Fensterfläche"
+              labelSuffix={
                 <InfoHint title="Fensterfläche">
                   Summe aller verglasten Flächen. Faustregel: kleines Heckfenster ≈ 0,3 m², große
                   Seitenscheibe ≈ 0,8 m².
                 </InfoHint>
-              </div>
-            }
-            unit="m²"
-            bounds={HEIZUNG_BOUNDS.windowAreaM2}
-            labelForRange="Die Fensterfläche"
-            value={windowArea}
-            onValueChange={setWindowArea}
-          />
-          <StepperSlider
-            min={HEIZUNG_BOUNDS.windowAreaM2.min}
-            max={HEIZUNG_BOUNDS.windowAreaM2.max}
-            step={0.1}
-            value={windowAreaValue}
-            onChange={(val) => setWindowArea(String(val))}
-            unit=" m²"
-            ariaLabel="Fensterfläche"
-            className="mt-2"
-          />
-        </div>
-
-        {/* Abdeckungsgrad */}
-        <div className="space-y-4">
-          <BoundedField
-            id="insulation-coverage"
-            label={
-              <div className="flex-1">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="insulation-coverage" className="text-sm font-medium text-ink">
-                    Abdeckungsgrad der Dämmung
-                  </Label>
-                  <InfoHint title="Abdeckungsgrad">
-                    Wie viel Prozent der Innenwand tatsächlich mit Armaflex belegt sind. 100 % schafft niemand
-                    — Holme, Türrahmen und Fensterausschnitte fressen 10–15 %.
-                  </InfoHint>
-                </div>
-                <p className="caption-xs mt-1 text-ink-soft">Realistisch: 80–90 %.</p>
-              </div>
-            }
-            unit="%"
-            bounds={HEIZUNG_BOUNDS.insulationCoveragePercent}
-            labelForRange="Der Abdeckungsgrad"
-            value={insulationCoverage}
-            onValueChange={setInsulationCoverage}
-          />
-          <StepperSlider
-            min={HEIZUNG_BOUNDS.insulationCoveragePercent.min}
-            max={HEIZUNG_BOUNDS.insulationCoveragePercent.max}
-            step={1}
-            value={coverageValue}
-            onChange={(val) => setInsulationCoverage(String(val))}
-            unit="%"
-            ariaLabel="Abdeckungsgrad der Dämmung"
-            className="mt-2"
-          />
-        </div>
-
-        {/* Aufheizzuschlag */}
-        <div className="flex items-start justify-between gap-4 border-t border-rule pt-4">
-          <div className="flex-1">
-            <Label id="quick-heat-label" htmlFor="quick-heat" className="text-sm font-semibold text-ink">
-              Aufheizzuschlag (schnelles Warmwerden)
-            </Label>
-            <p className="caption-xs mt-1 text-ink-soft">
-              {outsideText !== null && insideText !== null ? (
-                <>
-                  Gibt extra Power, damit der Van nicht Stunden braucht, um von {outsideText}°C auf{' '}
-                  {insideText}°C zu kommen (+30 % Reserve).
-                </>
-              ) : (
-                <>Gibt extra Power, damit der Van nicht Stunden zum Aufheizen braucht (+30 % Reserve).</>
-              )}
-            </p>
+              }
+              unit="m²"
+              min={HEIZUNG_BOUNDS.windowAreaM2.min}
+              max={HEIZUNG_BOUNDS.windowAreaM2.max}
+              step={0.1}
+              value={windowArea}
+              onChange={setWindowArea}
+              error={windowAreaError}
+              inputClassName={HEIZUNG_INPUT_CLASS}
+            />
+            <StepperSlider
+              min={HEIZUNG_BOUNDS.windowAreaM2.min}
+              max={HEIZUNG_BOUNDS.windowAreaM2.max}
+              step={0.1}
+              value={windowAreaValue}
+              onChange={(val) => setWindowArea(formatNumberDe(val, 1))}
+              unit=" m²"
+              ariaLabel="Fensterfläche"
+              className="mt-2"
+            />
           </div>
-          <Switch
-            id="quick-heat"
-            checked={quickHeat}
-            onCheckedChange={setQuickHeat}
-            aria-labelledby="quick-heat-label"
-          />
-        </div>
-      </CardContent>
+
+          {/* Abdeckungsgrad */}
+          <div className="space-y-4">
+            <CalculatorField
+              id="insulation-coverage"
+              label="Abdeckungsgrad der Dämmung"
+              labelSuffix={
+                <InfoHint title="Abdeckungsgrad">
+                  Wie viel Prozent der Innenwand tatsächlich mit Armaflex belegt sind. 100 % schafft niemand —
+                  Holme, Türrahmen und Fensterausschnitte fressen 10–15 %.
+                </InfoHint>
+              }
+              unit="%"
+              min={HEIZUNG_BOUNDS.insulationCoveragePercent.min}
+              max={HEIZUNG_BOUNDS.insulationCoveragePercent.max}
+              step={1}
+              value={insulationCoverage}
+              onChange={setInsulationCoverage}
+              error={insulationCoverageError}
+              inputClassName={HEIZUNG_INPUT_CLASS}
+            />
+            <p className="caption-xs text-ink-soft">Realistisch: 80–90 %.</p>
+            <StepperSlider
+              min={HEIZUNG_BOUNDS.insulationCoveragePercent.min}
+              max={HEIZUNG_BOUNDS.insulationCoveragePercent.max}
+              step={1}
+              value={coverageValue}
+              onChange={(val) => setInsulationCoverage(formatNumberDe(val, 0))}
+              unit="%"
+              ariaLabel="Abdeckungsgrad der Dämmung"
+              className="mt-2"
+            />
+          </div>
+
+          {/* Aufheizzuschlag */}
+          <div className="flex items-start justify-between gap-4 border-t border-rule pt-4">
+            <div className="flex-1">
+              <Label id="quick-heat-label" htmlFor="quick-heat" className="text-sm font-semibold text-ink">
+                Aufheizzuschlag (schnelles Warmwerden)
+              </Label>
+              <p className="caption-xs mt-1 text-ink-soft">
+                {outsideText !== null && insideText !== null ? (
+                  <>
+                    Gibt extra Power, damit der Van nicht Stunden braucht, um von{' '}
+                    {formatNumberDe(outsideText, 1)} °C auf {formatNumberDe(insideText, 1)} °C zu kommen (+30
+                    % Reserve).
+                  </>
+                ) : (
+                  <>Gibt extra Power, damit der Van nicht Stunden zum Aufheizen braucht (+30 % Reserve).</>
+                )}
+              </p>
+            </div>
+            <Switch
+              id="quick-heat"
+              checked={quickHeat}
+              onCheckedChange={setQuickHeat}
+              aria-labelledby="quick-heat-label"
+            />
+          </div>
+        </CardContent>
+      </details>
     </Card>
   );
 }
@@ -733,11 +732,13 @@ function Metric({
   value,
   unit,
   hint,
+  stale = false,
 }: {
   label: string;
   value: string;
   unit: string;
   hint?: React.ReactNode;
+  stale?: boolean;
 }) {
   return (
     <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-bone p-2.5">
@@ -745,7 +746,7 @@ function Metric({
         <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">{label}</span>
         {hint}
       </div>
-      <p className="measure text-lg font-semibold text-ink">
+      <p className={cn('measure text-lg font-semibold', stale ? 'text-ink-soft' : 'text-ink')}>
         {value} <span className="caption-xs font-semibold text-ink-soft">{unit}</span>
       </p>
     </div>
@@ -873,6 +874,7 @@ function ResultsView({
   Q_total,
   validation,
   notice,
+  isStale,
   recommendedName,
   handoff,
 }: {
@@ -883,7 +885,6 @@ function ResultsView({
   Q_trans: number;
   Q_luft: number;
   Q_total: number;
-  selectedHeater: HeaterModel;
   validation: { status: string; message: string };
   /**
    * Warum es kein Ergebnis gibt — `null` heißt: gerechnet werden durfte.
@@ -892,6 +893,7 @@ function ResultsView({
    * Contracts, damit „außen ist es wärmer als innen" nicht als Defekt aussieht.
    */
   notice: ResultNotice | null;
+  isStale: boolean;
   recommendedName: string | null;
   handoff: React.ReactNode;
 }) {
@@ -932,13 +934,27 @@ function ResultsView({
           </div>
         ) : (
           <>
+            {isStale && <CalculatorStaleBanner />}
+
             {/* Main Result & Fit Status */}
-            <div className="space-y-2.5 border border-oxide/30 bg-paper p-3.5">
+            <div
+              className={cn('space-y-2.5 border border-oxide/30 bg-paper p-3.5', isStale && 'text-ink-soft')}
+            >
               <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2.5">
-                <p className="kicker text-oxide">Benötigte Heizleistung</p>
+                <p className={cn('kicker', isStale ? 'text-ink-soft' : 'text-oxide')}>
+                  Benötigte Heizleistung
+                </p>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="measure text-3xl leading-none font-semibold tracking-tight text-ink">
-                    {formatNumberDe(Q_total, 0)} <span className="text-lg font-semibold text-ink">Watt</span>
+                  <p
+                    className={cn(
+                      'measure text-3xl leading-none font-semibold tracking-tight',
+                      isStale ? 'text-ink-soft' : 'text-ink'
+                    )}
+                  >
+                    {formatNumberDe(Q_total, 0)}{' '}
+                    <span className={cn('text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
+                      Watt
+                    </span>
                   </p>
                   <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
                 </div>
@@ -985,12 +1001,13 @@ function ResultsView({
               <div className="mt-3 space-y-3.5">
                 {/* 2x2 Metrics Grid */}
                 <div className="grid grid-cols-2 gap-2.5">
-                  <Metric label="Oberfläche" value={formatNumberDe(area, 1)} unit="m²" />
-                  <Metric label="Volumen" value={formatNumberDe(volume, 1)} unit="m³" />
+                  <Metric label="Oberfläche" value={formatNumberDe(area, 1)} unit="m²" stale={isStale} />
+                  <Metric label="Volumen" value={formatNumberDe(volume, 1)} unit="m³" stale={isStale} />
                   <Metric
                     label="Luftwechsel"
                     value={formatNumberDe(airChangeRate, 2)}
                     unit="/h"
+                    stale={isStale}
                     hint={
                       <InfoHint title="Luftwechselrate" align="left" compact>
                         Wie oft die komplette Innenluft pro Stunde ausgetauscht wird. 0,5 = dicht, 1,0 = viele
@@ -1002,6 +1019,7 @@ function ResultsView({
                     label="U-Wert (Mix)"
                     value={formatNumberDe(U_mix, 2)}
                     unit="W/m²K"
+                    stale={isStale}
                     hint={
                       <InfoHint title="U-Wert" align="right" compact>
                         Wie schnell Wärme durch die Wand verloren geht. 0,5 = sehr gut gedämmt, 2,0 = kaum
@@ -1022,7 +1040,9 @@ function ResultsView({
                         Wärme, die durch Wände, Fenster und Dach verloren geht. Sinkt mit besserer Dämmung.
                       </InfoHint>
                     </div>
-                    <p className="measure text-lg font-semibold text-ink">
+                    <p
+                      className={cn('measure text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}
+                    >
                       {formatNumberDe(Q_trans, 0)}{' '}
                       <span className="caption-xs font-semibold text-ink-soft">W</span>
                     </p>
@@ -1037,7 +1057,9 @@ function ResultsView({
                         Fensterfläche.
                       </InfoHint>
                     </div>
-                    <p className="measure text-lg font-semibold text-ink">
+                    <p
+                      className={cn('measure text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}
+                    >
                       {formatNumberDe(Q_luft, 0)}{' '}
                       <span className="caption-xs font-semibold text-ink-soft">W</span>
                     </p>
@@ -1076,43 +1098,123 @@ function ResultsView({
   );
 }
 
+type HeizungValidation = {
+  readonly status: 'ok' | 'warning' | 'critical';
+  readonly message: string;
+};
+
+type HeizungSnapshot =
+  | {
+      readonly kind: 'computed';
+      readonly metrics: HeatLoadMetrics;
+      readonly referenceLoadAtMinus10C: number;
+      readonly selectedHeater: HeaterModel;
+      readonly validation: HeizungValidation;
+      readonly recommendedHeater: HeaterModel | null;
+      readonly shareQuery: string;
+    }
+  | {
+      readonly kind: 'no-heating-demand';
+      readonly notice: ResultNotice;
+      readonly shareQuery: string;
+    };
+
+function buildHeizungValidation(
+  Q_total: number,
+  Q_at_minus_10: number,
+  selectedHeater: HeaterModel
+): HeizungValidation {
+  if (Q_total > selectedHeater.maxPower) {
+    return {
+      status: 'critical',
+      message: `Heizung zu schwach: Das Fahrzeug erreicht bei Extremwetter nicht die Zieltemperatur. Die berechnete Heizlast (${formatNumberDe(Q_total, 0)} W) überschreitet die maximale Heizleistung von ${selectedHeater.name} (${selectedHeater.maxPower} W).`,
+    };
+  }
+
+  if (Q_at_minus_10 < selectedHeater.minPower) {
+    return {
+      status: 'warning',
+      message: `Die Heizung ist für die berechnete Last überdimensioniert: Selbst bei −10 °C liegt der Bedarf bei nur ${formatNumberDe(Q_at_minus_10, 0)} W und damit unter der minimalen Modulationsgrenze von ${selectedHeater.minPower} W. Häufiges Takten kann die Brennkammer belasten; prüfen, ob ein kleineres Gerät besser passt.`,
+    };
+  }
+
+  return {
+    status: 'ok',
+    message: `Heizgerät ${selectedHeater.name} deckt die berechnete Last ab und liegt im Modulationsbereich.`,
+  };
+}
+
+function findRecommendedHeater(Q_total: number, Q_at_minus_10: number): HeaterModel | null {
+  if (Q_total <= 0) return null;
+  const candidates = HEATER_CATALOG.filter((h) => Q_total <= h.maxPower && Q_at_minus_10 >= h.minPower);
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.maxPower - b.maxPower);
+  return candidates[0] ?? null;
+}
+
 // --- Main Client Component ---
 export function HeizungRechnerClient() {
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(DEFAULT_VEHICLE_TEMPLATE.id);
+  const search = useLocationSearch();
+  const hydrated = useMemo(
+    () =>
+      parseHeizungQuery(
+        search,
+        ALLOWED_VEHICLE_IDS,
+        ALLOWED_HEATER_IDS,
+        HEIZUNG_INSULATION_THICKNESS_OPTIONS
+      ),
+    [search]
+  );
+
+  const [savedVehicleId, setSavedVehicleId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    const param = new URLSearchParams(window.location.search).get('vehicle');
-    if (param && vehicleTemplates.some((v) => v.id === param)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- SSR-safe vehicle hydration from URL/localStorage
-      setSelectedVehicleId(param);
-      return;
-    }
     const saved = readSavedVehicleTemplateId();
     if (saved) {
-      setSelectedVehicleId(saved);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- SSR-safe vehicle hydration from localStorage
+      setSavedVehicleId(saved);
     }
   }, []);
 
-  const handleSelectVehicle = useCallback((vehicleId: string) => {
-    setSelectedVehicleId(vehicleId);
-    writeSavedVehicleTemplateId(vehicleId);
-  }, []);
-  const [insulationThickness, setInsulationThickness] = useState<number>(
-    DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM
+  const [vehicleOverride, setVehicleOverride] = useState<string | undefined>(undefined);
+  const [heaterOverride, setHeaterOverride] = useState<string | undefined>(undefined);
+  const [insulationThicknessOverride, setInsulationThicknessOverride] = useState<number | undefined>(
+    undefined
   );
   // Die vier Freitextfelder halten ihren Rohtext, nicht eine geparste Zahl.
   // Grund: `Number('') || 0` machte aus einem leeren oder unsinnigen Feld die 0 —
   // und 0 ist bei Temperaturen ein Eingabewert. Rohtext erlaubt „unvollständig"
   // als eigenen Zustand und damit eine echte Rückmeldung statt stiller Default.
-  const [tempInside, setTempInside] = useState<string>('20');
-  const [tempOutside, setTempOutside] = useState<string>('-10');
-
-  const [windowArea, setWindowArea] = useState<string>('1');
-  const [insulationCoverage, setInsulationCoverage] = useState<string>('85');
-  const [quickHeat, setQuickHeat] = useState<boolean>(false);
-  const [selectedHeaterId, setSelectedHeaterId] = useState<string>(DEFAULT_HEATER.id);
+  const [tempInsideOverride, setTempInsideOverride] = useState<string | undefined>(undefined);
+  const [tempOutsideOverride, setTempOutsideOverride] = useState<string | undefined>(undefined);
+  const [windowAreaOverride, setWindowAreaOverride] = useState<string | undefined>(undefined);
+  const [insulationCoverageOverride, setInsulationCoverageOverride] = useState<string | undefined>(undefined);
+  const [quickHeatOverride, setQuickHeatOverride] = useState<boolean | undefined>(undefined);
+  const [advancedOpenOverride, setAdvancedOpenOverride] = useState<boolean | null>(null);
   const [isResultsVisible, setIsResultsVisible] = useState<boolean>(false);
   const resultsAsideRef = useRef<HTMLElement | null>(null);
+
+  const selectedVehicleId =
+    vehicleOverride ?? hydrated.vehicleId ?? savedVehicleId ?? DEFAULT_VEHICLE_TEMPLATE.id;
+  const selectedHeaterId = heaterOverride ?? hydrated.heaterId ?? DEFAULT_HEATER.id;
+  const insulationThickness =
+    insulationThicknessOverride ?? hydrated.insulationThicknessMm ?? DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM;
+  const tempInside = tempInsideOverride ?? hydrated.tempInsideRaw ?? DEFAULT_TEMP_INSIDE;
+  const tempOutside = tempOutsideOverride ?? hydrated.tempOutsideRaw ?? DEFAULT_TEMP_OUTSIDE;
+  const windowArea = windowAreaOverride ?? hydrated.windowAreaRaw ?? DEFAULT_WINDOW_AREA;
+  const insulationCoverage =
+    insulationCoverageOverride ?? hydrated.insulationCoverageRaw ?? DEFAULT_INSULATION_COVERAGE;
+  const quickHeat = quickHeatOverride ?? hydrated.quickHeat ?? DEFAULT_QUICK_HEAT;
+
+  const hasUserEdited =
+    vehicleOverride !== undefined ||
+    heaterOverride !== undefined ||
+    insulationThicknessOverride !== undefined ||
+    tempInsideOverride !== undefined ||
+    tempOutsideOverride !== undefined ||
+    windowAreaOverride !== undefined ||
+    insulationCoverageOverride !== undefined ||
+    quickHeatOverride !== undefined;
 
   useEffect(() => {
     const target = resultsAsideRef.current;
@@ -1142,26 +1244,73 @@ export function HeizungRechnerClient() {
 
   // Eingabegrenzen werden geprüft, nicht nur beschriftet: `DecimalInput` ist ein
   // Textfeld, dort wirkt ein HTML-`max` nicht (components/rechner/inputBounds.ts).
-  const inputIssues = useMemo<string[]>(() => {
-    const entries: Array<[string, string, { min: number; max: number }]> = [
-      [tempInside, 'Die Wunsch-Temperatur', HEIZUNG_BOUNDS.tempInsideC],
-      [tempOutside, 'Die Außen-Temperatur', HEIZUNG_BOUNDS.tempOutsideC],
-      [windowArea, 'Die Fensterfläche', HEIZUNG_BOUNDS.windowAreaM2],
-      [insulationCoverage, 'Der Abdeckungsgrad', HEIZUNG_BOUNDS.insulationCoveragePercent],
-    ];
-    return entries
-      .map(([raw, label, bounds]) => fieldIssue(raw, label, bounds))
-      .filter((issue): issue is string => issue !== null);
-  }, [tempInside, tempOutside, windowArea, insulationCoverage]);
+  const tempInsideError = calculatorFieldError(
+    tempInside,
+    'Die Wunsch-Temperatur',
+    HEIZUNG_BOUNDS.tempInsideC,
+    '°C'
+  );
+  const tempOutsideError = calculatorFieldError(
+    tempOutside,
+    'Die Außen-Temperatur',
+    HEIZUNG_BOUNDS.tempOutsideC,
+    '°C'
+  );
+  const windowAreaError = calculatorFieldError(
+    windowArea,
+    'Die Fensterfläche',
+    HEIZUNG_BOUNDS.windowAreaM2,
+    'm²'
+  );
+  const insulationCoverageError = calculatorFieldError(
+    insulationCoverage,
+    'Der Abdeckungsgrad',
+    HEIZUNG_BOUNDS.insulationCoveragePercent,
+    '%'
+  );
 
-  const calc = useMemo(() => {
-    if (inputIssues.length > 0) return null;
-    const inside = parseDecimal(tempInside);
-    const outside = parseDecimal(tempOutside);
-    const windows = parseDecimal(windowArea);
-    const coverage = parseDecimal(insulationCoverage);
-    if (inside === null || outside === null || windows === null || coverage === null) return null;
-    return assessHeizlast({
+  const activeErrorCount = [
+    tempInsideError,
+    tempOutsideError,
+    windowAreaError,
+    insulationCoverageError,
+  ].filter((message) => message !== undefined).length;
+
+  const hasCustomAdvancedFromUrl =
+    (hydrated.windowAreaRaw !== undefined && parseCalculatorInput(hydrated.windowAreaRaw) !== 1) ||
+    (hydrated.insulationCoverageRaw !== undefined &&
+      parseCalculatorInput(hydrated.insulationCoverageRaw) !== 85) ||
+    hydrated.quickHeat === true;
+  const hasAdvancedError = windowAreaError !== undefined || insulationCoverageError !== undefined;
+  const advancedOpen = hasAdvancedError ? true : (advancedOpenOverride ?? hasCustomAdvancedFromUrl);
+
+  const { currentValid, assessmentFailureReason } = useMemo<{
+    currentValid: HeizungSnapshot | null;
+    assessmentFailureReason: HeizlastReason | null;
+  }>(() => {
+    if (activeErrorCount > 0) {
+      return { currentValid: null, assessmentFailureReason: null };
+    }
+    const inside = parseCalculatorInput(tempInside);
+    const outside = parseCalculatorInput(tempOutside);
+    const windows = parseCalculatorInput(windowArea);
+    const coverage = parseCalculatorInput(insulationCoverage);
+    if (inside === null || outside === null || windows === null || coverage === null) {
+      return { currentValid: null, assessmentFailureReason: null };
+    }
+
+    const shareQuery = serializeHeizungQuery({
+      vehicleId: selectedVehicle.id,
+      heaterId: selectedHeater.id,
+      insulationThicknessMm: insulationThickness,
+      tempInsideC: inside,
+      tempOutsideC: outside,
+      windowAreaM2: windows,
+      insulationCoveragePercent: coverage,
+      quickHeat,
+    });
+
+    const assessment = assessHeizlast({
       vehicle: {
         length: selectedVehicle.length,
         width: selectedVehicle.width,
@@ -1174,9 +1323,44 @@ export function HeizungRechnerClient() {
       insulationCoveragePercent: coverage,
       quickHeat,
     });
+
+    if (!assessment.ok) {
+      if (assessment.reason === 'no-heating-demand') {
+        return {
+          currentValid: {
+            kind: 'no-heating-demand',
+            notice: noticeFor('no-heating-demand'),
+            shareQuery,
+          },
+          assessmentFailureReason: null,
+        };
+      }
+      return { currentValid: null, assessmentFailureReason: assessment.reason };
+    }
+
+    return {
+      currentValid: {
+        kind: 'computed',
+        metrics: assessment.metrics,
+        referenceLoadAtMinus10C: assessment.referenceLoadAtMinus10C,
+        selectedHeater,
+        validation: buildHeizungValidation(
+          assessment.metrics.Q_total,
+          assessment.referenceLoadAtMinus10C,
+          selectedHeater
+        ),
+        recommendedHeater: findRecommendedHeater(
+          assessment.metrics.Q_total,
+          assessment.referenceLoadAtMinus10C
+        ),
+        shareQuery,
+      },
+      assessmentFailureReason: null,
+    };
   }, [
-    inputIssues,
+    activeErrorCount,
     selectedVehicle,
+    selectedHeater,
     insulationThickness,
     tempInside,
     tempOutside,
@@ -1185,64 +1369,108 @@ export function HeizungRechnerClient() {
     quickHeat,
   ]);
 
-  // Kein Ergebnis ist kein Ergebnis: die Metriken bleiben 0 und die Karte zeigt
-  // einen Grund, statt mit einem erfundenen Wert zu rechnen oder zu glänzen.
-  const area = calc?.ok ? calc.metrics.area : 0;
-  const volume = calc?.ok ? calc.metrics.volume : 0;
-  const airChangeRate = calc?.ok ? calc.metrics.airChangeRate : 0.5;
-  const U_mix = calc?.ok ? calc.metrics.U_mix : 0;
-  const Q_trans = calc?.ok ? calc.metrics.Q_trans : 0;
-  const Q_luft = calc?.ok ? calc.metrics.Q_luft : 0;
-  const Q_total = calc?.ok ? calc.metrics.Q_total : 0;
-  const Q_at_minus_10 = calc?.ok ? calc.referenceLoadAtMinus10C : 0;
+  useSyncCalculatorQuery(currentValid?.shareQuery ?? null, hasUserEdited);
 
-  // Die Einzeltexte stehen an den Feldern (`BoundedField`), hier nur der Zeigefinger —
-  // dieselbe Meldung zweimal im Baum wäre für Screenreader eine Doppelansage.
-  // Als `useMemo`, weil `validation` und `recommendedHeater` davon abhängen: ein
-  // neues Objekt pro Render würde beide Rechnungen bei jedem Render ungültig machen.
+  const { displayedSnapshot, isStale, preserveLastValid } = useLastValidCalculation({
+    allEmpty: false,
+    currentValid,
+    invalidMessage: `Bitte korrigiere die markierten Felder (${activeErrorCount}).`,
+  });
+
+  const handleSelectVehicle = useCallback(
+    (vehicleId: string) => {
+      preserveLastValid();
+      setVehicleOverride(vehicleId);
+      writeSavedVehicleTemplateId(vehicleId);
+    },
+    [preserveLastValid]
+  );
+
+  const handleSelectHeater = useCallback(
+    (heaterId: string) => {
+      preserveLastValid();
+      setHeaterOverride(heaterId);
+    },
+    [preserveLastValid]
+  );
+
+  const handleInsulationThicknessChange = useCallback(
+    (next: number) => {
+      preserveLastValid();
+      setInsulationThicknessOverride(next);
+    },
+    [preserveLastValid]
+  );
+
+  const handleTempInsideChange = useCallback(
+    (next: string) => {
+      preserveLastValid();
+      setTempInsideOverride(next);
+    },
+    [preserveLastValid]
+  );
+
+  const handleTempOutsideChange = useCallback(
+    (next: string) => {
+      preserveLastValid();
+      setTempOutsideOverride(next);
+    },
+    [preserveLastValid]
+  );
+
+  const handleWindowAreaChange = useCallback(
+    (next: string) => {
+      preserveLastValid();
+      setWindowAreaOverride(next);
+    },
+    [preserveLastValid]
+  );
+
+  const handleInsulationCoverageChange = useCallback(
+    (next: string) => {
+      preserveLastValid();
+      setInsulationCoverageOverride(next);
+    },
+    [preserveLastValid]
+  );
+
+  const handleQuickHeatChange = useCallback(
+    (next: boolean) => {
+      preserveLastValid();
+      setQuickHeatOverride(next);
+    },
+    [preserveLastValid]
+  );
+
+  const computedSnapshot = displayedSnapshot?.kind === 'computed' ? displayedSnapshot : null;
+
+  const area = computedSnapshot ? computedSnapshot.metrics.area : 0;
+  const volume = computedSnapshot ? computedSnapshot.metrics.volume : 0;
+  const airChangeRate = computedSnapshot ? computedSnapshot.metrics.airChangeRate : 0.5;
+  const U_mix = computedSnapshot ? computedSnapshot.metrics.U_mix : 0;
+  const Q_trans = computedSnapshot ? computedSnapshot.metrics.Q_trans : 0;
+  const Q_luft = computedSnapshot ? computedSnapshot.metrics.Q_luft : 0;
+  const Q_total = computedSnapshot ? computedSnapshot.metrics.Q_total : 0;
+
   const notice = useMemo<ResultNotice | null>(() => {
-    if (!calc) {
-      return {
-        tone: 'critical',
-        title: 'Eingabe außerhalb des zulässigen Bereichs',
-        body: `Bitte korrigiere die markierten Felder (${inputIssues.length}).`,
-      };
+    if (displayedSnapshot?.kind === 'no-heating-demand') {
+      return displayedSnapshot.notice;
     }
-    return calc.ok ? null : noticeFor(calc.reason);
-  }, [calc, inputIssues]);
-
-  const validation = useMemo(() => {
-    if (!calc?.ok || notice) return { status: 'ok', message: '' };
-
-    if (Q_total > selectedHeater.maxPower) {
-      return {
-        status: 'critical',
-        message: `Heizung zu schwach: Das Fahrzeug erreicht bei Extremwetter nicht die Zieltemperatur. Die berechnete Heizlast (${formatNumberDe(Q_total, 0)} W) überschreitet die maximale Heizleistung von ${selectedHeater.name} (${selectedHeater.maxPower} W).`,
-      };
+    if (computedSnapshot !== null) {
+      return null;
     }
-
-    if (Q_at_minus_10 < selectedHeater.minPower) {
-      return {
-        status: 'warning',
-        message: `Die Heizung ist für die berechnete Last überdimensioniert: Selbst bei −10 °C liegt der Bedarf bei nur ${formatNumberDe(Q_at_minus_10, 0)} W und damit unter der minimalen Modulationsgrenze von ${selectedHeater.minPower} W. Häufiges Takten kann die Brennkammer belasten; prüfen, ob ein kleineres Gerät besser passt.`,
-      };
+    if (assessmentFailureReason !== null) {
+      return noticeFor(assessmentFailureReason);
     }
-
     return {
-      status: 'ok',
-      message: `Heizgerät ${selectedHeater.name} deckt die berechnete Last ab und liegt im Modulationsbereich.`,
+      tone: 'critical',
+      title: 'Eingabe außerhalb des zulässigen Bereichs',
+      body: `Bitte korrigiere die markierten Felder (${activeErrorCount}).`,
     };
-  }, [Q_total, Q_at_minus_10, selectedHeater, calc, notice]);
+  }, [displayedSnapshot, computedSnapshot, assessmentFailureReason, activeErrorCount]);
 
-  // Empfehlung: kleinstes Modell, dessen [minPower, maxPower] Q_total abdeckt
-  // UND dessen minPower auch bei Q_at_minus_10 unterschritten werden kann.
-  const recommendedHeater = useMemo(() => {
-    if (!calc?.ok || notice || Q_total <= 0) return null;
-    const candidates = HEATER_CATALOG.filter((h) => Q_total <= h.maxPower && Q_at_minus_10 >= h.minPower);
-    if (candidates.length === 0) return null;
-    candidates.sort((a, b) => a.maxPower - b.maxPower);
-    return candidates[0];
-  }, [Q_total, Q_at_minus_10, calc, notice]);
+  const validation = computedSnapshot?.validation ?? { status: 'ok', message: '' };
+  const recommendedHeater = computedSnapshot?.recommendedHeater ?? null;
 
   const mobileStatusLabel = notice
     ? notice.tone === 'critical'
@@ -1258,25 +1486,30 @@ export function HeizungRechnerClient() {
     ? notice.tone === 'critical'
       ? 'text-signal'
       : 'text-ink-soft'
-    : validation.status === 'critical'
-      ? 'text-signal'
-      : validation.status === 'warning'
-        ? 'text-warn-warning'
-        : 'text-moss';
+    : isStale
+      ? 'text-ink-soft'
+      : validation.status === 'critical'
+        ? 'text-signal'
+        : validation.status === 'warning'
+          ? 'text-warn-warning'
+          : 'text-moss';
 
   const handoffNode =
-    calc?.ok && !notice && Q_total > 0 ? (
+    computedSnapshot !== null && computedSnapshot.metrics.Q_total > 0 ? (
       <SizingHandoffFooter
-        summary={`Übergibt ${selectedHeater.name} (${Math.round((selectedHeater.maxPower / 1000) * 10) / 10} kW, ${selectedHeater.electricWatts} W bei ${formatHeaterVoltageLabel(selectedHeater.supportedVoltages)}) bei ${formatNumberDe(Q_total, 0)} W Heizlast an den Schaltplan.`}
+        summary={`Übergibt ${computedSnapshot.selectedHeater.name} (${Math.round((computedSnapshot.selectedHeater.maxPower / 1000) * 10) / 10} kW, ${computedSnapshot.selectedHeater.electricWatts} W bei ${formatHeaterVoltageLabel(computedSnapshot.selectedHeater.supportedVoltages)}) bei ${formatNumberDe(computedSnapshot.metrics.Q_total, 0)} W Heizlast an den Schaltplan.`}
+        shareQuery={computedSnapshot.shareQuery}
+        transferDisabled={isStale}
         onTransfer={() => {
+          if (isStale) return;
           useAppStore.getState().setSizingHandoff('heater', {
-            heaterId: selectedHeater.id,
-            heaterName: selectedHeater.name,
-            heaterClassKw: Math.round((selectedHeater.maxPower / 1000) * 10) / 10,
-            fuelType: selectedHeater.type,
-            heatLoadW: Math.round(Q_total),
-            electricWatts: selectedHeater.electricWatts,
-            supportedVoltages: [...selectedHeater.supportedVoltages],
+            heaterId: computedSnapshot.selectedHeater.id,
+            heaterName: computedSnapshot.selectedHeater.name,
+            heaterClassKw: Math.round((computedSnapshot.selectedHeater.maxPower / 1000) * 10) / 10,
+            fuelType: computedSnapshot.selectedHeater.type,
+            heatLoadW: Math.round(computedSnapshot.metrics.Q_total),
+            electricWatts: computedSnapshot.selectedHeater.electricWatts,
+            supportedVoltages: [...computedSnapshot.selectedHeater.supportedVoltages],
             updatedAt: Date.now(),
           });
         }}
@@ -1303,13 +1536,13 @@ export function HeizungRechnerClient() {
       </div>
 
       {/* Two-Column Calculator Layout */}
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] print:grid-cols-1">
         {/* Left Input Column */}
         <div className="min-w-0 space-y-6">
           {/* Non-sticky inline section jump row */}
           <nav
             aria-label="Abschnitte"
-            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2"
+            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2 print:hidden"
           >
             <SectionAnchor id="section-fahrzeug" label="Fahrzeug" icon={<Home className="h-4 w-4" />} />
             <SectionAnchor id="section-heizgeraet" label="Heizgerät" icon={<Flame className="h-4 w-4" />} />
@@ -1319,7 +1552,12 @@ export function HeizungRechnerClient() {
               icon={<Thermometer className="h-4 w-4" />}
             />
             <SectionAnchor id="section-daemmung" label="Dämmung" icon={<Ruler className="h-4 w-4" />} />
-            <SectionAnchor id="section-erweitert" label="Erweitert" icon={<Wind className="h-4 w-4" />} />
+            <SectionAnchor
+              id="section-erweitert"
+              label="Erweitert"
+              icon={<Wind className="h-4 w-4" />}
+              onClick={() => setAdvancedOpenOverride(true)}
+            />
             <SectionAnchor
               id="section-ergebnis"
               label="Ergebnis"
@@ -1335,38 +1573,44 @@ export function HeizungRechnerClient() {
 
           <HeaterSelection
             selectedHeaterId={selectedHeaterId}
-            setSelectedHeaterId={setSelectedHeaterId}
+            setSelectedHeaterId={handleSelectHeater}
             recommendedHeaterId={recommendedHeater?.id ?? null}
           />
 
           <TemperatureInputs
             tempInside={tempInside}
-            setTempInside={setTempInside}
+            setTempInside={handleTempInsideChange}
+            tempInsideError={tempInsideError}
             tempOutside={tempOutside}
-            setTempOutside={setTempOutside}
+            setTempOutside={handleTempOutsideChange}
+            tempOutsideError={tempOutsideError}
           />
 
           <InsulationInputs
             insulationThickness={insulationThickness}
-            setInsulationThickness={setInsulationThickness}
+            setInsulationThickness={handleInsulationThicknessChange}
           />
 
           <AdvancedParameters
             windowArea={windowArea}
-            setWindowArea={setWindowArea}
+            setWindowArea={handleWindowAreaChange}
+            windowAreaError={windowAreaError}
             insulationCoverage={insulationCoverage}
-            setInsulationCoverage={setInsulationCoverage}
+            setInsulationCoverage={handleInsulationCoverageChange}
+            insulationCoverageError={insulationCoverageError}
             quickHeat={quickHeat}
-            setQuickHeat={setQuickHeat}
+            setQuickHeat={handleQuickHeatChange}
             tempOutside={tempOutside}
             tempInside={tempInside}
+            open={advancedOpen}
+            onOpenChange={setAdvancedOpenOverride}
           />
         </div>
 
         {/* Right Sticky Live Result Rail */}
         <aside
           ref={resultsAsideRef}
-          className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay lg:max-h-[calc(100dvh-var(--site-header-height)-2rem)] lg:overflow-y-auto"
+          className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay lg:max-h-[calc(100dvh-var(--site-header-height)-2rem)] lg:overflow-y-auto print:static print:top-auto print:z-auto print:max-h-none print:overflow-visible"
         >
           <ResultsView
             area={area}
@@ -1376,9 +1620,9 @@ export function HeizungRechnerClient() {
             Q_trans={Q_trans}
             Q_luft={Q_luft}
             Q_total={Q_total}
-            selectedHeater={selectedHeater}
             validation={validation}
             notice={notice}
+            isStale={isStale}
             recommendedName={recommendedHeater?.name ?? null}
             handoff={handoffNode}
           />
@@ -1389,12 +1633,12 @@ export function HeizungRechnerClient() {
       {!isResultsVisible && (
         <div
           data-testid="heizung-mobile-summary-bar"
-          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden"
+          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden print:hidden"
         >
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="flex min-w-0 items-baseline gap-2">
-              <span className="measure text-lg font-semibold text-ink">
-                {calc?.ok && !notice ? `${formatNumberDe(Q_total, 0)} W` : '—'}
+              <span className={cn('measure text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
+                {computedSnapshot !== null && !notice ? `${formatNumberDe(Q_total, 0)} W` : '—'}
               </span>
               <span className={cn('truncate text-xs font-semibold', mobileStatusTone)}>
                 {mobileStatusLabel}

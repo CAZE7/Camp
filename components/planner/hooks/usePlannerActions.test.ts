@@ -2232,4 +2232,57 @@ describe('usePlannerActions — Zentrale Sperrbegründungen über alle Zustände
     expect(distribute?.disabled).toBe(true);
     expect(distribute?.title).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
   });
+
+  it('setzt exportMenuDisabled und autoWireMenuDisabled bei laufenden Aktionen, während exportDisabled und autoWireDisabled auf gefülltem Plan false bleiben', async () => {
+    let resolveExport!: (val: { type: 'success' | 'error' | 'info'; message: string }) => void;
+    exportPlanImageMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExport = resolve;
+        })
+    );
+
+    const { result, unmount } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    // Ruhezustand auf gefülltem Elektrikplan: alle vier Flags false.
+    expect(result.current.busy).toBeNull();
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.exportMenuDisabled).toBe(false);
+    expect(result.current.autoWireMenuDisabled).toBe(false);
+
+    // Laufender Export (`busy === 'export'`): beide Menü-Flags true, Toolbar-Flags unverändert false.
+    let exportPromise!: Promise<void>;
+    act(() => {
+      exportPromise = result.current.exportImage();
+    });
+    expect(result.current.busy).toBe('export');
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.exportMenuDisabled).toBe(true);
+    expect(result.current.autoWireMenuDisabled).toBe(true);
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      resolveExport({ type: 'success', message: 'fertig' });
+      await exportPromise;
+    });
+    expect(result.current.busy).toBeNull();
+    expect(result.current.exportMenuDisabled).toBe(false);
+    expect(result.current.autoWireMenuDisabled).toBe(false);
+
+    // Nicht-Export-Aktion (`busy === 'wire'`): nur autoWireMenuDisabled true, Export bleibt frei.
+    act(() => {
+      result.current.runAutoWire();
+    });
+    expect(result.current.busy).toBe('wire');
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.exportMenuDisabled).toBe(false);
+    expect(result.current.autoWireMenuDisabled).toBe(true);
+
+    unmount();
+  });
 });

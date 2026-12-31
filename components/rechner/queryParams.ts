@@ -430,3 +430,59 @@ export function serializeLadeboosterSizingQuery(values: LadeboosterSizingQueryIn
   params.set('alternatorA', String(values.alternatorA));
   return toQueryString(params);
 }
+
+export interface HeizungQueryValues {
+  vehicleId?: string;
+  heaterId?: string;
+  insulationThicknessMm?: number;
+  tempInsideRaw?: string;
+  tempOutsideRaw?: string;
+  windowAreaRaw?: string;
+  insulationCoverageRaw?: string;
+  quickHeat?: boolean;
+}
+
+export function parseHeizungQuery(
+  search: string,
+  allowedVehicleIds: readonly string[],
+  allowedHeaterIds: readonly string[],
+  allowedThicknesses: readonly number[]
+): HeizungQueryValues {
+  if (!search) return {};
+  const params = new URLSearchParams(search);
+  const thicknessRaw = parseNumberEnumParam(params, 'insulationThicknessMm', allowedThicknesses);
+  return {
+    vehicleId: parseStringEnumParam(params.get('vehicle'), allowedVehicleIds),
+    heaterId: parseStringEnumParam(params.get('heater'), allowedHeaterIds),
+    insulationThicknessMm: thicknessRaw !== undefined ? Number(thicknessRaw) : undefined,
+    tempInsideRaw: parseNumericParam(params, 'tempInsideC'),
+    tempOutsideRaw: parseNumericParam(params, 'tempOutsideC'),
+    windowAreaRaw: parseNumericParam(params, 'windowAreaM2'),
+    insulationCoverageRaw: parseNumericParam(params, 'insulationCoveragePercent'),
+    quickHeat: parseBooleanParam(params, 'quickHeat'),
+  };
+}
+
+export interface HeizungQueryInput {
+  vehicleId: string;
+  heaterId: string;
+  insulationThicknessMm: number;
+  tempInsideC: number;
+  tempOutsideC: number;
+  windowAreaM2: number;
+  insulationCoveragePercent: number;
+  quickHeat: boolean;
+}
+
+export function serializeHeizungQuery(values: HeizungQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('vehicle', values.vehicleId);
+  params.set('heater', values.heaterId);
+  params.set('insulationThicknessMm', String(values.insulationThicknessMm));
+  params.set('tempInsideC', String(values.tempInsideC));
+  params.set('tempOutsideC', String(values.tempOutsideC));
+  params.set('windowAreaM2', String(values.windowAreaM2));
+  params.set('insulationCoveragePercent', String(values.insulationCoveragePercent));
+  params.set('quickHeat', values.quickHeat ? 'true' : 'false');
+  return toQueryString(params);
+}

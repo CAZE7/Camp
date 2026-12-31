@@ -370,7 +370,8 @@ export const TOPICS: readonly Topic[] = [
   },
   {
     id: 'ausbau',
-    label: 'Ausbau',
+    label: 'Guides',
+    path: '/guides/',
     role: 'nebenbereich',
     summary: 'Reihenfolge, Gewerke und Wissen rund um den Ausbau des Fahrzeugs.',
   },

@@ -2,6 +2,7 @@ import { render, screen, act, fireEvent, waitFor, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { PX_PER_METER } from '../../lib/units';
 import { requestBomModalOpen } from './utils/modalEvents';
 import * as sharePlanModule from '../../store/sharePlan';
@@ -892,6 +893,101 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
       windowSpy.mockRestore();
       act(() => {
         usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
+      });
+    }
+  });
+
+  it('übergibt den aktiven Projekttitel aus useProjectLibraryStore (getrimmt) an buildPrintReportHtml', async () => {
+    const buildHtmlSpy = vi.spyOn(printReportModule, 'buildPrintReportHtml');
+    const openWindowSpy = vi.spyOn(printReportModule, 'openPrintReportWindow').mockReturnValue({
+      close: vi.fn(),
+    } as unknown as Window);
+    const openReportSpy = vi.spyOn(printReportModule, 'openPrintReport').mockReturnValue(true);
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', edges: [] });
+      useProjectLibraryStore.setState({
+        activeProjectId: 'proj-1',
+        projects: [
+          {
+            id: 'proj-1',
+            title: '  Sprinter L3H2 Autark  ',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            nodeCount: 2,
+            edgeCount: 0,
+          },
+        ],
+      });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const printBtn = await screen.findByTestId('bom-print-report');
+      fireEvent.click(printBtn);
+
+      await waitFor(() => expect(buildHtmlSpy).toHaveBeenCalledTimes(1));
+      expect(buildHtmlSpy.mock.calls[0]?.[0]?.projectName).toBe('Sprinter L3H2 Autark');
+    } finally {
+      buildHtmlSpy.mockRestore();
+      openWindowSpy.mockRestore();
+      openReportSpy.mockRestore();
+      act(() => {
+        useProjectLibraryStore.setState({ activeProjectId: null, projects: [] });
+      });
+    }
+  });
+
+  it('fällt bei fehlendem oder leerem Projekttitel auf 12V-Planer zurück', async () => {
+    const buildHtmlSpy = vi.spyOn(printReportModule, 'buildPrintReportHtml');
+    const openWindowSpy = vi.spyOn(printReportModule, 'openPrintReportWindow').mockReturnValue({
+      close: vi.fn(),
+    } as unknown as Window);
+    const openReportSpy = vi.spyOn(printReportModule, 'openPrintReport').mockReturnValue(true);
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', edges: [] });
+      useProjectLibraryStore.setState({ activeProjectId: null, projects: [] });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const printBtn = await screen.findByTestId('bom-print-report');
+      fireEvent.click(printBtn);
+
+      await waitFor(() => expect(buildHtmlSpy).toHaveBeenCalledTimes(1));
+      expect(buildHtmlSpy.mock.calls[0]?.[0]?.projectName).toBe('12V-Planer');
+
+      // Whitespace-only Titel fällt ebenfalls auf '12V-Planer' zurück
+      act(() => {
+        useProjectLibraryStore.setState({
+          activeProjectId: 'proj-empty',
+          projects: [
+            {
+              id: 'proj-empty',
+              title: '   ',
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+              nodeCount: 2,
+              edgeCount: 0,
+            },
+          ],
+        });
+      });
+
+      fireEvent.click(printBtn);
+      await waitFor(() => expect(buildHtmlSpy).toHaveBeenCalledTimes(2));
+      expect(buildHtmlSpy.mock.calls[1]?.[0]?.projectName).toBe('12V-Planer');
+    } finally {
+      buildHtmlSpy.mockRestore();
+      openWindowSpy.mockRestore();
+      openReportSpy.mockRestore();
+      act(() => {
+        useProjectLibraryStore.setState({ activeProjectId: null, projects: [] });
       });
     }
   });

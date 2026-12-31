@@ -1873,6 +1873,12 @@ test.describe('Reflow bei 320x568 und 375x812 (WCAG 2.2 SC 1.4.10): Heizlast-Rec
       await page.goto('/tools/heizung/', { waitUntil: 'load' });
       await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
 
+      const advancedDisclosure = page.getByTestId('heizung-advanced-disclosure');
+      if (!(await advancedDisclosure.evaluate((el: HTMLDetailsElement) => el.open))) {
+        await advancedDisclosure.locator('> summary').click();
+        await expect(advancedDisclosure).toHaveAttribute('open', '');
+      }
+
       const infoHints = page.locator('details:has(> summary[aria-label^="Erklärung zu "])');
       await expect(infoHints).toHaveCount(6);
 
@@ -2147,6 +2153,12 @@ test.describe('WCAG 2.2 SC 3.3.1 / 1.4.10: BoundedField-Fehlermeldungen auf /too
       await page.goto('/tools/heizung/', { waitUntil: 'load' });
       await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
 
+      const advancedDisclosure = page.getByTestId('heizung-advanced-disclosure');
+      if (!(await advancedDisclosure.evaluate((el: HTMLDetailsElement) => el.open))) {
+        await advancedDisclosure.locator('> summary').click();
+        await expect(advancedDisclosure).toHaveAttribute('open', '');
+      }
+
       for (const field of BOUNDED_FIELDS) {
         const input = page.locator(`#${field.id}`);
         await input.scrollIntoViewIfNeeded();
@@ -2419,6 +2431,12 @@ test.describe('WCAG 2.2 SC 2.5.3: Heizlast-Rechner Aufheizzuschlag-Schalter trä
   }) => {
     await page.goto('/tools/heizung/', { waitUntil: 'load' });
     await expect(page.locator('body')).not.toBeEmpty();
+
+    const advancedDisclosure = page.getByTestId('heizung-advanced-disclosure');
+    if (!(await advancedDisclosure.evaluate((el: HTMLDetailsElement) => el.open))) {
+      await advancedDisclosure.locator('> summary').click();
+      await expect(advancedDisclosure).toHaveAttribute('open', '');
+    }
 
     const quickHeatSwitch = page.getByRole('switch', {
       name: 'Aufheizzuschlag (schnelles Warmwerden)',

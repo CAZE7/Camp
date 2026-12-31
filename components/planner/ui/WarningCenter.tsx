@@ -369,8 +369,9 @@ function FindingCard({
 
 export function valueWithUnit(value: string | undefined, unit: string | undefined): string {
   if (value === undefined) return '—';
-  if (!unit) return value;
-  return MEASURED_NUMBER.test(value) ? `${value} ${unit}` : value;
+  const plain = toPlainGerman(value);
+  if (!unit) return plain;
+  return MEASURED_NUMBER.test(plain) ? `${plain} ${unit}` : plain;
 }
 
 /**

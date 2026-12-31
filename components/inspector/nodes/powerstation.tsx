@@ -343,7 +343,7 @@ export function PowerstationInspector({
             isFloat
             value={continuousPower ?? ''}
             placeholder="z. B. 2400"
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { continuousPower: val })}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { continuousPower: val, watts: undefined })}
             rules={buildSchemaRules('powerstation', 'continuousPower', 'W', { strictlyPositive: true })}
           />
 

@@ -9,6 +9,7 @@ import {
   sizeAcEdges,
   sizeDcEdges,
 } from './sizing';
+import { performAutoWiring } from '../autoWire';
 import { edgeCrossSection, edgeVoltageDrop, type CableEdge } from './primitives';
 import { VDE_SIZES } from '../electrical';
 import { meters, volts } from '../units';
@@ -655,10 +656,11 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     expect(big.data?.crossSection).toBe(240);
   });
 
-  it('applyFuseSizes deckt mainSwitch-Synchronisierung, fusedBusbar-Slots, Nicht-Norm-Querschnitt und Selektivitäts-Anhebung ab', () => {
+  it('applyFuseSizes deckt mainSwitch-Synchronisierung, fusedBusbar-Slots, Nicht-Norm-Querschnitt, Selektivitäts-Anhebung und gepaarte Minus-Rückleiter ab', () => {
     const nodes: Node[] = [
       n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
       n('sw', 'mainSwitch', { rating: 250 }),
+      n('shunt', 'shunt', { rating: 500 }),
       n('fb', 'fusedBusbar', {
         rating: 400,
         slot1Rating: 40,
@@ -680,6 +682,22 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
       targetHandle: 'plus',
       data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 3, fuseSize: 50, fuseType: 'mega' },
     };
+    const eBatShunt: CableEdge = {
+      id: 'e-bat-shunt',
+      source: 'bat',
+      target: 'shunt',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 1.5 },
+    };
+    const eShuntFb: CableEdge = {
+      id: 'e-shunt-fb',
+      source: 'shunt',
+      target: 'fb',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 1.5 },
+    };
     const eSlot1: CableEdge = {
       id: 'e-slot1',
       source: 'fb',
@@ -696,6 +714,14 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
         fuseBreakingCapacity: 1000,
       },
     };
+    const eSlot1Minus: CableEdge = {
+      id: 'e-slot1-m',
+      source: 'fb',
+      target: 'load1',
+      sourceHandle: 'slot-1-minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 1.5 },
+    };
     const eSlot2: CableEdge = {
       id: 'e-slot2',
       source: 'fb',
@@ -704,7 +730,15 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
       targetHandle: 'plus',
       data: { edgeDomain: 'DC_12V', length: 1, crossSection: 3, fuseSize: 10 },
     };
-    const edges = [eBatSw, eSwFb, eSlot1, eSlot2];
+    const eSlot2Minus: CableEdge = {
+      id: 'e-slot2-m',
+      source: 'fb',
+      target: 'load2',
+      sourceHandle: 'slot-2-minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 1.5 },
+    };
+    const edges = [eBatSw, eSwFb, eBatShunt, eShuntFb, eSlot1, eSlot1Minus, eSlot2, eSlot2Minus];
 
     applyFuseSizes(edges, nodes, volts(12.8), new Map(nodes.map((x) => [x.id, x])), edges);
 
@@ -715,8 +749,13 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     // Selektivitäts-Koordination liest Slot 1 (40 A * 1,6 = 64 A) und hebt Hauptsicherung an
     expect(eBatSw.data?.fuseSize).toBeGreaterThanOrEqual(64);
 
+    // Gepaarte Shunt-Hauptstrang-Rückleiter werden symmetrisch auf mindestens eBatSw angehoben
+    expect(eBatShunt.data?.crossSection).toBeGreaterThanOrEqual(eBatSw.data!.crossSection!);
+    expect(eShuntFb.data?.crossSection).toBeGreaterThanOrEqual(eBatSw.data!.crossSection!);
+
     // fusedBusbar Slot 1 (40 A >= 20 A): 6 mm² auf 16 mm² hochdimensioniert, keine Kantenspiegelung
     expect(eSlot1.data?.crossSection).toBe(16);
+    expect(eSlot1Minus.data?.crossSection).toBe(16);
     expect(eSlot1.data?.fuseSize).toBeUndefined();
     expect(eSlot1.data?.fuseType).toBeUndefined();
     expect(eSlot1.data?.fuseMaxVoltageV).toBeUndefined();
@@ -725,8 +764,123 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
 
     // fusedBusbar Slot 2 (10 A < 20 A) -> fuseWarning = true, 3 mm² auf 4 mm² angehoben, keine Kantenspiegelung
     expect(eSlot2.data?.crossSection).toBe(4);
+    expect(eSlot2Minus.data?.crossSection).toBe(4);
     expect(eSlot2.data?.fuseSize).toBeUndefined();
     expect(eSlot2.data?.fuseWarning).toBe(true);
+  });
+
+  it('performAutoWiring dimensioniert Shunt-Rückleiter bei 200-Ah-LiFePO4 + Lynx Distributor (fusedBusbar) + 60-W-Last auf ≥ 50 mm²', () => {
+    const inputNodes: Node[] = [
+      n('bat1', 'battery', {
+        label: '200Ah LiFePO4',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      n('fb1', 'fusedBusbar', {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 50,
+        slot1FuseType: 'mega',
+        slot2Rating: 50,
+        slot2FuseType: 'mega',
+        slot3Rating: 50,
+        slot3FuseType: 'mega',
+        slot4Rating: 50,
+        slot4FuseType: 'mega',
+      }),
+      n('c1', 'consumer', { label: 'Kompressorkühlschrank', watts: 60 }),
+    ];
+
+    const result = performAutoWiring(inputNodes, []);
+    expect(result).not.toBeNull();
+    if (!result) return;
+    const posFeeders = result.edges.filter(
+      (e) =>
+        e.sourceHandle === 'plus' &&
+        (e.source === 'bat1' || e.target === 'fb1') &&
+        e.data?.edgeDomain === 'DC_12V'
+    );
+    const shuntNodes = result.nodes.filter((nd) => nd.type === 'shunt');
+    expect(shuntNodes.length).toBeGreaterThanOrEqual(1);
+    const shuntId = shuntNodes[0]!.id;
+
+    const batToShunt = result.edges.find(
+      (e) => e.source === 'bat1' && e.target === shuntId && e.sourceHandle === 'minus'
+    );
+    const shuntToFb = result.edges.find(
+      (e) => e.source === shuntId && e.target === 'fb1' && e.sourceHandle === 'minus'
+    );
+    expect(batToShunt).toBeDefined();
+    expect(shuntToFb).toBeDefined();
+
+    const maxPosFeederCs = Math.max(...posFeeders.map((e) => Number(e.data?.crossSection ?? 0)));
+    expect(maxPosFeederCs).toBeGreaterThanOrEqual(50);
+    expect(batToShunt?.data?.crossSection).toBeGreaterThanOrEqual(50);
+    expect(shuntToFb?.data?.crossSection).toBeGreaterThanOrEqual(50);
+    expect(batToShunt?.data?.crossSection).toBeGreaterThanOrEqual(maxPosFeederCs);
+    expect(shuntToFb?.data?.crossSection).toBeGreaterThanOrEqual(maxPosFeederCs);
+
+    const report = verifyPlan({
+      nodes: result.nodes,
+      edges: result.edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    const allChecks = report.passes.flatMap((p) => p.checks);
+    const amp001 = allChecks.find((c) => c.ruleId === 'AMP-001-ib-in-iz');
+    const amp005 = allChecks.find((c) => c.ruleId === 'AMP-005-selectivity');
+    expect(amp001?.status).toBe('PASS');
+    expect(amp005?.status).not.toBe('FAIL');
+  });
+
+  it('performAutoWiring dimensioniert Powerstation-Rückleiter (ps:dc_out_minus → fb:minus) bei 2048-Wh-Powerstation + Lynx Distributor + zwei 60-W-Lasten auf ≥ 70 mm²', () => {
+    const inputNodes: Node[] = [
+      n('ps1', 'powerstation', {
+        label: 'Powerstation 2048 Wh',
+        capacityWh: 2048,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        maxDcOutAmps: 30,
+        continuousPower: 2000,
+      }),
+      n('fb1', 'fusedBusbar', {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 60,
+        slot1FuseType: 'mega',
+        slot2Rating: 60,
+        slot2FuseType: 'mega',
+        slot3Rating: 60,
+        slot3FuseType: 'mega',
+        slot4Rating: 60,
+        slot4FuseType: 'mega',
+      }),
+      n('c1', 'consumer', { label: 'Kühlbox', watts: 60 }),
+      n('c2', 'consumer', { label: 'Heizung', watts: 60 }),
+    ];
+
+    const result = performAutoWiring(inputNodes, []);
+    expect(result).not.toBeNull();
+    if (!result) return;
+    const posFeeder = result.edges.find(
+      (e) =>
+        e.source === 'ps1' &&
+        e.target === 'fb1' &&
+        e.sourceHandle === 'dc_out_plus' &&
+        e.targetHandle === 'plus'
+    );
+    const negFeeder = result.edges.find(
+      (e) =>
+        e.source === 'ps1' &&
+        e.target === 'fb1' &&
+        e.sourceHandle === 'dc_out_minus' &&
+        e.targetHandle === 'minus'
+    );
+    expect(posFeeder).toBeDefined();
+    expect(negFeeder).toBeDefined();
+    expect(posFeeder?.data?.crossSection).toBeGreaterThanOrEqual(70);
+    expect(negFeeder?.data?.crossSection).toBeGreaterThanOrEqual(70);
+    expect(negFeeder?.data?.crossSection).toBeGreaterThanOrEqual(posFeeder!.data!.crossSection!);
   });
 
   it('sizeAcEdges deckt >MAX_CROSS_SECTION-Bestandskabel, Nicht-Norm-Querschnitte und erschwerte Verlegebedingungen ab', () => {
@@ -1298,5 +1452,243 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     expect(solarAuto.data?.i2A).toBeUndefined();
     expect(solarUser.data?.fuseMaxVoltageV).toBe(32);
     expect(solarUser.data?.i2A).toBe(32);
+  });
+});
+
+describe('Multi-String-PV-Dimensionierung und Sicherungsboden in AutoWire', () => {
+  const pvEdge = (
+    id: string,
+    source: string,
+    sourceHandle: string,
+    target: string,
+    targetHandle: string,
+    length: number,
+    extra: Record<string, unknown> = {}
+  ): CableEdge => ({
+    id,
+    source,
+    target,
+    sourceHandle,
+    targetHandle,
+    data: { length, edgeDomain: 'Solar', ...extra },
+  });
+
+  it('3×200-W-Parallel-Array (Daisy-Chain): dimensioniert Plus- und Minus-Sammelleitung auf 3×Isc, setzt ≥60-A-Sicherung, erhält Nutzerquerschnitte und liefert 0 AMP-001-Verstöße', () => {
+    const nodes: Node[] = [
+      n('p1', 'solar', { watts: 200, vmp: 20, voc: 24, isc: 11 }),
+      n('p2', 'solar', { watts: 200, vmp: 20, voc: 24, isc: 11 }),
+      n('p3', 'solar', { watts: 200, vmp: 20, voc: 24, isc: 11 }),
+      n('m1', 'mpptController', { amps: 60, maxPvVoltage: 100, maxPvIsc: 60 }),
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+    ];
+    const e1p = pvEdge('e1p', 'p1', 'plus', 'p2', 'plus', 1, { crossSection: 35 }); // Nutzerquerschnitt bleibt erhalten
+    const e2p = pvEdge('e2p', 'p2', 'plus', 'p3', 'plus', 1);
+    const e3p = pvEdge('e3p', 'p3', 'plus', 'm1', 'plus', 2);
+    const e1m = pvEdge('e1m', 'p1', 'minus', 'p2', 'minus', 1);
+    const e2m = pvEdge('e2m', 'p2', 'minus', 'p3', 'minus', 1);
+    const e3m = pvEdge('e3m', 'p3', 'minus', 'm1', 'minus', 2);
+    const dcPlus = dcEdge('dc-p', 'm1', 'bat', 1);
+    const dcMinus = minusEdge('dc-m', 'm1', 'bat', 1);
+    const edges = [e1p, e2p, e3p, e1m, e2m, e3m, dcPlus, dcMinus];
+
+    sizeDcEdges(edges, nodes, edges, volts(12.8));
+    applyFuseSizes(edges, nodes, volts(12.8), undefined, edges);
+    markInfeasibleSizing(edges, nodes, volts(12.8), edges);
+
+    // 3 × 11 A Isc = 33 A → Designstrom 41,25 A, Sicherungsboden 51,5625 A → 60-A-Normsicherung
+    expect(e3p.data?.fuseSize).toBeGreaterThanOrEqual(60);
+    expect(e3p.data?.crossSection).toBeGreaterThanOrEqual(25);
+    // Minus-Rückleitung trägt 30 A Betrieb / 41,25 A Designstrom → mindestens 16 mm² (nie 2,5 mm²)
+    expect(e3m.data?.crossSection).toBeGreaterThanOrEqual(16);
+    expect(e3p.data?.fuseWarning).toBe(false);
+    expect(e3m.data?.fuseWarning).toBe(false);
+    // Vorhandener Nutzerquerschnitt (35 mm²) wird niemals verkleinert
+    expect(e1p.data?.crossSection).toBe(35);
+
+    const report = verifyPlan({ nodes, edges });
+    const amp001Violations = report.events.filter(
+      (ev) => ev.ruleId === 'AMP-001-ib-in-iz' && ev.kind === 'VIOLATION'
+    );
+    expect(amp001Violations).toEqual([]);
+  });
+
+  it('PV-Sammelschiene mit Leerrohr und Sicherung: nutzt PV-Drop-Budget, Multi-String-Designstrom und Sicherungsboden ohne AMP-001', () => {
+    const nodes: Node[] = [
+      n('p1', 'solar', { watts: 200, vmp: 20, voc: 24, isc: 11 }),
+      n('p2', 'solar', { watts: 200, vmp: 20, voc: 24, isc: 11 }),
+      n('pvBusP', 'busbar', { label: 'PV-Plus-Schiene' }),
+      n('pvBusM', 'busbar', { label: 'PV-Minus-Schiene' }),
+      n('c1', 'conduit', { label: 'Dachdurchführung' }),
+      n('f1', 'fuse', { label: 'PV-Sicherung' }),
+      n('m1', 'mpptController', { amps: 50, maxPvVoltage: 100, maxPvIsc: 60 }),
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+    ];
+    const p1BusP = pvEdge('p1-bus-p', 'p1', 'plus', 'pvBusP', 'plus', 1);
+    const p2BusP = pvEdge('p2-bus-p', 'p2', 'plus', 'pvBusP', 'plus', 1);
+    const busConduitP = pvEdge('bus-c-p', 'pvBusP', 'plus', 'c1', 'plus', 2);
+    const conduitFuseP = pvEdge('c-f-p', 'c1', 'plus', 'f1', 'plus', 1);
+    const fuseMpptP = pvEdge('f-m-p', 'f1', 'plus', 'm1', 'plus', 2);
+    const p1BusM = pvEdge('p1-bus-m', 'p1', 'minus', 'pvBusM', 'minus', 1);
+    const p2BusM = pvEdge('p2-bus-m', 'p2', 'minus', 'pvBusM', 'minus', 1);
+    const busMpptM = pvEdge('bus-m-m', 'pvBusM', 'minus', 'm1', 'minus', 5);
+    const dcPlus = dcEdge('dc-p', 'm1', 'bat', 1);
+    const dcMinus = minusEdge('dc-m', 'm1', 'bat', 1);
+    const edges = [
+      p1BusP,
+      p2BusP,
+      busConduitP,
+      conduitFuseP,
+      fuseMpptP,
+      p1BusM,
+      p2BusM,
+      busMpptM,
+      dcPlus,
+      dcMinus,
+    ];
+
+    sizeDcEdges(edges, nodes, edges, volts(12.8));
+    applyFuseSizes(edges, nodes, volts(12.8), undefined, edges);
+    markInfeasibleSizing(edges, nodes, volts(12.8), edges);
+
+    // 2 × 11 A Isc = 22 A → Designstrom 27,5 A, Sicherungsboden 34,375 A → 40-A-Normsicherung
+    for (const passthroughPlus of [busConduitP, conduitFuseP, fuseMpptP]) {
+      expect(passthroughPlus.data?.fuseSize).toBeGreaterThanOrEqual(40);
+      expect(passthroughPlus.data?.crossSection).toBeGreaterThanOrEqual(16);
+      expect(passthroughPlus.data?.fuseWarning).toBe(false);
+    }
+    // 5 m Minus-Sammelleitung bei 27,5 A auf 20-V-PV-Budget (0,40 V): A = 27,5 × 10 / (58 × 0,40) ≈ 11,85 mm² → 16 mm²
+    // (12,8-V-DC-Budget 0,256 V hätte 25 mm² erzwungen)
+    expect(busMpptM.data?.crossSection).toBe(16);
+    expect(busMpptM.data?.fuseWarning).toBe(false);
+
+    const report = verifyPlan({ nodes, edges });
+    const amp001Violations = report.events.filter(
+      (ev) => ev.ruleId === 'AMP-001-ib-in-iz' && ev.kind === 'VIOLATION'
+    );
+    expect(amp001Violations).toEqual([]);
+  });
+
+  it('direkte Aufrufe von applyFuseSizes und markInfeasibleSizing ohne allEdges nutzen dcEdges als Topologie-Fallback', () => {
+    const nodes: Node[] = [
+      n('p1', 'solar', { watts: 200, vmp: 20, isc: 11 }),
+      n('p2', 'solar', { watts: 200, vmp: 20, isc: 11 }),
+      n('pvBus', 'busbar', {}),
+      n('m1', 'mpptController', { amps: 50 }),
+    ];
+    const e1 = pvEdge('e1', 'p1', 'plus', 'pvBus', 'plus', 1, { crossSection: 4 });
+    const e2 = pvEdge('e2', 'p2', 'plus', 'pvBus', 'plus', 1, { crossSection: 4 });
+    const e3 = pvEdge('e3', 'pvBus', 'plus', 'm1', 'plus', 2, { crossSection: 4 });
+    const edges = [e1, e2, e3];
+
+    // Ohne allEdges muss markInfeasibleSizing den 34,375-A-Boden auf e3 (4 mm², maxFuse 20 A) erkennen
+    markInfeasibleSizing(edges, nodes, volts(12.8));
+    expect(e3.data?.fuseWarning).toBe(true);
+
+    // Ohne allEdges muss applyFuseSizes e3 auf ≥40 A absichern und den Querschnitt anheben
+    applyFuseSizes(edges, nodes, volts(12.8));
+    expect(e3.data?.fuseSize).toBeGreaterThanOrEqual(40);
+    expect(e3.data?.crossSection).toBeGreaterThanOrEqual(16);
+
+    markInfeasibleSizing(edges, nodes, volts(12.8));
+    expect(e3.data?.fuseWarning).toBe(false);
+  });
+
+  it('PV-Array oberhalb der Modellgrenze setzt fuseWarning = true auf Plus- und Minus-Sammelleitung', () => {
+    // 22 parallele 200-W-Panels (220 A Betriebsstrom > Iz(185 mm²) = 205,8 A)
+    const nodes: Node[] = [
+      n('pvBusP', 'busbar', {}),
+      n('pvBusM', 'busbar', {}),
+      n('m1', 'mpptController', { amps: 250 }),
+    ];
+    const edges: CableEdge[] = [];
+    for (let i = 1; i <= 22; i++) {
+      const id = `p${i}`;
+      nodes.push(n(id, 'solar', { watts: 200, vmp: 20, isc: 11 }));
+      edges.push(pvEdge(`ep-${i}`, id, 'plus', 'pvBusP', 'plus', 1));
+      edges.push(pvEdge(`em-${i}`, id, 'minus', 'pvBusM', 'minus', 1));
+    }
+    const homePlus = pvEdge('home-p', 'pvBusP', 'plus', 'm1', 'plus', 2);
+    const homeMinus = pvEdge('home-m', 'pvBusM', 'minus', 'm1', 'minus', 2);
+    edges.push(homePlus, homeMinus);
+
+    sizeDcEdges(edges, nodes, edges, volts(12.8));
+    applyFuseSizes(edges, nodes, volts(12.8), undefined, edges);
+    markInfeasibleSizing(edges, nodes, volts(12.8), edges);
+
+    expect(homePlus.data?.fuseWarning).toBe(true);
+    expect(homeMinus.data?.fuseWarning).toBe(true);
+  });
+
+  it('syncPairedDcBranchConductors hebt bei dickerem Rückleiter auch den Plus-Zweig an und überspringt Kanten außerhalb der dcEdges-Teilmenge', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 100, nominalVoltage: 12.8 }),
+      n('c1', 'consumer', { watts: 60 }),
+      n('c2', 'consumer', { watts: 60 }),
+    ];
+    // 1) 1:1-Verbraucherzweig mit dickerem Rückleiter (10 mm²) als Plus-Leitung (2,5 mm²) -> Plus wird auf 10 mm² angehoben
+    const pos1: CableEdge = {
+      id: 'e-c1-p',
+      source: 'bat',
+      target: 'c1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+    };
+    const neg1: CableEdge = {
+      id: 'e-c1-m',
+      source: 'bat',
+      target: 'c1',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 10 },
+    };
+    // 2) Zweiter Zweig, bei dem einmal nur Plus und einmal nur Minus in dcEdges liegt (allEdges enthält beide)
+    const pos2: CableEdge = {
+      id: 'e-c2-p',
+      source: 'bat',
+      target: 'c2',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6 },
+    };
+    const neg2: CableEdge = {
+      id: 'e-c2-m',
+      source: 'bat',
+      target: 'c2',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 1.5 },
+    };
+    const allEdges = [pos1, neg1, pos2, neg2];
+
+    // Subset ohne neg2 (hit !negEdge) und mit pos1+neg1 (hit pos < neg lift)
+    sizeDcEdges([pos1, neg1, pos2], nodes, allEdges, volts(12.8));
+    expect(pos1.data?.crossSection).toBeGreaterThanOrEqual(10);
+    expect(neg1.data?.crossSection).toBeGreaterThanOrEqual(10);
+    expect(neg2.data?.crossSection).toBe(1.5);
+
+    // Subset ohne pos2 (hit !posEdge und posEdges.length === 0)
+    sizeDcEdges([neg2], nodes, allEdges, volts(12.8));
+    expect(neg2.data?.crossSection).toBeGreaterThanOrEqual(1.5);
+
+    // Leeres allEdges-Fallback + Kante ohne data (Default-Länge) + Bestandskabel > MAX_CROSS_SECTION (240 mm²)
+    const noDataEdge: CableEdge = {
+      id: 'e-nodata',
+      source: 'bat',
+      target: 'c1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    };
+    const hugeEdge: CableEdge = {
+      id: 'e-huge',
+      source: 'bat',
+      target: 'c2',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 240 },
+    };
+    sizeDcEdges([noDataEdge, hugeEdge], nodes, [], volts(12.8));
+    expect(noDataEdge.data?.crossSection).toBeGreaterThanOrEqual(1.5);
+    expect(hugeEdge.data?.crossSection).toBe(240);
   });
 });

@@ -205,6 +205,10 @@ export interface PlannerActions {
   runOptimizeRouting: () => void;
   exportDisabled: boolean;
   autoWireDisabled: boolean;
+  /** Busy-aware Sperrzustand für Export-Menüeinträge (Desktop-Menü & Mobil-Mehr). */
+  exportMenuDisabled: boolean;
+  /** Busy-aware Sperrzustand für Auto-Wire-Menüeinträge (Desktop-Menü & Mobil-Mehr). */
+  autoWireMenuDisabled: boolean;
   layoutDisabled: boolean;
   optimizeRoutingDisabled: boolean;
   /** „Am Raster ausrichten“ (bestehender `onLayout`, ohne ELK). */
@@ -1596,6 +1600,8 @@ export function usePlannerActions({
     runOptimizeRouting,
     exportDisabled,
     autoWireDisabled,
+    exportMenuDisabled,
+    autoWireMenuDisabled,
     layoutDisabled,
     optimizeRoutingDisabled,
     runGridLayout,

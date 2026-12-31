@@ -16,6 +16,7 @@ import { busbarRoleOf } from '../../../lib/domain/connectionPolicy';
 import { newEntityId } from '../../../lib/id';
 import { sanitizeNodeDataBySchema } from '../../../lib/nodeSchema';
 import { requestAutoFit } from '../../../lib/planner/viewportIntent';
+import { selectPlannerCapabilities } from '../../plannerCapabilities';
 import { withHistory } from '../graphInternals';
 import type { GraphSlice } from '../graphSlice';
 import type { PlannerSlice } from '../types';
@@ -280,7 +281,7 @@ export const createTemplatesAndPlacementSlice: PlannerSlice<TemplatesAndPlacemen
   },
   onDrop: (event, screenToFlowPosition) => {
     event.preventDefault();
-    if (get().readOnlyShare) return;
+    if (!selectPlannerCapabilities(get()).canUseComponentPalette) return;
 
     const type = event.dataTransfer.getData('application/reactflow');
     const label = event.dataTransfer.getData('application/reactflow-label');
@@ -317,7 +318,7 @@ export const createTemplatesAndPlacementSlice: PlannerSlice<TemplatesAndPlacemen
     }
   },
   onCustomDrop: (event, screenToFlowPosition) => {
-    if (get().readOnlyShare) return;
+    if (!selectPlannerCapabilities(get()).canUseComponentPalette) return;
     // AUDIT T1: `event as CustomEvent` ist `CustomEvent<any>` — damit liefen
     // Typ, Label und Watts ungeprüft als `any` in `addNode`. Das Event kommt
     // von einer DOM-Grenze (components/sidebar/drag.ts dispatcht es), also
@@ -365,7 +366,7 @@ export const createTemplatesAndPlacementSlice: PlannerSlice<TemplatesAndPlacemen
     initialData?: NodeDataPatch,
     options?: { select?: boolean }
   ) => {
-    if (get().readOnlyShare) return;
+    if (!selectPlannerCapabilities(get()).canUseComponentPalette) return;
     // Nachtest 2026-10-16: „Überlappung neuer Teile“ — der freie Drop legte
     // das Bauteil exakt auf ein vorhandenes; nur der Tipp-Zusatz über die
     // Canvas-Mitte wich Kollisionen aus. Jetzt gilt dieselbe Regel für

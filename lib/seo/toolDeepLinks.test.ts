@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from '@/components/planner/templates';
-import { parseSolarSizingQuery } from '@/components/rechner/queryParams';
+import {
+  parseHeizungQuery,
+  parseSolarSizingQuery,
+  serializeHeizungQuery,
+} from '@/components/rechner/queryParams';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
+import { DEFAULT_HEATER, HEATER_CATALOG } from '@/lib/heaterCatalog';
+import {
+  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+} from '@/lib/heizlast';
 import { SITE_ORIGIN, siteUrl } from '@/lib/site';
 import { DEFAULT_SOLAR_REGION_ID, DEFAULT_SUMMER_MONTH } from '@/lib/solarIrradiance';
 import { vehicleTemplates } from '@/lib/vehicleTemplates';
@@ -68,6 +77,53 @@ describe('lib/seo/toolDeepLinks — einheitliche Deep-Link-Registry', () => {
     expect(parsed.month).toBe(DEFAULT_SUMMER_MONTH);
     expect(parsed.yieldRaw).toBeUndefined();
     expect(parsed.energyRaw).toBe('1000');
+  });
+
+  it('hält heat-load Deep-Link-Parameter und Beispiel-Query exakt synchron zu parseHeizungQuery/serializeHeizungQuery', () => {
+    const heatSpec = toolDeepLinkById('heat-load');
+    const serialized = serializeHeizungQuery({
+      vehicleId: EXAMPLE_VEHICLE_TEMPLATE_ID,
+      heaterId: DEFAULT_HEATER.id,
+      insulationThicknessMm: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+      tempInsideC: 20,
+      tempOutsideC: -5,
+      windowAreaM2: 2,
+      insulationCoveragePercent: 80,
+      quickHeat: false,
+    });
+    const serializedKeys = [...new URLSearchParams(serialized).keys()];
+
+    expect([...heatSpec.queryParams]).toEqual(serializedKeys);
+    for (const key of serializedKeys) {
+      expect(heatSpec.queryTemplate).toContain(`${key}={${key}}`);
+    }
+
+    const parsed = parseHeizungQuery(
+      heatSpec.exampleQuery,
+      VEHICLE_TEMPLATE_IDS,
+      HEATER_CATALOG.map((heater) => heater.id),
+      HEIZUNG_INSULATION_THICKNESS_OPTIONS
+    );
+    expect(parsed.vehicleId).toBe(EXAMPLE_VEHICLE_TEMPLATE_ID);
+    expect(parsed.heaterId).toBe(DEFAULT_HEATER.id);
+    expect(parsed.insulationThicknessMm).toBe(DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM);
+    expect(parsed.tempInsideRaw).toBe('20');
+    expect(parsed.tempOutsideRaw).toBe('-5');
+    expect(parsed.windowAreaRaw).toBe('2');
+    expect(parsed.insulationCoverageRaw).toBe('80');
+    expect(parsed.quickHeat).toBe(false);
+
+    const roundTripped = serializeHeizungQuery({
+      vehicleId: parsed.vehicleId!,
+      heaterId: parsed.heaterId!,
+      insulationThicknessMm: parsed.insulationThicknessMm!,
+      tempInsideC: Number(parsed.tempInsideRaw),
+      tempOutsideC: Number(parsed.tempOutsideRaw),
+      windowAreaM2: Number(parsed.windowAreaRaw),
+      insulationCoveragePercent: Number(parsed.insulationCoverageRaw),
+      quickHeat: parsed.quickHeat!,
+    });
+    expect(roundTripped).toBe(heatSpec.exampleQuery);
   });
 
   it('löst IDs und Pfade deterministisch auf und lehnt unbekannte IDs ab', () => {
