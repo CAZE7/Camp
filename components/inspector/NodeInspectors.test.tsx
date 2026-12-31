@@ -3393,7 +3393,7 @@ describe('PowerstationInspector — Schema-Grenzen (NODE_DATA_SCHEMA.powerstatio
       id: string;
       invalid: string;
       valid: string;
-      expectedPatch: Record<string, number>;
+      expectedPatch: Record<string, number | undefined>;
     }> = [
       {
         id: 'ps-bounds-capacityWh',
@@ -3413,7 +3413,7 @@ describe('PowerstationInspector — Schema-Grenzen (NODE_DATA_SCHEMA.powerstatio
         id: 'ps-bounds-continuousPower',
         invalid: '100001',
         valid: '100000',
-        expectedPatch: { continuousPower: 100_000 },
+        expectedPatch: { continuousPower: 100_000, watts: undefined },
       },
       {
         id: 'ps-bounds-surgePower',

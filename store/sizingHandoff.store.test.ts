@@ -1478,13 +1478,14 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(updated?.data.capacityWh).toBe(3600);
     expect(updated?.data.chemistry).toBe('LiFePO4');
     expect(updated?.data.continuousPower).toBe(3000);
+    expect(updated?.data.watts).toBe(3000);
     expect(updated?.data.surgePower).toBe(6000);
     expect(updated?.data.designator).toBe('PS-1');
     expect(updated?.data.presetId).toBeUndefined();
     expect(updated?.data.manufacturer).toBeUndefined();
     expect(updated?.data.model).toBeUndefined();
 
-    const writtenKeys = new Set(['capacityWh', 'chemistry', 'continuousPower', 'surgePower']);
+    const writtenKeys = new Set(['capacityWh', 'chemistry', 'continuousPower', 'watts', 'surgePower']);
     for (const key of PRESET_MANAGED_KEYS_BY_TYPE.powerstation) {
       if (writtenKeys.has(key)) continue;
       expect(updated?.data[key]).toBeUndefined();
