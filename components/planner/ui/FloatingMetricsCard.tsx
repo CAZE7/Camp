@@ -633,13 +633,14 @@ export function EnergyBalanceView({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <label htmlFor="eb-shore-hours" className="text-xs font-medium text-ink">
+              <label id="eb-shore-label" htmlFor="eb-shore-switch" className="text-xs font-medium text-ink">
                 Landstrom
               </label>
               <button
+                id="eb-shore-switch"
                 type="button"
                 role="switch"
-                aria-label="Landstrom"
+                aria-labelledby="eb-shore-label eb-shore-switch-state"
                 aria-checked={shoreEnabled}
                 onClick={() => setShoreEnabled((value) => !value)}
                 className={`min-h-6 rounded border px-2.5 py-1 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
@@ -648,7 +649,7 @@ export function EnergyBalanceView({
                     : 'border-control-border bg-accent/60 text-ink-soft hover:text-ink'
                 }`}
               >
-                <span aria-hidden="true">{shoreEnabled ? 'Aktiv' : 'Aus'}</span>
+                <span id="eb-shore-switch-state">{shoreEnabled ? 'Aktiv' : 'Aus'}</span>
               </button>
             </div>
             <div className="flex items-center gap-1.5">
@@ -672,6 +673,7 @@ export function EnergyBalanceView({
           <input
             id="eb-shore-hours"
             type="range"
+            aria-label="Landstrom (h/Tag)"
             min="0"
             max="24"
             step="0.5"
