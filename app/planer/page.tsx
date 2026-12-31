@@ -5,6 +5,7 @@ import Planner from '@/components/Planner';
 import { PlanerSeoContent } from '@/components/planner/PlanerSeoContent';
 import { PLANER_FAQ } from '@/components/planner/planerSeoTexte';
 import { richTextToPlain } from '@/components/seo/RichText';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { pageByPath } from '@/lib/seo/inventory';
 
@@ -44,8 +45,9 @@ const PLANER_PFAD = '/planer/';
 const SEITE = pageByPath(PLANER_PFAD);
 if (!SEITE) throw new Error(`Route "${PLANER_PFAD}" fehlt im SEO-Inventar.`);
 
-/** Überschrift aus derselben Inventarzeile wie Titel, Beschreibung und Schema. */
+/** Überschrift und Brotkrumen aus derselben Inventarzeile wie Titel, Beschreibung und Schema. */
 const PLANER_H1 = SEITE.h1;
+const PLANER_CRUMBS = breadcrumbsFor(SEITE);
 
 export const metadata: Metadata = metadataForPage(PLANER_PFAD);
 
@@ -57,10 +59,7 @@ export default function PlanerSeite() {
       <PageStructuredData
         path={PLANER_PFAD}
         faqEntries={PLANER_FAQ.map((entry) => ({ ...entry, answer: richTextToPlain(entry.answer) }))}
-        breadcrumbItems={[
-          { name: 'Startseite', path: '/' },
-          { name: PLANER_H1, path: PLANER_PFAD },
-        ]}
+        breadcrumbItems={PLANER_CRUMBS}
       />
 
       <main id="main" tabIndex={-1} className="w-full bg-background">

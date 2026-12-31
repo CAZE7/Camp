@@ -38,7 +38,7 @@ export const RECHNER_WECHSELRICHTER_CONTENT: SeoPageContent = {
   title: 'Wechselrichter-Größe für den Camper berechnen',
   absoluteTitle: true,
   description:
-    'Wechselrichter berechnen: Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V ermitteln.',
+    'Wechselrichter für 12V, 24V & 48V berechnen: Dauerleistung, Anlaufspitze (1×–5× je Lastkategorie), DC-Eingangsstrom (85 % Wirkungsgrad) und Kabelquerschnitt.',
   h1: 'Wechselrichter-Größe berechnen',
   lead: 'Dieser Rechner ermittelt die nötige Dauerleistung, die kurzzeitige Anlaufspitze (Peak Surge) und den geschätzten DC-Eingangsstrom für 12-V-, 24-V- und 48-V-Systeme — mit denselben Formeln, die der 12V-Planer nutzt.',
   priority: 'P0',

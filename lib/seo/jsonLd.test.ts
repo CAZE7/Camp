@@ -381,12 +381,12 @@ describe('techArticleNode', () => {
       },
     });
 
-    const topicWithoutPath = topicAboutNode(topicOf('ausbau'));
+    const topicWithoutPath = topicAboutNode(topicOf('rechtliches'));
     expect(topicWithoutPath).toEqual({
       '@type': 'DefinedTerm',
-      '@id': siteNodeId('topic-ausbau'),
-      name: topicOf('ausbau').label,
-      description: topicOf('ausbau').summary,
+      '@id': siteNodeId('topic-rechtliches'),
+      name: topicOf('rechtliches').label,
+      description: topicOf('rechtliches').summary,
     });
     expect('url' in topicWithoutPath).toBe(false);
     expect('inDefinedTermSet' in topicWithoutPath).toBe(false);

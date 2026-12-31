@@ -37,7 +37,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 
 - **URL:** https://12v-planer.de/camper-elektrik/
 - **Titel:** Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan
-- **Beschreibung:** Der Weg durch die Camper-Elektrik: Verbrauch ermitteln, Kabel und Sicherungen auslegen, Batterie und Solar dimensionieren — mit Rechnern und Normbezug.
+- **Beschreibung:** Camper-Elektrik für 12V, 24V & 48V planen: 6 Elektro-Rechner, 8 Schaltplan-Vorlagen, Kabelquerschnitte (1,5–185 mm²), LiFePO4, Solar & DIN VDE 0100-721.
 - **Thema:** Camper-Elektrik
 - **Stand:** 2026-12
 

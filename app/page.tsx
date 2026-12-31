@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { InlineLink } from '@/components/seo/InlineLink';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
+import { pageByPath } from '@/lib/seo/inventory';
 import { dataCatalogNode } from '@/lib/seo/jsonLd';
 import { ArrowRight, CalendarCheck, Flame, Sun, Zap, type LucideIcon } from 'lucide-react';
 import { metadataForPage } from '@/app/seoMetadata';
@@ -48,6 +49,10 @@ import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
  */
 
 export const metadata: Metadata = metadataForPage('/');
+
+const HOME_PAGE = pageByPath('/');
+if (!HOME_PAGE) throw new Error('Route "/" fehlt im SEO-Inventar.');
+const HOME_H1 = HOME_PAGE.h1;
 
 const TOOL_ICONS: Readonly<Record<HomeToolIconId, LucideIcon>> = {
   zap: Zap,
@@ -94,7 +99,7 @@ export default function Home() {
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)] lg:gap-12">
           <div className="lg:py-2">
             <p className="kicker">TECHNISCHE PRAXIS // CAMPER-AUSBAU</p>
-            <h1 className="h1 mt-4 max-w-3xl">Camper planen — erst der Plan, dann das Blech.</h1>
+            <h1 className="h1 mt-4 max-w-3xl">{HOME_H1}</h1>
             <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
               {HOME_LEAD}
             </p>

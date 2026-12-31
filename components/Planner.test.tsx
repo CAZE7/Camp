@@ -10,10 +10,14 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/elektrik-planung',
 }));
 
-// Mock next/dynamic to return PlannerInner directly in test environment
+// Mock next/dynamic to return PlannerInner directly in test environment while capturing loading fallback
+const dynamicMockState = vi.hoisted(() => ({
+  loading: undefined as (() => React.ReactNode) | undefined,
+}));
 vi.mock('next/dynamic', () => ({
-  default: (loader: () => Promise<unknown>) => {
+  default: (loader: () => Promise<unknown>, options?: { loading?: () => React.ReactNode }) => {
     if (loader.toString().includes('PlannerInner')) {
+      dynamicMockState.loading = options?.loading;
       return function DynamicPlannerInnerStub() {
         return <PlannerInner />;
       };
@@ -98,5 +102,16 @@ describe('Planner Component', () => {
       const workspace = screen.getByTestId('planner-workspace');
       expect(workspace).toHaveClass('flex', 'flex-col', 'md:flex-row', 'min-h-0', 'min-w-0', 'flex-1');
     });
+  });
+
+  it('renders an immediately visible static/SSR header instead of a spinner while loading', () => {
+    expect(dynamicMockState.loading).toBeDefined();
+    const { container } = render(<>{dynamicMockState.loading?.()}</>);
+
+    expect(screen.getByTestId('planner-ssr-header')).toBeInTheDocument();
+    expect(screen.getByText('Camper-Schaltplan kostenlos erstellen')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Planer-Kontext' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Der 12V-Planer lädt');
+    expect(container.querySelector('.animate-spin')).toBeNull();
   });
 });
