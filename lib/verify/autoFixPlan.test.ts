@@ -1925,6 +1925,98 @@ describe('lib/verify/autoFixPlan', () => {
     expect(shuntBusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(50);
   });
 
+  it('Szenario 1: verwirft veraltetes Datenblatt-Iz bei Querschnittsänderung und konvergiert ohne 70-mm²-Eskalation oder AMP-004', () => {
+    const nodes: Node[] = [
+      houseBattery('bat', 100, 15),
+      fixtureNode('load', 'consumer', { label: 'Heizlüfter', watts: 384, hours: 1 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-plus', 'bat', 'plus', 'load', 'plus', {
+        crossSection: 2.5,
+        length: 0.5,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.15,
+        installationCondition: 'datasheet',
+        manufacturerIzA: 15,
+      }),
+      fixtureEdge('e-minus', 'load', 'minus', 'bat', 'minus', {
+        crossSection: 2.5,
+        length: 0.5,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    expect(plan.converged).toBe(true);
+    expect(plan.passesExecuted).toBe(1);
+
+    const plusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-plus');
+    expect(plusDiff).toBeDefined();
+    expect(plusDiff!.proposed.crossSection).toBeGreaterThan(2.5);
+    expect(plusDiff!.proposed.crossSection).toBeLessThan(70);
+    expect(
+      plusDiff!.reasons.some((reason) => reason.includes('Datenblatt-Strombelastbarkeit wurde zurückgesetzt'))
+    ).toBe(true);
+
+    const amp001After = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-001-ib-in-iz'
+    );
+    const amp004After = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-004-breaking-capacity'
+    );
+    expect(amp001After).toHaveLength(0);
+    expect(amp004After).toHaveLength(0);
+
+    // simulateAutoFixSelection liefert dasselbe konvergente Ergebnis ohne verwaistes datasheet
+    const selectedIds = new Set(plan.edgeDiffs.map((diff) => diff.edgeId));
+    const selectionSim = simulateAutoFixSelection(
+      nodes,
+      edges,
+      plan.edgeDiffs,
+      selectedIds,
+      PRACTICE_OPTIONS
+    );
+    expect(selectionSim.simulatedSummary).toEqual(plan.simulatedSummary);
+    expect(
+      selectionSim.simulatedReport.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-001-ib-in-iz'
+      )
+    ).toHaveLength(0);
+  });
+
+  it('behält custom-Umweltbedingungen (ambientC) bei, wenn AutoFix manufacturerIzA verwirft', () => {
+    const nodes: Node[] = [
+      houseBattery('bat', 100, 15),
+      fixtureNode('load', 'consumer', { label: 'Pumpe', watts: 240, hours: 1 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-plus', 'bat', 'plus', 'load', 'plus', {
+        crossSection: 2.5,
+        length: 0.5,
+        fuseSize: 25,
+        fuseType: 'ato',
+        fuseOffset: 0.15,
+        installationCondition: 'custom',
+        ambientC: 60,
+        manufacturerIzA: 15,
+      }),
+      fixtureEdge('e-minus', 'load', 'minus', 'bat', 'minus', {
+        crossSection: 2.5,
+        length: 0.5,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    expect(plan.converged).toBe(true);
+    const plusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-plus');
+    expect(plusDiff).toBeDefined();
+    // Bei 60 °C / PVC (f₁ = 0,5) braucht 25 A mindestens 16 mm² (76 × 0,5 = 38 A; 10 mm² wären 28,5 A ≥ 25 A → ≥ 10 mm²)
+    expect(plusDiff!.proposed.crossSection).toBeGreaterThanOrEqual(10);
+    expect(
+      plusDiff!.reasons.some((reason) => reason.includes('Datenblatt-Strombelastbarkeit wurde zurückgesetzt'))
+    ).toBe(true);
+  });
+
   it('behebt VDR-002 auf dem überbudgetierten Wechselrichter-AC-Zweig am Umschalter trotz kurzem Landstrom-Zweig', () => {
     const nodes: Node[] = [
       fixtureNode('bat1', 'battery', {

@@ -1777,4 +1777,104 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(revertedInv?.data.presetId).toBe('victron-multiplus-12-1600-70');
     expect(revertedInv?.data.chargerAmps).toBe(70);
   });
+
+  it('clears stale manufacturerIzA and datasheet condition when cable handoff changes crossSection, preserves custom environmental fields, and supports undo', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Akku', nominalVoltage: 12, capacity: 100 },
+        },
+        { id: 'bus-1', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus Busbar' } },
+      ],
+      edges: [
+        {
+          id: 'e-dc-ds',
+          source: 'bat-1',
+          target: 'bus-1',
+          data: {
+            edgeDomain: 'DC_12V',
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 20,
+            installationCondition: 'datasheet',
+            manufacturerIzA: 15,
+          },
+        },
+        {
+          id: 'e-dc-custom',
+          source: 'bat-1',
+          target: 'bus-1',
+          data: {
+            edgeDomain: 'DC_12V',
+            crossSection: 10,
+            length: 2,
+            fuseSize: 40,
+            installationCondition: 'custom',
+            ambientC: 55,
+            bundledCircuits: 2,
+            cableInsulation: 'FLR2X-B',
+            manufacturerIzA: 50,
+          },
+        },
+      ],
+    });
+
+    const dsResult = usePlannerStore.getState().applySizingHandoff(
+      {
+        cable: {
+          currentA: 40,
+          lengthM: 2,
+          crossSectionMm2: 16,
+          fuseA: 50,
+          maxFuseA: 50,
+          voltageDropPercent: 1.5,
+          criterion: 'voltageDrop',
+          updatedAt: 300,
+        },
+      },
+      0,
+      { targetEdgeId: 'e-dc-ds' }
+    );
+    expect(dsResult.updatedEdgeIds).toEqual(['e-dc-ds']);
+    const updatedDs = usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-ds')!.data!;
+    expect(updatedDs.crossSection).toBe(16);
+    expect(updatedDs.manufacturerIzA).toBeUndefined();
+    expect(updatedDs.installationCondition).toBeUndefined();
+
+    // Undo restores crossSection, installationCondition, and manufacturerIzA
+    usePlannerStore.getState().undo();
+    const revertedDs = usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-ds')!.data!;
+    expect(revertedDs.crossSection).toBe(2.5);
+    expect(revertedDs.installationCondition).toBe('datasheet');
+    expect(revertedDs.manufacturerIzA).toBe(15);
+
+    // Custom environmental fields are preserved while manufacturerIzA is cleared
+    const customResult = usePlannerStore.getState().applySizingHandoff(
+      {
+        cable: {
+          currentA: 60,
+          lengthM: 2,
+          crossSectionMm2: 25,
+          fuseA: 80,
+          maxFuseA: 80,
+          voltageDropPercent: 1.2,
+          criterion: 'voltageDrop',
+          updatedAt: 400,
+        },
+      },
+      0,
+      { targetEdgeId: 'e-dc-custom' }
+    );
+    expect(customResult.updatedEdgeIds).toEqual(['e-dc-custom']);
+    const updatedCustom = usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-custom')!.data!;
+    expect(updatedCustom.crossSection).toBe(25);
+    expect(updatedCustom.manufacturerIzA).toBeUndefined();
+    expect(updatedCustom.installationCondition).toBe('custom');
+    expect(updatedCustom.ambientC).toBe(55);
+    expect(updatedCustom.bundledCircuits).toBe(2);
+    expect(updatedCustom.cableInsulation).toBe('FLR2X-B');
+  });
 });

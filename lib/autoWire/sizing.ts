@@ -33,7 +33,7 @@ import {
   type CableEdge,
 } from './primitives';
 import { isVoltageDropStopType } from './validation';
-import { cableSizingFor } from '../cableConditions';
+import { cableSizingFor, clearDatasheetOnCrossSectionChange } from '../cableConditions';
 import {
   resolveSolarEdgeFuseContext,
   solarArrayTopologyOf,
@@ -296,6 +296,50 @@ function syncPairedDcBranchConductors(
   }
 }
 
+function capturePriorCrossSections(
+  edges: readonly CableEdge[],
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
+): Map<CableEdge, number | undefined> {
+  const priorByEdge = new Map<CableEdge, number | undefined>();
+  for (const edge of edges) {
+    const restoredPrior = previousCrossSectionsByEdgeId?.get(edge.id);
+    if (restoredPrior !== undefined) {
+      priorByEdge.set(edge, restoredPrior);
+      continue;
+    }
+    const existing = edge.data?.crossSection;
+    priorByEdge.set(
+      edge,
+      typeof existing === 'number' && Number.isFinite(existing) && existing > 0 ? existing : undefined
+    );
+  }
+  return priorByEdge;
+}
+
+function invalidateDatasheetIfCrossSectionChanged(
+  edge: CableEdge,
+  priorCrossSection: number | undefined
+): boolean {
+  // Nutzerkanten behalten ihre Datenblattfelder unverändert (D1, analog `i2A` in `applyFuseSizes`).
+  if (!isAutoWiredEdge(edge) || !edge.data) return false;
+  const invalidated = clearDatasheetOnCrossSectionChange(
+    edge.data,
+    priorCrossSection,
+    edge.data.crossSection
+  );
+  if (!invalidated.cleared) return false;
+  edge.data = invalidated.data;
+  return true;
+}
+
+function sizingForUpsizedCandidate(
+  data: NonNullable<CableEdge['data']>,
+  currentCs: number
+): ReturnType<typeof cableSizingFor> {
+  const invalidated = clearDatasheetOnCrossSectionChange(data, currentCs, -1);
+  return cableSizingFor(invalidated.data);
+}
+
 /** Solar-Zuleitung (Panel → Laderegler): eigene Domäne, kein 12-V-Kreis. */
 
 export function sizeDcEdges(
@@ -303,8 +347,11 @@ export function sizeDcEdges(
   nodes: Node[],
   allEdges: CableEdge[],
   sysVoltage: Volts,
-  nodeMap: Map<string, Node> = new Map(nodes.map((n) => [n.id, n]))
+  nodeMap: Map<string, Node> = new Map(nodes.map((n) => [n.id, n])),
+  /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
 ): void {
+  const priorCrossSectionByEdge = capturePriorCrossSections(dcEdges, previousCrossSectionsByEdgeId);
   const pointOf = (id: string) => nodeMap.get(id)?.position;
   const incomingByTarget = buildIncomingDcEdges(allEdges);
   const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
@@ -510,6 +557,13 @@ export function sizeDcEdges(
   }
 
   syncPairedDcBranchConductors(dcEdges, nodes, allEdges);
+
+  // Veraltete Datenblatt-Strombelastbarkeit direkt nach der Querschnittsbestimmung
+  // und VOR `applyFuseSizes` entfernen, damit `maxFuseForConditions` nicht gegen
+  // den alten Querschnitt absichert.
+  for (const edge of dcEdges) {
+    invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSectionByEdge.get(edge));
+  }
 }
 
 function isFusedBusbarSlotUnsafe(
@@ -536,8 +590,12 @@ export function applyFuseSizes(
   allEdges: CableEdge[] = [],
 
   /** Vorherige Nennströme regenerierter Auto-Kanten zur Erkennung von Sicherungswechseln. */
-  previousFuseSizesByEdgeId?: ReadonlyMap<string, number>
+  previousFuseSizesByEdgeId?: ReadonlyMap<string, number>,
+
+  /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
 ): void {
+  const priorCrossSectionByEdge = capturePriorCrossSections(dcEdges, previousCrossSectionsByEdgeId);
   const priorFuseSizeByEdge = new Map<CableEdge, number | undefined>();
   for (const edge of dcEdges) {
     const restoredPrior = previousFuseSizesByEdgeId?.get(edge.id);
@@ -585,7 +643,7 @@ export function applyFuseSizes(
     // P0-3: Querschnitt UND Sicherung derselben Leitung teilen EINE
     // Bedingungsableitung — sonst sicherte der Plan nach 0,7 ab, während
     // der Querschnitt bereits für 60 °C berechnet wurde.
-    const sizing = cableSizingFor(edge.data ?? {});
+    let sizing = cableSizingFor(edge.data ?? {});
     let cs: Mm2 = edgeCrossSection(edge, MIN_CROSS_SECTION);
 
     // Altpläne/Importe können Nicht-Normquerschnitte (z. B. 3 mm² oder 95 mm²)
@@ -596,6 +654,9 @@ export function applyFuseSizes(
     if (!VDE_SIZES.includes(cs)) {
       cs = nextStandardCrossSection(cs);
       edge.data.crossSection = cs;
+      if (invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSectionByEdge.get(edge))) {
+        sizing = cableSizingFor(edge.data);
+      }
     }
 
     const resolvedBusbarSlot = resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
@@ -610,12 +671,20 @@ export function applyFuseSizes(
       delete edge.data.i2A;
       const slotRating = resolvedBusbarSlot.slot.rating;
       if (sizing.valid && cs <= MAX_CROSS_SECTION && slotRating > sizing.maxFuse(cs)) {
+        const candidateSizing =
+          isAutoWiredEdge(edge) &&
+          (edge.data.manufacturerIzA !== undefined || edge.data.installationCondition === 'datasheet')
+            ? sizingForUpsizedCandidate(edge.data, cs)
+            : sizing;
         const larger = VDE_SIZES.find(
-          (s) => s > cs && s <= MAX_CROSS_SECTION && slotRating <= sizing.maxFuse(s)
+          (s) => s > cs && s <= MAX_CROSS_SECTION && slotRating <= candidateSizing.maxFuse(s)
         );
         if (larger !== undefined) {
           cs = mm2(larger);
           edge.data.crossSection = cs;
+          if (invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSectionByEdge.get(edge))) {
+            sizing = cableSizingFor(edge.data);
+          }
         }
       }
       edge.data.fuseWarning = isFusedBusbarSlotUnsafe(slotRating, fuseCurrent, cs, sizing);
@@ -634,10 +703,18 @@ export function applyFuseSizes(
     // übersteigt, muss das Kabel hochdimensioniert werden (thermisch).
     // Eine Sicherung über dem Kabel-Maximalwert wäre Brandgefahr.
     if (!sizing.isFuseFeasible(fuseCurrent, cs)) {
-      const larger = VDE_SIZES.find((s) => s > cs && sizing.isFuseFeasible(fuseCurrent, s));
+      const candidateSizing =
+        isAutoWiredEdge(edge) &&
+        (edge.data.manufacturerIzA !== undefined || edge.data.installationCondition === 'datasheet')
+          ? sizingForUpsizedCandidate(edge.data, cs)
+          : sizing;
+      const larger = VDE_SIZES.find((s) => s > cs && candidateSizing.isFuseFeasible(fuseCurrent, s));
       if (larger !== undefined) {
         cs = mm2(larger);
         edge.data.crossSection = cs;
+        if (invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSectionByEdge.get(edge))) {
+          sizing = cableSizingFor(edge.data);
+        }
       } else {
         edge.data.fuseWarning = true;
       }
@@ -724,7 +801,7 @@ export function applyFuseSizes(
           continue;
         }
         if (!upstream.data) upstream.data = {};
-        const upstreamSizing = cableSizingFor(upstream.data);
+        let upstreamSizing = cableSizingFor(upstream.data);
         const currentFuse = Number(upstream.data.fuseSize ?? 0);
         // AMP-005 prüft das Verhältnis 1,6:1 erst ab 16 A vorgelagertem Nennstrom
         // (darunter ist nur upstream < downstream ein harter Fehler).
@@ -737,10 +814,19 @@ export function applyFuseSizes(
         let cs = edgeCrossSection(upstream, MIN_CROSS_SECTION);
         if (cs > MAX_CROSS_SECTION) continue;
         if (!upstreamSizing.isFuseFeasible(requiredFloor, cs)) {
-          const larger = VDE_SIZES.find((s) => s > cs && upstreamSizing.isFuseFeasible(requiredFloor, s));
+          const candidateSizing =
+            isAutoWiredEdge(upstream) &&
+            (upstream.data.manufacturerIzA !== undefined ||
+              upstream.data.installationCondition === 'datasheet')
+              ? sizingForUpsizedCandidate(upstream.data, cs)
+              : upstreamSizing;
+          const larger = VDE_SIZES.find((s) => s > cs && candidateSizing.isFuseFeasible(requiredFloor, s));
           if (larger === undefined) continue;
           cs = mm2(larger);
           upstream.data.crossSection = cs;
+          if (invalidateDatasheetIfCrossSectionChanged(upstream, priorCrossSectionByEdge.get(upstream))) {
+            upstreamSizing = cableSizingFor(upstream.data);
+          }
         }
         const nextFuse = upstreamSizing.selectFuse(requiredFloor, cs);
         if (nextFuse > currentFuse) {
@@ -793,6 +879,12 @@ export function applyFuseSizes(
 
   // Nach Hauptschalter-Sync gepaarte Rückleiter erneut synchronisieren.
   syncPairedDcBranchConductors(dcEdges, nodes, allEdges);
+
+  // Nach allen Sicherungs-, Selektivitäts-, Hauptschalter- und Rückleiter-Anhebungen
+  // veraltete Datenblatt-Strombelastbarkeiten auf geänderten Querschnitten entfernen.
+  for (const edge of dcEdges) {
+    invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSectionByEdge.get(edge));
+  }
 }
 
 /** Standardlänge einer AC-Leitung ohne gespeicherte Länge. */
@@ -822,12 +914,26 @@ function shoreSupplyRating(node: Node | undefined): Amps | undefined {
   return amps(rating);
 }
 
-export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
+export function sizeAcEdges(
+  edges: CableEdge[],
+  nodes: Node[],
+  /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
+): void {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const pointOf = (id: string) => nodeMap.get(id)?.position;
   for (const edge of edges) {
     if (edge.data?.edgeDomain !== 'AC_230V') continue;
     if (!edge.data) edge.data = {};
+    const restoredPrior = previousCrossSectionsByEdgeId?.get(edge.id);
+    const priorCrossSection =
+      restoredPrior !== undefined
+        ? restoredPrior
+        : typeof edge.data.crossSection === 'number' &&
+            Number.isFinite(edge.data.crossSection) &&
+            edge.data.crossSection > 0
+          ? edge.data.crossSection
+          : undefined;
     // AUDIT ELE-004: Hier wurde bisher ein Datenblatt ERFUNDEN —
     // `acProtection ?? { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 }`
     // auf jede AC-Kante. Damit war der ehrliche `not-modeled`-Zweig der
@@ -856,11 +962,12 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
     if (!VDE_SIZES.includes(cs)) {
       cs = nextStandardCrossSection(cs);
       edge.data.crossSection = cs;
+      invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSection);
     }
     // P0-3: EINE Bedingungsableitung für den gesamten AC-Pfad — auch für den
     // >70-mm²-Zweig. Vorher rechnete dieser Zweig mit FUSE_MAP/selectFuseSize
     // (Referenz), während der Normalzweig bereits die eigene I_z nutzte.
-    const acSizing = cableSizingFor(edge.data ?? {});
+    let acSizing = cableSizingFor(edge.data ?? {});
     const rating = shoreSupplyRating(sourceNode) ?? shoreSupplyRating(targetNode);
     if (cs > MAX_CROSS_SECTION) {
       // Querschnitt bleibt unverändert (95 mm² niemals auf 70 schwächen);
@@ -873,6 +980,11 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
       edge.data.fuseWarning = !acSizing.valid || maxFuse === 0 || I > maxFuse;
       continue;
     }
+    const candidateAcSizing =
+      isAutoWiredEdge(edge) &&
+      (edge.data.manufacturerIzA !== undefined || edge.data.installationCondition === 'datasheet')
+        ? sizingForUpsizedCandidate(edge.data, cs)
+        : acSizing;
     // ELEC-003 (B3): Eine deklarierte Anschluss-Absicherung ist das REALE
     // Schutzorgan der Leitung — dann muss der Querschnitt sie auch tragen
     // (I_B ≤ I_n ≤ I_z, DIN VDE 0100-430). Ohne diese Koordination stünde
@@ -887,7 +999,7 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
     if (rating !== undefined) {
       const protectionCs = acSizing.isReference
         ? crossSectionForFuse(rating)
-        : VDE_SIZES.find((s) => acSizing.maxFuse(s) >= rating);
+        : VDE_SIZES.find((s) => (s === cs ? acSizing.maxFuse(s) : candidateAcSizing.maxFuse(s)) >= rating);
       if (protectionCs !== undefined && protectionCs > crossSection) {
         crossSection = protectionCs;
       }
@@ -897,8 +1009,9 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
     // 2500 W = 10,87 A auf 1,5 mm² mit max. 10 A), auf die kleinste
     // realisierbare Normstufe anheben; außerhalb der Normreihe warnen.
     let fuseInfeasible = false;
-    if (I > 0 && !acSizing.isFuseFeasible(I, crossSection)) {
-      const feasibleCs = VDE_SIZES.find((s) => s > crossSection && acSizing.isFuseFeasible(I, s));
+    const currentAcSizing = crossSection === cs ? acSizing : candidateAcSizing;
+    if (I > 0 && !currentAcSizing.isFuseFeasible(I, crossSection)) {
+      const feasibleCs = VDE_SIZES.find((s) => s > crossSection && candidateAcSizing.isFuseFeasible(I, s));
       if (feasibleCs !== undefined) {
         crossSection = feasibleCs;
       } else {
@@ -906,6 +1019,9 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
       }
     }
     edge.data.crossSection = crossSection;
+    if (invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSection)) {
+      acSizing = cableSizingFor(edge.data);
+    }
     // Die Sicherung ist die modellierte Anschluss-Absicherung, wenn der
     // Querschnitt sie trägt; sonst der Normwert ≥ Astlast ≤ Kabelträgigkeit
     // (selectFuseSize kapselt beides).

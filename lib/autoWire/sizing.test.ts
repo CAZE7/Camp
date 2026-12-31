@@ -1691,4 +1691,96 @@ describe('Multi-String-PV-Dimensionierung und Sicherungsboden in AutoWire', () =
     expect(noDataEdge.data?.crossSection).toBeGreaterThanOrEqual(1.5);
     expect(hugeEdge.data?.crossSection).toBe(240);
   });
+
+  it('applyFuseSizes und sizeAcEdges verwerfen veraltetes manufacturerIzA bei Querschnittswechsel auf Auto-Kanten', () => {
+    // 1) DC applyFuseSizes: Auto-Kante mit 2,5 mm² und niedrigem Datenblatt-Iz = 10 A unter 20-A-Last
+    //    wird für eine realisierbare Sicherung hochdimensioniert und verliert das alte Datenblatt-Iz.
+    const dcNodes: Node[] = [
+      n('bat', 'battery', { capacity: 100, nominalVoltage: 12.8 }),
+      n('load', 'consumer', { watts: 240 }), // 20 A bei 12 V
+    ];
+    const dcPlus: CableEdge = {
+      id: 'e-auto-1',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        autoWired: true,
+        edgeDomain: 'DC_12V',
+        length: 0.5,
+        crossSection: 2.5,
+        installationCondition: 'datasheet',
+        manufacturerIzA: 10,
+      },
+    };
+    const dcMinus: CableEdge = {
+      id: 'e-auto-2',
+      source: 'load',
+      target: 'bat',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { autoWired: true, edgeDomain: 'DC_12V', length: 0.5, crossSection: 2.5 },
+    };
+    const dcEdges = [dcPlus, dcMinus];
+    applyFuseSizes(
+      dcEdges,
+      dcNodes,
+      volts(12.8),
+      undefined,
+      dcEdges,
+      undefined,
+      new Map([['e-auto-1', 2.5]])
+    );
+    expect(dcPlus.data?.crossSection).toBeGreaterThan(2.5);
+    expect(dcPlus.data?.manufacturerIzA).toBeUndefined();
+    expect(dcPlus.data?.installationCondition).toBeUndefined();
+    expect(dcPlus.data?.fuseSize).toBeGreaterThanOrEqual(20);
+
+    // 2) AC sizeAcEdges: Auto-Kante mit geändertem Querschnitt (vorher 10 mm², neu 2,5 mm²) verliert manufacturerIzA,
+    //    unveränderter Querschnitt behält es.
+    const acNodes: Node[] = [
+      n('shore', 'shorePower', { rating: 16 }),
+      n('acload', 'acConsumer', { watts: 1000 }),
+    ];
+    const acChanged: CableEdge = {
+      id: 'e-auto-ac-1',
+      source: 'shore',
+      target: 'acload',
+      sourceHandle: 'ac_out',
+      targetHandle: 'ac_in',
+      data: {
+        autoWired: true,
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 2.5,
+        installationCondition: 'datasheet',
+        manufacturerIzA: 60,
+      },
+    };
+    sizeAcEdges([acChanged], acNodes, new Map([['e-auto-ac-1', 10]]));
+    expect(acChanged.data?.crossSection).toBe(2.5);
+    expect(acChanged.data?.manufacturerIzA).toBeUndefined();
+    expect(acChanged.data?.installationCondition).toBeUndefined();
+
+    const acUnchanged: CableEdge = {
+      id: 'e-auto-ac-2',
+      source: 'shore',
+      target: 'acload',
+      sourceHandle: 'ac_out',
+      targetHandle: 'ac_in',
+      data: {
+        autoWired: true,
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 2.5,
+        installationCondition: 'datasheet',
+        manufacturerIzA: 20,
+      },
+    };
+    sizeAcEdges([acUnchanged], acNodes, new Map([['e-auto-ac-2', 2.5]]));
+    expect(acUnchanged.data?.crossSection).toBe(2.5);
+    expect(acUnchanged.data?.manufacturerIzA).toBe(20);
+    expect(acUnchanged.data?.installationCondition).toBe('datasheet');
+  });
 });

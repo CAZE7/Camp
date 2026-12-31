@@ -197,6 +197,11 @@ function assignStableAutoEdgeIds(
   }
 }
 
+interface RestoredAutoEdgeMetadata {
+  previousFuseSizesByEdgeId: Map<string, number>;
+  previousCrossSectionsByEdgeId: Map<string, number>;
+}
+
 /**
  * Überträgt Nutzerangaben (Länge inkl. `lengthIsAssumption`, Verlegebedingungen,
  * Schutzorgan-Datenblattwerte) von Auto-Kanten früherer Läufe auf neu erzeugte
@@ -205,12 +210,13 @@ function assignStableAutoEdgeIds(
 function restorePreviousAutoEdgeData(
   newEdges: readonly CableEdge[],
   existingEdges: readonly CableEdge[]
-): Map<string, number> {
+): RestoredAutoEdgeMetadata {
   const previousAutoEdgeData = new Map<string, CableEdgeData>();
   for (const e of existingEdges) {
     if (isAutoWiredEdge(e)) previousAutoEdgeData.set(autoEdgeIdentityKey(e), e.data ?? {});
   }
   const previousFuseSizesByEdgeId = new Map<string, number>();
+  const previousCrossSectionsByEdgeId = new Map<string, number>();
   for (const edge of newEdges) {
     const previous = previousAutoEdgeData.get(autoEdgeIdentityKey(edge));
     if (!previous || !edge.data) continue;
@@ -220,6 +226,13 @@ function restorePreviousAutoEdgeData(
       previous.fuseSize > 0
     ) {
       previousFuseSizesByEdgeId.set(edge.id, previous.fuseSize);
+    }
+    if (
+      typeof previous.crossSection === 'number' &&
+      Number.isFinite(previous.crossSection) &&
+      previous.crossSection > 0
+    ) {
+      previousCrossSectionsByEdgeId.set(edge.id, previous.crossSection);
     }
     const previousLength = parseQuantity(previous.length, meters);
     if (previousLength !== null) {
@@ -259,7 +272,7 @@ function restorePreviousAutoEdgeData(
       edge.data.manufacturerIzA = previous.manufacturerIzA;
     }
   }
-  return previousFuseSizesByEdgeId;
+  return { previousFuseSizesByEdgeId, previousCrossSectionsByEdgeId };
 }
 
 /** Stempelt fehlende `edgeDomain` auf Nutzerkanten anhand der Endpunkte. */
@@ -955,18 +968,29 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
   }
 
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
-  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
+  const { previousFuseSizesByEdgeId, previousCrossSectionsByEdgeId } = restorePreviousAutoEdgeData(
+    newEdges,
+    existingEdges
+  );
 
   const allEdges = [...userEdges, ...newEdges];
   const userDcEdges = userEdges.filter((e) => !isAcEdge(e, nodeMap));
   const allDcEdges = [...userDcEdges, ...dcEdges];
   stampUserEdgeDomains(userEdges, nodeMap);
 
-  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
-  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId);
+  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap, previousCrossSectionsByEdgeId);
+  applyFuseSizes(
+    allDcEdges,
+    currentNodes,
+    sysVoltage,
+    nodeMap,
+    allEdges,
+    previousFuseSizesByEdgeId,
+    previousCrossSectionsByEdgeId
+  );
   markInfeasibleSizing(allDcEdges, currentNodes, sysVoltage, allEdges);
   applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
-  sizeAcEdges(allEdges, currentNodes);
+  sizeAcEdges(allEdges, currentNodes, previousCrossSectionsByEdgeId);
 
   if (fuseBoxNode) {
     const fuseBoxFeed = allDcEdges.find(
@@ -1974,7 +1998,10 @@ export function performAutoWiring(
   }
 
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
-  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
+  const { previousFuseSizesByEdgeId, previousCrossSectionsByEdgeId } = restorePreviousAutoEdgeData(
+    newEdges,
+    existingEdges
+  );
 
   // Nutzer-DC-Kanten mitdimensionieren (thermisch + Spannungsfall, Sicherungen korrigieren)
   const allEdges = [...userEdges, ...newEdges];
@@ -1988,8 +2015,16 @@ export function performAutoWiring(
   // AC-Dimensionierung durch (Property „jede Kante ist dimensioniert“).
   stampUserEdgeDomains(userEdges, nodeMap);
 
-  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
-  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId); // ELE-005: Insel-BFS
+  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap, previousCrossSectionsByEdgeId);
+  applyFuseSizes(
+    allDcEdges,
+    currentNodes,
+    sysVoltage,
+    nodeMap,
+    allEdges,
+    previousFuseSizesByEdgeId,
+    previousCrossSectionsByEdgeId
+  ); // ELE-005: Insel-BFS
   // ELE-002: Nicht ausführbare Dimensionierungen auf JEDER Leitung markieren
   // (auch der Minus-Rückleitung) — der Marker wird von der Live-Validierung
   // gelesen, vorher schrieb ihn niemand sichtbar.
@@ -1998,7 +2033,7 @@ export function performAutoWiring(
   // Abschaltvermögen den Bank-Ik am Einbauort trägt) — sonst meldete Rule A7
   // in jedem Auto-Plan „Abschaltvermögen unbekannt".
   applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
-  sizeAcEdges(allEdges, currentNodes);
+  sizeAcEdges(allEdges, currentNodes, previousCrossSectionsByEdgeId);
 
   // P0 / V2-BMS-002: Das BMS ist eine DESIGN-CONSTRAINT, keine nachgelagerte
   // Warnung. Nach der Dimensionierung wird der tatsächliche Entladestrom der
