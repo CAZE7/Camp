@@ -11,6 +11,7 @@ import {
   solarArrayTopologyOf,
   solarColdVocOf,
   solarDropBasisVoltageOf,
+  solarEdgeDesignCurrentOf,
   solarEdgeFuseFloorOf,
   solarTempCoefficientPerKelvin,
   solarDesignCurrentOf,
@@ -607,6 +608,119 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
           wiredEdge('e1', 'p1', 'plus', 'c1', 'in'),
         ])
       ).toBeCloseTo(15.625, 4);
+    });
+
+    it('solarEdgeDesignCurrentOf deckt 1p, 2s, 3p-Daisy-Chain, PV-Passthroughs, vorkalkulierte Topologie und Fallbacks ab', () => {
+      const p1 = panel('p1', { watts: 200, vmp: 20, isc: 11 });
+      const p2 = panel('p2', { watts: 200, vmp: 20, isc: 11 });
+      const p3 = panel('p3', { watts: 200, vmp: 20, isc: 11 });
+      const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 100, y: 0 }, data: {} };
+      const fuse: Node = { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: {} };
+      const pvBus: Node = { id: 'bus', type: 'busbar', position: { x: 120, y: 0 }, data: {} };
+      const mppt = mpptNode('m1');
+      const bat: Node = { id: 'b1', type: 'battery', position: { x: 300, y: 0 }, data: {} };
+
+      // 1) 1p einzelnes Panel: 1,25 × 11 A = 13,75 A
+      const singleEdges = [
+        wiredEdge('sp', 'p1', 'plus', 'm1', 'plus'),
+        wiredEdge('sm', 'p1', 'minus', 'm1', 'minus'),
+      ];
+      expect(solarEdgeDesignCurrentOf([p1, mppt], singleEdges[0]!, singleEdges)).toBeCloseTo(13.75, 4);
+      expect(solarEdgeDesignCurrentOf([p1, mppt], singleEdges[1]!, singleEdges)).toBeCloseTo(13.75, 4);
+
+      // 2) 2s Reihenschaltung: kein doppelter Isc auf Serienbrücke oder Sammelleitung
+      const seriesEdges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('s2', 'p2', 'plus', 'm1', 'plus'),
+        wiredEdge('s3', 'p1', 'minus', 'm1', 'minus'),
+      ];
+      expect(solarEdgeDesignCurrentOf([p1, p2, mppt], seriesEdges[0]!, seriesEdges)).toBeCloseTo(13.75, 4);
+      expect(solarEdgeDesignCurrentOf([p1, p2, mppt], seriesEdges[1]!, seriesEdges)).toBeCloseTo(13.75, 4);
+      expect(solarEdgeDesignCurrentOf([p1, p2, mppt], seriesEdges[2]!, seriesEdges)).toBeCloseTo(13.75, 4);
+
+      // 3) 3p Daisy-Chain (plus + minus): 13,75 A → 27,5 A → 41,25 A auf beiden Polen
+      const daisyNodes = [p1, p2, p3, mppt];
+      const daisyEdges = [
+        wiredEdge('e1p', 'p1', 'plus', 'p2', 'plus'),
+        wiredEdge('e2p', 'p2', 'plus', 'p3', 'plus'),
+        wiredEdge('e3p', 'p3', 'plus', 'm1', 'plus'),
+        wiredEdge('e1m', 'p1', 'minus', 'p2', 'minus'),
+        wiredEdge('e2m', 'p2', 'minus', 'p3', 'minus'),
+        wiredEdge('e3m', 'p3', 'minus', 'm1', 'minus'),
+      ];
+      const daisyTopo = solarArrayTopologyOf(daisyNodes, daisyEdges);
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[0]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        13.75,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[1]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[2]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        41.25,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[3]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        13.75,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[4]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[5]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        41.25,
+        4
+      );
+      // Vorkalkulierte Topologie liefert identischen Fuse-Floor (1,5625 × 33 A = 51,5625 A)
+      expect(solarEdgeFuseFloorOf(daisyNodes, daisyEdges[2]!, daisyEdges, daisyTopo)).toBeCloseTo(51.5625, 4);
+
+      // 4) PV-Passthrough über Sammelschiene, Leerrohr und Sicherung
+      const passthroughNodes = [p1, p2, pvBus, conduit, fuse, mppt, bat];
+      const passthroughEdges = [
+        wiredEdge('b1', 'p1', 'plus', 'bus', 'in'),
+        wiredEdge('b2', 'p2', 'plus', 'bus', 'in'),
+        wiredEdge('b3', 'bus', 'out', 'c1', 'in'),
+        wiredEdge('b4', 'c1', 'out', 'f1', 'in'),
+        wiredEdge('b5', 'f1', 'out', 'm1', 'plus'),
+        wiredEdge('dc', 'm1', 'out', 'b1', 'plus'),
+      ];
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[0]!, passthroughEdges)).toBeCloseTo(
+        13.75,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[2]!, passthroughEdges)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[3]!, passthroughEdges)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[4]!, passthroughEdges)).toBeCloseTo(
+        27.5,
+        4
+      );
+      // DC-Batterieseite nach MPPT liefert 0 A
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[5]!, passthroughEdges)).toBe(0);
+
+      // 5) Fallbacks ohne edges, ohne Sink und ohne Panels
+      expect(solarEdgeDesignCurrentOf([p1, mppt], { source: 'p1', target: 'm1' })).toBeCloseTo(13.75, 4);
+      expect(
+        solarEdgeDesignCurrentOf([p1, conduit], { source: 'p1', target: 'c1' }, [
+          wiredEdge('u1', 'p1', 'plus', 'c1', 'in'),
+        ])
+      ).toBeCloseTo(13.75, 4);
+      const emptyTopo = solarArrayTopologyOf([bat, mppt], [wiredEdge('dc', 'm1', 'out', 'b1', 'plus')]);
+      expect(
+        solarEdgeDesignCurrentOf(
+          [bat, mppt],
+          { source: 'm1', target: 'b1' },
+          [wiredEdge('dc', 'm1', 'out', 'b1', 'plus')],
+          emptyTopo
+        )
+      ).toBe(0);
     });
 
     it('solarDropBasisVoltageOf deckt fehlenden Kontext, MPPT-Kanten und Array-Fallback ab', () => {
