@@ -12,7 +12,9 @@ describe('Home Page', () => {
   it('renders the main sections', () => {
     render(<Home />);
 
-    expect(screen.getByRole('heading', { name: /Camper planen/i, level: 1 })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /Camper-Elektrik & 12V-Schaltplan/i, level: 1 })
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Fokus-Themen/i, level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Wissen für den Ausbau/i, level: 2 })).toBeInTheDocument();
     expect(screen.getByText(/Dach, Elektrik, Heizung und Sicherheit an einem Ort\./)).toBeInTheDocument();

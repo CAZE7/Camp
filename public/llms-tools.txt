@@ -45,11 +45,11 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 
 ---
 
-## Camper planen — erst der Plan, dann das Blech.
+## Camper-Elektrik & 12V-Schaltplan: Wohnmobil-Elektroplaner
 
 - **URL:** https://12v-planer.de/
 - **Titel:** Camper-Ausbau planen: Elektrik, Dach und Heizlast
-- **Beschreibung:** Werkstatt für den Camper-Ausbau: Schaltplan mit Kabelquerschnitt und Absicherung, Dachbelegung, Heizlast und die Reihenfolge der Gewerke.
+- **Beschreibung:** Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen: 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer und Heizlast-Rechner nach DIN VDE 0298-4 im Browser.
 - **Suchintention:** Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.
 - **Seitenart:** start
 - **Thema:** Startseite
@@ -243,7 +243,7 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 
 - **URL:** https://12v-planer.de/planer/
 - **Titel:** Kostenloses Programm: Camper-Schaltplan
-- **Beschreibung:** Kostenloses Programm für den Camper-Schaltplan: Bauteile setzen, verdrahten lassen und Querschnitt, Sicherung und Spannungsfall prüfen — ohne Anmeldung.
+- **Beschreibung:** Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
@@ -618,7 +618,7 @@ Der Aufheizzuschlag multipliziert die stationäre Heizlast mit 1,3 (+30 % Leistu
 
 - **URL:** https://12v-planer.de/rechner/
 - **Titel:** Rechner für Camper-Elektrik, Solar und Heizlast
-- **Beschreibung:** Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster, Heizlast und Dach.
+- **Beschreibung:** 8 kostenlose Camper-Rechner für 12V, 24V & 48V: Kabelquerschnitt (1,5–185 mm²), Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster & Heizlast.
 - **Thema:** Rechner
 - **Stand:** 2026-12
 
@@ -709,7 +709,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 
 - **URL:** https://12v-planer.de/rechner/spannungsabfall-12v/
 - **Titel:** Spannungsabfall-Rechner 12 V online: Leitung sofort prüfen
-- **Beschreibung:** Spannungsabfall-Rechner für 12 V: Strom, Länge und Querschnitt eingeben, Ergebnis in Volt und Prozent, Einordnung 1/3/4 % und Querschnittsempfehlung.
+- **Beschreibung:** Spannungsabfall-Rechner für 12V, 24V & 48V: Verlust in V, % und W aus Strom, Länge und Querschnitt (1,5–185 mm²) berechnen — mit 1/3/4-%-Grenze & Empfehlung.
 - **Thema:** Spannungsabfall
 - **Stand:** 2026-12
 
@@ -824,7 +824,7 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 
 - **URL:** https://12v-planer.de/rechner/batteriekapazitaet/
 - **Titel:** Batteriekapazität für den Camper berechnen
-- **Beschreibung:** Batteriekapazität berechnen: Tagesbedarf, Autarkietage, Entladetiefe und Peukert-Effekt ergeben die nötige Nennkapazität in Ah — mit Beispielrechnung.
+- **Beschreibung:** Camper-Batteriekapazität für 12V, 24V & 48V berechnen: Tagesbedarf, Autarkietage, Entladetiefe (LiFePO4 90 %, AGM 50 %) und Peukert-Effekt in Ah ermitteln.
 - **Thema:** Batterie
 - **Stand:** 2026-12
 
@@ -929,7 +929,7 @@ Nein. Die Empfehlung deckt genau den eingegebenen Tagesbedarf über die angegebe
 
 - **URL:** https://12v-planer.de/rechner/solaranlage/
 - **Titel:** Solaranlage für den Camper berechnen
-- **Beschreibung:** Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und MPPT-Ladestrom — mit Sommer- und Winterrechnung.
+- **Beschreibung:** Camper-Solaranlage berechnen: Modulleistung (Wp), Panelanzahl und MPPT-Strom für 5 europäische Reiseregionen im 12-Monats-Verlauf (Sommer & Winter) prüfen.
 - **Thema:** Solar
 - **Stand:** 2026-12
 
@@ -1039,7 +1039,7 @@ Weil eine Batterie nie die volle Energie aufnimmt, die ihr angeboten wird: Die l
 
 - **URL:** https://12v-planer.de/rechner/wechselrichter/
 - **Titel:** Wechselrichter-Größe für den Camper berechnen
-- **Beschreibung:** Wechselrichter berechnen: Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V ermitteln.
+- **Beschreibung:** Wechselrichter für 12V, 24V & 48V berechnen: Dauerleistung, Anlaufspitze (1×–5× je Lastkategorie), DC-Eingangsstrom (85 % Wirkungsgrad) und Kabelquerschnitt.
 - **Thema:** Wechselrichter
 - **Stand:** 2026-12
 
@@ -1134,7 +1134,7 @@ Sobald der Wechselrichter dauerhaft über rund 1 000 W liefern soll. Bei 12 V li
 
 - **URL:** https://12v-planer.de/rechner/ladebooster/
 - **Titel:** Ladebooster-Größe für den Camper berechnen
-- **Beschreibung:** Ladebooster berechnen: Nötigen Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast für LiFePO4 und Blei direkt ermitteln.
+- **Beschreibung:** Ladebooster-Rechner für LiFePO4 & Blei: Ladestrom, Geräteklasse (30–120 A) und Lichtmaschinenlast (90 % Wirkungsgrad, 80-%-Warnung) nach Fahrzeit prüfen.
 - **Thema:** Ladebooster
 - **Stand:** 2026-12
 
@@ -1317,9 +1317,9 @@ Für Sprachmodelle und automatisierte Auswertungen bündelt 12v-planer.de zusät
 
 ### Autor: Jonas Rieckhoff
 
-Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
+Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Gemeinsam mit meinem Vater habe ich zuerst einen VW T6 ausgebaut, aktuell bauen wir einen Mercedes Sprinter aus — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
 
-Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
+Aus diesen Ausbauten entstand auch die Motivation für 12v-planer.de: „Das mit dem Strom ist so kompliziert – das muss auch einfacher gehen.“ Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeden Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
 
 ### Kontakt und Korrekturen
 

@@ -27,7 +27,7 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
   title: 'Solaranlage für den Camper berechnen',
   absoluteTitle: true,
   description:
-    'Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und MPPT-Ladestrom — mit Sommer- und Winterrechnung.',
+    'Camper-Solaranlage berechnen: Modulleistung (Wp), Panelanzahl und MPPT-Strom für 5 europäische Reiseregionen im 12-Monats-Verlauf (Sommer & Winter) prüfen.',
   h1: 'Solaranlage berechnen',
   lead: 'Dieser Rechner beantwortet zwei Fragen in einer: Wie viel Modulleistung deckt meinen Tagesbedarf — und reicht die Fläche dafür im Winter überhaupt? Sommer- und Winterfall stehen dabei getrennt, weil sie unterschiedliche Antworten geben.',
   priority: 'P0',

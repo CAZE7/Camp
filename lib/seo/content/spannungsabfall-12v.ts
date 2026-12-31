@@ -65,7 +65,7 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
   title: 'Spannungsabfall-Rechner 12 V online: Leitung sofort prüfen',
   absoluteTitle: true,
   description:
-    'Spannungsabfall-Rechner für 12 V: Strom, Länge und Querschnitt eingeben, Ergebnis in Volt und Prozent, Einordnung 1/3/4 % und Querschnittsempfehlung.',
+    'Spannungsabfall-Rechner für 12V, 24V & 48V: Verlust in V, % und W aus Strom, Länge und Querschnitt (1,5–185 mm²) berechnen — mit 1/3/4-%-Grenze & Empfehlung.',
   h1: 'Spannungsabfall-Rechner 12 V (online, kostenlos)',
   lead: 'Strom, einfache Leitungslänge und Querschnitt eingeben, der Rechner zeigt den Spannungsabfall in Volt und Prozent und ob die Leitung im Zielbereich (1 %), an der Planungsgrenze (3 %) oder darüber liegt. Beispiel: Ein Kompressor-Kühlschrank mit 8 A an 4 m Leitung auf 2,5 mm² verliert 0,44 V (3,68 %), der Rechner empfiehlt 4 mm².',
   priority: 'P0',

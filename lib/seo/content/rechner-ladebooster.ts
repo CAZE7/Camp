@@ -36,7 +36,7 @@ export const RECHNER_LADEBOOSTER_CONTENT: SeoPageContent = {
   title: 'Ladebooster-Größe für den Camper berechnen',
   absoluteTitle: true,
   description:
-    'Ladebooster berechnen: Nötigen Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast für LiFePO4 und Blei direkt ermitteln.',
+    'Ladebooster-Rechner für LiFePO4 & Blei: Ladestrom, Geräteklasse (30–120 A) und Lichtmaschinenlast (90 % Wirkungsgrad, 80-%-Warnung) nach Fahrzeit prüfen.',
   h1: 'Ladebooster-Größe berechnen',
   lead: 'Ermittelt den nötigen Ladestrom, die passende Geräteklasse und die Lichtmaschinenlast für deine Batterie — mit denselben Formeln wie der 12V-Planer.',
   priority: 'P0',

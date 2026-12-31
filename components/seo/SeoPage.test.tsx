@@ -523,4 +523,36 @@ describe('SeoPage', () => {
       /verlangt Rechner „spannungsabfall“.*calculatorSlots/
     );
   });
+
+  it('zeigt Autor und Stand (Aktualisierungsdatum) im Seitenkopf auf allen /rechner/-Seiten', () => {
+    const rechnerSeite: SeoPageContent = {
+      ...SEITE,
+      path: '/rechner/batteriekapazitaet/',
+      kind: 'rechner',
+      contentRevision: '2026-12',
+    };
+
+    render(<SeoPage page={rechnerSeite} />);
+
+    const main = screen.getByRole('main');
+    const header = main.querySelector('header');
+    expect(header).not.toBeNull();
+    const authorLink = within(header!).getByRole('link', { name: 'Jonas Rieckhoff' });
+    expect(authorLink).toHaveAttribute('href', '/ueber-12v-planer#autor');
+    expect(authorLink).toHaveAttribute('rel', 'author');
+    const time = header!.querySelector('time');
+    expect(time).not.toBeNull();
+    expect(time).toHaveAttribute('datetime', '2026-12');
+    expect(time).toHaveTextContent('2026-12');
+  });
+
+  it('zeigt Autor/Stand-Leiste im Seitenkopf nur auf /rechner/-Seiten, nicht auf regulären Artikeln', () => {
+    render(<SeoPage page={SEITE} />);
+
+    const main = screen.getByRole('main');
+    const header = main.querySelector('header');
+    expect(header).not.toBeNull();
+    expect(header!.querySelector('a[rel="author"]')).toBeNull();
+    expect(header!.querySelector('time')).toBeNull();
+  });
 });
