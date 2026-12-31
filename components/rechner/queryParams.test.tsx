@@ -5,8 +5,11 @@ import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittR
 import { BATTERY_CHEMISTRIES } from '@/lib/batterySizing';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { VDE_SIZES } from '@/lib/electrical';
+import { HEATER_CATALOG } from '@/lib/heaterCatalog';
+import { HEIZUNG_INSULATION_THICKNESS_OPTIONS } from '@/lib/heizlast';
 import { INVERTER_LOAD_CATEGORIES } from '@/lib/inverterSizing';
 import { LADEBOOSTER_CHEMISTRIES } from '@/lib/ladeboosterSizing';
+import { vehicleTemplates } from '@/lib/vehicleTemplates';
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
@@ -14,12 +17,14 @@ import { WechselrichterRechner } from './WechselrichterRechner';
 import {
   parseBatterySizingQuery,
   parseCableSizingQuery,
+  parseHeizungQuery,
   parseInverterSizingQuery,
   parseLadeboosterSizingQuery,
   parseSolarSizingQuery,
   parseVoltageDropQuery,
   serializeBatterySizingQuery,
   serializeCableSizingQuery,
+  serializeHeizungQuery,
   serializeInverterSizingQuery,
   serializeSolarSizingQuery,
   serializeVoltageDropQuery,
@@ -190,6 +195,72 @@ describe('queryParams parser functions', () => {
       alternatorARaw: undefined,
     });
     expect(parseLadeboosterSizingQuery('', LADEBOOSTER_CHEMISTRIES)).toEqual({});
+  });
+
+  it('parst und serialisiert Heizlast-Parameter inkl. Dezimalkomma und ungültiger Fallbacks', () => {
+    const vehicleIds = vehicleTemplates.map((v) => v.id);
+    const heaterIds = HEATER_CATALOG.map((h) => h.id);
+
+    expect(
+      parseHeizungQuery(
+        '?vehicle=SPRINTER-L3&heater=autoterm-4d&insulationThicknessMm=25&tempInsideC=22,5&tempOutsideC=-12,5&windowAreaM2=1,4&insulationCoveragePercent=90&quickHeat=1',
+        vehicleIds,
+        heaterIds,
+        HEIZUNG_INSULATION_THICKNESS_OPTIONS
+      )
+    ).toEqual({
+      vehicleId: 'sprinter-l3',
+      heaterId: 'autoterm-4d',
+      insulationThicknessMm: 25,
+      tempInsideRaw: '22.5',
+      tempOutsideRaw: '-12.5',
+      windowAreaRaw: '1.4',
+      insulationCoverageRaw: '90',
+      quickHeat: true,
+    });
+
+    expect(
+      parseHeizungQuery(
+        '?vehicle=unknown&heater=unknown&insulationThicknessMm=13&tempInsideC=abc&quickHeat=maybe',
+        vehicleIds,
+        heaterIds,
+        HEIZUNG_INSULATION_THICKNESS_OPTIONS
+      )
+    ).toEqual({
+      vehicleId: undefined,
+      heaterId: undefined,
+      insulationThicknessMm: undefined,
+      tempInsideRaw: undefined,
+      tempOutsideRaw: undefined,
+      windowAreaRaw: undefined,
+      insulationCoverageRaw: undefined,
+      quickHeat: undefined,
+    });
+
+    expect(parseHeizungQuery('', vehicleIds, heaterIds, HEIZUNG_INSULATION_THICKNESS_OPTIONS)).toEqual({});
+
+    const serialized = serializeHeizungQuery({
+      vehicleId: 'sprinter-l3',
+      heaterId: 'autoterm-4d',
+      insulationThicknessMm: 25,
+      tempInsideC: 22.5,
+      tempOutsideC: -12.5,
+      windowAreaM2: 1.4,
+      insulationCoveragePercent: 90,
+      quickHeat: true,
+    });
+    expect(
+      parseHeizungQuery(serialized, vehicleIds, heaterIds, HEIZUNG_INSULATION_THICKNESS_OPTIONS)
+    ).toEqual({
+      vehicleId: 'sprinter-l3',
+      heaterId: 'autoterm-4d',
+      insulationThicknessMm: 25,
+      tempInsideRaw: '22.5',
+      tempOutsideRaw: '-12.5',
+      windowAreaRaw: '1.4',
+      insulationCoverageRaw: '90',
+      quickHeat: true,
+    });
   });
 });
 
