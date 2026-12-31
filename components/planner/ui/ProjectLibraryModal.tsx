@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, FolderPlus, Info, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Copy, FolderPlus, Pencil, Trash2, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
 import { requestAutoFit } from '@/lib/planner/viewportIntent';
 import { usePlannerStore } from '@/store/usePlannerStore';
 import { useProjectLibraryStore } from '@/store/useProjectLibraryStore';
 import { MAX_PROJECT_TITLE_LENGTH, type ProjectLibraryEntry } from '@/store/projectLibraryDb';
+import { InlineFeedbackBanner, type InlineFeedbackTone } from './InlineFeedbackBanner';
 
 /**
  * „Projekte“-Modal (Projektbibliothek und Wechsler).
@@ -40,24 +41,9 @@ function formatUpdatedAt(iso: string): string {
 }
 
 type DialogFeedback = {
-  type: 'success' | 'error' | 'info';
+  type: InlineFeedbackTone;
   message: string;
 };
-
-const DIALOG_FEEDBACK_TONE = {
-  success: {
-    border: 'border-l-success',
-    icon: <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />,
-  },
-  error: {
-    border: 'border-l-destructive',
-    icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />,
-  },
-  info: {
-    border: 'border-l-oxide',
-    icon: <Info className="mt-0.5 h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />,
-  },
-} as const;
 
 export function ProjectLibraryModal() {
   const open = useProjectLibraryStore((state) => state.modalOpen);
@@ -92,6 +78,14 @@ export function ProjectLibraryModal() {
         return button;
       }
     }
+    const createButton = createButtonRef.current;
+    if (createButton && createButton.isConnected && !createButton.disabled) {
+      return createButton;
+    }
+    return null;
+  }, []);
+
+  const resolveFeedbackDismissFocus = useCallback((): HTMLElement | null => {
     const createButton = createButtonRef.current;
     if (createButton && createButton.isConnected && !createButton.disabled) {
       return createButton;
@@ -315,31 +309,15 @@ export function ProjectLibraryModal() {
           </button>
         </div>
 
-        <div
-          data-testid="project-library-feedback"
-          data-empty={dialogFeedback ? 'false' : 'true'}
-          role={dialogFeedback?.type === 'error' ? 'alert' : 'status'}
-          aria-live={dialogFeedback?.type === 'error' ? 'assertive' : 'polite'}
-          aria-atomic="true"
-          className={dialogFeedback ? 'shrink-0 px-5 pt-3' : ''}
-        >
-          {dialogFeedback && (
-            <div
-              className={`flex items-start gap-2 border border-l-4 border-border bg-surface-panel px-3 py-2 text-sm text-foreground ${DIALOG_FEEDBACK_TONE[dialogFeedback.type].border}`}
-            >
-              {DIALOG_FEEDBACK_TONE[dialogFeedback.type].icon}
-              <span className="min-w-0 flex-1 break-words">{dialogFeedback.message}</span>
-              <button
-                type="button"
-                aria-label="Meldung schließen"
-                onClick={() => setDialogFeedback(null)}
-                className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </div>
+        <InlineFeedbackBanner
+          testId="project-library-feedback"
+          message={dialogFeedback?.message ?? null}
+          tone={dialogFeedback?.type ?? 'info'}
+          dismissLabel="Meldung schließen"
+          onDismiss={() => setDialogFeedback(null)}
+          resolveDismissFocus={resolveFeedbackDismissFocus}
+          className="shrink-0 px-5 pt-3"
+        />
 
         <div
           data-testid="project-library-list"

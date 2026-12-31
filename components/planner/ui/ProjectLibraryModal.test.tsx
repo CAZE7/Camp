@@ -498,4 +498,27 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
       useProjectLibraryStore.setState({ renameProject: origRename });
     }
   });
+
+  it('übergibt den Tastaturfokus beim Schließen des Inline-Feedback-Banners an Neues Projekt statt an document.body', async () => {
+    useProjectLibraryStore.getState().openModal();
+    render(<ProjectLibraryModal />);
+
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+    fireEvent.click(screen.getByTestId(`project-duplicate-${firstId}`));
+
+    const feedbackRegion = screen.getByTestId('project-library-feedback');
+    await waitFor(() => {
+      expect(feedbackRegion).toHaveAttribute('data-empty', 'false');
+    });
+
+    const dismissButton = screen.getByRole('button', { name: 'Meldung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(feedbackRegion).toHaveAttribute('data-empty', 'true');
+    expect(document.activeElement).toBe(screen.getByTestId('project-create-btn'));
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });
