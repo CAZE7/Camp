@@ -528,7 +528,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             data-testid={`voltage-card-${voltage}v`}
                             className="flex min-h-11 items-start justify-between gap-2.5 rounded-lg border p-3 text-left"
                             selectedClassName="border-2 border-primary bg-primary/8"
-                            unselectedClassName="border-border bg-card hover:border-foreground/30 hover:bg-accent/50"
+                            unselectedClassName="border-control-border bg-card hover:border-foreground hover:bg-accent/50"
                           >
                             {({ selected }) => (
                               <>
@@ -624,7 +624,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             className={`relative flex min-h-11 flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                               isSelected
                                 ? 'border-2 border-primary bg-primary/8'
-                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
+                                : 'border-control-border bg-card hover:border-foreground hover:bg-accent/50'
                             }`}
                           >
                             {isSelected && (
@@ -1026,7 +1026,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       className={`flex min-h-11 w-full flex-col items-start gap-1 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                         template.id === recommendedId
                           ? 'border-moss bg-moss/10 ring-1 ring-moss'
-                          : 'border-border hover:bg-accent'
+                          : 'border-control-border hover:bg-accent'
                       }`}
                     >
                       <span className="font-semibold text-foreground">

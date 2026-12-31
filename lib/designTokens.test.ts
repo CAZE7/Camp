@@ -1418,7 +1418,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     });
   }
 
-  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern', () => {
+  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern, RadioCardOption-Props und Vollrahmen-Buttons', () => {
     const ROOTS = ['app', 'components'] as const;
     const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
     const CONTROL_TAGS = new Set([
@@ -1433,6 +1433,8 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       'SelectPrimitive.Trigger',
       'SwitchPrimitive.Root',
     ]);
+    const RADIO_CARD_CLASS_PROPS = new Set(['className', 'selectedClassName', 'unselectedClassName']);
+    const FULL_BORDER_UTILITY = /(?:^|[\s"'`])(?:[a-z-]+:)?border(?:-(?:2|4|8|\[[^\]]+\]))?(?=$|[\s"'`])/;
     const FORBIDDEN_BORDER_CLASS =
       /(?:^|[\s"'`])((?:hover:)?border-rule-strong|(?:[a-z-]+:)?border-border|(?:[a-z-]+:)?border-rule)(?=$|[\s"'`/])/;
     const offenders: string[] = [];
@@ -1463,17 +1465,26 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
         const visit = (node: ts.Node) => {
           if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
             const tagName = node.tagName.getText(sf);
-            if (CONTROL_TAGS.has(tagName)) {
+            if (CONTROL_TAGS.has(tagName) || tagName === 'button') {
               for (const prop of node.attributes.properties) {
-                if (ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer) {
-                  const text = prop.initializer.getText(sf);
-                  const match = text.match(FORBIDDEN_BORDER_CLASS);
-                  if (match) {
-                    const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
-                    offenders.push(
-                      `${file}:${line + 1} <${tagName}> nutzt ${match[1]} statt border-control-border`
-                    );
-                  }
+                if (!ts.isJsxAttribute(prop) || !prop.initializer) continue;
+                const propName = prop.name.getText(sf);
+                const shouldCheckProp =
+                  tagName === 'RadioCardOption'
+                    ? RADIO_CARD_CLASS_PROPS.has(propName)
+                    : propName === 'className';
+                if (!shouldCheckProp) continue;
+
+                const text = prop.initializer.getText(sf);
+                // Einseitige Trennlinien auf Listen-/Toolbar-Buttons (z. B. border-b border-border) bleiben ausgenommen.
+                if (tagName === 'button' && !FULL_BORDER_UTILITY.test(text)) continue;
+
+                const match = text.match(FORBIDDEN_BORDER_CLASS);
+                if (match) {
+                  const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
+                  offenders.push(
+                    `${file}:${line + 1} <${tagName} ${propName}> nutzt ${match[1]} statt border-control-border`
+                  );
                 }
               }
             }
@@ -1486,7 +1497,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
 
     expect(
       offenders,
-      `Formularfelder mit kontrastarmem Rahmen-Token (WCAG 1.4.11):\n${offenders.join('\n')}`
+      `Interaktive Steuerelemente mit kontrastarmem Rahmen-Token (WCAG 1.4.11):\n${offenders.join('\n')}`
     ).toEqual([]);
   });
 

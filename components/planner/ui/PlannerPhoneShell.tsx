@@ -1011,7 +1011,7 @@ function PhoneMoreView({
                 type="button"
                 data-testid="action-template-ebl-wizard"
                 onClick={actions.openEblWizard}
-                className="mb-2 flex w-full items-start gap-2.5 border border-l-[3px] border-border border-l-oxide bg-surface-raised px-3 py-2.5 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="mb-2 flex w-full items-start gap-2.5 border border-l-[3px] border-control-border border-l-oxide bg-surface-raised px-3 py-2.5 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <Cpu size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
@@ -1028,7 +1028,7 @@ function PhoneMoreView({
                   type="button"
                   data-testid={`action-template-${template.id}`}
                   onClick={() => actions.loadTemplate(template.id)}
-                  className="mb-2 flex w-full items-start gap-2 border border-border bg-surface-panel px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="mb-2 flex w-full items-start gap-2 border border-control-border bg-surface-panel px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <LayoutTemplate size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
                   <span className="min-w-0 flex-1">

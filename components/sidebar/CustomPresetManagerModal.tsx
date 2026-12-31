@@ -502,7 +502,7 @@ function CustomPresetManagerModalContent({
           onClick={onClose}
           aria-label="Dialog schließen"
           data-testid="custom-preset-close-btn"
-          className="col-start-2 row-start-1 flex h-9 w-9 shrink-0 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:col-start-3"
+          className="col-start-2 row-start-1 flex h-9 w-9 shrink-0 items-center justify-center rounded border border-control-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:col-start-3"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -574,7 +574,7 @@ function CustomPresetManagerModalContent({
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               mobileView === 'list'
-                ? 'border border-border bg-card text-foreground shadow-2xs'
+                ? 'border border-control-border bg-card text-foreground shadow-2xs'
                 : 'border border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -588,7 +588,7 @@ function CustomPresetManagerModalContent({
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               mobileView === 'editor'
-                ? 'border border-border bg-card text-foreground shadow-2xs'
+                ? 'border border-control-border bg-card text-foreground shadow-2xs'
                 : 'border border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -670,7 +670,7 @@ function CustomPresetManagerModalContent({
                         'flex w-full flex-col gap-0.5 rounded border px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                         active
                           ? 'border-primary bg-primary/10 text-foreground'
-                          : 'border-transparent bg-card text-foreground hover:border-border hover:bg-accent/50'
+                          : 'border-transparent bg-card text-foreground hover:border-control-border hover:bg-accent/50'
                       )}
                     >
                       <span className="truncate text-xs font-semibold">{preset.label}</span>

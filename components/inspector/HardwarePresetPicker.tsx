@@ -365,7 +365,7 @@ export function HardwarePresetPicker({
                   type="button"
                   data-testid="inspector-preset-reset"
                   onClick={onResetPreset}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Auf Modellwerte zurücksetzen</span>
@@ -376,7 +376,7 @@ export function HardwarePresetPicker({
                   type="button"
                   data-testid="inspector-preset-detach"
                   onClick={onDetachPreset}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Vom Modell lösen</span>
@@ -405,7 +405,7 @@ export function HardwarePresetPicker({
               type="button"
               data-testid="inspector-preset-detach"
               onClick={onDetachPreset}
-              className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Vom Modell lösen</span>

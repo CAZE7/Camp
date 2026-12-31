@@ -363,7 +363,7 @@ export function WechselrichterRechner() {
                           type="button"
                           onClick={() => removeAppliance(row.id)}
                           aria-label={`Verbraucher ${index + 1} entfernen`}
-                          className="absolute top-3 right-3 inline-flex min-h-11 items-center gap-1.5 border border-rule bg-bone px-3 text-xs font-medium text-ink-soft transition-colors hover:border-ink hover:text-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                          className="absolute top-3 right-3 inline-flex min-h-11 items-center gap-1.5 border border-control-border bg-bone px-3 text-xs font-medium text-ink-soft transition-colors hover:border-ink hover:text-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                         >
                           <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           Entfernen
