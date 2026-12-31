@@ -98,7 +98,7 @@ export default function Home() {
 
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)] lg:gap-12">
           <div className="lg:py-2">
-            <p className="kicker">TECHNISCHE PRAXIS // CAMPER-AUSBAU</p>
+            <p className="kicker">12V-PLANER // CAMPER-AUSBAU</p>
             <h1 className="h1 mt-4 max-w-3xl">{HOME_H1}</h1>
             <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
               {HOME_LEAD}

@@ -112,7 +112,7 @@ describe('RootLayout', () => {
   it('liefert nur globale Standards; Canonical und Vorschaukarten gehören zur jeweiligen Route', () => {
     expect(metadata.metadataBase?.toString()).toBe('https://12v-planer.de/');
     expect(metadata.title).toEqual({
-      default: 'Camper-Ausbau planen: Elektrik, Dach und Heizlast | 12V-Planer',
+      default: '12V-Planer – Camper-Elektrik, 12V-Schaltplan & Elektroplaner',
       template: '%s | 12V-Planer',
     });
     // Ein vererbter Homepage-Canonical oder ein Homepage-Open-Graph auf einer
@@ -145,7 +145,12 @@ describe('RootLayout', () => {
     };
     const website = graph['@graph'].find((node) => node['@type'] === 'WebSite');
     const organization = graph['@graph'].find((node) => node['@type'] === 'Organization');
-    expect(website?.['alternateName']).toEqual(['Elektroplaner Camper', 'elektroplaner-camper.de']);
+    expect(website?.['alternateName']).toEqual([
+      '12v-planer.de',
+      '12V Planer',
+      'Elektroplaner Camper',
+      'elektroplaner-camper.de',
+    ]);
     expect(typeof website?.['description']).toBe('string');
     expect((website?.['description'] as string).length).toBeGreaterThan(20);
     expect(organization?.['sameAs']).toEqual([
