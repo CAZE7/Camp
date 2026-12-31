@@ -6,6 +6,7 @@ import { ArrowRight, Check, Link2 } from 'lucide-react';
 import { useClipboardCopy } from '@/components/planner/hooks/useClipboardCopy';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
 /**
@@ -88,6 +89,11 @@ export function SizingHandoffFooter({
     </>
   );
 
+  const handlePrimaryTransfer = () => {
+    onTransfer();
+    useAppStore.getState().markSizingHandoffArrival();
+  };
+
   return (
     <div className="border-t border-rule pt-3">
       <span aria-live="polite" aria-atomic="true" className="sr-only">
@@ -100,7 +106,7 @@ export function SizingHandoffFooter({
             {primaryContent}
           </button>
         ) : (
-          <Link href="/planer/" onClick={onTransfer} className={PRIMARY_CLASS}>
+          <Link href="/planer/" onClick={handlePrimaryTransfer} className={PRIMARY_CLASS}>
             {primaryContent}
           </Link>
         )}
