@@ -100,7 +100,7 @@ interface GroupKey {
  * genau das ist die richtige Aussage.
  */
 function groupKeyOf(event: AuditEvent): GroupKey {
-  if (event.kind === 'UNVERIFIABLE') {
+  if (event.kind === 'UNVERIFIABLE' || event.kind === 'INFO') {
     return { kind: 'DATA-MISSING', key: `data:${event.ruleId}`, componentId: null };
   }
 

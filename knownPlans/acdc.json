@@ -26,6 +26,7 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 25,
+          "fuseType": "ato",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -107,6 +108,7 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
+          "fuseType": "ato",
           "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
@@ -120,10 +122,11 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
+          "fuseType": "ato",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -137,7 +140,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -363,7 +366,7 @@
       "auto:4:batterie-hauptschalter": 0.009,
       "battery-1": 0,
       "cons-230v": 0,
-      "cons-fridge": 0.339,
+      "cons-fridge": 0.262,
       "inverter-1": 0.073,
       "shore-1": 0
     },

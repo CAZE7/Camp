@@ -495,6 +495,32 @@ export function EdgeInspector({
                 onChangeLength(edge.id, val);
               }}
             />
+            {typeof edge.data?.length === 'number' &&
+              typeof lengthEstimateM === 'number' &&
+              lengthEstimateM > 0 &&
+              Math.abs(edge.data.length - lengthEstimateM) >= 0.2 &&
+              Math.abs(edge.data.length - lengthEstimateM) / Math.max(edge.data.length, lengthEstimateM) >=
+                0.15 && (
+                <p
+                  data-testid="length-deviation-hint"
+                  className="rounded-md border border-border bg-secondary/40 px-2.5 py-1.5 text-xs leading-relaxed text-muted-foreground"
+                >
+                  Gezeichneter Kabelweg: ca. {lengthEstimateM.toFixed(1).replace('.', ',')} m (Abweichung{' '}
+                  {Math.abs(edge.data.length - lengthEstimateM)
+                    .toFixed(1)
+                    .replace('.', ',')}{' '}
+                  m zur eingetragenen Länge).
+                </p>
+              )}
+            {edge.data?.dropWarning === true && (
+              <p
+                data-testid="drop-limit-70mm2-hint"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+              >
+                Spannungsfall über 3 % trotz 70 mm²: Bitte kürzere Leitung wählen, Sammelschiene näher
+                platzieren oder eine höhere Systemspannung (24 V / 48 V) nutzen.
+              </p>
+            )}
             {!isAc && showFuseSize && (
               <InspectorNumberField
                 id="fuse-input"

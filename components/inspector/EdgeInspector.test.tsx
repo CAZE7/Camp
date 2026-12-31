@@ -1571,4 +1571,55 @@ describe('EdgeInspector — Schema-Grenzen (EDGE_DATA_SCHEMA)', () => {
     expect(onChangeCableConditions).not.toHaveBeenCalled();
     expect(document.getElementById('cable-ambient-input-error')).toHaveAttribute('role', 'alert');
   });
+
+  it('zeigt Abweichung zwischen gespeicherter Länge und gezeichnetem Kabelweg sowie 70-mm²-Lösungshinweis', () => {
+    publishCableRoutes(
+      new Map([
+        [
+          'edge-dev',
+          {
+            waypoints: [
+              { x: 0, y: 0 },
+              { x: 600, y: 0 },
+            ],
+            path: 'M 0 0 L 600 0',
+            length: 600,
+            labelX: 300,
+            labelY: 0,
+            offsetX: 0,
+            offsetY: 0,
+            bends: 0,
+            crossings: 0,
+            usedSearch: 'catalog',
+            usedFallback: false,
+          },
+        ],
+      ])
+    );
+
+    try {
+      render(
+        <EdgeInspector
+          edge={{
+            id: 'edge-dev',
+            source: 'n1',
+            target: 'n2',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 70,
+              length: 1,
+              dropWarning: true,
+            },
+          }}
+          onChangeLength={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId('length-deviation-hint')).toHaveTextContent(/Gezeichneter Kabelweg/i);
+      expect(screen.getByTestId('drop-limit-70mm2-hint')).toHaveTextContent(/Sammelschiene näher/i);
+      expect(screen.getByTestId('drop-limit-70mm2-hint')).toHaveTextContent(/24 V \/ 48 V/i);
+    } finally {
+      clearCableRoutes();
+    }
+  });
 });

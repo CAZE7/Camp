@@ -88,6 +88,8 @@ export interface FuseSpec {
   readonly minCurrentA: number;
   readonly maxCurrentA: number;
   readonly breakingCapacityByVoltage: readonly FuseVoltageBand[];
+  /** Norm-/Hersteller-Datenblattquelle für den Katalogeintrag. */
+  readonly source: string;
 }
 
 /**
@@ -111,24 +113,28 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
     minCurrentA: 1,
     maxCurrentA: 40,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 1_000 }],
+    source: 'ISO 8820-3 / Littelfuse ATO 257 (1 000 A @ 32 V DC, 1–40 A)',
   },
   midi: {
     maxVoltageV: 32,
     minCurrentA: 30,
     maxCurrentA: 200,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
+    source: 'Littelfuse MIDI 498 / ISO 8820-5 (2 000 A @ 32 V DC, 30–200 A)',
   },
   mega: {
     maxVoltageV: 32,
     minCurrentA: 40,
     maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
+    source: 'Littelfuse MEGA 298 / ISO 8820-5 (2 000 A @ 32 V DC, 40–500 A)',
   },
   anl: {
     maxVoltageV: 32,
     minCurrentA: 35,
     maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 6_000 }],
+    source: 'Littelfuse / Blue Sea ANL (6 000 A @ 32 V DC, 35–500 A)',
   },
   mrbf: {
     maxVoltageV: 58,
@@ -139,12 +145,14 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
       { maxVolts: 32, capacity: 5_000 }, // 24-V-Systeme (@32 V DC)
       { maxVolts: 58, capacity: 2_000 }, // 48-V-Systeme (@58 V DC)
     ],
+    source: 'Blue Sea / Bussmann MRBF 5175–5191 (10 kA @ 14 V / 5 kA @ 32 V / 2 kA @ 58 V DC, 30–300 A)',
   },
   classT: {
     maxVoltageV: 160,
     minCurrentA: 100,
     maxCurrentA: 400,
     breakingCapacityByVoltage: [{ maxVolts: 160, capacity: 20_000 }],
+    source: 'UL 248-15 / Littelfuse JLLN / Blue Sea Class T (20 000 A @ 160 V DC, 100–400 A)',
   },
 };
 
@@ -414,10 +422,66 @@ export function bankShortCircuitCurrentA(
   return voltage / (ri / 1000);
 }
 
+/**
+ * Konservative Übergangswiderstände im vorgeschalteten DC-Pfad (IEC 60364 /
+ * Fahrzeug-Bordnetz-Praxis): absichtlich klein gewählt, damit `I_k` am
+ * nachgelagerten Einbauort niemals geschönt (unterschätzt) wird.
+ */
+export const UPSTREAM_TERMINAL_RESISTANCE_OHM = 0.0005;
+export const UPSTREAM_FUSE_RESISTANCE_OHM = 0.0005;
+
+/** Widerstand (Ω) eines einzelnen Kupferleiters (einfache Länge L, κ = 58 m/(Ω·mm²)). */
+export function singleConductorResistanceOhm(lengthM: number, crossSectionMm2: number): number {
+  if (!(lengthM >= 0) || !(crossSectionMm2 > 0)) return 0;
+  return lengthM / (COPPER_CONDUCTIVITY * crossSectionMm2);
+}
+
 /** Leitungswiderstand (Ω) des Leitungspaars Batteriepol → Sicherung (Hin+Rück). */
 export function cableLoopResistanceOhm(lengthM: number, crossSectionMm2: number): number {
   if (!(lengthM >= 0) || !(crossSectionMm2 > 0)) return 0;
   return (lengthM * 2) / (COPPER_CONDUCTIVITY * crossSectionMm2);
+}
+
+/**
+ * Prospektiver Kurzschlussstrom (A) am Einbauort einer Sicherung unter
+ * Berücksichtigung des vorgeschalteten Schleifenwiderstands (Hin- und
+ * Rückleiter + Übergangs-/Sicherungswiderstände bis zum Einbauort) sowie des
+ * lokalen Abschnitts bis zur Sicherung (`fuseOffsetM`):
+ *
+ *   I_k = U_bank / (R_i,bank + R_upstream_loop + R_local_loop)
+ *
+ * Bei `upstreamLoopResistanceOhm = 0` und fehlendem `fuseOffsetM` entspricht
+ * der Wert exakt dem Klemmen-Kurzschlussstrom unmittelbar an der Batterie.
+ */
+export function shortCircuitWithUpstreamLoopA(
+  batteries: readonly Node[],
+  upstreamLoopResistanceOhm: number,
+  fuseOffsetM: number | undefined,
+  crossSectionMm2: number | undefined,
+  _systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE,
+  bankModel?: BatteryBankModel,
+  bankId?: string
+): number | null {
+  const resolved = resolveTargetBank(batteries, bankModel, bankId);
+  if (!resolved) return null;
+  const ri = equivalentRiFromResolved(resolved);
+  if (ri === null) return null;
+  const upstreamR =
+    typeof upstreamLoopResistanceOhm === 'number' &&
+    Number.isFinite(upstreamLoopResistanceOhm) &&
+    upstreamLoopResistanceOhm > 0
+      ? upstreamLoopResistanceOhm
+      : 0;
+  const length =
+    typeof fuseOffsetM === 'number' && Number.isFinite(fuseOffsetM) && fuseOffsetM > 0 ? fuseOffsetM : 0;
+  const hasValidCrossSection =
+    typeof crossSectionMm2 === 'number' && Number.isFinite(crossSectionMm2) && crossSectionMm2 > 0;
+  const loopResistanceOhm =
+    length > 0 && hasValidCrossSection ? cableLoopResistanceOhm(length, crossSectionMm2) : 0;
+  const rTotal = ri / 1000 + upstreamR + loopResistanceOhm;
+  const voltage = bankVoltage(resolved);
+  if (voltage === null) return null;
+  return voltage / rTotal;
 }
 
 /**
@@ -433,24 +497,19 @@ export function shortCircuitAtFuseA(
   batteries: readonly Node[],
   fuseOffsetM: number | undefined,
   crossSectionMm2: number | undefined,
-  _systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE,
+  systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE,
   bankModel?: BatteryBankModel,
   bankId?: string
 ): number | null {
-  const resolved = resolveTargetBank(batteries, bankModel, bankId);
-  if (!resolved) return null;
-  const ri = equivalentRiFromResolved(resolved);
-  if (ri === null) return null;
-  const length =
-    typeof fuseOffsetM === 'number' && Number.isFinite(fuseOffsetM) && fuseOffsetM > 0 ? fuseOffsetM : 0;
-  const hasValidCrossSection =
-    typeof crossSectionMm2 === 'number' && Number.isFinite(crossSectionMm2) && crossSectionMm2 > 0;
-  const loopResistanceOhm =
-    length > 0 && hasValidCrossSection ? cableLoopResistanceOhm(length, crossSectionMm2) : 0;
-  const rTotal = ri / 1000 + loopResistanceOhm;
-  const voltage = bankVoltage(resolved);
-  if (voltage === null) return null;
-  return voltage / rTotal;
+  return shortCircuitWithUpstreamLoopA(
+    batteries,
+    0,
+    fuseOffsetM,
+    crossSectionMm2,
+    systemVoltage,
+    bankModel,
+    bankId
+  );
 }
 
 /** Maximale zulässige DC-Nennspannung (V) einer Sicherungsbauform laut Katalog, sonst null. */

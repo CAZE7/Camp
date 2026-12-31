@@ -4296,3 +4296,100 @@ describe('lib/verify/ampacity — gepaarte DC-Minus-Rückleiter (AMP-001 & AMP-0
     ).toBe(true);
   });
 });
+
+describe('AMP-004 — Lokaler Kurzschlussstrom & Back-up-Schutz (IEC 60364-4-43 §434.5.1)', () => {
+  it('meldet Back-up-Schutz als INFO (nicht CRITICAL), wenn vorgelagerte Class-T-Sicherung I_k abdeckt', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: '200Ah LiFePO4', capacity: 200, chemistry: 'LiFePO4' }),
+        fixtureNode('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+        fixtureNode('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'LED', watts: 24, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-main-p', 'bat1', 'plus', 'busP', 'plus', {
+          crossSection: 35,
+          length: 0.5,
+          fuseSize: 100,
+          fuseType: 'classT',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-main-m', 'busM', 'minus', 'bat1', 'minus', { crossSection: 35, length: 0.5 }),
+        fixtureEdge('e-led-p', 'busP', 'plus', 'load1', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-led-m', 'load1', 'minus', 'busM', 'minus', { crossSection: 2.5, length: 2 }),
+      ],
+    };
+
+    const result = checkBreakingCapacity(contextOf(plan));
+    expect(result.status).toBe('PASS');
+    const ledEvents = result.events.filter((ev) => ev.entity.id === 'e-led-p');
+    expect(ledEvents).toHaveLength(1);
+    expect(ledEvents[0]!.kind).toBe('INFO');
+    expect(ledEvents[0]!.message).toContain('Back-up-Schutz durch vorgeschaltete Class T 100 A');
+    expect(ledEvents[0]!.message).toContain('IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1');
+  });
+
+  it('bleibt CRITICAL_SAFETY (VIOLATION), wenn kein ausreichender vorgelagerter Back-up-Schutz existiert', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: '200Ah LiFePO4', capacity: 200, chemistry: 'LiFePO4' }),
+        fixtureNode('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+        fixtureNode('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'LED', watts: 24, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-main-p', 'bat1', 'plus', 'busP', 'plus', {
+          crossSection: 35,
+          length: 0.5,
+          fuseSize: 40,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-main-m', 'busM', 'minus', 'bat1', 'minus', { crossSection: 35, length: 0.5 }),
+        fixtureEdge('e-led-p', 'busP', 'plus', 'load1', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-led-m', 'load1', 'minus', 'busM', 'minus', { crossSection: 2.5, length: 2 }),
+      ],
+    };
+
+    const result = checkBreakingCapacity(contextOf(plan));
+    expect(result.status).toBe('FAIL');
+    expect(
+      result.events.some(
+        (ev) => ev.entity.id === 'e-led-p' && ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+  });
+
+  it('weist bei fehlender Bauform auf Herstellerdatenblatt prüfen hin (UNVERIFIABLE, nicht CRITICAL)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: '100Ah LiFePO4', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 60, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-unknown', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 1.5,
+          fuseSize: 15,
+        }),
+        fixtureEdge('e-unknown-m', 'load1', 'minus', 'bat1', 'minus', { crossSection: 4, length: 1.5 }),
+      ],
+    };
+
+    const result = checkBreakingCapacity(contextOf(plan));
+    expect(result.status).toBe('UNPROVABLE');
+    const ev = result.events.find((entry) => entry.entity.id === 'e-unknown');
+    expect(ev?.kind).toBe('UNVERIFIABLE');
+    expect(ev?.message).toContain('Herstellerdatenblatt prüfen');
+  });
+});
