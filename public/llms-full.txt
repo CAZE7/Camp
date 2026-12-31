@@ -49,11 +49,11 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 
 ---
 
-## Camper planen — erst der Plan, dann das Blech.
+## Camper-Elektrik & 12V-Schaltplan: Wohnmobil-Elektroplaner
 
 - **URL:** https://12v-planer.de/
 - **Titel:** Camper-Ausbau planen: Elektrik, Dach und Heizlast
-- **Beschreibung:** Werkstatt für den Camper-Ausbau: Schaltplan mit Kabelquerschnitt und Absicherung, Dachbelegung, Heizlast und die Reihenfolge der Gewerke.
+- **Beschreibung:** Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen: 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer und Heizlast-Rechner nach DIN VDE 0298-4 im Browser.
 - **Suchintention:** Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.
 - **Seitenart:** start
 - **Thema:** Startseite
@@ -247,7 +247,7 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 
 - **URL:** https://12v-planer.de/planer/
 - **Titel:** Kostenloses Programm: Camper-Schaltplan
-- **Beschreibung:** Kostenloses Programm für den Camper-Schaltplan: Bauteile setzen, verdrahten lassen und Querschnitt, Sicherung und Spannungsfall prüfen — ohne Anmeldung.
+- **Beschreibung:** Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
@@ -625,7 +625,7 @@ Der Aufheizzuschlag multipliziert die stationäre Heizlast mit 1,3 (+30 % Leistu
 - **Beschreibung:** Vom Entkernen bis zum Möbelbau: die Reihenfolge für den Camper-Ausbau, mit den Fehlern, die dich sonst zwei Schritte zurückwerfen.
 - **Suchintention:** die Reihenfolge der Gewerke beim Camper-Ausbau kennen.
 - **Seitenart:** ratgeber
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
@@ -789,7 +789,7 @@ Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 - **Beschreibung:** Der Camper-Ausbau in der richtigen Reihenfolge: Fahrzeugwahl, Karosserie, Dämmung, 12-V-Elektrik, Heizung und Zulassung — mit Normbezug und Grenzen.
 - **Suchintention:** den Camper-Ausbau von der Planung bis zur Zulassung strukturiert durchgehen.
 - **Seitenart:** ratgeber
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 ### Worum es in diesem Guide geht
@@ -916,7 +916,7 @@ Für die Umschreibung zum Wohnmobil prüft der TÜV je nach Fahrzeug und Prüfst
 - **Beschreibung:** Möbelbau im Camper in sechs Schritten: Unterkonstruktion, Wandverkleidung, Stauraum, Befestigung und Oberflächen — mit Materialwahl.
 - **Suchintention:** Möbelbau im Camper in sechs Schritten umsetzen.
 - **Seitenart:** ratgeber
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-10
 
 Reihenfolge: entkernen, Kabel, Luken, Verankerung, Wasser, dann Holz.
@@ -967,10 +967,10 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 
 - **URL:** https://12v-planer.de/guides/
 - **Titel:** Guides für den Camper-Ausbau: Reihenfolge
-- **Beschreibung:** Alle Leitfäden für den Camper-Ausbau: Reihenfolge der Gewerke, Technik mit Normbezug und Möbelbau — in der Reihenfolge, in der du sie brauchst.
+- **Beschreibung:** 3 Praxis-Leitfäden für den Camper-Ausbau: Ausbau-Fahrplan, Technik-Guide mit DIN-VDE-Normbezug und Holzausbau in 6 Schritten — klar gegliedert.
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
@@ -1029,7 +1029,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 
 - **URL:** https://12v-planer.de/camper-elektrik/
 - **Titel:** Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan
-- **Beschreibung:** Der Weg durch die Camper-Elektrik: Verbrauch ermitteln, Kabel und Sicherungen auslegen, Batterie und Solar dimensionieren — mit Rechnern und Normbezug.
+- **Beschreibung:** Camper-Elektrik für 12V, 24V & 48V planen: 6 Elektro-Rechner, 8 Schaltplan-Vorlagen, Kabelquerschnitte (1,5–185 mm²), LiFePO4, Solar & DIN VDE 0100-721.
 - **Thema:** Camper-Elektrik
 - **Stand:** 2026-12
 
@@ -1212,7 +1212,7 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - **URL:** https://12v-planer.de/camper-ausbau/
 - **Titel:** Camper-Ausbau: 12-V-Elektrik dokumentieren
 - **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — mit eigenen Einbau-Entscheidungen und Praxishinweisen.
-- **Thema:** Ausbau
+- **Thema:** Guides
 - **Stand:** 2026-12
 
 Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält eigene Praxiserfahrungen aus dem Ausbau und technische Grundlagen.
@@ -1455,7 +1455,7 @@ Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, n
 
 Hinweis zur Tabelle: Die Sicherung folgt der Leitung, nicht dem Verbraucher: Sie darf den Querschnitt schützen, nicht ausreizen. Die Tabellenwerte sind ein gerundeter Modellauszug; das konkrete Normblatt geht vor.
 
-> **Praxiserfahrung:** In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
+> **Praxiserfahrung:** In unserem ersten Ausbau (VW T6) habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
 
 ### Die Normreihe mit Belastbarkeit und Sicherungsgrenze
 
@@ -4331,7 +4331,7 @@ Aus den Startwerten ergeben sich 810 Wh pro Tag. Im 12V-Planer kannst du dein ko
 
 - **URL:** https://12v-planer.de/rechner/
 - **Titel:** Rechner für Camper-Elektrik, Solar und Heizlast
-- **Beschreibung:** Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster, Heizlast und Dach.
+- **Beschreibung:** 8 kostenlose Camper-Rechner für 12V, 24V & 48V: Kabelquerschnitt (1,5–185 mm²), Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster & Heizlast.
 - **Thema:** Rechner
 - **Stand:** 2026-12
 
@@ -4422,7 +4422,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 
 - **URL:** https://12v-planer.de/rechner/spannungsabfall-12v/
 - **Titel:** Spannungsabfall-Rechner 12 V online: Leitung sofort prüfen
-- **Beschreibung:** Spannungsabfall-Rechner für 12 V: Strom, Länge und Querschnitt eingeben, Ergebnis in Volt und Prozent, Einordnung 1/3/4 % und Querschnittsempfehlung.
+- **Beschreibung:** Spannungsabfall-Rechner für 12V, 24V & 48V: Verlust in V, % und W aus Strom, Länge und Querschnitt (1,5–185 mm²) berechnen — mit 1/3/4-%-Grenze & Empfehlung.
 - **Thema:** Spannungsabfall
 - **Stand:** 2026-12
 
@@ -4537,7 +4537,7 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 
 - **URL:** https://12v-planer.de/rechner/batteriekapazitaet/
 - **Titel:** Batteriekapazität für den Camper berechnen
-- **Beschreibung:** Batteriekapazität berechnen: Tagesbedarf, Autarkietage, Entladetiefe und Peukert-Effekt ergeben die nötige Nennkapazität in Ah — mit Beispielrechnung.
+- **Beschreibung:** Camper-Batteriekapazität für 12V, 24V & 48V berechnen: Tagesbedarf, Autarkietage, Entladetiefe (LiFePO4 90 %, AGM 50 %) und Peukert-Effekt in Ah ermitteln.
 - **Thema:** Batterie
 - **Stand:** 2026-12
 
@@ -4642,7 +4642,7 @@ Nein. Die Empfehlung deckt genau den eingegebenen Tagesbedarf über die angegebe
 
 - **URL:** https://12v-planer.de/rechner/solaranlage/
 - **Titel:** Solaranlage für den Camper berechnen
-- **Beschreibung:** Solaranlage berechnen: Tagesbedarf, spezifischer Ertrag und Jahreszeit ergeben Modulleistung, Panelanzahl und MPPT-Ladestrom — mit Sommer- und Winterrechnung.
+- **Beschreibung:** Camper-Solaranlage berechnen: Modulleistung (Wp), Panelanzahl und MPPT-Strom für 5 europäische Reiseregionen im 12-Monats-Verlauf (Sommer & Winter) prüfen.
 - **Thema:** Solar
 - **Stand:** 2026-12
 
@@ -4752,7 +4752,7 @@ Weil eine Batterie nie die volle Energie aufnimmt, die ihr angeboten wird: Die l
 
 - **URL:** https://12v-planer.de/rechner/wechselrichter/
 - **Titel:** Wechselrichter-Größe für den Camper berechnen
-- **Beschreibung:** Wechselrichter berechnen: Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V ermitteln.
+- **Beschreibung:** Wechselrichter für 12V, 24V & 48V berechnen: Dauerleistung, Anlaufspitze (1×–5× je Lastkategorie), DC-Eingangsstrom (85 % Wirkungsgrad) und Kabelquerschnitt.
 - **Thema:** Wechselrichter
 - **Stand:** 2026-12
 
@@ -4847,7 +4847,7 @@ Sobald der Wechselrichter dauerhaft über rund 1 000 W liefern soll. Bei 12 V li
 
 - **URL:** https://12v-planer.de/rechner/ladebooster/
 - **Titel:** Ladebooster-Größe für den Camper berechnen
-- **Beschreibung:** Ladebooster berechnen: Nötigen Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast für LiFePO4 und Blei direkt ermitteln.
+- **Beschreibung:** Ladebooster-Rechner für LiFePO4 & Blei: Ladestrom, Geräteklasse (30–120 A) und Lichtmaschinenlast (90 % Wirkungsgrad, 80-%-Warnung) nach Fahrzeit prüfen.
 - **Thema:** Ladebooster
 - **Stand:** 2026-12
 
@@ -5473,7 +5473,7 @@ Der Ladebooster regelt den Strom aktiv und passt sich an Batterie und Lichtmasch
 
 Empfehlung: Bei LiFePO4 oder intelligenter Lichtmaschine ist ein Booster die sichere Wahl. Bei einfachen Anlagen mit AGM kann ein Trennrelais ausreichen.
 
-> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
+> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in unserem VW T6 verbaut — bei der intelligenten Lichtmaschine (Euro 6) wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für Booster und Batterie?
 - [Sicherungen richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Wo das Schutzorgan sitzt und welche Kette gilt.
@@ -6807,9 +6807,9 @@ Für Sprachmodelle und automatisierte Auswertungen bündelt 12v-planer.de zusät
 
 ### Autor: Jonas Rieckhoff
 
-Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
+Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Gemeinsam mit meinem Vater habe ich zuerst einen VW T6 ausgebaut, aktuell bauen wir einen Mercedes Sprinter aus — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
 
-Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
+Aus diesen Ausbauten entstand auch die Motivation für 12v-planer.de: „Das mit dem Strom ist so kompliziert – das muss auch einfacher gehen.“ Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeden Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
 
 ### Kontakt und Korrekturen
 
@@ -7153,7 +7153,7 @@ Fehlende Unterlagen können die Eintragung verzögern. Kläre den konkreten Umfa
 
 Der 12V-Planer erzeugt Schaltplan und Stückliste aus dem Plan und liefert die Grundlage für diese Dokumentation.
 
-> **Praxiserfahrung:** Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
+> **Praxiserfahrung:** Beim TÜV-Termin für unseren ersten Ausbau (VW T6) fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.
 
 - [Schaltplan zeichnen](https://12v-planer.de/camper-elektrik/schaltplan/): Vom Aufbau des Plans bis zur Stückliste.
 - [12 V und 230 V im Plan für den Prüfer](https://12v-planer.de/planer/#tuv-plan): Landstrom, Wechselrichter, Stückliste und Druckbericht aus demselben Plan.

@@ -744,7 +744,7 @@ Der Ladebooster regelt den Strom aktiv und passt sich an Batterie und Lichtmasch
 
 Empfehlung: Bei LiFePO4 oder intelligenter Lichtmaschine ist ein Booster die sichere Wahl. Bei einfachen Anlagen mit AGM kann ein Trennrelais ausreichen.
 
-> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
+> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in unserem VW T6 verbaut — bei der intelligenten Lichtmaschine (Euro 6) wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für Booster und Batterie?
 - [Sicherungen richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Wo das Schutzorgan sitzt und welche Kette gilt.

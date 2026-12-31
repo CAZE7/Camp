@@ -883,6 +883,161 @@ describe('G6 — kein stilles UNVERIFIABLE → PASS', () => {
     }
   });
 
+  it('Unterdimensionierte oder mehrdeutige DC-Minus-Rückleiter fallen niemals still auf PASS zurück', () => {
+    const undersizedNodes = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'fb1',
+        type: 'fusedBusbar',
+        position: { x: 250, y: 0 },
+        data: { label: 'Lynx Distributor', rating: 400, slot1Rating: 20, slot1FuseType: 'ato' },
+      },
+      {
+        id: 'load1',
+        type: 'consumer',
+        position: { x: 500, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 4 },
+      },
+    ];
+    const undersizedEdges = [
+      {
+        id: 'e-pos-main',
+        source: 'bat1',
+        target: 'fb1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 0.5,
+          crossSection: 50,
+          fuseSize: 80,
+          fuseType: 'mega',
+          i2A: 120,
+        },
+      },
+      {
+        id: 'e-neg-main',
+        source: 'bat1',
+        target: 'fb1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 1.5 },
+      },
+      {
+        id: 'e-slot1-p',
+        source: 'fb1',
+        target: 'load1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 6 },
+      },
+      {
+        id: 'e-slot1-m',
+        source: 'fb1',
+        target: 'load1',
+        sourceHandle: 'slot-1-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 6 },
+      },
+    ];
+
+    for (const profile of ['NORM_CORE', 'CAMP_MODEL'] as const) {
+      const report = verifyPlan({
+        nodes: undersizedNodes as never,
+        edges: undersizedEdges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      const allChecks = report.passes.flatMap((p) => p.checks);
+      const amp1 = allChecks.find((c) => c.ruleId === 'AMP-001-ib-in-iz');
+      const amp2 = allChecks.find((c) => c.ruleId === 'AMP-002-i2-vs-iz');
+      expect(amp1?.status, `${profile}: AMP-001 muss FAIL sein`).toBe('FAIL');
+      expect(amp2?.status, `${profile}: AMP-002 muss FAIL sein`).toBe('FAIL');
+      expect(
+        report.events.some(
+          (ev) => ev.ruleId === 'AMP-001-ib-in-iz' && ev.entity.id === 'e-neg-main' && ev.kind === 'VIOLATION'
+        ),
+        `${profile}: AMP-001 VIOLATION auf e-neg-main`
+      ).toBe(true);
+      expect(
+        report.events.some(
+          (ev) => ev.ruleId === 'AMP-002-i2-vs-iz' && ev.entity.id === 'e-neg-main' && ev.kind === 'VIOLATION'
+        ),
+        `${profile}: AMP-002 VIOLATION auf e-neg-main`
+      ).toBe(true);
+      expect(report.verdict).toBe('NON_COMPLIANT');
+    }
+
+    // Mehrdeutiger Rückleiter -> UNVERIFIABLE (niemals COMPLIANT)
+    const ambiguousNodes = [
+      undersizedNodes[0]!,
+      { id: 'busP1', type: 'busbar', position: { x: 200, y: -60 }, data: { label: 'Plus 1', rating: 200 } },
+      { id: 'busP2', type: 'busbar', position: { x: 200, y: 60 }, data: { label: 'Plus 2', rating: 200 } },
+      undersizedNodes[2]!,
+    ];
+    const ambiguousEdges = [
+      {
+        id: 'e-b-p1',
+        source: 'bat1',
+        target: 'busP1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 16, fuseSize: 40, fuseType: 'ato' },
+      },
+      {
+        id: 'e-b-p2',
+        source: 'bat1',
+        target: 'busP2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 16, fuseSize: 20, fuseType: 'ato' },
+      },
+      {
+        id: 'e-p1-l',
+        source: 'busP1',
+        target: 'load1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6, fuseSize: 20, fuseType: 'ato' },
+      },
+      {
+        id: 'e-p2-l',
+        source: 'busP2',
+        target: 'load1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 4, fuseSize: 10, fuseType: 'ato' },
+      },
+      {
+        id: 'e-amb-m',
+        source: 'bat1',
+        target: 'load1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6 },
+      },
+    ];
+
+    for (const profile of ['NORM_CORE', 'CAMP_MODEL'] as const) {
+      const report = verifyPlan({
+        nodes: ambiguousNodes as never,
+        edges: ambiguousEdges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      expect(
+        report.events.some(
+          (ev) => ev.ruleId === 'AMP-001-ib-in-iz' && ev.entity.id === 'e-amb-m' && ev.kind === 'UNVERIFIABLE'
+        ),
+        `${profile}: mehrdeutiger Rückleiter muss UNVERIFIABLE in AMP-001 melden`
+      ).toBe(true);
+      expect(report.verdict).not.toBe('COMPLIANT');
+    }
+  });
+
   it('Gedrehte Abgangs- oder Zuleitungskanten degradieren NON_COMPLIANT/FAIL niemals still auf COMPLIANT/PASS', () => {
     const reverse = <
       T extends { source: string; target: string; sourceHandle?: string; targetHandle?: string },

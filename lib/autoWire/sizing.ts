@@ -49,6 +49,7 @@ import {
   shortCircuitAtFuseA,
   type FuseType,
 } from '../shortCircuit'; // DOM-002
+import { resolveDcReturnPairs } from '../electricalGraph/dcReturnPairs';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { loadClassOf } from '../verify/graph';
 import { voltageDropBudgetPercent } from '../verify/physics';
@@ -223,57 +224,71 @@ function dcLoadEndOf(source: Node | undefined, target: Node | undefined): Node |
 }
 
 /**
- * Synchronisiert gepaarte Plus- und Minus-Zweigleitungen desselben DC-Verbrauchers
- * bzw. Wechselrichters auf den größeren erforderlichen Querschnitt, damit Hin- und
- * Rückleiter nicht asymmetrisch dimensioniert werden.
+ * Synchronisiert gepaarte DC-Plus- und Minus-Leiter (Hauptstränge über Shunt/
+ * Hauptschalter/Sammelschienen/fusedBusbar sowie Verbraucher-/Wandler-Zweige)
+ * über den gemeinsamen Rückleiter-Resolver (`resolveDcReturnPairs`), damit
+ * Rückleiter nach Spannungsfall-, Slot-, Sicherungs-, Selektivitäts- und
+ * Hauptschalter-Anhebungen niemals unterdimensioniert bleiben.
+ *
+ * Bestehende Querschnitte werden dabei niemals verkleinert.
  */
-function syncPairedDcBranchConductors(dcEdges: readonly CableEdge[], nodes: readonly Node[]): void {
-  const edgesByNodeId = new Map<string, CableEdge[]>();
+function syncPairedDcBranchConductors(
+  dcEdges: readonly CableEdge[],
+  nodes: readonly Node[],
+  allEdges: readonly CableEdge[] = dcEdges
+): void {
+  const graphEdges = allEdges.length > 0 ? allEdges : dcEdges;
+  const edgeById = new Map<string, CableEdge>();
   for (const edge of dcEdges) {
-    if (edge.data?.edgeDomain === 'AC_230V' || edge.data?.edgeDomain === 'Solar') continue;
-    for (const nodeId of [edge.source, edge.target]) {
-      const list = edgesByNodeId.get(nodeId);
-      if (list) {
-        list.push(edge);
-      } else {
-        edgesByNodeId.set(nodeId, [edge]);
-      }
-    }
+    edgeById.set(edge.id, edge);
   }
+  const nodeById = new Map<string, Node>();
+  for (const node of nodes) {
+    nodeById.set(node.id, node);
+  }
+
+  const returnPairs = resolveDcReturnPairs(nodes, graphEdges);
 
   let changed = true;
   while (changed) {
     changed = false;
-    for (const node of nodes) {
-      if (node.type !== 'consumer' && node.type !== 'inverter') continue;
-      const incident = edgesByNodeId.get(node.id);
-      if (!incident || incident.length < 2) continue;
+    for (const entry of returnPairs.byNegativeEdgeId.values()) {
+      if (entry.positiveEdgeIds.length === 0 || entry.reason === 'ambiguous') continue;
+      const negEdge = edgeById.get(entry.negativeEdgeId);
+      if (!negEdge) continue;
 
-      const plusEdges: CableEdge[] = [];
-      const minusEdges: CableEdge[] = [];
-      for (const edge of incident) {
-        const nodeHandle = edge.target === node.id ? edge.targetHandle : edge.sourceHandle;
-        const otherHandle = edge.target === node.id ? edge.sourceHandle : edge.targetHandle;
-        const polarityHint = (nodeHandle ?? otherHandle ?? '').toLowerCase();
-        if (polarityHint.includes('plus')) {
-          plusEdges.push(edge);
-        } else if (polarityHint.includes('minus')) {
-          minusEdges.push(edge);
-        }
+      let maxPosCs: Mm2 = MIN_CROSS_SECTION;
+      const posEdges: CableEdge[] = [];
+      for (const posId of entry.positiveEdgeIds) {
+        const posEdge = edgeById.get(posId);
+        if (!posEdge) continue;
+        posEdges.push(posEdge);
+        const posCs = edgeCrossSection(posEdge, MIN_CROSS_SECTION);
+        if (posCs > maxPosCs) maxPosCs = posCs;
       }
-      if (plusEdges.length === 0 || minusEdges.length === 0) continue;
+      if (posEdges.length === 0) continue;
 
-      const paired = [...plusEdges, ...minusEdges];
-      let maxCs: Mm2 = MIN_CROSS_SECTION;
-      for (const edge of paired) {
-        const cs = edgeCrossSection(edge, MIN_CROSS_SECTION);
-        if (cs > maxCs) maxCs = cs;
+      const negCs = edgeCrossSection(negEdge, MIN_CROSS_SECTION);
+      if (negCs < maxPosCs) {
+        if (!negEdge.data) negEdge.data = {};
+        negEdge.data.crossSection = maxPosCs;
+        changed = true;
       }
-      for (const edge of paired) {
-        if (!edge.data) edge.data = {};
-        if (edgeCrossSection(edge, MIN_CROSS_SECTION) < maxCs) {
-          edge.data.crossSection = maxCs;
-          changed = true;
+
+      // Bei 1:1-Verbraucher-/Wechselrichter-Zweigen auch Plus an einen längeren
+      // (dickeren) Rückleiter angleichen — erhält symmetrische Zweigdimensionierung.
+      if (posEdges.length === 1) {
+        const posEdge = posEdges[0]!;
+        const pairedNegs = returnPairs.negativeEdgeIdsByPositiveEdgeId.get(posEdge.id) ?? [];
+        const isLoadBranch =
+          dcLoadEndOf(nodeById.get(negEdge.source), nodeById.get(negEdge.target)) !== undefined;
+        if (isLoadBranch && pairedNegs.length === 1) {
+          const updatedNegCs = edgeCrossSection(negEdge, MIN_CROSS_SECTION);
+          if (edgeCrossSection(posEdge, MIN_CROSS_SECTION) < updatedNegCs) {
+            if (!posEdge.data) posEdge.data = {};
+            posEdge.data.crossSection = updatedNegCs;
+            changed = true;
+          }
         }
       }
     }
@@ -493,7 +508,7 @@ export function sizeDcEdges(
     }
   }
 
-  syncPairedDcBranchConductors(dcEdges, nodes);
+  syncPairedDcBranchConductors(dcEdges, nodes, allEdges);
 }
 
 function isFusedBusbarSlotUnsafe(
@@ -629,6 +644,9 @@ export function applyFuseSizes(
     edge.data.fuseSize = sizing.selectFuse(fuseCurrent, cs);
   }
 
+  // Nach Slot-Sizing und Sicherungs-Machbarkeits-Bumps gepaarte Rückleiter nachziehen.
+  syncPairedDcBranchConductors(dcEdges, nodes, allEdges);
+
   // Selektivitäts-Koordination über passive Verteiler (AMP-005: I_n,upstream ≥ 1,6 × I_n,downstream):
   // Ohne diesen Lauf drückte AutoWire z. B. den 70-mm²-Batteriehauptstrang von
   // 100 A auf 60/80 A herunter und erzeugte gegen den nachgelagerten 50-/60-A-
@@ -733,6 +751,9 @@ export function applyFuseSizes(
     if (!raised) break;
   }
 
+  // Nach Selektivitäts-Anhebungen gepaarte Rückleiter (inkl. Shunt-/Busbar-Hauptstrang) nachziehen.
+  syncPairedDcBranchConductors(dcEdges, nodes, allEdges);
+
   // Produktwechsel auf Auto-Kanten (analog store/slices/graphSlice.ts): sobald
   // sich `fuseSize` gegenüber dem vorherigen Lauf geändert hat (einschließlich
   // Selektivitäts-Anhebung), darf ein von `restorePreviousAutoEdgeData`
@@ -769,10 +790,8 @@ export function applyFuseSizes(
     edge.data.crossSection = maxUpstreamCs;
   }
 
-  // Falls applyFuseSizes einen Plus-Zweig aus Sicherungsgründen hochgestuft hat,
-  // die zugehörige Minus-Rückleitung desselben Verbrauchers/Wechselrichters
-  // nachziehen.
-  syncPairedDcBranchConductors(dcEdges, nodes);
+  // Nach Hauptschalter-Sync gepaarte Rückleiter erneut synchronisieren.
+  syncPairedDcBranchConductors(dcEdges, nodes, allEdges);
 }
 
 /** Standardlänge einer AC-Leitung ohne gespeicherte Länge. */

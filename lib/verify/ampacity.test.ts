@@ -4009,3 +4009,249 @@ describe('lib/verify/ampacity — AMP-012 (12-V-DC-Ausgang Powerstation)', () =>
     expect(result.events).toEqual([]);
   });
 });
+
+describe('lib/verify/ampacity — gepaarte DC-Minus-Rückleiter (AMP-001 & AMP-002)', () => {
+  it('meldet FAIL für AMP-001 und AMP-002 in CAMP_MODEL und NORM_CORE bei 50-mm²-(80 A, i2A=120 A)-Plus-Hauptstrang mit 1,5-mm²-Minus-Rückleiter', () => {
+    const manualPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 15,
+        }),
+        fixtureNode('shunt1', 'shunt', { label: 'Smart Shunt', rating: 500 }),
+        fixtureNode('fb1', 'fusedBusbar', {
+          label: 'Lynx Distributor',
+          rating: 400,
+          slot1Rating: 20,
+          slot1FuseType: 'ato',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-pos-feeder', 'bat1', 'plus', 'fb1', 'plus', {
+          crossSection: 50,
+          length: 0.5,
+          fuseSize: 80,
+          fuseType: 'mega',
+          i2A: 120,
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-neg-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', {
+          crossSection: 1.5,
+          length: 0.5,
+        }),
+        fixtureEdge('e-neg-shunt-fb', 'shunt1', 'minus', 'fb1', 'minus', {
+          crossSection: 1.5,
+          length: 0.5,
+        }),
+        fixtureEdge('e-slot1-p', 'fb1', 'slot-1-plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+        }),
+        fixtureEdge('e-slot1-m', 'fb1', 'slot-1-minus', 'load1', 'minus', {
+          crossSection: 6,
+          length: 1.5,
+        }),
+      ],
+    };
+
+    for (const profile of ['CAMP_MODEL', 'NORM_CORE'] as const) {
+      const ctx: PassContext = {
+        nodes: manualPlan.nodes,
+        edges: manualPlan.edges,
+        graph: buildConductionGraph(manualPlan.nodes, manualPlan.edges),
+        options: verificationOptions({ profile, context: 'VEHICLE' }),
+      };
+
+      const amp001 = checkIbInIz(ctx);
+      expect(amp001.status, `${profile}: AMP-001`).toBe('FAIL');
+      const negAmp1Events = amp001.events.filter(
+        (ev) => ev.entity.id === 'e-neg-bat-shunt' || ev.entity.id === 'e-neg-shunt-fb'
+      );
+      expect(negAmp1Events.length, `${profile}: beide Shunt-Rückleiter in AMP-001`).toBe(2);
+      for (const ev of negAmp1Events) {
+        expect(ev.kind).toBe('VIOLATION');
+        expect(ev.equation).toContain('I_n > I_z');
+        expect(ev.message).toContain('e-pos-feeder');
+      }
+
+      const amp002 = checkI2VsIz(ctx);
+      expect(amp002.status, `${profile}: AMP-002`).toBe('FAIL');
+      const negAmp2Events = amp002.events.filter(
+        (ev) => ev.entity.id === 'e-neg-bat-shunt' || ev.entity.id === 'e-neg-shunt-fb'
+      );
+      expect(negAmp2Events.length, `${profile}: beide Shunt-Rückleiter in AMP-002`).toBe(2);
+      for (const ev of negAmp2Events) {
+        expect(ev.kind).toBe('VIOLATION');
+        expect(ev.calculatedValue).toBe(120);
+        expect(ev.message).toContain('e-pos-feeder');
+      }
+    }
+  });
+
+  it('meldet UNVERIFIABLE in AMP-001 bei mehrdeutigem oder offenem DC-Rückleiter und klammert stromlose Massekanten aus', () => {
+    const ambiguousPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('busP1', 'busbar', { label: 'Plus 1', rating: 200 }),
+        fixtureNode('busP2', 'busbar', { label: 'Plus 2', rating: 200 }),
+        fixtureNode('loadAmb', 'consumer', { label: 'Verbraucher', watts: 60, hours: 2 }),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-p1', 'bat1', 'plus', 'busP1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 40,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-bat-p2', 'bat1', 'plus', 'busP2', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-p1-load', 'busP1', 'plus', 'loadAmb', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-p2-load', 'busP2', 'plus', 'loadAmb', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-amb-return', 'bat1', 'minus', 'loadAmb', 'minus', {
+          crossSection: 6,
+          length: 1,
+        }),
+        fixtureEdge('e-ground-tie', 'bat1', 'minus', 'gnd1', 'minus', {
+          crossSection: 16,
+          length: 0.4,
+        }),
+      ],
+    };
+
+    const amp001 = checkIbInIz(contextOf(ambiguousPlan));
+    expect(amp001.status).toBe('UNPROVABLE');
+    const ambEvent = amp001.events.find((ev) => ev.entity.id === 'e-amb-return');
+    expect(ambEvent?.kind).toBe('UNVERIFIABLE');
+    // Stromlose Masseanbindung erzeugt keinen UNVERIFIABLE-Befund in AMP-001
+    expect(amp001.events.find((ev) => ev.entity.id === 'e-ground-tie')).toBeUndefined();
+  });
+
+  it('wertet mehrere Schutzorgane auf derselben gepaarten Plus-Reihenkette konsistent nach elektrischer Signatur aus', () => {
+    // 1) Identische Signatur (Inline-Sicherung auf Zuleitung + identischer Sicherungsknoten) -> bevorzugt node-Host -> PASS
+    const identicalNodeEdgePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('fuse1', 'fuse', { label: 'Sicherung 40A', rating: 40, fuseType: 'ato' }),
+        fixtureNode('fb1', 'fusedBusbar', {
+          label: 'Verteiler',
+          rating: 200,
+          slot1Rating: 20,
+          slot1FuseType: 'ato',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 120, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-fuse', 'bat1', 'plus', 'fuse1', 'plus', {
+          crossSection: 16,
+          length: 0.3,
+          fuseSize: 40,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-fuse-fb', 'fuse1', 'plus', 'fb1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+        }),
+        fixtureEdge('e-return', 'bat1', 'minus', 'fb1', 'minus', {
+          crossSection: 16,
+          length: 0.8,
+        }),
+        fixtureEdge('e-slot-p', 'fb1', 'slot-1-plus', 'load1', 'plus', { crossSection: 6, length: 1 }),
+        fixtureEdge('e-slot-m', 'fb1', 'slot-1-minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+      ],
+    };
+    const identicalNodeEdgeRes = checkIbInIz(contextOf(identicalNodeEdgePlan));
+    expect(identicalNodeEdgeRes.status).toBe('PASS');
+
+    // 2) Zwei Kanten-Sicherungen ohne fuseType (gleiche Signatur, kein node-Host) -> Fallback auf erste Kante -> PASS
+    const identicalEdgeOnlyPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        fixtureNode('fb1', 'fusedBusbar', {
+          label: 'Verteiler',
+          rating: 200,
+          slot1Rating: 20,
+          slot1FuseType: 'ato',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 120, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat1', 'plus', 'sw1', 'plus', {
+          crossSection: 16,
+          length: 0.3,
+          fuseSize: 40,
+        }),
+        fixtureEdge('e-sw-fb', 'sw1', 'plus', 'fb1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 40,
+        }),
+        fixtureEdge('e-return', 'bat1', 'minus', 'fb1', 'minus', {
+          crossSection: 16,
+          length: 0.8,
+        }),
+        fixtureEdge('e-slot-p', 'fb1', 'slot-1-plus', 'load1', 'plus', { crossSection: 6, length: 1 }),
+        fixtureEdge('e-slot-m', 'fb1', 'slot-1-minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+      ],
+    };
+    const identicalEdgeOnlyRes = checkIbInIz(contextOf(identicalEdgeOnlyPlan));
+    expect(identicalEdgeOnlyRes.status).toBe('PASS');
+
+    // 3) Unterschiedliche Nennströme auf derselben Plus-Reihenkette (80 A vs. 40 A) -> ambiguous-return -> UNVERIFIABLE
+    const conflictingRatingsPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('fuse1', 'fuse', { label: 'Sicherung 40A', rating: 40, fuseType: 'ato' }),
+        fixtureNode('fb1', 'fusedBusbar', {
+          label: 'Verteiler',
+          rating: 200,
+          slot1Rating: 20,
+          slot1FuseType: 'ato',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 120, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-fuse', 'bat1', 'plus', 'fuse1', 'plus', {
+          crossSection: 50,
+          length: 0.3,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-fuse-fb', 'fuse1', 'plus', 'fb1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+        }),
+        fixtureEdge('e-return', 'bat1', 'minus', 'fb1', 'minus', {
+          crossSection: 16,
+          length: 0.8,
+        }),
+        fixtureEdge('e-slot-p', 'fb1', 'slot-1-plus', 'load1', 'plus', { crossSection: 6, length: 1 }),
+        fixtureEdge('e-slot-m', 'fb1', 'slot-1-minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+      ],
+    };
+    const conflictingRes = checkIbInIz(contextOf(conflictingRatingsPlan));
+    expect(conflictingRes.status).toBe('UNPROVABLE');
+    expect(
+      conflictingRes.events.some((ev) => ev.entity.id === 'e-return' && ev.kind === 'UNVERIFIABLE')
+    ).toBe(true);
+  });
+});

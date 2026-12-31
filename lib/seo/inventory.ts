@@ -134,11 +134,11 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     label: 'Startseite',
     kind: 'start',
     indexability: 'index',
-    h1: 'Camper planen — erst der Plan, dann das Blech.',
+    h1: 'Camper-Elektrik & 12V-Schaltplan: Wohnmobil-Elektroplaner',
     title: 'Camper-Ausbau planen: Elektrik, Dach und Heizlast',
     absoluteTitle: true,
     description:
-      'Werkstatt für den Camper-Ausbau: Schaltplan mit Kabelquerschnitt und Absicherung, Dachbelegung, Heizlast und die Reihenfolge der Gewerke.',
+      'Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen: 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer und Heizlast-Rechner nach DIN VDE 0298-4 im Browser.',
     searchIntent: 'Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.',
     topicId: 'start',
     priority: 'P0',
@@ -216,7 +216,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     h1: 'Camper-Schaltplan kostenlos erstellen',
     title: 'Kostenloses Programm: Camper-Schaltplan',
     description:
-      'Kostenloses Programm für den Camper-Schaltplan: Bauteile setzen, verdrahten lassen und Querschnitt, Sicherung und Spannungsfall prüfen — ohne Anmeldung.',
+      'Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.',
     searchIntent:
       'ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.',
     topicId: 'camper-elektrik',
@@ -382,7 +382,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     h1: 'Guides für den Camper-Ausbau',
     title: 'Guides für den Camper-Ausbau: Reihenfolge',
     description:
-      'Alle Leitfäden für den Camper-Ausbau: Reihenfolge der Gewerke, Technik mit Normbezug und Möbelbau — in der Reihenfolge, in der du sie brauchst.',
+      '3 Praxis-Leitfäden für den Camper-Ausbau: Ausbau-Fahrplan, Technik-Guide mit DIN-VDE-Normbezug und Holzausbau in 6 Schritten — klar gegliedert.',
     searchIntent: 'die passenden Leitfäden für den Camper-Ausbau finden.',
     topicId: 'ausbau',
     priority: 'P1',
