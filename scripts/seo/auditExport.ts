@@ -39,7 +39,7 @@ import {
   structuredDataImagesForPage,
 } from '../../lib/seo/previewImages';
 import { escapeXml, generateBoardPinsRssFeeds, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
-import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
+import { AI_CRAWLER_USER_AGENTS, robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
@@ -56,6 +56,7 @@ import { THIN_CONTENT_KINDS } from '../../lib/seo/types';
 import {
   type Finding,
   type HeavyLibrary,
+  checkAppIconsAndManifest,
   checkCalculatorBundles,
   checkCapabilityParity,
   checkContentRevisionTime,
@@ -597,6 +598,16 @@ function main(): void {
         });
       }
     }
+    for (const bot of AI_CRAWLER_USER_AGENTS) {
+      if (!new RegExp(`^User-Agent:\\s*${bot}$`, 'mi').test(robots)) {
+        findings.push({
+          severity: 'fehler',
+          file: join(OUT, 'robots.txt'),
+          rule: 'robots-ai-crawler',
+          message: `robots.txt enthält keine explizite User-Agent-Regel für KI-Crawler "${bot}".`,
+        });
+      }
+    }
   }
 
   const expectedLlmsTxt = generateLlmsTxt(SITE_BASE_PATH);
@@ -760,7 +771,23 @@ function main(): void {
     `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde (${TOOL_DEEP_LINKS.length} Werkzeug-Deep-Links).\n`
   );
 
-  findings.push(...checkFontAssets(OUT, listExportPaths(OUT)));
+  const exportPathsForAssets = listExportPaths(OUT);
+  const rootIndexFile = join(OUT, 'index.html');
+  const manifestFile = join(OUT, 'manifest.webmanifest');
+  if (existsSync(rootIndexFile)) {
+    findings.push(
+      ...checkAppIconsAndManifest({
+        rootFile: rootIndexFile,
+        rootHtml: readFileSync(rootIndexFile, 'utf8'),
+        manifestFile,
+        manifestRaw: existsSync(manifestFile) ? readFileSync(manifestFile, 'utf8') : null,
+        exportPaths: exportPathsForAssets,
+        basePath: SITE_BASE_PATH,
+      })
+    );
+  }
+
+  findings.push(...checkFontAssets(OUT, exportPathsForAssets));
   findings.push(...checkUnlinkedSourceNorms(CONTENT_PAGES));
 
   if (!existsSync(join(OUT, '.nojekyll'))) {

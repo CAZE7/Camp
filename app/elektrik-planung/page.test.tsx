@@ -130,4 +130,19 @@ describe('ElektrikPlanung', () => {
       '/planer/'
     );
   });
+
+  it('verlinkt weiterführende Themen konsistent mit Trailing Slash inklusive /camper-elektrik/', () => {
+    render(<ElektrikPlanung />);
+
+    const nav = screen.getByRole('navigation', { name: 'Weiterführende Themen' });
+    const hrefs = within(nav)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'));
+    expect(hrefs).toEqual([
+      '/camper-elektrik/',
+      '/guides/camper-ausbauguide/',
+      '/tools/heizung/',
+      '/tools/dach/',
+    ]);
+  });
 });
