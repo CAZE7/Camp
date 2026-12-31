@@ -50,7 +50,8 @@ import {
   DC_ISOLATING_CONVERTER_TYPES,
   resolveDcVoltageIslands,
 } from '../../lib/electricalGraph/dcVoltageIslands';
-import { HEATER_CATALOG } from '../../lib/heaterCatalog';
+import { serializeHeizungQuery } from '../../components/rechner/queryParams';
+import { DEFAULT_HEATER, HEATER_CATALOG } from '../../lib/heaterCatalog';
 import {
   DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
   HEIZLAST_CONSTANTS,
@@ -311,7 +312,32 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const heatLoadCalc = cap.calculators.find((entry) => entry.id === 'heat-load');
     expect(heatLoadCalc).toBeDefined();
     const heatLoadDeepLink = toolDeepLinkById('heat-load');
+    const serializedHeizungKeys = [
+      ...new URLSearchParams(
+        serializeHeizungQuery({
+          vehicleId: DEFAULT_VEHICLE_TEMPLATE.id,
+          heaterId: DEFAULT_HEATER.id,
+          insulationThicknessMm: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+          tempInsideC: 20,
+          tempOutsideC: -5,
+          windowAreaM2: 2,
+          insulationCoveragePercent: 80,
+          quickHeat: false,
+        })
+      ).keys(),
+    ];
     expect(heatLoadCalc?.deepLink.queryParams).toEqual([...heatLoadDeepLink.queryParams]);
+    expect(heatLoadCalc?.deepLink.queryParams).toEqual(serializedHeizungKeys);
+
+    const heatLoadUrlInputs = (heatLoadCalc?.inputs ?? []).filter(
+      (input) => 'urlParam' in input && input.urlParam
+    );
+    expect(heatLoadUrlInputs.map((input) => input.name)).toEqual(serializedHeizungKeys);
+    for (const input of heatLoadUrlInputs) {
+      expect(input.description).not.toContain('einziger URL-Query-Parameter');
+      expect(input.description).not.toContain('kein URL-Query-Parameter');
+    }
+
     const heatLoadVehicleInput = heatLoadCalc?.inputs.find((input) => input.name === 'vehicle');
     expect(heatLoadVehicleInput).toMatchObject({
       name: 'vehicle',
@@ -321,13 +347,25 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       default: DEFAULT_VEHICLE_TEMPLATE.id,
       enum: [...VEHICLE_TEMPLATE_IDS],
     });
-    const heatLoadNonUrlInputs = (heatLoadCalc?.inputs ?? []).filter((input) => input.name !== 'vehicle');
-    expect(heatLoadNonUrlInputs).toHaveLength(9);
-    for (const input of heatLoadNonUrlInputs) {
-      expect(input, `heat-load input ${input.name} muss urlParam: false tragen`).toMatchObject({
-        urlParam: false,
-      });
-    }
+    const heatLoadHeaterInput = heatLoadCalc?.inputs.find((input) => input.name === 'heater');
+    expect(heatLoadHeaterInput).toMatchObject({
+      name: 'heater',
+      type: 'string',
+      unit: 'heaterId',
+      required: false,
+      urlParam: true,
+      default: DEFAULT_HEATER.id,
+      enum: HEATER_CATALOG.map((heater) => heater.id),
+    });
+    const heatLoadNonUrlInputs = (heatLoadCalc?.inputs ?? []).filter(
+      (input) => 'urlParam' in input && input.urlParam === false
+    );
+    expect(heatLoadNonUrlInputs.map((input) => input.name)).toEqual([
+      'vehicle.length',
+      'vehicle.width',
+      'vehicle.height',
+    ]);
+    expect(heatLoadUrlInputs.length + heatLoadNonUrlInputs.length).toBe(heatLoadCalc?.inputs.length);
     const heatLoadInsulationInput = heatLoadCalc?.inputs.find(
       (input) => input.name === 'insulationThicknessMm'
     );
@@ -336,7 +374,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       type: 'number',
       unit: 'mm',
       required: true,
-      urlParam: false,
+      urlParam: true,
       default: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
       enum: [...HEIZUNG_INSULATION_THICKNESS_OPTIONS],
     });

@@ -12,6 +12,8 @@
  * bleibt strikt eingehalten.
  */
 
+import { DEFAULT_HEATER } from '../heaterCatalog';
+import { DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM } from '../heizlast';
 import { SITE_BASE_PATH, siteUrl } from '../site';
 import { vehicleTemplates } from '../vehicleTemplates';
 
@@ -183,9 +185,19 @@ export const TOOL_DEEP_LINKS = [
     kind: 'flagship',
     name: 'Heizlast-Rechner Camper',
     pagePath: '/tools/heizung/',
-    queryTemplate: '?vehicle={vehicle}',
-    exampleQuery: `?vehicle=${EXAMPLE_VEHICLE_TEMPLATE_ID}`,
-    queryParams: ['vehicle'] as const,
+    queryTemplate:
+      '?vehicle={vehicle}&heater={heater}&insulationThicknessMm={insulationThicknessMm}&tempInsideC={tempInsideC}&tempOutsideC={tempOutsideC}&windowAreaM2={windowAreaM2}&insulationCoveragePercent={insulationCoveragePercent}&quickHeat={quickHeat}',
+    exampleQuery: `?vehicle=${EXAMPLE_VEHICLE_TEMPLATE_ID}&heater=${DEFAULT_HEATER.id}&insulationThicknessMm=${DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM}&tempInsideC=20&tempOutsideC=-5&windowAreaM2=2&insulationCoveragePercent=80&quickHeat=false`,
+    queryParams: [
+      'vehicle',
+      'heater',
+      'insulationThicknessMm',
+      'tempInsideC',
+      'tempOutsideC',
+      'windowAreaM2',
+      'insulationCoveragePercent',
+      'quickHeat',
+    ] as const,
     actionName: 'Camper-Heizlast für Fahrzeug berechnen',
     actionPlatform: DEFAULT_ACTION_PLATFORMS,
     parameterSourceDataset: '/data/heater-catalog.json',
