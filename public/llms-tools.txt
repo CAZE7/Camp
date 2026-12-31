@@ -101,9 +101,9 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 ## Camper-Elektrik berechnen
 
 - **URL:** https://12v-planer.de/elektrik-planung/
-- **Titel:** Camper-Elektrik berechnen: 12V-Kabelquerschnitt & Batterie
-- **Beschreibung:** Camper-Elektrik für 12V, 24V & 48V berechnen: 14 Normquerschnitte (1,5–185 mm²) nach DIN VDE 0298-4, 3-%-Spannungsfall, Sicherungen und Batterieauslegung.
-- **Suchintention:** eine 12-V-Leitung berechnen und die gesamte Anlage als Schaltplan zeichnen.
+- **Titel:** Elektrik-Planung Camper: 12V-Normen & Rechengrundlagen
+- **Beschreibung:** Camper-Elektrik nach DIN VDE 0298-4 und 0100-721: 12-V-Schnellrechner, Formeln, Belastbarkeitstabellen und direkter Einstieg in den Schaltplan-Planer.
+- **Suchintention:** 12-V-Rechengrundlagen und DIN-VDE-Normgrenzen nachschlagen, eine Einzelleitung schnell bemessen und in den Schaltplan-Planer wechseln.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
 - **Stand:** 2026-12

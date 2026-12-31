@@ -426,17 +426,22 @@ export default function ElektrikPlanung() {
           <nav aria-label="Weiterführende Themen" className="mt-6">
             <ul className="flex flex-wrap gap-x-6 gap-y-2 text-md">
               <li>
-                <Link href="/guides/camper-ausbauguide" className="underline hover:text-ink">
+                <Link href="/camper-elektrik/" className="underline hover:text-ink">
+                  Camper-Elektrik im Überblick
+                </Link>
+              </li>
+              <li>
+                <Link href="/guides/camper-ausbauguide/" className="underline hover:text-ink">
                   Elektrik im Ausbau-Guide
                 </Link>
               </li>
               <li>
-                <Link href="/tools/heizung" className="underline hover:text-ink">
+                <Link href="/tools/heizung/" className="underline hover:text-ink">
                   Heizlast berechnen
                 </Link>
               </li>
               <li>
-                <Link href="/tools/dach" className="underline hover:text-ink">
+                <Link href="/tools/dach/" className="underline hover:text-ink">
                   Dachfläche belegen
                 </Link>
               </li>
