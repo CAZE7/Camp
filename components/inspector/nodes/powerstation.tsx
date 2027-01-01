@@ -8,6 +8,7 @@ import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
 import { RcdTypeSelectField } from '../ProtectionControls';
 import { solarArrayTopologyOf, SOLAR_DESIGN_MIN_TEMPERATURE_C } from '../../../lib/solar';
+import { getEdgeDomain } from '../../../lib/electrical';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../../lib/verify/acScope';
 import { BATTERY_CHEMISTRIES } from '../../../lib/nodeSchema';
@@ -127,10 +128,25 @@ export function PowerstationInspector({
   let dcOutLoadA: number | null = null;
   let dcOutUndetermined = false;
   if (nodes && edges) {
-    const dcOutEdges = edges.filter(
-      (edge) =>
-        edge.source === node.id && (edge.sourceHandle === 'dc_out_plus' || edge.sourceHandle === 'plus')
-    );
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const isPsDcOutPort = (nodeId: string, handleId: string | null | undefined): boolean =>
+      nodeId === node.id && (handleId === 'dc_out_plus' || handleId === 'plus');
+    const seenEdgeIds = new Set<string>();
+    const dcOutEdges = edges.filter((edge) => {
+      if (!(isPsDcOutPort(edge.source, edge.sourceHandle) || isPsDcOutPort(edge.target, edge.targetHandle))) {
+        return false;
+      }
+      const edgeData = edge.data as CableEdgeData | undefined;
+      const sourceNode = nodeById.get(edge.source);
+      const targetNode = nodeById.get(edge.target);
+      const domain =
+        edgeData?.edgeDomain ??
+        getEdgeDomain(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
+      if (domain === 'AC_230V') return false;
+      if (seenEdgeIds.has(edge.id)) return false;
+      seenEdgeIds.add(edge.id);
+      return true;
+    });
     if (dcOutEdges.length > 0) {
       const currentModel = getCableCurrents(nodes, edges as Edge<CableEdgeData>[]);
       let sum = 0;

@@ -1336,6 +1336,8 @@ export function buildTemplatesDataset(buildId: string) {
         crossSectionMm2?: number;
         fuseSizeA?: number;
         fuseType?: string;
+        fuseBreakingCapacity?: number;
+        fuseMaxVoltageV?: number;
         i2A?: number;
         edgeDomain?: string;
         acProtection?: Record<string, unknown>;
@@ -1361,6 +1363,20 @@ export function buildTemplatesDataset(buildId: string) {
       }
       if (typeof edge.data?.fuseType === 'string' && edge.data.fuseType.length > 0) {
         edgeSummary.fuseType = edge.data.fuseType;
+      }
+      if (
+        typeof edge.data?.fuseBreakingCapacity === 'number' &&
+        Number.isFinite(edge.data.fuseBreakingCapacity) &&
+        edge.data.fuseBreakingCapacity > 0
+      ) {
+        edgeSummary.fuseBreakingCapacity = edge.data.fuseBreakingCapacity;
+      }
+      if (
+        typeof edge.data?.fuseMaxVoltageV === 'number' &&
+        Number.isFinite(edge.data.fuseMaxVoltageV) &&
+        edge.data.fuseMaxVoltageV > 0
+      ) {
+        edgeSummary.fuseMaxVoltageV = edge.data.fuseMaxVoltageV;
       }
       if (typeof edge.data?.i2A === 'number') {
         edgeSummary.i2A = edge.data.i2A;

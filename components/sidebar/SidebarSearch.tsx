@@ -34,7 +34,9 @@ export function SidebarSearch({ value, onChange, onEnter }: SidebarSearchProps) 
           if (event.key === 'Enter') {
             event.preventDefault();
             onEnter?.();
-          } else if (event.key === 'Escape') {
+          } else if (event.key === 'Escape' && value !== '') {
+            event.preventDefault();
+            event.stopPropagation();
             onChange('');
           }
         }}

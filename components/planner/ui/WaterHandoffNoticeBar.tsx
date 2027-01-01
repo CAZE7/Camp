@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { SizingHandoffState } from '@/lib/sizingHandoff';
+import { useDismissFocusHandoff } from './useDismissFocusHandoff';
 
 /**
  * components/planner/ui/WaterHandoffNoticeBar.tsx — kompakte Hinweis-Leiste im
@@ -25,6 +26,8 @@ export interface WaterHandoffNoticeBarProps {
   onSwitchToElectric: () => void;
   onDismiss: () => void;
   onMinimize?: () => void;
+  /** Optionales bevorzugtes Fokusziel beim Verwerfen, Minimieren oder Moduswechsel. */
+  resolveReturnFocus?: () => HTMLElement | null;
 }
 
 function listPendingCategoryLabels(handoff: SizingHandoffState, calculatedSolarWatts: number): string[] {
@@ -47,13 +50,24 @@ export function WaterHandoffNoticeBar({
   onSwitchToElectric,
   onDismiss,
   onMinimize,
+  resolveReturnFocus,
 }: WaterHandoffNoticeBarProps) {
+  const visible = pendingCount > 0;
+  const { containerRef, wrapDismissAction } = useDismissFocusHandoff<HTMLElement>({
+    visible,
+    resolveReturnFocus,
+  });
+
   const categorySummary = useMemo(
     () => listPendingCategoryLabels(handoff, calculatedSolarWatts).join(' · '),
     [calculatedSolarWatts, handoff]
   );
 
-  if (pendingCount <= 0) return null;
+  if (!visible) return null;
+
+  const handleDismiss = wrapDismissAction(onDismiss);
+  const handleSwitchToElectric = wrapDismissAction(onSwitchToElectric);
+  const handleMinimize = onMinimize ? wrapDismissAction(onMinimize) : undefined;
 
   const waitingText =
     pendingCount === 1
@@ -63,6 +77,7 @@ export function WaterHandoffNoticeBar({
   if (variant === 'docked-desktop') {
     return (
       <section
+        ref={containerRef}
         data-testid="water-handoff-notice-bar"
         data-variant={variant}
         role="region"
@@ -81,7 +96,7 @@ export function WaterHandoffNoticeBar({
             type="button"
             size="sm"
             variant="outline"
-            onClick={onDismiss}
+            onClick={handleDismiss}
             data-testid="water-handoff-dismiss"
             className="h-7 px-2.5 text-xs"
           >
@@ -90,7 +105,7 @@ export function WaterHandoffNoticeBar({
           <Button
             type="button"
             size="sm"
-            onClick={onSwitchToElectric}
+            onClick={handleSwitchToElectric}
             data-testid="water-handoff-switch-electric"
             className="h-7 px-3 text-xs"
           >
@@ -98,7 +113,7 @@ export function WaterHandoffNoticeBar({
           </Button>
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={handleDismiss}
             data-testid="water-handoff-close"
             aria-label="Übergabe verwerfen"
             className="flex h-7 w-7 shrink-0 items-center justify-center border border-control-border bg-paper text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
@@ -112,6 +127,7 @@ export function WaterHandoffNoticeBar({
 
   return (
     <section
+      ref={containerRef}
       data-testid="water-handoff-notice-bar"
       data-variant={variant}
       role="region"
@@ -127,10 +143,10 @@ export function WaterHandoffNoticeBar({
           {categorySummary && <span className="truncate text-ink-soft">{categorySummary}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {onMinimize && (
+          {handleMinimize && (
             <button
               type="button"
-              onClick={onMinimize}
+              onClick={handleMinimize}
               data-testid="water-handoff-minimize"
               aria-label="Übergabe minimieren"
               className="flex h-9 w-9 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
@@ -140,7 +156,7 @@ export function WaterHandoffNoticeBar({
           )}
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={handleDismiss}
             data-testid="water-handoff-close"
             aria-label="Übergabe verwerfen"
             className="flex h-9 w-9 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
@@ -155,7 +171,7 @@ export function WaterHandoffNoticeBar({
           type="button"
           size="sm"
           variant="outline"
-          onClick={onDismiss}
+          onClick={handleDismiss}
           data-testid="water-handoff-dismiss"
           className="min-h-10 px-3 text-xs"
         >
@@ -164,7 +180,7 @@ export function WaterHandoffNoticeBar({
         <Button
           type="button"
           size="sm"
-          onClick={onSwitchToElectric}
+          onClick={handleSwitchToElectric}
           data-testid="water-handoff-switch-electric"
           className="min-h-10 px-3 text-xs"
         >

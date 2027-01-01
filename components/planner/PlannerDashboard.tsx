@@ -346,6 +346,7 @@ function PlannerDashboardContent({
           setFeedback(null);
         }}
         hidden={dialogOpen}
+        resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
         className="planner-message-slot--desktop"
       />
 

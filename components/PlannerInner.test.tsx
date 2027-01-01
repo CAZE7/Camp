@@ -1719,6 +1719,31 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
   });
 
+  it('stellt auf dem Handy beim Minimieren der SizingHandoffBar den Fokus außerhalb von document.body wieder her', () => {
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 400;
+
+    const mainEl = document.createElement('main');
+    mainEl.id = 'main';
+    mainEl.setAttribute('tabindex', '-1');
+    document.body.appendChild(mainEl);
+
+    try {
+      render(<PlannerInner />);
+      const minimizeBtn = screen.getByTestId('sizing-handoff-minimize');
+      minimizeBtn.focus();
+      expect(document.activeElement).toBe(minimizeBtn);
+
+      fireEvent.click(minimizeBtn);
+
+      expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(mainEl);
+    } finally {
+      mainEl.remove();
+    }
+  });
+
   it('blendet SizingHandoffBar im Schreibschutz (readOnlyShare) aus ohne sizingHandoff zu löschen', () => {
     plannerState.readOnlyShare = true;
     onboardingMock.hasOnboarded = true;
@@ -1913,6 +1938,60 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
       const closeInspectorBtn = screen.getByRole('button', { name: 'Eigenschaften schließen' });
       closeInspectorBtn.focus();
       fireEvent.click(closeInspectorBtn);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
+    } finally {
+      viewportMock.phone = false;
+    }
+  });
+
+  it('lässt auf dem Handy verschachtelte Bubble-Phase-Escape-Handler in Katalog und Detail zuerst laufen und schließt erst beim zweiten Escape', () => {
+    viewportMock.phone = true;
+    try {
+      render(<PlannerInner />);
+
+      // 1. Mobiler Katalog: erster Escape wird vom inneren Bubble-Handler abgefangen, zweiter schließt
+      const catalogTrigger = screen.getByTestId('mock-phone-open-catalog');
+      catalogTrigger.focus();
+      fireEvent.click(catalogTrigger);
+
+      const searchInput = document.getElementById('component-search');
+      expect(searchInput).not.toBeNull();
+      const handleFirstCatalogEscape = vi.fn((event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      });
+      searchInput!.addEventListener('keydown', handleFirstCatalogEscape, { once: true });
+
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(handleFirstCatalogEscape).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'sidebar');
+
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('mock-phone-open-catalog'));
+
+      // 2. Mobiles Detail-Blatt: erster Escape wird vom inneren Bubble-Handler abgefangen, zweiter schließt
+      const partTrigger = screen.getByTestId('phone-part-bat-1');
+      partTrigger.focus();
+      fireEvent.click(partTrigger);
+
+      const inspectorInner = screen.getByTestId('planner-inspector');
+      const handleFirstDetailEscape = vi.fn((event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      });
+      inspectorInner.addEventListener('keydown', handleFirstDetailEscape, { once: true });
+
+      fireEvent.keyDown(inspectorInner, { key: 'Escape', bubbles: true });
+      expect(handleFirstDetailEscape).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'inspector');
+
+      fireEvent.keyDown(inspectorInner, { key: 'Escape', bubbles: true });
       expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
       expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
     } finally {

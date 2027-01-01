@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils';
 import { getSystemVoltage } from '@/lib/vde-standards';
 import type { PlannerFlowNode } from '@/components/nodes/types';
 import type { ApplySizingHandoffOptions, PowerstationHandoffTarget } from '@/store/slices/types';
+import { useDismissFocusHandoff } from './useDismissFocusHandoff';
 
 /**
  * components/planner/ui/SizingHandoffBar.tsx — kompakte Übergabe-Leiste am
@@ -51,6 +52,8 @@ export interface SizingHandoffBarProps {
   onApply: (options: ApplySizingHandoffOptions) => void;
   onDismiss: () => void;
   onMinimize?: () => void;
+  /** Optionales bevorzugtes Fokusziel beim Übernehmen, Verwerfen oder Minimieren. */
+  resolveReturnFocus?: () => HTMLElement | null;
   variant?: SizingHandoffBarVariant;
 }
 
@@ -62,8 +65,13 @@ export function SizingHandoffBar({
   onApply,
   onDismiss,
   onMinimize,
+  resolveReturnFocus,
   variant = 'floating',
 }: SizingHandoffBarProps) {
+  const { containerRef, wrapDismissAction } = useDismissFocusHandoff<HTMLElement>({
+    visible: true,
+    resolveReturnFocus,
+  });
   const [voltagePolicy, setVoltagePolicy] = useState<VoltageConflictPolicy>('keep-schematic');
   const [userPickedEdgeId, setUserPickedEdgeId] = useState<string | undefined>(undefined);
   const [powerstationTarget, setPowerstationTarget] = useState<PowerstationHandoffTarget>('powerstation');
@@ -404,13 +412,15 @@ export function SizingHandoffBar({
   const targetVoltageDisplay =
     voltageCompatibility.targetVoltageV !== null ? formatFixedDe(voltageCompatibility.targetVoltageV, 0) : '';
 
-  const handleApplyClick = () => {
+  const handleApplyClick = wrapDismissAction(() => {
     onApply({
       ...(!voltageCompatibility.compatible ? { voltagePolicy } : {}),
       ...(willUpdateCableEdge ? { targetEdgeId: selectedTargetEdgeId } : { targetEdgeId: null }),
       ...(showPowerstationTargetToggle ? { powerstationTarget } : {}),
     });
-  };
+  });
+  const handleDismissClick = wrapDismissAction(onDismiss);
+  const handleMinimizeClick = onMinimize ? wrapDismissAction(onMinimize) : undefined;
 
   const isDockedDesktop = variant === 'docked-desktop';
   const isDockedMobile = variant === 'docked-mobile';
@@ -452,8 +462,8 @@ export function SizingHandoffBar({
           onClick={() => setVoltagePolicy('keep-schematic')}
           className={
             voltagePolicy === 'keep-schematic'
-              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-[11px] font-semibold text-ink'
-              : 'px-2 py-0.5 text-[11px] font-medium text-ink-soft hover:text-ink'
+              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-xs font-semibold text-ink'
+              : 'px-2 py-0.5 text-xs font-medium text-ink-soft hover:text-ink'
           }
         >
           {schematicVoltageDisplay} V behalten
@@ -465,8 +475,8 @@ export function SizingHandoffBar({
           onClick={() => setVoltagePolicy('apply-handoff')}
           className={
             voltagePolicy === 'apply-handoff'
-              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-[11px] font-semibold text-ink'
-              : 'px-2 py-0.5 text-[11px] font-medium text-ink-soft hover:text-ink'
+              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-xs font-semibold text-ink'
+              : 'px-2 py-0.5 text-xs font-medium text-ink-soft hover:text-ink'
           }
         >
           Auf {targetVoltageDisplay} V umstellen
@@ -625,6 +635,7 @@ export function SizingHandoffBar({
   if (isDockedDesktop) {
     return (
       <section
+        ref={containerRef}
         data-testid="sizing-handoff-bar"
         data-variant={variant}
         role="region"
@@ -645,7 +656,7 @@ export function SizingHandoffBar({
           </div>
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={handleDismissClick}
             data-testid="sizing-handoff-dismiss"
             aria-label="Übergabe verwerfen"
             className="flex h-6 w-6 shrink-0 items-center justify-center border border-control-border bg-paper text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
@@ -702,7 +713,7 @@ export function SizingHandoffBar({
                       value={selectedTargetEdgeId}
                       onChange={(e) => setUserPickedEdgeId(e.target.value)}
                       wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-xs font-medium text-ink focus:border-copper"
                     >
                       {eligibleCableEdges.map((edge) => (
                         <option key={edge.id} value={edge.id}>
@@ -715,7 +726,7 @@ export function SizingHandoffBar({
                 ) : (
                   <span
                     data-testid="sizing-handoff-cable-reference-note"
-                    className="border border-rule bg-paper px-2 py-0.5 text-[11px] text-ink-soft"
+                    className="border border-rule bg-paper px-2 py-0.5 text-xs text-ink-soft"
                   >
                     Hinweis · kein DC-Kabel im Plan
                   </span>
@@ -729,7 +740,7 @@ export function SizingHandoffBar({
               type="button"
               size="sm"
               variant="outline"
-              onClick={onDismiss}
+              onClick={handleDismissClick}
               className="h-7 px-3 text-xs"
             >
               Verwerfen
@@ -754,6 +765,7 @@ export function SizingHandoffBar({
 
   return (
     <section
+      ref={containerRef}
       data-testid="sizing-handoff-bar"
       data-variant={variant}
       role="region"
@@ -775,10 +787,10 @@ export function SizingHandoffBar({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {onMinimize && (
+          {handleMinimizeClick && (
             <button
               type="button"
-              onClick={onMinimize}
+              onClick={handleMinimizeClick}
               data-testid="sizing-handoff-minimize"
               aria-label="Übergabe minimieren"
               className={
@@ -792,7 +804,7 @@ export function SizingHandoffBar({
           )}
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={handleDismissClick}
             data-testid="sizing-handoff-dismiss"
             aria-label="Übergabe verwerfen"
             className={
@@ -863,7 +875,7 @@ export function SizingHandoffBar({
                 value={selectedTargetEdgeId}
                 onChange={(e) => setUserPickedEdgeId(e.target.value)}
                 wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-xs font-medium text-ink focus:border-copper"
               >
                 {eligibleCableEdges.map((edge) => (
                   <option key={edge.id} value={edge.id}>
@@ -876,7 +888,7 @@ export function SizingHandoffBar({
           ) : (
             <span
               data-testid="sizing-handoff-cable-reference-note"
-              className="border border-rule bg-paper px-2 py-0.5 text-[11px] text-ink-soft"
+              className="border border-rule bg-paper px-2 py-0.5 text-xs text-ink-soft"
             >
               Hinweis · kein DC-Kabel im Plan
             </span>
@@ -892,7 +904,7 @@ export function SizingHandoffBar({
           type="button"
           size="sm"
           variant="outline"
-          onClick={onDismiss}
+          onClick={handleDismissClick}
           className={isDockedMobile ? 'min-h-10 px-3 text-xs' : 'h-8 px-3 text-xs'}
         >
           Verwerfen

@@ -363,7 +363,7 @@ export function EnergyBalanceView({
 
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span
-            className="min-w-0 flex-1 font-mono text-[11px] leading-snug break-words text-ink-soft tabular-nums"
+            className="min-w-0 flex-1 font-mono text-xs leading-snug break-words text-ink-soft tabular-nums"
             data-testid="eb-yield-caption"
           >
             {formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag ·{' '}
@@ -377,7 +377,7 @@ export function EnergyBalanceView({
               data-testid="eb-unpin-month"
               onClick={() => setSelectedMonth(null)}
               aria-label={`${balance.assumptions.monthLabel} fixiert – Fixierung aufheben und zur Saison zurückkehren`}
-              className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-oxide/40 bg-oxide/10 px-2 py-0.5 font-mono text-[11px] font-medium text-oxide transition-colors hover:bg-oxide/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-oxide/40 bg-oxide/10 px-2 py-0.5 font-mono text-xs font-medium text-oxide transition-colors hover:bg-oxide/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <span>{balance.assumptions.monthLabel} fixiert</span> <span aria-hidden="true">×</span>
             </button>
@@ -410,7 +410,7 @@ export function EnergyBalanceView({
           <span className="text-xs font-semibold text-ink">Jahresverlauf (Jan–Dez)</span>
           <span
             data-testid="eb-monthly-summary"
-            className={`font-mono text-[11px] font-medium ${
+            className={`font-mono text-xs font-medium ${
               isConsumptionZero ? 'text-ink-soft' : hasAnyAutarkMonth ? 'text-moss' : 'text-signal'
             }`}
           >
@@ -477,7 +477,7 @@ export function EnergyBalanceView({
                   }`}
                 />
                 <span
-                  className={`font-mono text-[10px] leading-none ${
+                  className={`font-mono text-xs leading-none ${
                     isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
                   }`}
                 >
@@ -491,53 +491,53 @@ export function EnergyBalanceView({
 
       {/* 2. Primäre Kennzahlen: Tagesverbrauch vs. Tagesladung */}
       <div className="grid grid-cols-2 gap-2">
-        <div className="flex flex-col justify-between rounded border border-rule/50 bg-accent/50 p-2">
+        <div className="flex min-w-0 flex-col justify-between rounded border border-rule/50 bg-accent/50 p-2">
           <div>
-            <div className="text-[11px] font-medium text-ink-soft">Tagesverbrauch</div>
+            <div className="text-xs font-medium text-ink-soft">Tagesverbrauch</div>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
               <span className="font-mono text-sm font-semibold text-ink tabular-nums">
                 {formatFixedComma(displayedConsumptionAh, 1)} Ah
               </span>
-              <span className="font-mono text-[11px] text-ink-soft tabular-nums">
+              <span className="font-mono text-xs text-ink-soft tabular-nums">
                 ({Math.round(displayedConsumptionWh)} Wh)
               </span>
             </div>
           </div>
-          <div className="mt-1.5 flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
-            <div className="flex justify-between gap-1">
-              <span>{dcVoltageLabel}V Verbraucher</span>
-              <span className="font-mono text-ink tabular-nums">
+          <div className="mt-1.5 flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-xs text-ink-soft">
+            <div className="flex items-baseline justify-between gap-1">
+              <span className="min-w-0">{dcVoltageLabel}V Verbraucher</span>
+              <span className="shrink-0 font-mono text-ink tabular-nums">
                 {formatFixedComma(balance.consumption.dcConsumersAh, 1)}
               </span>
             </div>
-            <div className="flex justify-between gap-1">
-              <span className="whitespace-nowrap">230V Wechselrichter</span>
-              <span className="font-mono text-ink tabular-nums">
+            <div className="flex items-baseline justify-between gap-1">
+              <span className="min-w-0">230V Wechselrichter</span>
+              <span className="shrink-0 font-mono text-ink tabular-nums">
                 {formatFixedComma(balance.consumption.acConsumersAh, 1)}
               </span>
             </div>
-            <div className="flex justify-between gap-1">
-              <span>Leerlauf</span>
-              <span className="font-mono text-ink tabular-nums">
+            <div className="flex items-baseline justify-between gap-1">
+              <span className="min-w-0">Leerlauf</span>
+              <span className="shrink-0 font-mono text-ink tabular-nums">
                 {formatFixedComma(balance.consumption.inverterIdleAh, 1)}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded border border-rule/50 bg-accent/50 p-2">
+        <div className="flex min-w-0 flex-col justify-between rounded border border-rule/50 bg-accent/50 p-2">
           <div>
-            <div className="text-[11px] font-medium text-ink-soft">Tagesladung</div>
+            <div className="text-xs font-medium text-ink-soft">Tagesladung</div>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
               <span className="font-mono text-sm font-semibold text-ink tabular-nums">
                 {formatFixedComma(balance.recharge.totalAh, 1)} Ah
               </span>
-              <span className="font-mono text-[11px] text-ink-soft tabular-nums">
+              <span className="font-mono text-xs text-ink-soft tabular-nums">
                 ({Math.round(balance.recharge.totalWh)} Wh)
               </span>
             </div>
           </div>
-          <div className="mt-1.5 flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
+          <div className="mt-1.5 flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-xs text-ink-soft">
             <div className="flex justify-between gap-1">
               <span>Solar</span>
               <span className="font-mono text-ink tabular-nums">
@@ -577,7 +577,7 @@ export function EnergyBalanceView({
           className="flex items-center justify-between gap-2 rounded border border-moss/40 bg-moss/10 px-2.5 py-1.5"
         >
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-[11px] font-medium text-ink-soft">Netto-Bilanz</span>
+            <span className="text-xs font-medium text-ink-soft">Netto-Bilanz</span>
             <span className="font-mono text-xs font-semibold text-moss tabular-nums">
               +{formatFixedComma(balance.netBalanceAh, 1)} Ah / Tag
             </span>
@@ -592,7 +592,7 @@ export function EnergyBalanceView({
           className="flex items-center justify-between gap-2 rounded border border-signal/40 bg-signal/10 px-2.5 py-1.5"
         >
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-[11px] font-medium text-ink-soft">Netto-Bilanz</span>
+            <span className="text-xs font-medium text-ink-soft">Netto-Bilanz</span>
             <span className="font-mono text-xs font-semibold text-signal tabular-nums">
               −{formatFixedComma(Math.abs(balance.netBalanceAh), 1)} Ah / Tag
             </span>
@@ -626,7 +626,7 @@ export function EnergyBalanceView({
             className="h-1.5 w-full cursor-pointer accent-[var(--oxide)]"
           />
           {!balance.assumptions.hasB2bCharger && displayDrivingHours > 0 && (
-            <span className="text-[11px] text-ink-soft">Kein Ladebooster im Plan</span>
+            <span className="text-xs text-ink-soft">Kein Ladebooster im Plan</span>
           )}
         </div>
 
@@ -663,7 +663,7 @@ export function EnergyBalanceView({
                 <button
                   type="button"
                   onClick={() => setShoreHoursOverride(undefined)}
-                  className="rounded px-1.5 py-0.5 text-[11px] font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="rounded px-1.5 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   Zurücksetzen
                 </button>
@@ -684,7 +684,7 @@ export function EnergyBalanceView({
             className="h-1.5 w-full cursor-pointer accent-[var(--oxide)] disabled:cursor-not-allowed disabled:opacity-40"
           />
           {shoreEnabled && !balance.assumptions.hasShoreCharger && displayShoreHours > 0 && (
-            <span className="text-[11px] text-ink-soft">Kein AC-Ladegerät im Plan</span>
+            <span className="text-xs text-ink-soft">Kein AC-Ladegerät im Plan</span>
           )}
         </div>
       </div>
@@ -693,7 +693,7 @@ export function EnergyBalanceView({
       <div className="border-t border-rule/60 pt-2">
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-ink">5-Tage-Verlauf (Ladezustand)</span>
-          <span className="font-mono text-[11px] text-ink-soft tabular-nums">
+          <span className="font-mono text-xs text-ink-soft tabular-nums">
             {balance.assumptions.monthShortLabel} · Entladegrenze {balance.assumptions.dodFloorPercent} %
           </span>
         </div>
@@ -722,7 +722,7 @@ export function EnergyBalanceView({
                 className="z-10 flex h-full flex-1 flex-col items-center justify-end gap-0.5"
               >
                 <span
-                  className={`font-mono text-[10px] leading-none font-medium tabular-nums ${
+                  className={`font-mono text-xs leading-none font-medium tabular-nums ${
                     isBreach ? 'text-signal' : 'text-moss'
                   }`}
                 >
@@ -739,7 +739,7 @@ export function EnergyBalanceView({
                   }`}
                 />
                 <span
-                  className={`text-[10px] leading-none ${
+                  className={`text-xs leading-none ${
                     point.isFirstDodBreach ? 'font-semibold text-signal' : 'text-ink-soft'
                   }`}
                 >
@@ -751,7 +751,7 @@ export function EnergyBalanceView({
         </div>
 
         {balance.firstDodBreachDay !== null && (
-          <p className="mt-1 text-[11px] font-medium text-signal" data-testid="eb-dod-breach-note">
+          <p className="mt-1 text-xs font-medium text-signal" data-testid="eb-dod-breach-note">
             Entladegrenze ({balance.assumptions.dodFloorPercent} % Ladezustand) erreicht an Tag{' '}
             {balance.firstDodBreachDay}.
           </p>
@@ -759,7 +759,7 @@ export function EnergyBalanceView({
       </div>
 
       {/* 6. Referenz-Kennzahlen */}
-      <dl className="space-y-0.5 border-t border-rule/60 pt-1.5 text-[11px]">
+      <dl className="space-y-0.5 border-t border-rule/60 pt-1.5 text-xs">
         <div className="flex items-center justify-between gap-2">
           <dt className="text-ink-soft">Autarkie</dt>
           <dd className="font-mono font-semibold text-ink tabular-nums">
@@ -800,7 +800,7 @@ export function EnergyBalanceView({
         {assumptionsOpen && (
           <dl
             data-testid="eb-assumptions"
-            className="mt-1.5 space-y-1 rounded border border-rule/50 bg-accent/50 p-2 text-[11px]"
+            className="mt-1.5 space-y-1 rounded border border-rule/50 bg-accent/50 p-2 text-xs"
           >
             <div className="flex items-center justify-between gap-2">
               <dt className="text-ink-soft">Entladegrenze</dt>
@@ -831,7 +831,7 @@ export function EnergyBalanceView({
         )}
       </div>
 
-      <p className="border-t border-rule/60 pt-1.5 text-[11px] leading-snug text-ink-soft">
+      <p className="border-t border-rule/60 pt-1.5 text-xs leading-snug text-ink-soft">
         Region und Monat werden mit Plan, Link und Export gespeichert.
       </p>
     </>

@@ -1783,4 +1783,340 @@ describe('Multi-String-PV-Dimensionierung und Sicherungsboden in AutoWire', () =
     expect(acUnchanged.data?.manufacturerIzA).toBe(20);
     expect(acUnchanged.data?.installationCondition).toBe('datasheet');
   });
+
+  describe('Datenblatt-Invalidierung auf hochdimensionierten Nutzerkanten', () => {
+    it('verwirft veraltetes manufacturerIzA bei hochdimensionierter DC-Nutzerkante und liefert keine AMP-001-Verstöße in verifyPlan', () => {
+      const nodes: Node[] = [
+        n('bat', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+        n('bus_p', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 250 }),
+        n('bus_m', 'busbar', { label: 'Minus-Schiene', role: 'minus', rating: 250 }),
+        n('shunt', 'shunt', { rating: 500 }),
+        n('load', 'consumer', { watts: 600 }), // ~46,9 A bei 12,8 V
+      ];
+      const userPlus: CableEdge = {
+        id: 'e-user-dc-plus',
+        source: 'bus_p',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 1.5,
+          installationCondition: 'datasheet',
+          manufacturerIzA: 12,
+        },
+      };
+      const userMinus: CableEdge = {
+        id: 'e-user-dc-minus',
+        source: 'load',
+        target: 'bus_m',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 1.5,
+          installationCondition: 'datasheet',
+          manufacturerIzA: 12,
+        },
+      };
+
+      const wired = performAutoWiring(nodes, [userPlus, userMinus]);
+      expect(wired).not.toBeNull();
+
+      const outPlus = wired!.edges.find((e) => e.id === 'e-user-dc-plus');
+      const outMinus = wired!.edges.find((e) => e.id === 'e-user-dc-minus');
+      expect(outPlus?.data?.crossSection).toBeGreaterThan(1.5);
+      expect(outPlus?.data?.manufacturerIzA).toBeUndefined();
+      expect(outPlus?.data?.installationCondition).toBeUndefined();
+      expect(outPlus?.data?.fuseSize).toBeGreaterThanOrEqual(50);
+      expect(outPlus?.data?.fuseWarning).not.toBe(true);
+
+      expect(outMinus?.data?.crossSection).toBeGreaterThan(1.5);
+      expect(outMinus?.data?.manufacturerIzA).toBeUndefined();
+      expect(outMinus?.data?.installationCondition).toBeUndefined();
+
+      const report = verifyPlan({ nodes: wired!.nodes, edges: wired!.edges });
+      const amp001Violations = report.events.filter(
+        (ev) => ev.ruleId.startsWith('AMP-001') && ev.kind === 'VIOLATION'
+      );
+      expect(amp001Violations).toEqual([]);
+    });
+
+    it('verwirft veraltetes manufacturerIzA bei hochdimensionierter AC-Nutzerkante, behält 16-A-Absicherung und liefert keine AMP-001-Verstöße', () => {
+      const nodes: Node[] = [
+        n('bat', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+        n('shore', 'shorePower', { rating: 16, hasRcd: true }),
+        n('acload', 'acConsumer', { watts: 2000 }), // ~8,7 A bei 230 V, 16-A-CEE erzwingt ≥ 2,5 mm²
+      ];
+      const userAc: CableEdge = {
+        id: 'e-user-ac',
+        source: 'shore',
+        target: 'acload',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: {
+          autoWired: false,
+          edgeDomain: 'AC_230V',
+          length: 2,
+          crossSection: 1.5,
+          installationCondition: 'datasheet',
+          manufacturerIzA: 10,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+        },
+      };
+
+      const wired = performAutoWiring(nodes, [userAc]);
+      expect(wired).not.toBeNull();
+
+      const outAc = wired!.edges.find((e) => e.id === 'e-user-ac');
+      expect(outAc?.data?.crossSection).toBeGreaterThanOrEqual(2.5);
+      expect(outAc?.data?.manufacturerIzA).toBeUndefined();
+      expect(outAc?.data?.installationCondition).toBeUndefined();
+      expect(outAc?.data?.fuseSize).toBe(16);
+      expect(outAc?.data?.fuseWarning).not.toBe(true);
+      expect(outAc?.data?.acProtection).toEqual({
+        kind: 'mcb',
+        characteristic: 'B',
+        breakingCapacityKA: 6,
+      });
+
+      const report = verifyPlan({ nodes: wired!.nodes, edges: wired!.edges });
+      const amp001Violations = report.events.filter(
+        (ev) => ev.ruleId.startsWith('AMP-001') && ev.kind === 'VIOLATION'
+      );
+      expect(amp001Violations).toEqual([]);
+    });
+
+    it('invalidiert manufacturerIzA auf Nutzerkanten bei fusedBusbar-Slot-Bump und Selektivitäts-Anhebung', () => {
+      const nodes: Node[] = [
+        n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+        n('fb', 'fusedBusbar', {
+          rating: 400,
+          slot1Rating: 30,
+          slot1FuseType: 'midi',
+        }),
+        n('load', 'consumer', { watts: 120 }), // ~9,4 A
+      ];
+      // 1) Upstream Nutzerkante (bat -> fb): 4 mm² mit manufacturerIzA = 20 A,
+      //    Selektivität für Slot 1 (30 A * 1,6 = 48 A) erfordert Hochdimensionierung.
+      const upstream: CableEdge = {
+        id: 'e-user-up',
+        source: 'bat',
+        target: 'fb',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          length: 0.5,
+          crossSection: 4,
+          installationCondition: 'datasheet',
+          manufacturerIzA: 20,
+        },
+      };
+      const upstreamMinus: CableEdge = {
+        id: 'e-user-up-m',
+        source: 'fb',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', length: 0.5, crossSection: 4 },
+      };
+      // 2) fusedBusbar-Slot-Nutzerkante: 1,5 mm² mit manufacturerIzA = 12 A unter 30-A-Slot
+      const slotEdge: CableEdge = {
+        id: 'e-user-slot1',
+        source: 'fb',
+        target: 'load',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 1.5,
+          installationCondition: 'datasheet',
+          manufacturerIzA: 12,
+        },
+      };
+      const slotMinus: CableEdge = {
+        id: 'e-user-slot1-m',
+        source: 'load',
+        target: 'fb',
+        sourceHandle: 'minus',
+        targetHandle: 'slot-1-minus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', length: 1, crossSection: 1.5 },
+      };
+      const edges = [upstream, upstreamMinus, slotEdge, slotMinus];
+
+      applyFuseSizes(edges, nodes, volts(12.8), new Map(nodes.map((x) => [x.id, x])), edges);
+
+      // fusedBusbar-Slot-Bump: 1,5 mm² -> ≥ 6 mm², Datenblatt-Iz gelöscht, kein fuseWarning
+      expect(slotEdge.data?.crossSection).toBeGreaterThanOrEqual(6);
+      expect(slotEdge.data?.manufacturerIzA).toBeUndefined();
+      expect(slotEdge.data?.installationCondition).toBeUndefined();
+      expect(slotEdge.data?.fuseWarning).toBe(false);
+
+      // Selektivitäts-Anhebung: Upstream-Querschnitt erhöht, Datenblatt-Iz gelöscht, Sicherung ≥ 48 A
+      expect(upstream.data?.crossSection).toBeGreaterThan(4);
+      expect(upstream.data?.manufacturerIzA).toBeUndefined();
+      expect(upstream.data?.installationCondition).toBeUndefined();
+      expect(upstream.data?.fuseSize).toBeGreaterThanOrEqual(48);
+    });
+
+    it('invalidiert manufacturerIzA beim Aufrunden von Nicht-Norm-Nutzerquerschnitten (DC und AC)', () => {
+      const dcNodes: Node[] = [
+        n('bat', 'battery', { capacity: 100, nominalVoltage: 12.8 }),
+        n('load', 'consumer', { watts: 180 }), // ~14 A
+      ];
+      const dcNonStd: CableEdge = {
+        id: 'e-user-nonstd-dc',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 3, // Nicht-Norm -> 4 mm²
+          installationCondition: 'datasheet',
+          manufacturerIzA: 10,
+        },
+      };
+      const dcNonStdMinus: CableEdge = {
+        id: 'e-user-nonstd-dc-m',
+        source: 'load',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', length: 1, crossSection: 3 },
+      };
+      applyFuseSizes([dcNonStd, dcNonStdMinus], dcNodes, volts(12.8), undefined, [dcNonStd, dcNonStdMinus]);
+      expect(dcNonStd.data?.crossSection).toBeGreaterThanOrEqual(4);
+      expect(dcNonStd.data?.manufacturerIzA).toBeUndefined();
+      expect(dcNonStd.data?.installationCondition).toBeUndefined();
+      expect(dcNonStd.data?.fuseSize).toBeGreaterThanOrEqual(15);
+
+      const acNodes: Node[] = [
+        n('shore', 'shorePower', { rating: 16 }),
+        n('acload', 'acConsumer', { watts: 1500 }),
+      ];
+      const acNonStd: CableEdge = {
+        id: 'e-user-nonstd-ac',
+        source: 'shore',
+        target: 'acload',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: {
+          autoWired: false,
+          edgeDomain: 'AC_230V',
+          length: 2,
+          crossSection: 2, // Nicht-Norm -> 2,5 mm²
+          installationCondition: 'datasheet',
+          manufacturerIzA: 10,
+        },
+      };
+      sizeAcEdges([acNonStd], acNodes);
+      expect(acNonStd.data?.crossSection).toBe(2.5);
+      expect(acNonStd.data?.manufacturerIzA).toBeUndefined();
+      expect(acNonStd.data?.installationCondition).toBeUndefined();
+      expect(acNonStd.data?.fuseSize).toBe(16);
+    });
+
+    it('erhält manufacturerIzA und D1-Nutzerfelder bei unverändertem Querschnitt und erhält custom-Umweltfelder bei Hochdimensionierung', () => {
+      // 1) Unveränderte DC-Nutzerkante behält manufacturerIzA, installationCondition und D1-Felder
+      const dcNodes: Node[] = [
+        n('bat', 'battery', { capacity: 100, nominalVoltage: 12.8 }),
+        n('load', 'consumer', { watts: 60 }), // ~4,7 A — 4 mm² reicht locker
+      ];
+      const unchangedDc: CableEdge = {
+        id: 'e-user-unchanged-dc',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 4,
+          installationCondition: 'datasheet',
+          manufacturerIzA: 25,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+          fuseBreakingCapacity: 1000,
+          i2A: 16,
+        },
+      };
+      const unchangedDcMinus: CableEdge = {
+        id: 'e-user-unchanged-dc-m',
+        source: 'load',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', length: 1, crossSection: 4 },
+      };
+      sizeDcEdges([unchangedDc, unchangedDcMinus], dcNodes, [unchangedDc, unchangedDcMinus], volts(12.8));
+      applyFuseSizes([unchangedDc, unchangedDcMinus], dcNodes, volts(12.8), undefined, [
+        unchangedDc,
+        unchangedDcMinus,
+      ]);
+      expect(unchangedDc.data?.crossSection).toBe(4);
+      expect(unchangedDc.data?.manufacturerIzA).toBe(25);
+      expect(unchangedDc.data?.installationCondition).toBe('datasheet');
+      expect(unchangedDc.data?.fuseType).toBe('ato');
+      expect(unchangedDc.data?.fuseOffset).toBe(0.15);
+      expect(unchangedDc.data?.fuseBreakingCapacity).toBe(1000);
+      expect(unchangedDc.data?.i2A).toBe(16);
+
+      // 2) Nutzerkante mit installationCondition='custom' + manufacturerIzA:
+      //    Bei Hochdimensionierung fällt nur manufacturerIzA weg; ambientC, bundledCircuits, cableInsulation bleiben.
+      const customNodes: Node[] = [
+        n('bat', 'battery', { capacity: 100, nominalVoltage: 12.8 }),
+        n('load', 'consumer', { watts: 360 }), // ~28 A -> 1,5 mm² wird hochdimensioniert
+      ];
+      const customDc: CableEdge = {
+        id: 'e-user-custom-dc',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 1.5,
+          installationCondition: 'custom',
+          ambientC: 45,
+          bundledCircuits: 2,
+          cableInsulation: 'PVC-70',
+          manufacturerIzA: 12,
+        },
+      };
+      const customDcMinus: CableEdge = {
+        id: 'e-user-custom-dc-m',
+        source: 'load',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', length: 1, crossSection: 1.5 },
+      };
+      sizeDcEdges([customDc, customDcMinus], customNodes, [customDc, customDcMinus], volts(12.8));
+      applyFuseSizes([customDc, customDcMinus], customNodes, volts(12.8), undefined, [
+        customDc,
+        customDcMinus,
+      ]);
+      expect(customDc.data?.crossSection).toBeGreaterThan(1.5);
+      expect(customDc.data?.manufacturerIzA).toBeUndefined();
+      expect(customDc.data?.installationCondition).toBe('custom');
+      expect(customDc.data?.ambientC).toBe(45);
+      expect(customDc.data?.bundledCircuits).toBe(2);
+      expect(customDc.data?.cableInsulation).toBe('PVC-70');
+      expect(customDc.data?.fuseSize).toBeGreaterThanOrEqual(30);
+    });
+  });
 });

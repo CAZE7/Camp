@@ -6,9 +6,11 @@
  * der Knopf war sichtbar, das Menü im DOM, aber unsichtbar und nicht
  * anklickbar. Es hängt jetzt am `body`; diese Suite hält das fest.
  */
+import { useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PlannerToolbar, type PlannerToolbarProps } from './PlannerToolbar';
+import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_DISABLED_COPY, resolvePlannerDisabledReasons } from '../../../store/plannerCapabilities';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
@@ -829,5 +831,61 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     expect(undoBtn).not.toHaveAttribute('aria-describedby');
     expect(undoBtn).toHaveFocus();
+  });
+
+  it('schließt das Vorlagenmenü und fokussierte Tooltips per Escape vor einer offenen Hintergrund-Ebene (LIFO)', async () => {
+    function ToolbarWithBackgroundLayer() {
+      const [cardOpen, setCardOpen] = useState(true);
+      const cardRef = useRef<HTMLDivElement>(null);
+
+      useDismissableLayer({
+        open: cardOpen,
+        refs: [cardRef],
+        escapeCapture: true,
+        preventEscapeDefault: true,
+        stopEscapePropagation: true,
+        ignoreWhenModalOpen: true,
+        onDismiss: () => setCardOpen(false),
+      });
+
+      return (
+        <div>
+          {cardOpen && (
+            <div ref={cardRef} data-testid="background-metrics-card">
+              Kennzahlen
+            </div>
+          )}
+          <PlannerToolbar {...baseProps} canUndo onLoadTemplate={vi.fn()} />
+        </div>
+      );
+    }
+
+    render(<ToolbarWithBackgroundLayer />);
+    expect(screen.getByTestId('background-metrics-card')).toBeInTheDocument();
+
+    // 1) Fokussierter Tooltip über offener Hintergrund-Ebene: Escape schließt nur den Tooltip.
+    const undoBtn = screen.getByTestId('toolbar-undo');
+    undoBtn.focus();
+    fireEvent.focus(undoBtn);
+    expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(undoBtn).toHaveFocus();
+    expect(screen.getByTestId('background-metrics-card')).toBeInTheDocument();
+
+    // 2) Vorlagenmenü über offener Hintergrund-Ebene: Escape schließt nur das Menü und fokussiert den Auslöser.
+    const templateTrigger = screen.getByTestId('action-templates');
+    fireEvent.click(templateTrigger);
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(templateTrigger).toHaveFocus();
+    expect(screen.getByTestId('background-metrics-card')).toBeInTheDocument();
+
+    // 3) Nächstes Escape schließt die Hintergrund-Ebene.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('background-metrics-card')).not.toBeInTheDocument();
   });
 });

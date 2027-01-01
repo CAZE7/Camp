@@ -13,7 +13,6 @@ import { restoreKabelplanTriggerFocus } from './planner/utils/kabelplanFocus';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { SizingHandoffBar } from './planner/ui/SizingHandoffBar';
 import { WaterHandoffNoticeBar } from './planner/ui/WaterHandoffNoticeBar';
-import { DIALOG_SELECTOR } from './planner/ui/overlayRoute';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
 import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
 import {
@@ -246,15 +245,29 @@ function ProjectImportDialogShell() {
 }
 
 /**
- * Stellt den Tastaturfokus nach dem Entfernen der `SizingHandoffBar` wieder her
- * (WCAG 2.2 SC 2.4.3), wenn der Browser `document.activeElement` auf `body`
- * zurückgesetzt hat. Überspringt die Fokusbewegung, falls inzwischen ein
- * modaler Dialog geöffnet oder ein anderes Bedienelement fokussiert wurde.
+ * Liefert das bevorzugte Fokusziel nach dem Entfernen der `SizingHandoffBar`
+ * oder `WaterHandoffNoticeBar` (WCAG 2.2 SC 2.4.3): aktualisierte Knoten im
+ * Schaltplan, sonst `.de-canvas[tabindex="-1"]` (mit Fallback auf `<main id="main">`
+ * über `useDismissFocusHandoff` / `restoreFallbackFocus`).
  */
-function tryFocusStableElement(element: HTMLElement | null): boolean {
-  if (!element || !element.isConnected || element.closest('[inert]')) return false;
-  element.focus({ preventScroll: true });
-  return document.activeElement === element;
+function resolvePlannerCanvasFocusTarget(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]');
+}
+
+function resolvePreferredNodeFocusTarget(preferredNodeIds: readonly string[]): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  for (const nodeId of preferredNodeIds) {
+    const escaped =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(nodeId)
+        : nodeId.replace(/["\\]/g, '\\$&');
+    const nodeEl = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${escaped}"]`);
+    if (nodeEl && nodeEl.isConnected && !nodeEl.closest('[inert]')) {
+      return nodeEl;
+    }
+  }
+  return resolvePlannerCanvasFocusTarget();
 }
 
 function captureActiveTriggerTestId(): string | null {
@@ -262,32 +275,6 @@ function captureActiveTriggerTestId(): string | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement)) return null;
   return active.getAttribute('data-testid');
-}
-
-function restoreFocusAfterSizingHandoff(preferredNodeIds: readonly string[] = []): void {
-  if (typeof window === 'undefined') return;
-  window.requestAnimationFrame(() => {
-    if (document.querySelector(DIALOG_SELECTOR) !== null) return;
-    const active = document.activeElement;
-    if (active && active !== document.body && active !== document.documentElement) {
-      return;
-    }
-
-    for (const nodeId of preferredNodeIds) {
-      const escaped =
-        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-          ? CSS.escape(nodeId)
-          : nodeId.replace(/["\\]/g, '\\$&');
-      const nodeEl = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${escaped}"]`);
-      if (tryFocusStableElement(nodeEl)) return;
-    }
-
-    const canvasEl = document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]');
-    if (tryFocusStableElement(canvasEl)) return;
-
-    const mainEl = document.querySelector<HTMLElement>('main#main');
-    tryFocusStableElement(mainEl);
-  });
 }
 
 /**
@@ -301,6 +288,7 @@ function DockedSizingHandoffBar({
   onApply,
   onDismiss,
   onMinimize,
+  resolveReturnFocus,
 }: {
   variant: 'docked-desktop' | 'docked-mobile';
   handoff: SizingHandoffState;
@@ -308,6 +296,7 @@ function DockedSizingHandoffBar({
   onApply: (options?: ApplySizingHandoffOptions) => void;
   onDismiss: () => void;
   onMinimize?: () => void;
+  resolveReturnFocus?: () => HTMLElement | null;
 }) {
   const nodes = usePlannerStore((state) => state.nodes);
   const edges = usePlannerStore((state) => state.edges);
@@ -321,6 +310,7 @@ function DockedSizingHandoffBar({
       onApply={onApply}
       onDismiss={onDismiss}
       onMinimize={onMinimize}
+      resolveReturnFocus={resolveReturnFocus}
     />
   );
 }
@@ -995,6 +985,7 @@ function PlannerShell() {
     open: phoneChrome && effectiveActiveTab === 'sidebar',
     sheetRef: sidebarSlotRef,
     initialFocusTarget: '#component-search',
+    escapeCapture: false,
     onClose: closePanels,
     returnFocusTo: () => queryElementByTestId(catalogTriggerTestIdRef.current),
   });
@@ -1002,6 +993,7 @@ function PlannerShell() {
   usePhoneSheetFocus({
     open: phoneChrome && effectiveActiveTab === 'inspector',
     sheetRef: inspectorPanelRef,
+    escapeCapture: false,
     onClose: closePhoneInspector,
     returnFocusTo: () => queryElementByTestId(inspectorTriggerTestIdRef.current),
   });
@@ -1089,23 +1081,28 @@ function PlannerShell() {
     viewMode === 'water' && capabilities.canApplySizingHandoff && hasPendingHandoff;
   const showAnySizingHandoff = showSizingHandoff || showWaterHandoffFallback;
 
+  const pendingHandoffFocusNodeIdsRef = useRef<readonly string[]>([]);
+
+  const resolveSizingHandoffReturnFocus = useCallback(() => {
+    const nodeIds = pendingHandoffFocusNodeIdsRef.current;
+    pendingHandoffFocusNodeIdsRef.current = [];
+    return resolvePreferredNodeFocusTarget(nodeIds);
+  }, []);
+
+  const resolveWaterHandoffReturnFocus = useCallback(() => {
+    if (typeof document === 'undefined') return null;
+    return (
+      document.querySelector<HTMLElement>('[data-testid="sizing-handoff-apply"]') ??
+      resolvePlannerCanvasFocusTarget()
+    );
+  }, []);
+
   const handleSwitchToElectricForHandoff = useCallback(() => {
     const planner = usePlannerStore.getState();
     if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
+    pendingHandoffFocusNodeIdsRef.current = [];
     planner.setViewMode?.('electric');
     setHandoffMinimized(false);
-    if (typeof window !== 'undefined') {
-      window.requestAnimationFrame(() => {
-        if (document.querySelector(DIALOG_SELECTOR) !== null) return;
-        const active = document.activeElement;
-        if (active && active !== document.body && active !== document.documentElement) {
-          return;
-        }
-        const applyBtn = document.querySelector<HTMLElement>('[data-testid="sizing-handoff-apply"]');
-        if (tryFocusStableElement(applyBtn)) return;
-        restoreFocusAfterSizingHandoff();
-      });
-    }
   }, []);
 
   const handleApplySizingHandoff = useCallback(
@@ -1120,8 +1117,9 @@ function PlannerShell() {
       useAppStore.getState().clearSizingHandoff?.();
       setHandoffDismissed(true);
       setHandoffMinimized(false);
-      const preferredNodeIds = result ? [...result.updatedNodeIds, ...result.createdNodeIds] : [];
-      restoreFocusAfterSizingHandoff(preferredNodeIds);
+      pendingHandoffFocusNodeIdsRef.current = result
+        ? [...result.updatedNodeIds, ...result.createdNodeIds]
+        : [];
       if (!result) return;
       if (result.undersizedMppt.length > 0) {
         const first = result.undersizedMppt[0]!;
@@ -1169,6 +1167,7 @@ function PlannerShell() {
   const handleDismissSizingHandoff = useCallback(() => {
     const planner = usePlannerStore.getState();
     if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
+    pendingHandoffFocusNodeIdsRef.current = [];
     useAppStore.getState().clearSizingHandoff?.();
     setHandoffDismissed(true);
     setHandoffMinimized(false);
@@ -1176,7 +1175,11 @@ function PlannerShell() {
       type: 'info',
       message: 'Rechner-Übergabe verworfen.',
     });
-    restoreFocusAfterSizingHandoff();
+  }, []);
+
+  const handleMinimizeSizingHandoff = useCallback(() => {
+    pendingHandoffFocusNodeIdsRef.current = [];
+    setHandoffMinimized(true);
   }, []);
 
   const showOnboardingWizard =
@@ -1388,6 +1391,7 @@ function PlannerShell() {
               calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
               onApply={handleApplySizingHandoff}
               onDismiss={handleDismissSizingHandoff}
+              resolveReturnFocus={resolveSizingHandoffReturnFocus}
             />
           )}
 
@@ -1400,6 +1404,7 @@ function PlannerShell() {
               pendingCount={pendingHandoffCount}
               onSwitchToElectric={handleSwitchToElectricForHandoff}
               onDismiss={handleDismissSizingHandoff}
+              resolveReturnFocus={resolveWaterHandoffReturnFocus}
             />
           )}
 
@@ -1485,7 +1490,8 @@ function PlannerShell() {
           calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
           onApply={handleApplySizingHandoff}
           onDismiss={handleDismissSizingHandoff}
-          onMinimize={() => setHandoffMinimized(true)}
+          onMinimize={handleMinimizeSizingHandoff}
+          resolveReturnFocus={resolveSizingHandoffReturnFocus}
         />
       )}
 
@@ -1497,7 +1503,8 @@ function PlannerShell() {
           pendingCount={pendingHandoffCount}
           onSwitchToElectric={handleSwitchToElectricForHandoff}
           onDismiss={handleDismissSizingHandoff}
-          onMinimize={() => setHandoffMinimized(true)}
+          onMinimize={handleMinimizeSizingHandoff}
+          resolveReturnFocus={resolveWaterHandoffReturnFocus}
         />
       )}
 

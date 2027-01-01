@@ -74,7 +74,11 @@ describe('AutoWire-Sizing mit Verlegebedingungen', () => {
   });
 
   it('Herstellerangabe I_z = 25 A ⇒ kein 50-A-Schutzorgan, Plan wird als nicht ausführbar markiert', () => {
-    const data = dimension({ installationCondition: 'datasheet', manufacturerIzA: 25 });
+    // Bei MAX_CROSS_SECTION (185 mm²) kann AutoWire nicht weiter hochdimensionieren,
+    // sodass `manufacturerIzA = 25 A` für diesen Querschnitt gültig bleibt und die
+    // Sicherung auf ≤ 25 A begrenzt (kleinere Querschnitte werden hochdimensioniert
+    // und verwerfen dabei ihr veraltetes Datenblatt-I_z).
+    const data = dimension({ crossSection: 185, installationCondition: 'datasheet', manufacturerIzA: 25 });
     expect(data.fuseSize).toBeLessThanOrEqual(25);
     // Der Laststrom (30 A) ist mit diesem Datenblatt nicht mehr absicherbar:
     // der Marker bleibt sichtbar, statt den Plan „geeignet" zu nennen.

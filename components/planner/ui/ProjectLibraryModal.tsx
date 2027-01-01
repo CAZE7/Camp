@@ -408,7 +408,7 @@ export function ProjectLibraryModal() {
                             {entry.title}
                           </span>
                           {isActive && (
-                            <span className="rounded border border-border bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                            <span className="rounded border border-border bg-surface-raised px-1.5 py-0.5 text-xs font-medium text-foreground">
                               Aktiv
                             </span>
                           )}

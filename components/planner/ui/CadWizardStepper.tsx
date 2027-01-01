@@ -97,7 +97,7 @@ export function CadWizardStepper<TStep extends number = number>({
                   >
                     <span
                       className={cn(
-                        'flex h-6 w-6 items-center justify-center rounded font-mono text-[11px] font-semibold transition-colors',
+                        'flex h-6 w-6 items-center justify-center rounded font-mono text-xs font-semibold transition-colors',
                         stepIndexClasses(isActive, isCompleted)
                       )}
                     >
