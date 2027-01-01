@@ -19,7 +19,7 @@ export const AUTARKER_KASTENWAGEN_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.5,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'oeffnen',

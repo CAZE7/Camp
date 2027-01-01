@@ -123,7 +123,7 @@ Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800
 - **Titel:** Wochenend-Camper Schaltplan: Beispiel mit 100 Ah AGM
 - **Beschreibung:** Schaltplan für den Wochenend-Camper ohne 230 V: 100 Ah AGM, 25-A-Hauptsicherung am Pol, Sicherungskasten, LED, USB und Kühlbox – im 12V-Planer öffnen.
 - **Thema:** Wochenend-Camper
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Für einen Wochenend-Camper ohne 230 V reicht ein einfacher Schaltplan: eine Bordbatterie, eine Hauptsicherung direkt am Pol und ein Sicherungskasten mit einzeln abgesicherten Verbrauchern. Die Vorlage im 12V-Planer nutzt dafür eine 100-Ah-AGM-Batterie mit 25-A-Hauptsicherung (Datenblatt, 10 kA) auf 16 mm² und 0,2 m. Dazu kommen LED-Licht (5 A), USB-Steckdosen (10 A) und Kühlbox (10 A) an ATO-Sicherungen.
 
@@ -211,7 +211,7 @@ Ja. Über „Im Planer öffnen“ lädst du die Vorlage im 12V-Planer, kostenlos
 - **Titel:** Kastenwagen-Schaltplan: LiFePO4, Solar & Ladebooster
 - **Beschreibung:** Kastenwagen-Schaltplan: 100 Ah LiFePO4, 200 W Solar mit 30-A-MPPT, 30-A-Ladebooster und 500-W-Wechselrichter – mit Querschnitten und Sicherungen.
 - **Thema:** Autarker Kastenwagen
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Ein autarker Kastenwagen-Schaltplan verbindet Solar, Ladebooster und Bordbatterie über eine gemeinsame Plus- und Minus-Sammelschiene. Von dort gehen Sicherungskasten und Wechselrichter ab. Die Vorlage im 12V-Planer nutzt 100 Ah LiFePO4 mit 100-A-Class-T-Hauptsicherung auf 70 mm², 200 W Solar an einem 30-A-MPPT, einen 30-A-Ladebooster und einen 500-W-Wechselrichter. Es ist das Setup, das beim ersten Öffnen des Planers geladen ist.
 
@@ -316,7 +316,7 @@ Ja. „Autarker Kastenwagen“ ist das Beispiel-Setup beim ersten Besuch. Mit �
 - **Titel:** Autark-Schaltplan mit Landstrom, 400 W Solar & 200 Ah
 - **Beschreibung:** Großes Autark-Setup als Schaltplan: 200 Ah LiFePO4, 400 W Solar, 20-A-Booster, 16-A-Landstrom, Standheizung und 600-W-Wechselrichter mit FI/LS.
 - **Thema:** Großes Autark-Setup
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Für lange Standzeiten und den Winter kombiniert dieses Beispiel aus dem 12V-Planer drei Ladewege: 400 W Solar an einem 35-A-MPPT, einen 20-A-Ladebooster und 16-A-Landstrom. Die 200-Ah-LiFePO4-Batterie ist mit 100 A Class T auf 70 mm² abgesichert. Ein 600-W-Wechselrichter versorgt 230-V-Verbraucher, ergänzt um Kühlschrank, Standheizung und Dachlüfter auf 12 V.
 
@@ -423,7 +423,7 @@ Die Vorlage hält den Batterie-Hauptstrang unter der 100-A-Class-T-Sicherung. Au
 - **Titel:** 24-V-Camper-Schaltplan: 200 Ah LiFePO4 & 1200 W Inverter
 - **Beschreibung:** 24-V-Schaltplan für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter mit Querschnitten.
 - **Thema:** Autark 24 V
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Bei höheren Leistungen halbiert ein 24-V-Bordnetz die Ströme gegenüber 12 V und hält Kabelquerschnitte und Spannungsabfall im Rahmen. Die Vorlage im 12V-Planer verbindet 200 Ah LiFePO4 (25,6 V) über eine 100-A-Class-T-Hauptsicherung (70 mm²) mit 400 W Solar am 30-A-MPPT, einem 20-A-DC-DC-Ladebooster (12 V auf 24 V), 16-A-Landstrom und einem 1200-W-Wechselrichter.
 
@@ -532,7 +532,7 @@ Ja, reine 12-V-Verbraucher benötigen einen 24-V-auf-12-V-DC-DC-Wandler, sofern 
 - **Titel:** 48-V-Expeditionsmobil Schaltplan: 800 W Solar & 2000 W WR
 - **Beschreibung:** 48-V-Camper-Schaltplan: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter mit Kabelplan und Sicherungen.
 - **Thema:** Expedition 48 V
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Ein 48-V-Bordnetz viertelt die Ströme gegenüber 12 V und macht hohe Wechselrichterleistungen wie 2000 W ohne extreme Kabelquerschnitte beherrschbar. Die Vorlage im 12V-Planer nutzt 100 Ah LiFePO4 bei 51,2 V Nennspannung (5,12 kWh), 800 W Solar an einem 30-A-MPPT (max. 150 V PV), einen 15-A-Ladebooster, 16-A-Landstrom und einen 2000-W-Wechselrichter.
 
@@ -641,7 +641,7 @@ Ja. Über „Im Planer öffnen“ lädst du den Schaltplan kostenlos im 12V-Plan
 - **Titel:** Camper-Schaltplan mit 230-V-Netzvorrangschaltung (NVS)
 - **Beschreibung:** 230-V-Schaltplan mit verriegelter 16-A-Netzvorrangschaltung (NVS): Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät und 600-W-Wechselrichter.
 - **Thema:** 230 V mit Netzvorrangschaltung
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Wenn Steckdosen im Camper sowohl über Landstrom als auch über einen Wechselrichter laufen sollen, trennt eine gegenseitig verriegelte Netzvorrangschaltung (NVS) beide 230-V-Quellen sauber voneinander. Die Vorlage im 12V-Planer legt das 20-A-Landstrom-Ladegerät bewusst vor die Umschaltung, damit der Wechselrichter nie seine eigene Batterie lädt.
 
@@ -737,7 +737,7 @@ Planung und Schaltplan-Entwurf kannst du im 12V-Planer vorbereiten. Errichtung, 
 - **Titel:** EBL-Nachrüstung Schaltplan: LiFePO4, Ladebooster & Solar
 - **Beschreibung:** Schaltplan für Serien-Wohnmobile mit Elektroblock (Schaudt EBL / CBE): 200 Ah LiFePO4, Smart Shunt, 30-A-Ladebooster, 200 W Solar und 230-V-Ladegerät.
 - **Thema:** EBL-Nachrüstung
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 In Serien-Wohnmobilen übernimmt ein Elektroblock (wie Schaudt EBL oder CBE DS300) die 12-V-Verteilung. Bei der Umrüstung auf LiFePO4 bleiben bestehende Verbraucherkreise am EBL erhalten, während 200 Ah LiFePO4, Smart Shunt, 30-A-Ladebooster, 200 W Solar (MPPT) und ein passendes 20-A-LiFePO4-Ladegerät sauber über zentrale Sammelschienen eingebunden werden.
 
@@ -842,7 +842,7 @@ Aus den Startwerten ergeben sich 780 Wh pro Tag. Im 12V-Planer kannst du dein ko
 - **Titel:** Powerstation Hybrid Schaltplan: Solar, Alternator Charger & 12 V
 - **Beschreibung:** Schaltplan für tragbare 2048-Wh-LiFePO4-Powerstation im Camper: 200 W Solar, 800-W-Alternator-Charger, Landstrom, 12-V-Sicherungskasten und 230-V-Abgang.
 - **Thema:** Powerstation Hybrid
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Eine tragbare Powerstation bündelt LiFePO4-Speicher, MPPT-Solarregler, Netzladegerät und 230-V-Wechselrichter in einem Gehäuse. Diese Hybrid-Vorlage zeigt, wie eine 2048-Wh-Powerstation über 200 W Solar, einen 800-W-Alternator-Charger ab der Starterbatterie und CEE-Landstrom geladen wird und parallel einen festen 12-V-Sicherungskasten sowie einen 230-V-Verbraucher versorgt.
 
