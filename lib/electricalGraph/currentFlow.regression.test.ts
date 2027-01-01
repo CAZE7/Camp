@@ -2008,3 +2008,141 @@ describe('mpptController als reine DC-Ladequelle', () => {
     }
   });
 });
+
+describe('Serien-Brücken in 3S-, 4S-, Reverse-ID- und 4S2P-Batteriebänken (Union-Find-Endwurzel)', () => {
+  const seriesCell = (bankId = 'bank-series'): Record<string, unknown> => ({
+    role: 'house',
+    capacity: 100,
+    chemistry: 'LiFePO4',
+    nominalVoltage: 12.8,
+    internalResistance: 4,
+    bankId,
+    bankTopology: 'series',
+  });
+
+  it('weist allen Serien-Brücken in einer 3S-Bank (36 V / 38,4 V) den vollen Stringstrom zu', () => {
+    // 1800 W / 36 V = 50 A
+    const nodes: PlanNode[] = [
+      node('b1', 'battery', { label: 'Batterie 1', ...seriesCell() }),
+      node('b2', 'battery', { label: 'Batterie 2', ...seriesCell() }),
+      node('b3', 'battery', { label: 'Batterie 3', ...seriesCell() }),
+      node('load1', 'consumer', { label: '36V-Last', watts: 1800 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('j1', 'b1', 'b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j2', 'b2', 'b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-plus', 'b3', 'load1', 'plus', 'plus', { crossSection: 16, length: 1.5 }),
+      edge('e-minus', 'load1', 'b1', 'minus', 'minus', { crossSection: 16, length: 1.5 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const mainCurrent = result.byEdgeId.get('e-plus')?.operatingCurrent;
+    expect(mainCurrent).toBeCloseTo(50, 1);
+    for (const jumperId of ['j1', 'j2']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBe(mainCurrent);
+    }
+  });
+
+  it('weist allen Serien-Brücken in einer 4S-Bank (48 V / 51,2 V) den vollen Stringstrom zu (inkl. Bidirektionalität)', () => {
+    // 1200 W / 48 V = 25 A Laststrom, MPPT liefert 40 A Ladestrom → string-internal nimmt max(25, 40) = 40 A.
+    const nodes: PlanNode[] = [
+      node('b1', 'battery', { label: 'Batterie 1', ...seriesCell() }),
+      node('b2', 'battery', { label: 'Batterie 2', ...seriesCell() }),
+      node('b3', 'battery', { label: 'Batterie 3', ...seriesCell() }),
+      node('b4', 'battery', { label: 'Batterie 4', ...seriesCell() }),
+      node('bus-p', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+      node('bus-m', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+      node('load1', 'consumer', { label: '48V-Last', watts: 1200 }),
+      node('mppt', 'mpptController', { label: 'MPPT 40A', amps: 40, efficiency: 98 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('j1', 'b1', 'b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j2', 'b2', 'b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j3', 'b3', 'b4', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-bat-p', 'b4', 'bus-p', 'plus', 'plus', { crossSection: 16, length: 1 }),
+      edge('e-bat-m', 'b1', 'bus-m', 'minus', 'minus', { crossSection: 16, length: 1 }),
+      edge('e-load-p', 'bus-p', 'load1', 'plus', 'plus', { crossSection: 10, length: 1 }),
+      edge('e-load-m', 'load1', 'bus-m', 'minus', 'minus', { crossSection: 10, length: 1 }),
+      edge('e-mppt-p', 'mppt', 'bus-p', 'out_plus', 'plus', { crossSection: 10, length: 1 }),
+      edge('e-mppt-m', 'mppt', 'bus-m', 'out_minus', 'minus', { crossSection: 10, length: 1 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    for (const jumperId of ['j1', 'j2', 'j3']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBeCloseTo(40, 1);
+    }
+  });
+
+  it('behandelt umgekehrte und nicht-monotone Batterie-ID-Reihenfolgen deterministisch', () => {
+    // 2400 W / 48 V = 50 A
+    const nodes: PlanNode[] = [
+      node('z-bat', 'battery', { label: 'Batterie Z', ...seriesCell() }),
+      node('a-bat', 'battery', { label: 'Batterie A', ...seriesCell() }),
+      node('m-bat', 'battery', { label: 'Batterie M', ...seriesCell() }),
+      node('c-bat', 'battery', { label: 'Batterie C', ...seriesCell() }),
+      node('load1', 'consumer', { label: '48V-Last', watts: 2400 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('j-mc', 'm-bat', 'c-bat', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j-za', 'z-bat', 'a-bat', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j-am', 'a-bat', 'm-bat', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-plus', 'c-bat', 'load1', 'plus', 'plus', { crossSection: 16, length: 1.5 }),
+      edge('e-minus', 'load1', 'z-bat', 'minus', 'minus', { crossSection: 16, length: 1.5 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const mainCurrent = result.byEdgeId.get('e-plus')?.operatingCurrent;
+    expect(mainCurrent).toBeCloseTo(50, 1);
+    for (const jumperId of ['j-mc', 'j-za', 'j-am']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBe(mainCurrent);
+    }
+  });
+
+  it('ordnet in einer 4S2P-Bank jeder Serien-Brücke den Strom ihres eigenen Parallelstrangs zu', () => {
+    // 4800 W / 48 V = 100 A gesamt → zwei identische 4S-Stränge teilen sich auf je 50 A.
+    const nodes: PlanNode[] = [
+      node('s1-b1', 'battery', { label: 'S1-B1', ...seriesCell('bank-4s2p-s1') }),
+      node('s1-b2', 'battery', { label: 'S1-B2', ...seriesCell('bank-4s2p-s1') }),
+      node('s1-b3', 'battery', { label: 'S1-B3', ...seriesCell('bank-4s2p-s1') }),
+      node('s1-b4', 'battery', { label: 'S1-B4', ...seriesCell('bank-4s2p-s1') }),
+      node('s2-b1', 'battery', { label: 'S2-B1', ...seriesCell('bank-4s2p-s2') }),
+      node('s2-b2', 'battery', { label: 'S2-B2', ...seriesCell('bank-4s2p-s2') }),
+      node('s2-b3', 'battery', { label: 'S2-B3', ...seriesCell('bank-4s2p-s2') }),
+      node('s2-b4', 'battery', { label: 'S2-B4', ...seriesCell('bank-4s2p-s2') }),
+      node('bus-p', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+      node('bus-m', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+      node('load1', 'consumer', { label: '48V-Großlast', watts: 4800 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('s1-j1', 's1-b1', 's1-b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s1-j2', 's1-b2', 's1-b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s1-j3', 's1-b3', 's1-b4', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s2-j1', 's2-b1', 's2-b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s2-j2', 's2-b2', 's2-b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s2-j3', 's2-b3', 's2-b4', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-s1-p', 's1-b4', 'bus-p', 'plus', 'plus', { crossSection: 25, length: 0.5 }),
+      edge('e-s1-m', 's1-b1', 'bus-m', 'minus', 'minus', { crossSection: 25, length: 0.5 }),
+      edge('e-s2-p', 's2-b4', 'bus-p', 'plus', 'plus', { crossSection: 25, length: 0.5 }),
+      edge('e-s2-m', 's2-b1', 'bus-m', 'minus', 'minus', { crossSection: 25, length: 0.5 }),
+      edge('e-load-p', 'bus-p', 'load1', 'plus', 'plus', { crossSection: 35, length: 1.5 }),
+      edge('e-load-m', 'load1', 'bus-m', 'minus', 'minus', { crossSection: 35, length: 1.5 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    for (const jumperId of ['s1-j1', 's1-j2', 's1-j3', 's2-j1', 's2-j2', 's2-j3']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBeCloseTo(50, 1);
+    }
+  });
+});
