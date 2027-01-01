@@ -1056,6 +1056,37 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     const unmappedEdge = dcEdge('e-unmapped', 'bat', 'l1', 1, { crossSection: 4, fuseSize: 15 });
     applyFuseTypes([unmappedEdge], standaloneNodes, 12.8, []);
     expect(unmappedEdge.data?.fuseType).toBeDefined();
+
+    // 4) Batterielose DC-DC-Ausgangsinsel ohne outputVoltageV: kein stiller Fallback auf 51,2-V-Hausspannung
+    const dcdcUnresolvedNodes: Node[] = [
+      n('house', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2, role: 'house' }),
+      n('dcdc', 'dcdcCharger', { amps: 30, efficiency: 90 }),
+      n('load', 'consumer', { watts: 240 }),
+    ];
+    const dcdcUnresolvedEdges: CableEdge[] = [
+      {
+        id: 'e-in',
+        source: 'house',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6, fuseSize: 20 },
+      },
+      {
+        id: 'e-out',
+        source: 'dcdc',
+        target: 'load',
+        sourceHandle: 'dc_out_plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 4, crossSection: 1.5, fuseSize: 10 },
+      },
+    ];
+    applyFuseTypes(dcdcUnresolvedEdges, dcdcUnresolvedNodes, 51.2, dcdcUnresolvedEdges);
+    expect(dcdcUnresolvedEdges[1]?.data?.fuseType).toBeUndefined();
+
+    // sizeDcEdges nutzt bei fehlender outputVoltageV nicht die 51,2-V-Hausspannung für ΔU-Sizing
+    sizeDcEdges(dcdcUnresolvedEdges, dcdcUnresolvedNodes, dcdcUnresolvedEdges, volts(51.2));
+    expect(dcdcUnresolvedEdges[1]?.data?.crossSection).toBe(1.5);
   });
 
   it('applyFuseSizes löscht veraltetes i2A bei fuseSize-Änderung (inkl. Selektivitäts-Anhebung) und behält es bei unverändertem Endwert', () => {

@@ -129,17 +129,20 @@ describe('ComponentTile — Fokus-Wiederherstellung nach Inline-Umbenennen (WCAG
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('stellt den Fokus nach Escape im Eingabefeld auf den Umbenennen-Button wieder her ohne onSelect auszulösen', () => {
+  it('stellt den Fokus nach Escape im Eingabefeld auf den Umbenennen-Button wieder her ohne onSelect auszulösen und stoppt die Weitergabe', () => {
     const onRename = vi.fn();
     const onSelect = vi.fn();
+    const onParentKeyDown = vi.fn();
     const { container } = render(
-      <ComponentTile
-        comp={customComp}
-        accent="preset"
-        onSelect={onSelect}
-        onRenameCustomPreset={onRename}
-        onDeleteCustomPreset={vi.fn()}
-      />
+      <div onKeyDown={onParentKeyDown}>
+        <ComponentTile
+          comp={customComp}
+          accent="preset"
+          onSelect={onSelect}
+          onRenameCustomPreset={onRename}
+          onDeleteCustomPreset={vi.fn()}
+        />
+      </div>
     );
 
     fireEvent.click(within(container).getByTestId('custom-preset-rename'));
@@ -149,6 +152,7 @@ describe('ComponentTile — Fokus-Wiederherstellung nach Inline-Umbenennen (WCAG
 
     expect(onRename).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
+    expect(onParentKeyDown).not.toHaveBeenCalled();
     expect(within(container).queryByTestId('custom-preset-rename-form')).not.toBeInTheDocument();
     expect(within(container).getByTestId('custom-preset-rename')).toHaveFocus();
   });
