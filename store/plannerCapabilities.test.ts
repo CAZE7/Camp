@@ -483,8 +483,42 @@ describe('resolvePlannerDisabledReasons', () => {
     });
     expect(busyExport.exportPlan).toBe(PLANNER_DISABLED_COPY.busyExportReason);
     expect(busyExport.autoWire).toBe(PLANNER_DISABLED_COPY.busyReason);
+    expect(busyExport.autoWireHint).toBe(PLANNER_DISABLED_COPY.busyHint);
+    expect(busyExport.layout).toBe(PLANNER_DISABLED_COPY.busyReason);
+    expect(busyExport.layoutHint).toBe(PLANNER_DISABLED_COPY.busyHint);
+    expect(busyExport.optimizeRouting).toBe(PLANNER_DISABLED_COPY.busyReason);
+    expect(busyExport.optimizeRoutingHint).toBe(PLANNER_DISABLED_COPY.busyHint);
     expect(busyExport.align).toBeUndefined();
     expect(busyExport.distribute).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
+
+    for (const busy of ['export', 'wire', 'layout', 'layoutV2', 'check'] as const) {
+      const busyReasons = resolvePlannerDisabledReasons({
+        readOnlyShare: false,
+        viewMode: 'electric',
+        planView: 'detail',
+        hasActiveNodes: true,
+        hasRoutableEdges: true,
+        busy,
+      });
+      expect(busyReasons.layout).toBe(PLANNER_DISABLED_COPY.busyReason);
+      expect(busyReasons.layoutHint).toBe(PLANNER_DISABLED_COPY.busyHint);
+      expect(busyReasons.optimizeRouting).toBe(PLANNER_DISABLED_COPY.busyReason);
+      expect(busyReasons.optimizeRoutingHint).toBe(PLANNER_DISABLED_COPY.busyHint);
+
+      // Empty plan and missing edges take priority over busy
+      const emptyBusy = resolvePlannerDisabledReasons({
+        readOnlyShare: false,
+        viewMode: 'electric',
+        planView: 'detail',
+        hasActiveNodes: false,
+        hasRoutableEdges: false,
+        busy,
+      });
+      expect(emptyBusy.layout).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+      expect(emptyBusy.layoutHint).toBe(PLANNER_DISABLED_COPY.emptyPlanHint);
+      expect(emptyBusy.optimizeRouting).toBe(PLANNER_DISABLED_COPY.noEdgesReason);
+      expect(emptyBusy.optimizeRoutingHint).toBe(PLANNER_DISABLED_COPY.noEdgesHint);
+    }
   });
 
   it('keeps inspectSelection independent of readOnlyShare, viewMode, and planView', () => {
