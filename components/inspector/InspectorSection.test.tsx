@@ -68,6 +68,47 @@ describe('InspectorSection', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(toggle).not.toHaveTextContent('MIDI');
   });
+
+  it('unterstützt gesteuertes open/onOpenChange ohne den internen Zustand zu verwenden', () => {
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <InspectorSection
+        title="Anschlüsse"
+        summary="Batterie → Verbraucher"
+        open={false}
+        onOpenChange={onOpenChange}
+      >
+        <span>Ziel (Eingang)</span>
+      </InspectorSection>
+    );
+
+    const toggle = screen.getByRole('button', { name: /Anschlüsse/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Batterie → Verbraucher');
+    expect(screen.getByText('Ziel (Eingang)')).not.toBeVisible();
+
+    fireEvent.click(toggle);
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    // Ohne Prop-Update bleibt der gesteuerte Zustand eingeklappt.
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    rerender(
+      <InspectorSection
+        title="Anschlüsse"
+        summary="Batterie → Verbraucher"
+        open={true}
+        onOpenChange={onOpenChange}
+      >
+        <span>Ziel (Eingang)</span>
+      </InspectorSection>
+    );
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).not.toHaveTextContent('Batterie → Verbraucher');
+    expect(screen.getByText('Ziel (Eingang)')).toBeVisible();
+
+    fireEvent.click(toggle);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
 });
 
 describe('Inspector — Sektionen je Knotentyp', () => {
