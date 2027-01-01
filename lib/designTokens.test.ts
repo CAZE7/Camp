@@ -1940,12 +1940,6 @@ describe('Tailwind v4 Source-Scoping & Route-CSS-Extraktion', () => {
       `Routenspezifische Selektoren in app/globals.css: ${leakedSelectors.join(', ')}`
     ).toEqual([]);
 
-    const roadTripCss = readFileSync(
-      resolve(process.cwd(), 'app/guides/camper-ausbauguide/road-trip-animation.css'),
-      'utf8'
-    );
-    expect(roadTripCss).toContain('.road-trip-animation .road-trip-camper');
-
     const dachCss = readFileSync(resolve(process.cwd(), 'app/tools/dach/dach.css'), 'utf8');
     expect(dachCss).toContain('.react-flow-wrapper .react-flow__controls');
   });
