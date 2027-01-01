@@ -1074,6 +1074,7 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
         .locator(
           'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex="-1"])'
         )
+        .filter({ visible: true })
         .first();
       await firstMainFocusable.focus();
 
