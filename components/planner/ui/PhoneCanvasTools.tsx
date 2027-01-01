@@ -461,7 +461,7 @@ export function PhoneCanvasTools({
               aria-controls="phone-controls-sheet"
               aria-label={`${summaryLabel}: Ansicht und Darstellung ${sheetOpen ? 'schließen' : 'öffnen'}`}
               onClick={toggleSheet}
-              className={`planner-phone-summary-pill cad-btn ml-auto min-h-11 min-w-0 shrink-0 gap-1 rounded-full px-2.5 text-xs font-semibold ${
+              className={`planner-phone-summary-pill cad-btn ml-auto min-h-11 min-w-0 shrink-0 gap-1 rounded px-2.5 text-xs font-semibold ${
                 sheetOpen ? 'planner-phone-summary-pill--open' : ''
               }`}
             >

@@ -124,7 +124,7 @@ export function SelectionArrangeBar({ selectedCount, onAlign, onDistribute }: Se
       role="toolbar"
       aria-label="Auswahl anordnen"
       data-testid="selection-arrange-bar"
-      className="flex items-center gap-2 rounded border border-border bg-surface-panel px-3 py-1.5 shadow-sm"
+      className="flex items-center gap-2 rounded border border-border bg-surface-panel px-3 py-1.5 shadow-[var(--cad-shadow-overlay)]"
     >
       <span
         data-testid="selection-arrange-count"

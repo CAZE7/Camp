@@ -91,7 +91,7 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
         <span
           data-testid="busbar-role-badge"
           data-role={role}
-          className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs font-semibold tracking-tight text-muted-foreground"
+          className="inline-flex items-center gap-1 rounded-[2px] border border-border px-2 py-0.5 text-xs font-semibold tracking-tight text-muted-foreground"
           style={
             role === 'positive'
               ? { borderColor: 'var(--wire-dc)', color: 'var(--wire-dc)' }
