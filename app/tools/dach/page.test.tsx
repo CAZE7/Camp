@@ -1117,6 +1117,20 @@ describe('DachPanel non-drag position controls', () => {
 });
 
 describe('DachPlanerInner — Fokus-Übergabe beim Schließen der Anleitung', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    // Ohne gespeicherten Zustand legt useDachNodes ein Standard-Solarpanel an;
+    // ein leerer Dach-Speicherstand blendet das Onboarding-Banner deterministisch ein.
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({ version: 1, selectedVehicleId: 'ducato-l1h1', nodes: [] })
+    );
+    rfMockState.latestNodes = [];
+    rfMockState.latestOnNodesDelete = undefined;
+    rfMockState.shouldThrow = false;
+  });
+
   it('stellt den Fokus beim Schließen der Anleitung auf #dach-vehicle-select wieder her', () => {
     render(<DachPlanerPage />);
 
