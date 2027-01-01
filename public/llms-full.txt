@@ -4341,28 +4341,18 @@ Acht Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquersc
 
 Die sechs elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom, und der Ladebooster-Rechner bestimmt Ladestrom, Geräteklasse und Lichtmaschinenlast.
 
-- **Kabelquerschnitt:** Wählt den Querschnitt nach Spannungsfall und Strombelastbarkeit und nennt die passende Sicherung. Auf der Themenseite mit Formel, Normreihe und Beispielen.
-- **Spannungsabfall:** Bewertet eine vorhandene Leitung in Volt und Prozent — mit Tabelle, wie weit welcher Querschnitt trägt.
-- **Batteriekapazität:** Rechnet Tagesbedarf, Autarkietage und Entladetiefe in eine Nennkapazität um — inklusive Peukert-Effekt.
-- **Solaranlage:** Ermittelt Modulleistung und Panelanzahl aus Tagesbedarf, Ertrag und Jahreszeit — mit getrennter Winterrechnung.
-- **Wechselrichter:** Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.
-- **Ladebooster:** Ermittelt Ziel-Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast aus Batteriekapazität, Chemie und Fahrzeit.
-
-- [12V-Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
-- [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/)
+- [12V-Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Wählt den Querschnitt nach Spannungsfall und Strombelastbarkeit und nennt die passende Sicherung. Auf der Themenseite mit Formel, Normreihe und Beispielen.
+- [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/): Bewertet eine vorhandene Leitung in Volt und Prozent — mit Tabelle, wie weit welcher Querschnitt trägt.
 - [Spannungsabfall bei 12 V verstehen](https://12v-planer.de/camper-elektrik/spannungsabfall/)
-- [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
-- [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
-- [Wechselrichter-Größe berechnen](https://12v-planer.de/rechner/wechselrichter/)
-- [Ladebooster-Größe berechnen](https://12v-planer.de/rechner/ladebooster/)
+- [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/): Rechnet Tagesbedarf, Autarkietage und Entladetiefe in eine Nennkapazität um — inklusive Peukert-Effekt.
+- [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/): Ermittelt Modulleistung und Panelanzahl aus Tagesbedarf, Ertrag und Jahreszeit — mit getrennter Winterrechnung.
+- [Wechselrichter-Größe berechnen](https://12v-planer.de/rechner/wechselrichter/): Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.
+- [Ladebooster-Größe berechnen](https://12v-planer.de/rechner/ladebooster/): Ermittelt Ziel-Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast aus Batteriekapazität, Chemie und Fahrzeit.
 
 ### Wärme und Dach
 
-- **Heizlast:** Leitet die nötige Heizleistung aus Fahrzeuggröße, Dämmung und Wunschtemperatur ab und ordnet sie gängigen Heizgeräten zu.
-- **Dachbelegung:** Platziert Panels und Dachluken auf der Dachfläche und summiert die Solarleistung — die mechanische Prüfung zur Solarrechnung.
-
-- [Heizlast-Rechner öffnen](https://12v-planer.de/tools/heizung/)
-- [Dach-Planer öffnen](https://12v-planer.de/tools/dach/)
+- [Heizlast-Rechner öffnen](https://12v-planer.de/tools/heizung/): Leitet die nötige Heizleistung aus Fahrzeuggröße, Dämmung und Wunschtemperatur ab und ordnet sie gängigen Heizgeräten zu.
+- [Dach-Planer öffnen](https://12v-planer.de/tools/dach/): Platziert Panels und Dachluken auf der Dachfläche und summiert die Solarleistung — die mechanische Prüfung zur Solarrechnung.
 
 ### Der Planer rechnet das ganze System
 
