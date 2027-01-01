@@ -2247,6 +2247,18 @@ function restrictToConverterSide(
     if (member.nodeType === 'powerstation' && net.kind === 'ac') {
       return { paths: [], note: null };
     }
+    // DC-DC-Wandler mit verdrahteter Zielseite (z. B. batterielose Ausgangsinsel):
+    // Keine Rückspeisung von Ausgangs-Ladestrom über die Eingangsleitung.
+    if (member.nodeType === 'dcdcCharger') {
+      const incident = net.adjacency.get(member.nodeId) ?? [];
+      const hasExpectedSideEdge = incident.some(({ edgeId }) => {
+        const ends = net.planEnds.get(edgeId);
+        return ends !== undefined && edgeMatchesConverterSide(ends, nodeId, expectedSide);
+      });
+      if (hasExpectedSideEdge) {
+        return { paths: [], note: null };
+      }
+    }
     return {
       paths: [...paths],
       note: `Ein-/Ausgangsseite des Bauteils „${member.label}“ (${nodeId}) ist aus der Verdrahtung nicht bestimmbar — gerechnet wird über alle erreichbaren Anschlüsse; Anschlussrichtung prüfen.`,
@@ -2472,7 +2484,8 @@ function runNetFlows(
           if (demand === null || !(demand > 0)) continue;
           const rawPaths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
           const restricted =
-            net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')
+            (net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')) ||
+            member.nodeType === 'dcdcCharger'
               ? restrictToConverterSide(net, member, rawPaths, 'source')
               : { paths: rawPaths, note: null };
           if (restricted.paths.length === 0) continue;

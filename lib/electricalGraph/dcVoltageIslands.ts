@@ -540,6 +540,24 @@ export function resolveDcVoltageIslands(
   }
 
   // ── 6. Insel-Spannung, Bank und Rolle auflösen ─────────────────────────
+  const feedingDcdcByIslandId = new Map<string, Node[]>();
+  for (const [converterId, targetIslandId] of converterOutputIslandId) {
+    const converterNode = nodeById.get(converterId);
+    if (converterNode?.type !== 'dcdcCharger') continue;
+    const list = feedingDcdcByIslandId.get(targetIslandId);
+    if (list) list.push(converterNode);
+    else feedingDcdcByIslandId.set(targetIslandId, [converterNode]);
+  }
+
+  const fedPowerstationByIslandId = new Map<string, Node[]>();
+  for (const [converterId, inputIslandId] of converterInputIslandId) {
+    const converterNode = nodeById.get(converterId);
+    if (converterNode?.type !== 'powerstation') continue;
+    const list = fedPowerstationByIslandId.get(inputIslandId);
+    if (list) list.push(converterNode);
+    else fedPowerstationByIslandId.set(inputIslandId, [converterNode]);
+  }
+
   const islands: DcVoltageIsland[] = [];
   const islandById = new Map<string, DcVoltageIsland>();
 
@@ -548,15 +566,53 @@ export function resolveDcVoltageIslands(
     const nodeIds = [...draft.nodeIds].sort(compareIds);
 
     if (draft.batteryIds.length === 0) {
+      const feedingDcdcs = feedingDcdcByIslandId.get(id);
+      const powerstationVoltages = (fedPowerstationByIslandId.get(id) ?? [])
+        .map(explicitNominalVoltageOf)
+        .filter((v): v is number => v !== null);
+      let status: DcIslandReason = 'no-battery';
+      let nominalVoltageV: number | null = overrideV ?? fallbackV;
+      let cellVoltageV: number | null = overrideV ?? fallbackV;
+
+      if (feedingDcdcs && feedingDcdcs.length > 0) {
+        const declaredVoltages = feedingDcdcs.map(explicitOutputVoltageOf);
+        const validVoltages = declaredVoltages.filter((v): v is number => v !== null);
+        const combinedVoltages = [...validVoltages, ...powerstationVoltages];
+        const hasConflict =
+          combinedVoltages.length > 1 &&
+          combinedVoltages.some((v) => Math.abs(v - combinedVoltages[0]!) > VOLTAGE_UNIFORM_EPSILON);
+        const allDeclared = validVoltages.length === feedingDcdcs.length;
+
+        if (hasConflict) {
+          status = 'voltage-conflict';
+          nominalVoltageV = null;
+          cellVoltageV = null;
+        } else if (allDeclared) {
+          nominalVoltageV = overrideV ?? validVoltages[0]!;
+          cellVoltageV = nominalVoltageV;
+        } else if (powerstationVoltages.length > 0) {
+          // Powerstation auf der Ausgangsinsel bringt ihre eigene DC-Nennspannung mit
+          // (z. B. variabler Lichtmaschinen-Lader ohne festes outputVoltageV -> Powerstation).
+          nominalVoltageV = overrideV ?? powerstationVoltages[0]!;
+          cellVoltageV = nominalVoltageV;
+        } else {
+          // Regel M (kein stiller Fallback): Fehlt `outputVoltageV` an einem speisenden
+          // DC-DC-Wandler einer batterielosen Ausgangsinsel und es gibt keinen
+          // expliziten `systemVoltageOverrideV`, darf NICHT die Hausspannung geerbt werden.
+          nominalVoltageV = overrideV ?? null;
+          cellVoltageV = overrideV ?? null;
+        }
+      }
+
       const island: DcVoltageIsland = {
         id,
         batteryIds: [],
         banks: [],
         supplyingBank: null,
         role: null,
-        nominalVoltageV: overrideV ?? fallbackV,
-        cellVoltageV: overrideV ?? fallbackV,
-        status: 'no-battery',
+        nominalVoltageV,
+        cellVoltageV,
+        status,
         positiveEdgeIds: draft.positiveEdgeIds,
         negativeEdgeIds: draft.negativeEdgeIds,
         nodeIds,
@@ -647,6 +703,12 @@ const isStarterBattery = (node: Node): boolean => {
 
 const explicitNominalVoltageOf = (node: Node): number | null => {
   const raw = (node.data as Record<string, unknown> | undefined)?.nominalVoltage;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
+  return raw;
+};
+
+const explicitOutputVoltageOf = (node: Node): number | null => {
+  const raw = (node.data as Record<string, unknown> | undefined)?.outputVoltageV;
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
   return raw;
 };
@@ -766,6 +828,16 @@ export function resolveDcdcSideVoltages(
         );
         const hasExplicit = hasSeriesBank || hasExplicitNominal;
         return { voltage: island.nominalVoltageV, hasExplicit };
+      }
+      if (side === 'output' && island && island.batteryIds.length === 0) {
+        if (
+          island.status === 'voltage-conflict' ||
+          island.status === 'unassigned-bank-topology' ||
+          island.nominalVoltageV === null
+        ) {
+          return undefined;
+        }
+        return { voltage: island.nominalVoltageV, hasExplicit: true };
       }
     }
 

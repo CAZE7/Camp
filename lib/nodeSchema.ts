@@ -252,6 +252,8 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     ...COMMON_FIELDS,
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
+    /** Nenn-Ausgangsspannung des DC-DC-Wandlers in V (z. B. 12, 24 oder 48 V) für batterielose Ausgangsinseln. */
+    outputVoltageV: { type: 'number', allowZero: false, min: 0, max: 1_000 },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     /** Steuersignal zur Motorlauferkennung (D+, IGN/Klemme 15, Spannungserkennung, keines). */
     controlSignal: { type: 'string', enumValues: DCDC_CONTROL_SIGNALS },

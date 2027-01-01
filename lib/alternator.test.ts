@@ -1192,4 +1192,59 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
     ];
     expect(resolveDcdcSideVoltages('dcdc', inUnassignedNodes, inEdges, 12.8)).toBeUndefined();
   });
+
+  it('löst batterielose Ausgangsinsel über outputVoltageV auf und liefert undefined ohne outputVoltageV (Regel M)', () => {
+    const mkEdge = (
+      id: string,
+      source: string,
+      target: string,
+      sourceHandle = 'plus',
+      targetHandle = 'plus'
+    ): Edge<CableEdgeData> => ({
+      id,
+      source,
+      target,
+      sourceHandle,
+      targetHandle,
+      data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+    });
+
+    const edges = [
+      mkEdge('in_p', 'house', 'dcdc', 'plus', 'dc_in_plus'),
+      mkEdge('out_p', 'dcdc', 'load', 'dc_out_plus', 'plus'),
+    ];
+
+    const declaredNodes: Node[] = [
+      {
+        id: 'house',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: pos,
+        data: { amps: 30, efficiency: 90, outputVoltageV: 12 },
+      },
+      { id: 'load', type: 'consumer', position: pos, data: { watts: 240 } },
+    ];
+    const resolved = resolveDcdcSideVoltages('dcdc', declaredNodes, edges, 51.2);
+    expect(resolved).toEqual({ vIn: 51.2, vOut: 12 });
+    expect(
+      calculateBoosterInputCurrent({
+        outputAmps: 30,
+        efficiency: 90,
+        vIn: resolved!.vIn,
+        vOut: resolved!.vOut,
+      })
+    ).toBeCloseTo(7.8125, 4);
+
+    const omittedNodes: Node[] = [
+      declaredNodes[0]!,
+      { id: 'dcdc', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 90 } },
+      declaredNodes[2]!,
+    ];
+    expect(resolveDcdcSideVoltages('dcdc', omittedNodes, edges, 51.2)).toBeUndefined();
+  });
 });

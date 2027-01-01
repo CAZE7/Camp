@@ -1400,7 +1400,7 @@ describe('lib/verify/autoFixPlan', () => {
         internalResistance: 15,
       }),
       fixtureNode('bus1', 'busbar', { label: 'Eingangs-Verteiler', role: 'plus', rating: 250 }),
-      fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster 30 A', amps: 30 }),
+      fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster 30 A', amps: 30, outputVoltageV: 12 }),
       fixtureNode('busOut', 'busbar', { label: 'Isolierte Ausgangsschiene', role: 'plus', rating: 250 }),
       fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
     ];
@@ -1647,6 +1647,59 @@ describe('lib/verify/autoFixPlan', () => {
           event.entity.id === 'e-starter-radio-p'
       )
     ).toEqual([]);
+  });
+
+  it('blockiert Sicherungsanpassung auf batterieloser DC-DC-Ausgangsinsel ohne outputVoltageV mit Klartext-Hinweis (Regel M)', () => {
+    const nodes: Node[] = [
+      fixtureNode('house48', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        internalResistance: 12,
+      }),
+      fixtureNode('dcdc', 'dcdcCharger', {
+        label: 'Orion 48/12-30',
+        amps: 30,
+        efficiency: 90,
+      }),
+      fixtureNode('load', 'consumer', { label: '12V Last', amps: 20, hours: 2 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('in_p', 'house48', 'plus', 'dcdc', 'dc_in_plus', {
+        crossSection: 6,
+        length: 1.5,
+        fuseSize: 20,
+        fuseBreakingCapacity: 20_000,
+        fuseMaxVoltageV: 160,
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('in_m', 'house48', 'minus', 'dcdc', 'dc_in_minus', {
+        crossSection: 6,
+        length: 1.5,
+      }),
+      fixtureEdge('out_p', 'dcdc', 'dc_out_plus', 'load', 'plus', {
+        crossSection: 4,
+        length: 2,
+        fuseSize: 10,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('out_m', 'dcdc', 'dc_out_minus', 'load', 'minus', {
+        crossSection: 4,
+        length: 2,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const outDiff = plan.edgeDiffs.find((d) => d.edgeId === 'out_p');
+    expect(outDiff?.proposed.fuseSize).toBeUndefined();
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'out_p'
+    );
+    expect(manual).toBeDefined();
+    expect(manual?.remedy).toContain('Ausgangsspannung des DC-DC-Wandlers fehlt');
   });
 
   it.each([
