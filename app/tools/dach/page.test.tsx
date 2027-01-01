@@ -934,3 +934,35 @@ describe('DachPanel non-drag position controls', () => {
     expect(updateHeight).toHaveBeenCalledWith(80);
   });
 });
+
+describe('DachPlanerInner — Fokus-Übergabe beim Schließen der Anleitung', () => {
+  it('stellt den Fokus beim Schließen der Anleitung auf #dach-vehicle-select wieder her', () => {
+    render(<DachPlanerPage />);
+
+    const dismissButton = screen.getByRole('button', { name: 'Anleitung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+    const vehicleSelect = document.getElementById('dach-vehicle-select');
+    expect(vehicleSelect).toBeInTheDocument();
+    expect(document.activeElement).toBe(vehicleSelect);
+  });
+
+  it('stiehlt keinen Fokus, wenn das Onboarding durch Platzieren eines Dach-Elements ausgeblendet wird', () => {
+    render(<DachPlanerPage />);
+
+    expect(screen.getByRole('button', { name: 'Anleitung schließen' })).toBeInTheDocument();
+
+    const addSolarButton = screen.getByRole('button', { name: 'Solarpanel aufs Dach setzen' });
+    addSolarButton.focus();
+    expect(document.activeElement).toBe(addSolarButton);
+
+    fireEvent.click(addSolarButton);
+
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(addSolarButton);
+  });
+});
