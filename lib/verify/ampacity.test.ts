@@ -2261,6 +2261,295 @@ describe('lib/verify/ampacity — AMP-007 (Dauerstrom Batterie-Hauptschalter)', 
     expect(check.events).toHaveLength(1);
     expect(check.events[0]!.kind).toBe('UNVERIFIABLE');
   });
+
+  it('bleibt bei umgekehrter Kantenrichtung am Hauptschalter ergebnisgleich (PASS & FAIL)', () => {
+    const reversedSwitchPlan = (switchRating: number, switchedWatts: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: switchRating }),
+        fixtureNode('plus', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-sw', 'consumer', { label: 'Geschaltete Last', watts: switchedWatts }),
+      ],
+      edges: [
+        // Beide Kanten am Schalter entgegen der Flussrichtung gezeichnet
+        fixtureEdge('e-sw-bat-rev', 'sw', 'plus', 'bat', 'plus', {
+          crossSection: 50,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-plus-sw-rev', 'plus', 'plus', 'sw', 'plus', { crossSection: 50, length: 0.2 }),
+        fixtureEdge('e-plus-load', 'plus', 'plus', 'load-sw', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-minus-load', 'minus', 'minus', 'load-sw', 'minus', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 50, length: 0.2 }),
+      ],
+    });
+
+    const passCheck = checkMainSwitchAmpacity(contextOf(reversedSwitchPlan(250, 600)));
+    expect(passCheck.status).toBe('PASS');
+    expect(passCheck.events).toEqual([]);
+
+    const canonicalFail = checkMainSwitchAmpacity(contextOf(planWithSwitch(50, 1200)));
+    const failCheck = checkMainSwitchAmpacity(contextOf(reversedSwitchPlan(50, 1200)));
+    expect(failCheck.status).toBe('FAIL');
+    expect(failCheck.events).toHaveLength(1);
+    expect(failCheck.events[0]!.ruleId).toBe('AMP-007-main-switch-ampacity');
+    expect(failCheck.events[0]!.calculatedValue).toBeCloseTo(canonicalFail.events[0]!.calculatedValue!, 6);
+    expect(failCheck.events[0]!.allowedLimit).toBe(50);
+  });
+
+  it('erkennt 120 A Überlast an einem 100-A-Hauptschalter auch bei gemischten Kantenrichtungen der Lastabgänge', () => {
+    // 720 W (60 A) ausgehend + 720 W (60 A) rückwärts eingehend gezeichnet = 120 A > 100 A
+    const mixedLoadPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: 100 }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-a', 'consumer', { label: 'Last A', watts: 720 }),
+        fixtureNode('load-b', 'consumer', { label: 'Last B', watts: 720 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat', 'plus', 'sw', 'plus', {
+          crossSection: 50,
+          length: 0.2,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-load-a', 'sw', 'plus', 'load-a', 'plus', {
+          crossSection: 25,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        // Umgekehrt gezeichnete Lastkante: load-b -> sw
+        fixtureEdge('e-load-b-sw-rev', 'load-b', 'plus', 'sw', 'plus', {
+          crossSection: 25,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-minus-a', 'minus', 'minus', 'load-a', 'minus', { crossSection: 25, length: 1 }),
+        fixtureEdge('e-minus-b', 'minus', 'minus', 'load-b', 'minus', { crossSection: 25, length: 1 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 50, length: 0.2 }),
+      ],
+    };
+
+    const check = checkMainSwitchAmpacity(contextOf(mixedLoadPlan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.ruleId).toBe('AMP-007-main-switch-ampacity');
+    expect(check.events[0]!.entity).toEqual({ kind: 'node', id: 'sw' });
+    expect(check.events[0]!.allowedLimit).toBe(100);
+    expect(check.events[0]!.calculatedValue).toBeCloseTo(120, 1);
+  });
+
+  it('zählt 64 A an einem 100-A-Hauptschalter bei zwei vom Schalter ausgehenden Kanten nicht doppelt auf 128 A', () => {
+    const bothOutgoingPlan = (switchRating: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: switchRating }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-sw', 'consumer', { label: 'Verbraucher 64A', watts: 768 }),
+      ],
+      edges: [
+        // Beide Kanten starten am Schalter (sw -> bat und sw -> load-sw)
+        fixtureEdge('e-sw-bat-out', 'sw', 'plus', 'bat', 'plus', {
+          crossSection: 35,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-load-out', 'sw', 'plus', 'load-sw', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-minus-load', 'minus', 'minus', 'load-sw', 'minus', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 35, length: 0.2 }),
+      ],
+    });
+
+    const passCheck = checkMainSwitchAmpacity(contextOf(bothOutgoingPlan(100)));
+    expect(passCheck.status).toBe('PASS');
+    expect(passCheck.events).toEqual([]);
+
+    const failCheck = checkMainSwitchAmpacity(contextOf(bothOutgoingPlan(50)));
+    expect(failCheck.status).toBe('FAIL');
+    expect(failCheck.events).toHaveLength(1);
+    expect(failCheck.events[0]!.calculatedValue).toBeCloseTo(64, 1);
+    expect(failCheck.events[0]!.allowedLimit).toBe(50);
+  });
+
+  it('wertet Lade- und Entladebetrieb am Hauptschalter getrennt aus, ohne sich ausschließende Regime zu addieren', () => {
+    const bidirectionalSwitchPlan = (opts: {
+      switchRating: number;
+      loadWatts: number;
+      boosterAmps: number;
+    }): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 80,
+          nominalVoltage: 12.8,
+          chemistry: 'AGM',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: opts.switchRating }),
+        fixtureNode('plus', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('booster', 'dcdcCharger', { label: 'Ladebooster', amps: opts.boosterAmps }),
+        fixtureNode('load1', 'consumer', { label: 'Hauptlast', watts: opts.loadWatts }),
+      ],
+      edges: [
+        // Umgekehrt gezeichnete Batteriekante sw -> bat
+        fixtureEdge('e-sw-bat-rev', 'sw', 'plus', 'bat', 'plus', {
+          crossSection: 50,
+          length: 0.3,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-plus', 'sw', 'plus', 'plus', 'plus', { crossSection: 50, length: 0.3 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 50, length: 0.3 }),
+        fixtureEdge('e-load-plus', 'plus', 'plus', 'load1', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 125,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-load-minus', 'minus', 'minus', 'load1', 'minus', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-starter-booster-p', 'starter', 'plus', 'booster', 'plus', {
+          crossSection: 25,
+          length: 1.5,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-starter-booster-m', 'starter', 'minus', 'booster', 'minus', {
+          crossSection: 25,
+          length: 1.5,
+        }),
+        fixtureEdge('e-booster-plus', 'booster', 'out_plus', 'plus', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-booster-minus', 'booster', 'out_minus', 'minus', 'minus', {
+          crossSection: 16,
+          length: 1,
+        }),
+      ],
+    });
+
+    // Entladedominant: 80 A Last (960 W / 12 V) + 60 A Booster -> max(80, 60) = 80 A (nicht 140 A)
+    expect(
+      checkMainSwitchAmpacity(
+        contextOf(bidirectionalSwitchPlan({ switchRating: 100, loadWatts: 960, boosterAmps: 60 }))
+      ).status
+    ).toBe('PASS');
+
+    const dischargeFail = checkMainSwitchAmpacity(
+      contextOf(bidirectionalSwitchPlan({ switchRating: 70, loadWatts: 960, boosterAmps: 60 }))
+    );
+    expect(dischargeFail.status).toBe('FAIL');
+    expect(dischargeFail.events).toHaveLength(1);
+    expect(dischargeFail.events[0]!.calculatedValue).toBeCloseTo(80, 1);
+
+    // Ladedominant: 60 A Booster + 40 A Last (480 W / 12 V) -> max(40, 60) = 60 A (nicht 100 A)
+    expect(
+      checkMainSwitchAmpacity(
+        contextOf(bidirectionalSwitchPlan({ switchRating: 70, loadWatts: 480, boosterAmps: 60 }))
+      ).status
+    ).toBe('PASS');
+
+    const chargeFail = checkMainSwitchAmpacity(
+      contextOf(bidirectionalSwitchPlan({ switchRating: 50, loadWatts: 480, boosterAmps: 60 }))
+    );
+    expect(chargeFail.status).toBe('FAIL');
+    expect(chargeFail.events).toHaveLength(1);
+    expect(chargeFail.events[0]!.calculatedValue).toBeCloseTo(60, 1);
+  });
+
+  it('meldet UNPROVABLE, wenn ein umgekehrt gezeichneter Lastabgang am Hauptschalter keinen bekannten Strom hat', () => {
+    const unknownReversedBranchPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: 100 }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-known', 'consumer', { label: 'Bekannte Last', watts: 240 }),
+        fixtureNode('load-unknown', 'consumer', { label: 'Unbekannte Last' }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat', 'plus', 'sw', 'plus', {
+          crossSection: 35,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-known', 'sw', 'plus', 'load-known', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 40,
+          fuseType: 'midi',
+        }),
+        // Umgekehrt gezeichneter Abgang mit fehlender Leistungsangabe (currentA === null)
+        fixtureEdge('e-unknown-sw-rev', 'load-unknown', 'plus', 'sw', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 40,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-minus-known', 'minus', 'minus', 'load-known', 'minus', {
+          crossSection: 10,
+          length: 1,
+        }),
+        fixtureEdge('e-minus-unknown', 'minus', 'minus', 'load-unknown', 'minus', {
+          crossSection: 10,
+          length: 1,
+        }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 35, length: 0.2 }),
+      ],
+    };
+
+    const check = checkMainSwitchAmpacity(contextOf(unknownReversedBranchPlan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]!.ruleId).toBe('AMP-007-main-switch-ampacity');
+  });
 });
 
 describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Kombi AC-Eingangslimit)', () => {
