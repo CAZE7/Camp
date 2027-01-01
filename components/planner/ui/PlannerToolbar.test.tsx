@@ -58,6 +58,8 @@ async function expectAccessibleTooltip(button: HTMLElement, expectedText: string
   } else {
     expect(tooltip.textContent ?? '').toMatch(expectedText);
   }
+  expect(tooltip.id).not.toBe('');
+  expect(trigger.getAttribute('aria-describedby')?.split(/\s+/) ?? []).toContain(tooltip.id);
   expect(screen.getByTestId('planner-toolbar').contains(tooltip)).toBe(false);
   expect(document.body.contains(tooltip)).toBe(true);
 
@@ -68,6 +70,7 @@ async function expectAccessibleTooltip(button: HTMLElement, expectedText: string
     fireEvent.blur(trigger);
   }
   fireEvent.keyDown(document, { key: 'Escape' });
+  expect(trigger.getAttribute('aria-describedby')?.split(/\s+/) ?? []).not.toContain(tooltip.id);
 }
 
 describe('Vorlagenmenü der Werkzeugleiste', () => {
@@ -817,11 +820,14 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
 
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent('Rückgängig (Strg+Z)');
+    expect(tooltip.id).not.toBe('');
+    expect(undoBtn).toHaveAttribute('aria-describedby', tooltip.id);
     expect(toolbar.contains(tooltip)).toBe(false);
     expect(document.body.contains(tooltip)).toBe(true);
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(undoBtn).not.toHaveAttribute('aria-describedby');
     expect(undoBtn).toHaveFocus();
   });
 });

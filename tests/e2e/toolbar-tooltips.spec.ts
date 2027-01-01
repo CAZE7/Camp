@@ -49,6 +49,10 @@ test.describe('Werkzeugleiste — Barrierefreie Tooltips (WCAG 2.2 SC 1.4.13)', 
       await expect(tooltip).toBeVisible();
       await expect(tooltip).toContainText('Teilen');
 
+      const shareTooltipId = await tooltip.getAttribute('id');
+      expect(shareTooltipId).toBeTruthy();
+      await expect(shareBtn).toHaveAttribute('aria-describedby', shareTooltipId!);
+
       const portalMetrics = await page.evaluate(() => {
         const tb = document.querySelector<HTMLElement>('[data-testid="planner-toolbar"]');
         const tip = document.querySelector<HTMLElement>('[role="tooltip"]');
@@ -84,7 +88,18 @@ test.describe('Werkzeugleiste — Barrierefreie Tooltips (WCAG 2.2 SC 1.4.13)', 
 
       await page.keyboard.press('Escape');
       await expect(tooltip).toBeHidden();
+      await expect(shareBtn).not.toHaveAttribute('aria-describedby');
       await expect(shareBtn).toBeFocused();
+
+      // Fokus wegbewegen (Blur) räumt aria-describedby ebenfalls sauber ab.
+      await templatesBtn.focus();
+      await expect(tooltip).toBeVisible();
+      const templatesTooltipId = await tooltip.getAttribute('id');
+      expect(templatesTooltipId).toBeTruthy();
+      await expect(templatesBtn).toHaveAttribute('aria-describedby', templatesTooltipId!);
+      await templatesBtn.blur();
+      await expect(tooltip).toBeHidden();
+      await expect(templatesBtn).not.toHaveAttribute('aria-describedby');
 
       // 3. Hoverable (WCAG F95): Zeiger darf vom Knopf in das Tooltip-Popup wandern, ohne dass es schließt.
       const moreBtn = page.getByTestId('action-more');
@@ -124,6 +139,7 @@ test.describe('Werkzeugleiste — Barrierefreie Tooltips (WCAG 2.2 SC 1.4.13)', 
       await page.mouse.move(redoBox!.x + redoBox!.width / 2, redoBox!.y + redoBox!.height / 2);
       await expect(tooltip).toBeVisible();
       await expect(tooltip).toContainText('Keine Änderung');
+      expect(await tooltip.getAttribute('id')).toBeTruthy();
 
       const redoTipBox = await tooltip.boundingBox();
       expect(redoTipBox).not.toBeNull();
@@ -146,6 +162,7 @@ test.describe('Werkzeugleiste — Barrierefreie Tooltips (WCAG 2.2 SC 1.4.13)', 
       );
       await expect(tooltip).toBeVisible();
       await expect(tooltip).toContainText('Elektrikplan');
+      expect(await tooltip.getAttribute('id')).toBeTruthy();
 
       const autoWireTipBox = await tooltip.boundingBox();
       expect(autoWireTipBox).not.toBeNull();

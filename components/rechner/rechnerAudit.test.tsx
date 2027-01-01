@@ -118,6 +118,26 @@ describe('Eingabebereiche der Rechner', () => {
     expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
   });
 
+  it('zeigt im veralteten Solar-Zustand das Stale-Banner ohne opacity-70 auf der Monatskarte', () => {
+    const { container } = render(<SolaranlageRechner />);
+    const energyInput = screen.getByLabelText('Tagesbedarf in Wattstunden');
+    fireEvent.change(energyInput, { target: { value: '9999999' } });
+
+    const errorNode = container.querySelector('#solar-energie-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+
+    const coverageCard = screen.getByTestId('solar-monthly-coverage-card');
+    expect(coverageCard).not.toHaveClass('opacity-70');
+    expect(coverageCard).toHaveClass('border-dashed');
+    expect(screen.getByTestId('solar-monthly-coverage').closest('.opacity-70')).toBeNull();
+
+    // Nach Korrektur entfällt die gestrichelte Stale-Markierung wieder.
+    fireEvent.change(energyInput, { target: { value: '1000' } });
+    expect(coverageCard).not.toHaveClass('border-dashed');
+    expect(coverageCard).not.toHaveClass('opacity-70');
+  });
+
   it('lässt gültige Eingaben unverändert durchrechnen', () => {
     render(<SolaranlageRechner />);
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });

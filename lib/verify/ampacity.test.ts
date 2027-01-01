@@ -4524,3 +4524,162 @@ describe('lib/verify/ampacity — gepaarte DC-Minus-Rückleiter (AMP-001 & AMP-0
     ).toBe(true);
   });
 });
+
+describe('AMP-001 auf Serien-Brücken in 3S-, 4S- und 4S2P-Batteriebänken', () => {
+  const seriesCell = (bankId: string): Record<string, unknown> => ({
+    role: 'house',
+    capacity: 100,
+    chemistry: 'LiFePO4',
+    nominalVoltage: 12.8,
+    internalResistance: 4,
+    bankId,
+    bankTopology: 'series',
+  });
+
+  it('meldet CRITICAL_SAFETY VIOLATION für alle unterdimensionierten 1,5-mm²-Brücken in einer 4S-51,2-V-Bank', () => {
+    // 2370 W / 51,2 V ≈ 46,3 A > Iz(1,5 mm²) → jede Serien-Brücke j1, j2, j3 muss AMP-001 VIOLATION auslösen.
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', { label: 'Batterie 1', ...seriesCell('bank-48v') }),
+        fixtureNode('b2', 'battery', { label: 'Batterie 2', ...seriesCell('bank-48v') }),
+        fixtureNode('b3', 'battery', { label: 'Batterie 3', ...seriesCell('bank-48v') }),
+        fixtureNode('b4', 'battery', { label: 'Batterie 4', ...seriesCell('bank-48v') }),
+        fixtureNode('load1', 'consumer', { label: '48V-Verbraucher', watts: 2370 }),
+      ],
+      edges: [
+        fixtureEdge('j1', 'b1', 'plus', 'b2', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('j2', 'b2', 'plus', 'b3', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('j3', 'b3', 'plus', 'b4', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('e-main', 'b4', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1.5,
+          fuseSize: 60,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 1.5 }),
+      ],
+    };
+
+    const check = checkIbInIz(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    for (const jumperId of ['j1', 'j2', 'j3']) {
+      const jumperEvents = check.events.filter((ev) => ev.entity.id === jumperId);
+      expect(
+        jumperEvents.some((ev) => ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY'),
+        jumperId
+      ).toBe(true);
+      expect(
+        jumperEvents.some(
+          (ev) => ev.kind === 'UNVERIFIABLE' && ev.message.includes('Betriebsstrom I_b ist nicht bestimmbar')
+        ),
+        jumperId
+      ).toBe(false);
+    }
+  });
+
+  it('meldet CRITICAL_SAFETY VIOLATION für alle unterdimensionierten 1,5-mm²-Brücken bei umgekehrter ID-Reihenfolge (3S)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b3', 'battery', { label: 'Batterie 3', ...seriesCell('bank-36v') }),
+        fixtureNode('b2', 'battery', { label: 'Batterie 2', ...seriesCell('bank-36v') }),
+        fixtureNode('b1', 'battery', { label: 'Batterie 1', ...seriesCell('bank-36v') }),
+        fixtureNode('load1', 'consumer', { label: '36V-Verbraucher', watts: 1920 }),
+      ],
+      edges: [
+        fixtureEdge('j1', 'b3', 'plus', 'b2', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('j2', 'b2', 'plus', 'b1', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('e-main', 'b1', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1.5,
+          fuseSize: 60,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'b3', 'minus', { crossSection: 16, length: 1.5 }),
+      ],
+    };
+
+    const check = checkIbInIz(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    for (const jumperId of ['j1', 'j2']) {
+      const jumperEvents = check.events.filter((ev) => ev.entity.id === jumperId);
+      expect(
+        jumperEvents.some((ev) => ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY'),
+        jumperId
+      ).toBe(true);
+      expect(
+        jumperEvents.some(
+          (ev) => ev.kind === 'UNVERIFIABLE' && ev.message.includes('Betriebsstrom I_b ist nicht bestimmbar')
+        ),
+        jumperId
+      ).toBe(false);
+    }
+  });
+
+  it('meldet CRITICAL_SAFETY VIOLATION für alle sechs unterdimensionierten 1,5-mm²-Brücken in einer 4S2P-Bank', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('s1-b1', 'battery', { label: 'S1-B1', ...seriesCell('bank-4s2p-1') }),
+        fixtureNode('s1-b2', 'battery', { label: 'S1-B2', ...seriesCell('bank-4s2p-1') }),
+        fixtureNode('s1-b3', 'battery', { label: 'S1-B3', ...seriesCell('bank-4s2p-1') }),
+        fixtureNode('s1-b4', 'battery', { label: 'S1-B4', ...seriesCell('bank-4s2p-1') }),
+        fixtureNode('s2-b1', 'battery', { label: 'S2-B1', ...seriesCell('bank-4s2p-2') }),
+        fixtureNode('s2-b2', 'battery', { label: 'S2-B2', ...seriesCell('bank-4s2p-2') }),
+        fixtureNode('s2-b3', 'battery', { label: 'S2-B3', ...seriesCell('bank-4s2p-2') }),
+        fixtureNode('s2-b4', 'battery', { label: 'S2-B4', ...seriesCell('bank-4s2p-2') }),
+        fixtureNode('bus-p', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+        fixtureNode('bus-m', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load1', 'consumer', { label: '48V-Großlast', watts: 5120 }),
+      ],
+      edges: [
+        fixtureEdge('s1-j1', 's1-b1', 'plus', 's1-b2', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('s1-j2', 's1-b2', 'plus', 's1-b3', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('s1-j3', 's1-b3', 'plus', 's1-b4', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('s2-j1', 's2-b1', 'plus', 's2-b2', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('s2-j2', 's2-b2', 'plus', 's2-b3', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('s2-j3', 's2-b3', 'plus', 's2-b4', 'minus', { crossSection: 1.5, length: 0.2 }),
+        fixtureEdge('e-s1-p', 's1-b4', 'plus', 'bus-p', 'plus', {
+          crossSection: 25,
+          length: 0.5,
+          fuseSize: 80,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-s1-m', 's1-b1', 'minus', 'bus-m', 'minus', { crossSection: 25, length: 0.5 }),
+        fixtureEdge('e-s2-p', 's2-b4', 'plus', 'bus-p', 'plus', {
+          crossSection: 25,
+          length: 0.5,
+          fuseSize: 80,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-s2-m', 's2-b1', 'minus', 'bus-m', 'minus', { crossSection: 25, length: 0.5 }),
+        fixtureEdge('e-load-p', 'bus-p', 'plus', 'load1', 'plus', {
+          crossSection: 35,
+          length: 1.5,
+          fuseSize: 125,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-m', 'load1', 'minus', 'bus-m', 'minus', { crossSection: 35, length: 1.5 }),
+      ],
+    };
+
+    const check = checkIbInIz(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    for (const jumperId of ['s1-j1', 's1-j2', 's1-j3', 's2-j1', 's2-j2', 's2-j3']) {
+      const jumperEvents = check.events.filter((ev) => ev.entity.id === jumperId);
+      expect(
+        jumperEvents.some((ev) => ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY'),
+        jumperId
+      ).toBe(true);
+      expect(
+        jumperEvents.some(
+          (ev) => ev.kind === 'UNVERIFIABLE' && ev.message.includes('Betriebsstrom I_b ist nicht bestimmbar')
+        ),
+        jumperId
+      ).toBe(false);
+    }
+  });
+});
