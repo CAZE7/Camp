@@ -17,7 +17,7 @@ export interface CadWizardStepperProps<TStep extends number = number> {
   ariaLabel: string;
   variant?: 'inline' | 'stacked-mobile';
   showProgressBar?: boolean;
-  navTestId?: string;
+  testId?: string;
   navClassName?: string;
   mobileTestId?: string;
   mobileLabelTestId?: string;
@@ -47,7 +47,7 @@ export function CadWizardStepper<TStep extends number = number>({
   ariaLabel,
   variant = 'inline',
   showProgressBar = variant === 'stacked-mobile',
-  navTestId,
+  testId,
   navClassName,
   mobileTestId,
   mobileLabelTestId,
@@ -63,7 +63,7 @@ export function CadWizardStepper<TStep extends number = number>({
 
   if (variant === 'stacked-mobile') {
     return (
-      <nav aria-label={ariaLabel} data-testid={navTestId} className={navClassName}>
+      <nav aria-label={ariaLabel} data-testid={testId} className={navClassName}>
         {/* Mobile (< 640px): Kompakter Fortschrittskopf mit vollem Schrittnamen */}
         <div className="flex flex-col gap-2 sm:hidden" data-testid={mobileTestId}>
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -210,7 +210,7 @@ export function CadWizardStepper<TStep extends number = number>({
     return (
       <nav
         aria-label={ariaLabel}
-        data-testid={navTestId}
+        data-testid={testId}
         className={cn(
           'flex w-full min-w-0 items-center justify-between gap-1.5 sm:w-auto sm:flex-1 sm:gap-4',
           navClassName
@@ -224,7 +224,7 @@ export function CadWizardStepper<TStep extends number = number>({
   return (
     <nav
       aria-label={ariaLabel}
-      data-testid={navTestId}
+      data-testid={testId}
       className={cn('flex w-full min-w-0 flex-col gap-1.5 sm:w-auto sm:flex-1', navClassName)}
     >
       <div className="flex w-full min-w-0 items-center justify-between gap-1.5 sm:gap-4">

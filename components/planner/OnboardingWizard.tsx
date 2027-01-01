@@ -429,7 +429,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                 setStep(nextStep);
               }}
               ariaLabel="Fortschritt"
-              navTestId="onboarding-stepper"
+              testId="onboarding-stepper"
             />
             <Button
               type="button"

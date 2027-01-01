@@ -647,7 +647,7 @@ export function EblRetrofitWizard({
         onSelectStep={goToStep}
         ariaLabel="Schritte der EBL-Umrüstung"
         variant="stacked-mobile"
-        navTestId="ebl-wizard-stepper"
+        testId="ebl-wizard-stepper"
         navClassName="shrink-0 border-b border-border bg-card px-4 py-2.5 sm:px-5 sm:py-3"
         mobileTestId="ebl-mobile-stepper"
         mobileLabelTestId="ebl-mobile-step-label"

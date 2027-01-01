@@ -17,7 +17,7 @@ describe('CadWizardStepper', () => {
         activeStep={2}
         onSelectStep={onSelectStep}
         ariaLabel="Fortschritt"
-        navTestId="inline-stepper"
+        testId="inline-stepper"
         stepButtonTestIdPrefix="inline-step"
       />
     );
@@ -40,7 +40,7 @@ describe('CadWizardStepper', () => {
         onSelectStep={onSelectStep}
         ariaLabel="Schritte"
         variant="stacked-mobile"
-        navTestId="stacked-stepper"
+        testId="stacked-stepper"
         mobileTestId="stacked-mobile"
         mobileLabelTestId="stacked-mobile-label"
         stepButtonTestIdPrefix="stacked-step"
