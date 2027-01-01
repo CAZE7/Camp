@@ -90,7 +90,7 @@ const PowerstationNode = function ({
       {/* Mittleres Port-Band: jede Anschlusszeile trägt ihre eigenen linken/rechten Klemmen auf 50 % Zeilenhöhe */}
       <div
         data-port-band="true"
-        className="my-2 flex flex-col gap-1 border-y border-border py-2 text-[11px] text-muted-foreground"
+        className="my-2 flex flex-col gap-1 border-y border-border py-2 text-xs text-muted-foreground"
       >
         <div
           data-port-row="pv_plus"
@@ -238,8 +238,8 @@ const PowerstationNode = function ({
           data-rcd-status={rcdStatus}
           className={
             hasRcd
-              ? 'inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
-              : 'inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
+              ? 'inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-success'
+              : 'inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-xs font-semibold text-warn-critical'
           }
         >
           {rcdLabel}

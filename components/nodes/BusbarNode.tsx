@@ -91,7 +91,7 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
         <span
           data-testid="busbar-role-badge"
           data-role={role}
-          className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold tracking-tight text-muted-foreground"
+          className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs font-semibold tracking-tight text-muted-foreground"
           style={
             role === 'positive'
               ? { borderColor: 'var(--wire-dc)', color: 'var(--wire-dc)' }
@@ -157,14 +157,14 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
           </div>
         )}
         {fuseSummary && (
-          <div data-testid="busbar-fuse-summary" className="font-mono text-[11px] text-foreground/80">
+          <div data-testid="busbar-fuse-summary" className="font-mono text-xs text-foreground/80">
             Sicherungen: {fuseSummary}
           </div>
         )}
         {role === 'dual' && (
           <div
             data-testid="busbar-dual-rails"
-            className="mt-1 flex items-center justify-between border-t border-border/60 pt-1 font-mono text-[10px] font-semibold"
+            className="mt-1 flex items-center justify-between border-t border-border/60 pt-1 font-mono text-xs font-semibold"
           >
             <span style={{ color: 'var(--wire-dc)' }}>+ DC</span>
             <span style={{ color: 'var(--wire-dc-minus)' }}>− DC</span>

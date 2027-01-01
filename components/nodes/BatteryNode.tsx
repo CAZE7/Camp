@@ -82,7 +82,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           {nominalVoltage !== null && (
             <span
               data-testid="battery-voltage-badge"
-              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground"
             >
               {formatNumberDe(nominalVoltage)} V
             </span>
@@ -91,7 +91,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             <span
               data-testid="battery-role-badge"
               data-battery-role={batteryRole}
-              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground"
             >
               {batteryRole === 'starter' ? 'Starterbatterie' : 'Aufbaubatterie'}
             </span>

@@ -107,7 +107,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       {isCombi && (
         <div
           data-testid="inverter-combi-badge"
-          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-[11px] font-semibold text-foreground"
+          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-xs font-semibold text-foreground"
         >
           Kombi
           {chargerAmps > 0 ? ` · ${formatNumberDe(chargerAmps)} A Lader` : ''}
@@ -134,8 +134,8 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
           data-rcd-status={rcdStatus}
           className={
             hasRcd
-              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
-              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
+              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-success'
+              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-xs font-semibold text-warn-critical'
           }
         >
           {rcdLabel}
