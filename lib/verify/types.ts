@@ -366,6 +366,8 @@ export type ComponentBehavior =
 export type FuseProductClass =
   /** gG/gL nach IEC 60269-1 (NH/Sicherungseinsatz, konventionelle Ströme genormt). */
   | 'iec60269-gg'
+  /** PV-Zylindersicherung (gPV 10×38 mm) nach IEC 60269-6 (I_f = 1,45 × I_n innerhalb 1 h für I_n ≤ 63 A). */
+  | 'iec60269-gpv'
   /** Kfz-Flachsicherung (ATO/Mini/Maxi) nach ISO 8820-3. */
   | 'iso8820-blade'
   /** Bolzen-/Streifensicherung (MIDI/MEGA/ANL/MRBF) — Produktdatenblatt nötig. */
@@ -390,7 +392,7 @@ export interface FuseDevice {
    * um Tabellenwerte (Abschaltvermögen) zuzuordnen. Fehlt sie, bleibt der
    * Tabellenwert unbelegt: kein stiller Rückgriff auf die kleinste Bauform.
    */
-  variant?: 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | null;
+  variant?: 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | 'gpv' | null;
   /** Bemessungsstrom In in A. */
   ratedCurrentA: number;
   /** Konventioneller Auslösestrom I2 (A) — explizit aus Datenblatt. */

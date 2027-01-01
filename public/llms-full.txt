@@ -1806,6 +1806,7 @@ Der Nennstrom ist die halbe Antwort. Eine Sicherung muss den Kurzschlussstrom, d
 | ANL-Sicherung | 6.000 A |
 | Pol-Sicherung (MRBF) | 10.000 A |
 | Class T | 20.000 A |
+| PV-Zylindersicherung (gPV 10×38 mm) | 10.000 A |
 
 Hinweis zur Tabelle: ATO/ATOF sind typischerweise bis 40 A erhältlich, Maxi bis 80 A; darüber entscheiden MEGA, ANL, MRBF oder Class T. Die Ankerwerte gelten je nach Bauform bei 14 V, 32 V oder 58 V — MRBF zum Beispiel 10 kA bei 14 V und 5 kA bei 32 V. Das Datenblatt des konkreten Produkts schlägt die Tabelle.
 
@@ -3753,7 +3754,7 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | --- | --- | --- | --- |
 | Bordbatterie + → Plus-Sammelschiene | 0,5 m | 70 mm² | 100 A Class T |
 | Bordbatterie − → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
-| Solarmodul → MPPT | 4 m | 10 mm² | 25 A (Datenblatt, 10 kA) |
+| Solarmodul → MPPT | 4 m | 10 mm² | 25 A gPV |
 | MPPT → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
 | Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A MRBF |
 | Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
@@ -4272,7 +4273,7 @@ Tagesenergie aus den Startwerten: 810 Wh für Kompressor-Kühlbox (12 V) und Kaf
 
 | Leitung | Länge | Querschnitt | Sicherung / Schutz |
 | --- | --- | --- | --- |
-| Solarmodul + → Powerstation PV + | 4 m | 6 mm² | 15 A (Datenblatt, 10 kA) |
+| Solarmodul + → Powerstation PV + | 4 m | 6 mm² | 15 A gPV |
 | Solarmodul − → Powerstation PV − | 4 m | 6 mm² | – |
 | Starterbatterie + → Alternator Charger + | 3 m | 35 mm² | 60 A MRBF |
 | Starterbatterie − → Alternator Charger − | 3 m | 35 mm² | – |

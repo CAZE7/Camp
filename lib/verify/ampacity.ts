@@ -1430,9 +1430,12 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           ? `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${evalVoltageV.toFixed(2)} V PV-Kalt-Leerlaufspannung (Modellannahme −20 °C, Standard-TK −0,35 %/K) droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr).`
           : `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${evalVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`;
         const autoFixRemedy = isSolarCable
-          ? evalVoltageV > 58 && device.ratedCurrentA < 100
-            ? `Für PV-Stränge über 58 V bei Strömen unter 100 A eine PV-geeignete Sicherung einsetzen: Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(2)} V und \`fuseBreakingCapacity\`) eintragen.`
-            : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. MRBF bis 58 V oder Class T bis 160 V ab 100 A) oder Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(2)} V und \`fuseBreakingCapacity\`) eintragen.`
+          ? evalVoltageV > 32 &&
+            evalVoltageV <= FUSE_SPECS.gpv.maxVoltageV &&
+            device.ratedCurrentA >= FUSE_SPECS.gpv.minCurrentA &&
+            device.ratedCurrentA <= FUSE_SPECS.gpv.maxCurrentA
+            ? `Für PV-Stränge über 32 V eine PV-Zylindersicherung gPV (10×38 mm, bis 1 000 V DC, 1–30 A) wählen oder Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(2)} V und \`fuseBreakingCapacity\`) eintragen.`
+            : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. gPV 10×38 mm bis 1 000 V DC für 1–30 A, MRBF bis 58 V ab 30 A oder Class T bis 160 V ab 100 A) oder Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(2)} V und \`fuseBreakingCapacity\`) eintragen.`
           : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`;
         events.push(
           auditEvent({
@@ -1485,7 +1488,7 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
               ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder PV-Datenblattwert (\`fuseBreakingCapacity\`) eintragen (Strang-Kurzschlussstrom I_sc = ${ikAtDevice.toFixed(1)} A).`
               : `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder Datenblattwert eintragen.`,
             autoFixRemedy: isSolarCable
-              ? 'Passende Bauform wählen oder „fuseType“ leeren und explizite Datenblattwerte (`fuseBreakingCapacity` und `fuseMaxVoltageV`) einer PV-Sicherung eintragen.'
+              ? 'Passende PV-Bauform wählen (z. B. gPV 10×38 mm, bis 1 000 V DC, 1–30 A) oder „fuseType“ leeren und explizite Datenblattwerte (`fuseBreakingCapacity` und `fuseMaxVoltageV`) einer PV-Sicherung eintragen.'
               : 'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder `fuseBreakingCapacity` aus dem Datenblatt eintragen.',
           })
         );

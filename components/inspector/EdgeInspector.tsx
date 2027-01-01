@@ -114,6 +114,7 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   classT: 'Class T',
+  gpv: 'gPV',
 };
 
 type NudgeDirection = 'up' | 'down' | 'left' | 'right';
@@ -712,7 +713,7 @@ export function EdgeInspector({
                 <InspectorField
                   controlId="fuse-type-select"
                   label="Sicherungs-Bauform"
-                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
+                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V; gPV 10×38 mm bis 1 000 V DC / 10 kA für PV-Stränge 1–30 A). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
                   afterHelp={(() => {
                     const selectedType = isFuseType(edge.data?.fuseType) ? edge.data.fuseType : null;
                     const explicitMaxV =
@@ -769,7 +770,7 @@ export function EdgeInspector({
                 <InspectorNumberField
                   id="fuse-i2-input"
                   label="Prüfstrom I₂ (A, Datenblatt)"
-                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
+                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO, gPV und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
                   isFloat
                   min="0"
                   allowEmpty

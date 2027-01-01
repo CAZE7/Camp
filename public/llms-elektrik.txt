@@ -649,6 +649,7 @@ Der Nennstrom ist die halbe Antwort. Eine Sicherung muss den Kurzschlussstrom, d
 | ANL-Sicherung | 6.000 A |
 | Pol-Sicherung (MRBF) | 10.000 A |
 | Class T | 20.000 A |
+| PV-Zylindersicherung (gPV 10×38 mm) | 10.000 A |
 
 Hinweis zur Tabelle: ATO/ATOF sind typischerweise bis 40 A erhältlich, Maxi bis 80 A; darüber entscheiden MEGA, ANL, MRBF oder Class T. Die Ankerwerte gelten je nach Bauform bei 14 V, 32 V oder 58 V — MRBF zum Beispiel 10 kA bei 14 V und 5 kA bei 32 V. Das Datenblatt des konkreten Produkts schlägt die Tabelle.
 

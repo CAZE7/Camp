@@ -4316,4 +4316,59 @@ describe('autoWire — Powerstation mit Netzvorrangschaltung (ATS)', () => {
     expect(out.edges.some((ed) => ed.target === 'c230')).toBe(false);
     expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001')).toBe(true);
   });
+
+  it('weist 2S-, 3S- und 4S-Solarstrings gPV zu und besteht AMP-002 sowie AMP-004 ohne UNVERIFIABLE/VIOLATION', () => {
+    for (const stringCount of [2, 3, 4] as const) {
+      const panels = Array.from({ length: stringCount }, (_, idx) =>
+        n(
+          `s${idx + 1}`,
+          'solar',
+          { label: `Solar ${idx + 1}`, watts: 120, vmp: 18, voc: 22, isc: 7.5 },
+          { x: 100 + idx * 140, y: -220 }
+        )
+      );
+      const nodes: Node[] = [
+        n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }, { x: 0, y: 0 }),
+        n(
+          'mppt1',
+          'mpptController',
+          { label: 'MPPT 150/45', amps: 45, maxPvVoltage: 150, maxPvIsc: 35 },
+          { x: 320, y: -80 }
+        ),
+        ...panels,
+      ];
+      const existingSeriesEdges: Edge<CableEdgeData>[] = [];
+      for (let i = 0; i < stringCount - 1; i++) {
+        existingSeriesEdges.push(
+          e({
+            id: `e-series-${i}`,
+            source: `s${i + 1}`,
+            target: `s${i + 2}`,
+            sourceHandle: 'plus',
+            targetHandle: 'minus',
+            data: { length: 1, crossSection: 6, edgeDomain: 'Solar' },
+          })
+        );
+      }
+
+      const wired = performAutoWiring(nodes, existingSeriesEdges)!;
+      expect(wired, `${stringCount}S AutoWire`).not.toBeNull();
+
+      const solarFeedPlus = wired.edges.find(
+        (ed) => ed.data?.edgeDomain === 'Solar' && ed.target === 'mppt1' && ed.targetHandle === 'plus'
+      );
+      expect(solarFeedPlus, `${stringCount}S solar plus feed`).toBeDefined();
+      expect(solarFeedPlus?.data?.fuseType, `${stringCount}S fuseType`).toBe('gpv');
+
+      const report = verifyPlan({ nodes: wired.nodes, edges: wired.edges });
+      const solarEvents002 = report.events.filter(
+        (ev) => ev.ruleId === 'AMP-002-i2-vs-iz' && ev.entity.id === solarFeedPlus!.id
+      );
+      const solarEvents004 = report.events.filter(
+        (ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.entity.id === solarFeedPlus!.id
+      );
+      expect(solarEvents002, `${stringCount}S AMP-002`).toEqual([]);
+      expect(solarEvents004, `${stringCount}S AMP-004`).toEqual([]);
+    }
+  });
 });
