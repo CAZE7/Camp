@@ -1,7 +1,8 @@
-import { useRef } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { useRef, useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  hasVisibleTooltip,
   useDismissableLayer,
   type DismissReason,
   type UseDismissableLayerOptions,
@@ -387,5 +388,238 @@ describe('useDismissableLayer', () => {
       modal.remove();
       document.removeEventListener('keydown', modalBubbleListener);
     }
+  });
+
+  it('dismisses stacked layers in strict LIFO order even when the older layer uses capture-phase Escape', () => {
+    const events: string[] = [];
+
+    function StackedLayers() {
+      const [cardOpen, setCardOpen] = useState(true);
+      const [menuOpen, setMenuOpen] = useState(false);
+      const cardRef = useRef<HTMLDivElement>(null);
+      const cardTriggerRef = useRef<HTMLButtonElement>(null);
+      const menuRef = useRef<HTMLDivElement>(null);
+      const menuTriggerRef = useRef<HTMLButtonElement>(null);
+
+      // Older background layer (FloatingMetricsCard-style capture guards)
+      useDismissableLayer({
+        open: cardOpen,
+        refs: [cardRef],
+        escapeCapture: true,
+        preventEscapeDefault: true,
+        stopEscapePropagation: true,
+        ignoreWhenModalOpen: true,
+        returnFocusTo: cardTriggerRef,
+        onDismiss: (reason) => {
+          events.push(`card:${reason}`);
+          setCardOpen(false);
+        },
+      });
+
+      // Newer foreground layer (PlannerMenubar-style with respectDefaultPrevented)
+      useDismissableLayer({
+        open: menuOpen,
+        refs: [menuRef, menuTriggerRef],
+        escapeCapture: true,
+        preventEscapeDefault: true,
+        stopEscapePropagation: true,
+        respectDefaultPrevented: true,
+        ignoreWhenModalOpen: true,
+        returnFocusTo: menuTriggerRef,
+        onDismiss: (reason) => {
+          events.push(`menu:${reason}`);
+          setMenuOpen(false);
+        },
+      });
+
+      return (
+        <div>
+          <button ref={cardTriggerRef} type="button" data-testid="card-trigger">
+            Kennzahlen
+          </button>
+          {cardOpen && (
+            <div ref={cardRef} data-testid="card-panel">
+              <button type="button" data-testid="card-inside">
+                Card Action
+              </button>
+            </div>
+          )}
+          <button
+            ref={menuTriggerRef}
+            type="button"
+            data-testid="menu-trigger"
+            onClick={() => setMenuOpen(true)}
+          >
+            Bearbeiten
+          </button>
+          {menuOpen && (
+            <div ref={menuRef} role="menu" data-testid="menu-panel">
+              <button type="button" role="menuitem" data-testid="menu-item">
+                Rückgängig
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    render(<StackedLayers />);
+    expect(screen.getByTestId('card-panel')).toBeInTheDocument();
+
+    // Open menu after card is already expanded
+    fireEvent.click(screen.getByTestId('menu-trigger'));
+    const menuItem = screen.getByTestId('menu-item');
+    menuItem.focus();
+    expect(document.activeElement).toBe(menuItem);
+
+    // First Escape closes only the newer menu and restores focus to its trigger
+    const firstEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      menuItem.dispatchEvent(firstEsc);
+    });
+    expect(firstEsc.defaultPrevented).toBe(true);
+    expect(events).toEqual(['menu:escape']);
+    expect(screen.queryByTestId('menu-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('card-panel')).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('menu-trigger'));
+
+    // Second Escape closes the older card
+    const cardInside = screen.getByTestId('card-inside');
+    cardInside.focus();
+    fireEvent.keyDown(cardInside, { key: 'Escape' });
+    expect(events).toEqual(['menu:escape', 'card:escape']);
+    expect(screen.queryByTestId('card-panel')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('card-trigger'));
+  });
+
+  it('yields Escape to a visible tooltip without preventing default and resumes once hidden or ending', () => {
+    const onDismiss = vi.fn();
+    const tooltipEscapeSpy = vi.fn();
+    document.addEventListener('keydown', tooltipEscapeSpy);
+
+    const tooltip = document.createElement('div');
+    tooltip.setAttribute('role', 'tooltip');
+    tooltip.setAttribute('data-slot', 'tooltip-popup');
+    tooltip.textContent = 'Rückgängig (Strg+Z)';
+    document.body.appendChild(tooltip);
+
+    try {
+      render(
+        <TestLayer
+          onDismiss={onDismiss}
+          options={{
+            escapeCapture: true,
+            preventEscapeDefault: true,
+            stopEscapePropagation: true,
+          }}
+        />
+      );
+
+      expect(hasVisibleTooltip()).toBe(true);
+
+      // Active visible tooltip -> layer yields completely so tooltip can dismiss itself
+      const blockedEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(blockedEsc);
+      expect(onDismiss).not.toHaveBeenCalled();
+      expect(blockedEsc.defaultPrevented).toBe(false);
+      expect(tooltipEscapeSpy).toHaveBeenCalledTimes(1);
+
+      // Base UI fade-out (`data-ending-style`) -> tooltip is already closing, do not drop Escape
+      tooltip.setAttribute('data-ending-style', '');
+      expect(hasVisibleTooltip()).toBe(false);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+      expect(onDismiss).toHaveBeenCalledWith('escape');
+
+      // Hidden plain `[role="tooltip"]` (`hidden` / `display: none`) is also ignored
+      onDismiss.mockClear();
+      tooltip.removeAttribute('data-ending-style');
+      tooltip.setAttribute('hidden', '');
+      expect(hasVisibleTooltip()).toBe(false);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+
+      onDismiss.mockClear();
+      tooltip.removeAttribute('hidden');
+      tooltip.style.display = 'none';
+      expect(hasVisibleTooltip()).toBe(false);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      tooltip.remove();
+      document.removeEventListener('keydown', tooltipEscapeSpy);
+    }
+  });
+
+  it('yields Escape when focus is inside an external [role="menu"] outside the topmost layer refs', () => {
+    const onDismiss = vi.fn();
+    const externalMenuEscape = vi.fn();
+
+    render(
+      <div>
+        <TestLayer
+          onDismiss={onDismiss}
+          options={{
+            escapeCapture: true,
+            preventEscapeDefault: true,
+            stopEscapePropagation: true,
+          }}
+        />
+        <div
+          role="menu"
+          aria-label="Externes Menü"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              externalMenuEscape();
+            }
+          }}
+        >
+          <button type="button" role="menuitem" data-testid="external-menuitem">
+            Eintrag
+          </button>
+        </div>
+      </div>
+    );
+
+    const externalItem = screen.getByTestId('external-menuitem');
+    externalItem.focus();
+
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    externalItem.dispatchEvent(esc);
+
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(externalMenuEscape).toHaveBeenCalledTimes(1);
+    expect(esc.defaultPrevented).toBe(true);
+  });
+
+  it('cleans up stack entries on unmount so underlying layers handle subsequent Escape presses', () => {
+    const bottomDismiss = vi.fn();
+    const topDismiss = vi.fn();
+
+    function UnmountHarness({ showTop }: { showTop: boolean }) {
+      return (
+        <div>
+          <TestLayer
+            onDismiss={bottomDismiss}
+            options={{ escapeCapture: true, preventEscapeDefault: true, stopEscapePropagation: true }}
+          />
+          {showTop && (
+            <TestLayer
+              onDismiss={topDismiss}
+              options={{ escapeCapture: true, preventEscapeDefault: true, stopEscapePropagation: true }}
+            />
+          )}
+        </div>
+      );
+    }
+
+    const { rerender } = render(<UnmountHarness showTop />);
+    rerender(<UnmountHarness showTop={false} />);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(topDismiss).not.toHaveBeenCalled();
+    expect(bottomDismiss).toHaveBeenCalledTimes(1);
+    expect(bottomDismiss).toHaveBeenCalledWith('escape');
   });
 });

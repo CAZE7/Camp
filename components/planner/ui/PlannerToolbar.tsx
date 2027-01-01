@@ -187,8 +187,11 @@ function OverflowMenu({
   useDismissableLayer({
     open: true,
     refs: [() => ref.current?.parentElement ?? null],
-    enableEscape: false,
-    onDismiss: () => onClose(),
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    ignoreWhenModalOpen: true,
+    onDismiss: (reason) => onClose(reason === 'escape'),
   });
 
   return (
@@ -262,8 +265,11 @@ function TemplateMenuButton({
   useDismissableLayer({
     open: isOpen,
     refs: [menuRef, buttonRef],
-    enableEscape: false,
-    onDismiss: () => setOpen(false),
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    ignoreWhenModalOpen: true,
+    onDismiss: (reason) => close(reason === 'escape'),
   });
 
   const tooltip = disabled && disabledReason ? disabledReason : 'Fertiges Setup laden und anpassen';
