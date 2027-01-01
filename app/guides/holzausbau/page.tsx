@@ -48,7 +48,7 @@ export default function HolzausbauGuide() {
       <PageStructuredData path="/guides/holzausbau/" breadcrumbItems={crumbs} howToSteps={howToSteps} />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10">
         <header className="border-b border-rule pb-6">
-          <p className="kicker">LEITFADEN // MÖBELBAU</p>
+          <p className="kicker">Leitfaden Möbelbau</p>
           <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
           <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
             {HOLZAUSBAU_LEAD}
@@ -58,7 +58,7 @@ export default function HolzausbauGuide() {
         <section aria-labelledby="schritte-titel">
           {/* Kein <h2>: die sechs Schritte tragen die Ebenen dieser Seite. */}
           <p id="schritte-titel" className="panel-title border-b border-rule pb-3">
-            SECHS SCHRITTE // 01—06
+            Sechs Schritte (01–06)
           </p>
           <ol className="mt-5 grid gap-3 md:grid-cols-2">
             {HOLZAUSBAU_STEPS.map((step) => (
@@ -84,7 +84,7 @@ export default function HolzausbauGuide() {
           className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8"
         >
           <div>
-            <p className="panel-title text-ink-on-inverted-muted">WEITER // IM THEMA</p>
+            <p className="panel-title text-ink-on-inverted-muted">Weiter im Thema</p>
             <p id="weiter-holz-titel" className="h2 mt-2 text-ink-on-inverted">
               Erst die Reihenfolge, dann der Schaltplan.
             </p>

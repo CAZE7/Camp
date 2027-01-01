@@ -77,7 +77,7 @@ export default function GuidesOverview() {
       />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
         <header className="border-b border-rule pb-6">
-          <p className="kicker">RATGEBER // ÜBERSICHT</p>
+          <p className="kicker">Ratgeber-Übersicht</p>
           <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
           <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
             {GUIDES_OVERVIEW_LEAD}
@@ -89,7 +89,7 @@ export default function GuidesOverview() {
 
         <SiteSection
           id="reihenfolge"
-          kicker="LESESTOFF // AUSBAU"
+          kicker="Ausbau-Leitfäden"
           title="In dieser Reihenfolge"
           lead={GUIDES_OVERVIEW_ORDER_LEAD}
           aside={<span className="panel-title">{GUIDES_OVERVIEW_ITEMS.length} LEITFÄDEN</span>}
@@ -112,7 +112,7 @@ export default function GuidesOverview() {
 
         <SiteSection
           id="vertiefung"
-          kicker="WEITER // THEMEN"
+          kicker="Weiterführende Themen"
           title="Wohin die Guides führen"
           lead={GUIDES_OVERVIEW_TOPICS_LEAD}
         >
@@ -150,7 +150,7 @@ export default function GuidesOverview() {
           </p>
         </SiteSection>
 
-        <SiteSection id="haltung" kicker="MASSSTAB // HALTUNG" title="Wie diese Guides geschrieben sind">
+        <SiteSection id="haltung" kicker="Redaktioneller Maßstab" title="Wie diese Guides geschrieben sind">
           <div className="prose-measure flex flex-col gap-4 text-sm leading-relaxed text-ink-soft">
             {GUIDES_OVERVIEW_PRINCIPLES.map((principle) => (
               <p key={principle.heading}>

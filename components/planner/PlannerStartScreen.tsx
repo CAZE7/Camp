@@ -46,7 +46,7 @@ export function PlannerStartScreen() {
 
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-6 px-6 py-8">
         <div>
-          <p className="kicker">12V-PLANER // INTERAKTIVER SCHALTPLAN</p>
+          <p className="kicker">Interaktiver Schaltplan</p>
           <p className="h1 mt-3 max-w-3xl">Camper-Schaltplan kostenlos erstellen</p>
           <p className="prose-measure mt-4 text-base leading-relaxed text-ink-soft">
             Interaktiver Elektroplaner für 12V-, 24V-, 48V- und 230V-Anlagen im Camper: 105 Hardware-Presets,

@@ -176,7 +176,7 @@ export default function AusbauFahrplanPage() {
 
         <div className="min-w-0 flex-1 md:pl-5 print:pl-0">
           <header className="border-b border-rule pb-6">
-            <p className="kicker">LEITFADEN // REIHENFOLGE</p>
+            <p className="kicker">Leitfaden Reihenfolge</p>
             <h1 className="h1 mt-4">{PAGE.h1}</h1>
             <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
               {AUSBAU_FAHRPLAN_LEAD}

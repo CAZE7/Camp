@@ -136,6 +136,7 @@ test.describe('Startseite: Einstieg bleibt ohne Scrollen erreichbar', () => {
       await page.setViewportSize({ width: breite, height: breite === 375 ? 812 : 1024 });
       await page.goto('/');
       await expect(page.getByTestId('ac-scope-note')).toBeVisible();
+      await expectNoHorizontalOverflow(page);
 
       const hoehe = page.viewportSize()!.height;
       const cta = page.getByRole('link', { name: /Schaltplan starten/ });
@@ -149,6 +150,16 @@ test.describe('Startseite: Einstieg bleibt ohne Scrollen erreichbar', () => {
       // Der Grenzhinweis darf den Einstieg nicht verdrängen: er steht danach.
       const hinweis = await page.getByTestId('ac-scope-note').boundingBox();
       expect(hinweis!.y).toBeGreaterThan(ctaBox!.y);
+
+      if (breite === 375) {
+        // Kompakter Mobil-Hero: #werkzeuge rückt messbar nach oben (zuvor ~1585 px).
+        const werkzeugeBox = await page.locator('#werkzeuge').boundingBox();
+        expect(werkzeugeBox, '#werkzeuge muss ein Layout haben').not.toBeNull();
+        expect(
+          werkzeugeBox!.y,
+          `#werkzeuge-Start ${Math.round(werkzeugeBox!.y)} px muss unter 1400 px liegen`
+        ).toBeLessThan(1400);
+      }
     });
   }
 });

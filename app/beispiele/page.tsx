@@ -137,7 +137,7 @@ export default function BeispielePage() {
 
         <SiteSection
           id="karten"
-          kicker="VORLAGEN // SCHALTPLÄNE"
+          kicker="Schaltplan-Vorlagen"
           title={`Alle ${cards.length} Vorlagen`}
           aside={<span className="panel-title">{cards.length} VORLAGEN</span>}
         >
@@ -145,7 +145,7 @@ export default function BeispielePage() {
         </SiteSection>
 
         {nutzenSection && (
-          <SiteSection id="nutzen" kicker="ABLAUF // ANPASSEN" title={nutzenSection.heading}>
+          <SiteSection id="nutzen" kicker="Ablauf" title={nutzenSection.heading}>
             {nutzenSection.list && (
               <ol className="prose-measure list-decimal space-y-2 pl-5 text-sm leading-relaxed text-ink-soft">
                 {nutzenSection.list.items.map((item, index) => (
@@ -170,7 +170,7 @@ export default function BeispielePage() {
           </SiteSection>
         )}
 
-        <SiteSection id="weiter" kicker="WEITER // THEMEN" title="Weiter im Thema">
+        <SiteSection id="weiter" kicker="Weiterführende Themen" title="Weiter im Thema">
           <ul className="grid gap-3 md:grid-cols-2">
             {BEISPIELE_HUB.related.map((link) => (
               <li key={link.href}>

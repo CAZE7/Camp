@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 export interface SiteSectionProps {
   /** Anker des Abschnitts OHNE `#` — die Überschrift bekommt `${id}-heading`. */
   id: string;
-  /** Versalien über der Überschrift (Thema // Einordnung). */
+  /** Kurze thematische Einordnung über der Überschrift (schlichtes Deutsch, ohne Deko-Trenner). */
   kicker?: string;
   /** Die einzige H2 des Abschnitts. */
   title: string;
