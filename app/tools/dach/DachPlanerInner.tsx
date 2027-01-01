@@ -526,11 +526,22 @@ function DachPlanerCanvas() {
       </div>
       {/* Sub-Header mit Titel + Watt-KPI (einzelner primärer CTA liegt in der Schaltplan-Übergabe) */}
       <div className="border-b border-rule bg-bone px-4 py-2.5 lg:px-5 lg:py-3">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-          <h1 className={cn('font-display text-xl font-semibold text-ink md:text-2xl', outfit.className)}>
-            Dach-Planer
-          </h1>
-          <div className="text-right">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="kicker text-copper">Werkzeug</p>
+            <h1
+              className={cn(
+                'mt-0.5 font-display text-xl font-semibold tracking-tight text-ink md:text-2xl',
+                outfit.className
+              )}
+            >
+              Dach-Planer
+            </h1>
+            <p className="mt-0.5 max-w-2xl text-xs text-ink-soft sm:text-sm">
+              Solarmodule und Dachfenster maßstabsgetreu in der Safe Zone planen.
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
             <p className="kicker text-ink-soft">Solarleistung gesamt</p>
             <p className="measure text-xl font-semibold text-ink" aria-live="polite">
               {totalRoofSolarWatts} <span className="caption-xs font-semibold text-ink-soft">W</span>
@@ -689,7 +700,7 @@ function DachPlanerCanvas() {
           <>
             <div
               data-testid="dach-mobile-dock"
-              className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay flex flex-col-reverse border-t border-rule bg-bone shadow-md md:bottom-0 lg:hidden"
+              className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay flex flex-col-reverse border-t border-rule bg-bone md:bottom-0 lg:hidden"
             >
               <div className="grid grid-cols-3 gap-2 px-3 py-2">
                 <button
