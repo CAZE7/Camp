@@ -103,7 +103,7 @@ function ChecklistRow({ item, testIdPrefix = '' }: { item: EblChecklistItem; tes
       {palette.icon}
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-foreground">{item.title}</p>
-        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{item.detail}</p>
+        <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{item.detail}</p>
       </div>
     </li>
   );
@@ -133,10 +133,10 @@ function LiveEblSchematicPreview({
   return (
     <div className="rounded-lg border border-border bg-paper p-3" data-testid={testId}>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           Live-Topologie-Vorschau
         </span>
-        <span className="font-mono text-[11px] text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground">
           12 V DC{config.keepShorePower || hasInverter ? ' · 230 V AC' : ''}
         </span>
       </div>
@@ -440,7 +440,7 @@ function LiveEblSchematicPreview({
       </svg>
 
       {/* Legend */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <svg className="h-1.5 w-3.5 shrink-0" viewBox="0 0 14 4" aria-hidden="true">
             <line x1="0" y1="2" x2="14" y2="2" stroke={WIRE_COLORS.dcPlus} strokeWidth="2.5" />
@@ -672,7 +672,7 @@ export function EblRetrofitWizard({
                     className="flex min-h-11 min-w-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <span
-                      className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-semibold transition-colors ${
+                      className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-semibold transition-colors ${
                         isActive
                           ? 'bg-primary text-primary-foreground'
                           : isCompleted
@@ -847,12 +847,12 @@ export function EblRetrofitWizard({
                           <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                           {model.shortName}
                         </span>
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                           {model.chargerAmps} A
                         </span>
                       </div>
-                      <span className="mt-0.5 text-[11px] text-muted-foreground">{model.manufacturer}</span>
-                      <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+                      <span className="mt-0.5 text-xs text-muted-foreground">{model.manufacturer}</span>
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                         <span className="rounded border border-border bg-paper px-1.5 py-0.5 text-muted-foreground">
                           Internes Trennrelais
                         </span>
@@ -904,7 +904,7 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         <span className="font-mono text-sm">{ah} Ah</span>
-                        <span className="text-[10px]">{formatFixedDe((ah * 12.8) / 1000, 1)} kWh</span>
+                        <span className="text-xs">{formatFixedDe((ah * 12.8) / 1000, 1)} kWh</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
@@ -931,7 +931,7 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         <span className="font-mono text-sm">{amps === 0 ? 'Ohne' : `${amps} A`}</span>
-                        <span className="text-[10px]">
+                        <span className="text-xs">
                           {amps === 0
                             ? 'Nur EBL'
                             : amps === 30
@@ -1007,13 +1007,11 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-control-border bg-card hover:border-foreground"
                       >
                         <span className="text-xs font-semibold text-foreground">{opt.title}</span>
-                        <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                          {opt.desc}
-                        </span>
+                        <span className="mt-0.5 text-xs leading-snug text-muted-foreground">{opt.desc}</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
-                  <p className="rounded border border-border bg-paper px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="rounded border border-border bg-paper px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                     <strong className="font-semibold text-foreground">Herstellerhinweis:</strong>{' '}
                     {summary.eblModel.trennrelaisHint} Konkrete Stecker-Pinbelegungen und Sicherungsplätze
                     entnimmst du verbindlich dem Herstellerhandbuch.
@@ -1052,9 +1050,7 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-control-border bg-card hover:border-foreground"
                       >
                         <span className="text-xs font-semibold text-foreground">{opt.title}</span>
-                        <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                          {opt.desc}
-                        </span>
+                        <span className="mt-0.5 text-xs leading-snug text-muted-foreground">{opt.desc}</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
@@ -1165,7 +1161,7 @@ export function EblRetrofitWizard({
             {/* Kompakte Konfigurations-Zusammenfassung */}
             <div
               data-testid="ebl-summary-pill"
-              className="mt-auto flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground"
+              className="mt-auto flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
             >
               <span className="font-semibold text-foreground">{summary.eblModel.shortName}</span>
               <span aria-hidden="true">·</span>
@@ -1203,7 +1199,7 @@ export function EblRetrofitWizard({
                 >
                   Prüf-Checkliste
                 </h3>
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   {okChecklistCount}/{summary.checklist.length} OK
                 </span>
               </div>

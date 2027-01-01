@@ -628,9 +628,12 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     let consumerCount = 0;
     let consumerWithHours = 0;
     let edgesWithFuseType = 0;
+    let edgesWithFuseBreakingCapacity = 0;
+    let edgesWithFuseMaxVoltageV = 0;
     let edgesWithI2A = 0;
     let edgesWithDomain = 0;
     let edgesWithAcProtection = 0;
+    const templatesWithExplicitEdgeFuseRatings = new Set<string>();
 
     for (const template of dataset.templates) {
       const liveGraph = TEMPLATES_DICT[template.id];
@@ -649,8 +652,25 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         }
       }
 
+      const liveEdgesById = new Map(liveGraph!.edges.map((edge) => [edge.id, edge]));
       for (const edge of template.edges) {
+        const liveEdge = liveEdgesById.get(edge.id);
+        expect(liveEdge).toBeDefined();
         if (typeof edge.fuseType === 'string') edgesWithFuseType += 1;
+        if (typeof edge.fuseBreakingCapacity === 'number') {
+          edgesWithFuseBreakingCapacity += 1;
+          expect(edge.fuseBreakingCapacity).toBe(liveEdge?.data?.fuseBreakingCapacity);
+          templatesWithExplicitEdgeFuseRatings.add(template.id);
+        } else {
+          expect(liveEdge?.data?.fuseBreakingCapacity).toBeUndefined();
+        }
+        if (typeof edge.fuseMaxVoltageV === 'number') {
+          edgesWithFuseMaxVoltageV += 1;
+          expect(edge.fuseMaxVoltageV).toBe(liveEdge?.data?.fuseMaxVoltageV);
+          templatesWithExplicitEdgeFuseRatings.add(template.id);
+        } else {
+          expect(liveEdge?.data?.fuseMaxVoltageV).toBeUndefined();
+        }
         if (typeof edge.i2A === 'number') edgesWithI2A += 1;
         if (typeof edge.edgeDomain === 'string') edgesWithDomain += 1;
         if (edge.acProtection && typeof edge.acProtection === 'object') edgesWithAcProtection += 1;
@@ -662,9 +682,37 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(consumerCount).toBeGreaterThanOrEqual(11);
     expect(consumerWithHours).toBe(consumerCount);
     expect(edgesWithFuseType).toBeGreaterThanOrEqual(24);
+    expect(edgesWithFuseBreakingCapacity).toBe(19);
+    expect(edgesWithFuseMaxVoltageV).toBe(19);
+    expect([...templatesWithExplicitEdgeFuseRatings].sort()).toEqual([
+      'autark',
+      'autark-24v',
+      'autark-48v',
+      'ebl-retrofit',
+      'minimalist',
+      'powerstation-hybrid',
+    ]);
     expect(edgesWithI2A).toBeGreaterThanOrEqual(6);
     expect(edgesWithDomain).toBeGreaterThanOrEqual(5);
     expect(edgesWithAcProtection).toBeGreaterThanOrEqual(3);
+
+    const minimalistEdge = dataset.templates
+      .find((t) => t.id === 'minimalist')
+      ?.edges.find((e) => e.id === 'e-batt-fuse');
+    expect(minimalistEdge?.fuseBreakingCapacity).toBe(10000);
+    expect(minimalistEdge?.fuseMaxVoltageV).toBe(32);
+
+    const autarkSolarEdge = dataset.templates
+      .find((t) => t.id === 'autark')
+      ?.edges.find((e) => e.id === 'e-solar-charger');
+    expect(autarkSolarEdge?.fuseBreakingCapacity).toBe(10000);
+    expect(autarkSolarEdge?.fuseMaxVoltageV).toBe(80);
+
+    const autark48vSolarEdge = dataset.templates
+      .find((t) => t.id === 'autark-48v')
+      ?.edges.find((e) => e.id === 'e-solar-charger');
+    expect(autark48vSolarEdge?.fuseBreakingCapacity).toBe(10000);
+    expect(autark48vSolarEdge?.fuseMaxVoltageV).toBe(160);
 
     const eblTemplate = dataset.templates.find((t) => t.id === 'ebl-retrofit');
     expect(eblTemplate).toBeDefined();
@@ -742,6 +790,59 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
 
     expect(stripped, 'Primitive Elektro-/Schutzfelder wurden in summarizeNodeData gestrichen').toEqual([]);
+  });
+
+  it('Drift-Schutz: buildTemplatesDataset streicht keine primitiven Elektro- oder Schutzfelder aus edge.data in TEMPLATES_DICT', () => {
+    /**
+     * Explizit ausgeschlossene reine UI-/Layout-Felder in `edge.data`, die nicht
+     * in den öffentlichen `templates.json`-Datensatz gehören. Jedes andere
+     * primitive Feld (`string`, `number`, `boolean`) sowie `acProtection` in
+     * `TEMPLATES_DICT` muss in `buildTemplatesDataset()` erhalten bleiben.
+     */
+    const UI_ONLY_EDGE_DATA_KEYS: ReadonlySet<string> = new Set([]);
+    const RENAMED_EDGE_DATA_KEYS: Readonly<Record<string, string>> = {
+      length: 'lengthM',
+      crossSection: 'crossSectionMm2',
+      fuseSize: 'fuseSizeA',
+    };
+
+    const dataset = buildTemplatesDataset('abc1234');
+    const stripped: string[] = [];
+
+    for (const template of dataset.templates) {
+      const liveGraph = TEMPLATES_DICT[template.id];
+      expect(liveGraph).toBeDefined();
+      const exportedById = new Map(
+        (template.edges as Array<Record<string, unknown>>).map((edge) => [String(edge.id), edge])
+      );
+
+      for (const liveEdge of liveGraph!.edges) {
+        const liveData = liveEdge.data as Record<string, unknown> | undefined;
+        if (!liveData) continue;
+        const exportedEdge = exportedById.get(liveEdge.id);
+        expect(exportedEdge, `Kante ${template.id}/${liveEdge.id} fehlt in templates.json`).toBeDefined();
+
+        for (const [key, value] of Object.entries(liveData)) {
+          if (UI_ONLY_EDGE_DATA_KEYS.has(key)) continue;
+          if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+            const exportedKey = RENAMED_EDGE_DATA_KEYS[key] ?? key;
+            if (exportedEdge?.[exportedKey] !== value) {
+              stripped.push(`${template.id}.${liveEdge.id}.${key}->${exportedKey}=${JSON.stringify(value)}`);
+            }
+          } else if (key === 'acProtection' && value && typeof value === 'object') {
+            expect(
+              exportedEdge?.acProtection,
+              `acProtection auf ${template.id}/${liveEdge.id} fehlt oder weicht ab`
+            ).toEqual(value);
+          }
+        }
+      }
+    }
+
+    expect(
+      stripped,
+      'Primitive Elektro-/Schutzfelder aus edge.data wurden in buildTemplatesDataset gestrichen'
+    ).toEqual([]);
   });
 
   it('Drift-Schutz (Regel M): useLiveValidation.ts emittiert keine AMP-*-Regel-IDs direkt und AMP-008..012 stehen in RULE_MATRIX', () => {

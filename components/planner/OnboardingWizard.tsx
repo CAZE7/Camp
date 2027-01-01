@@ -812,7 +812,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                   {/* Kennzahlen-Übersicht */}
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Systemspannung</p>
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Systemspannung</p>
                       <p
                         className="mt-1 font-mono text-base font-semibold text-foreground"
                         data-testid="preview-voltage"
@@ -824,7 +824,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       </p>
                     </div>
                     <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Batterie</p>
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Batterie</p>
                       <p
                         className="mt-1 font-mono text-base font-semibold text-foreground"
                         data-testid="preview-battery"
@@ -836,7 +836,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       </p>
                     </div>
                     <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Wechselrichter</p>
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Wechselrichter</p>
                       <p
                         className="mt-1 font-mono text-base font-semibold text-foreground"
                         data-testid="preview-inverter"
@@ -848,7 +848,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       </p>
                     </div>
                     <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Fahrzeug</p>
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Fahrzeug</p>
                       <p
                         className="mt-1 truncate text-sm font-semibold text-foreground"
                         data-testid="preview-vehicle"

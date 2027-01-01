@@ -363,7 +363,7 @@ export function SharePlanModal() {
                 {snapshot && !activeViewEmpty && snapshot.warnings.length > 0 && (
                   <span
                     data-testid="share-warnings-badge"
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground"
                   >
                     <AlertTriangle className="h-3 w-3 text-warning" aria-hidden="true" />
                     {snapshot.hasCriticalFindings

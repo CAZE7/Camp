@@ -337,7 +337,7 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
           chemistry: 'AGM',
           nominalVoltage: 12.6,
         }),
-        fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster', maxCurrent: 30 }),
+        fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster', maxCurrent: 30, outputVoltageV: 12 }),
         fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
       ],
       edges: [

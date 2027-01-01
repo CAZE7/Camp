@@ -147,6 +147,8 @@ const actionSpies = vi.hoisted(() => ({
   autoWireDisabled: false,
   exportMenuDisabled: undefined as boolean | undefined,
   autoWireMenuDisabled: undefined as boolean | undefined,
+  layoutMenuDisabled: undefined as boolean | undefined,
+  optimizeRoutingMenuDisabled: undefined as boolean | undefined,
   layoutDisabled: false,
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
@@ -221,6 +223,8 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     actionSpies.autoWireDisabled = false;
     actionSpies.exportMenuDisabled = undefined;
     actionSpies.autoWireMenuDisabled = undefined;
+    actionSpies.layoutMenuDisabled = undefined;
+    actionSpies.optimizeRoutingMenuDisabled = undefined;
     actionSpies.layoutDisabled = false;
     actionSpies.optimizeRoutingDisabled = false;
     actionSpies.copyDisabled = false;
@@ -1049,6 +1053,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
 
   it('Mehr: blendet im Wasserplan Energie, Vorlagen und Darstellung aus und zeigt „nur im Elektrikplan“ bei gesperrter Elektrik-Automatik', () => {
     planState.viewMode = 'water';
+    planState.waterNodes = [{ id: 'tank-1', type: 'waterTank', data: { label: 'Frischwassertank' } }];
     actionSpies.autoWireDisabled = true;
     actionSpies.optimizeRoutingDisabled = true;
 
@@ -1157,6 +1162,11 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
   it('Mehr: rendert im Elektrik-Detailplan Energie, Automatik, alle Vorlagen und Darstellung aktiv', () => {
     planState.viewMode = 'electric';
     planState.planView = 'detail';
+    planState.nodes = [
+      { id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } },
+      { id: 'consumer-1', type: 'consumer', data: { label: 'Kühlbox' } },
+    ];
+    planState.edges = [{ id: 'edge-1' }];
 
     render(
       <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
@@ -1513,6 +1523,79 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       const btn = screen.getByTestId(testId);
       expect(btn).toBeDisabled();
       expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    }
+  });
+
+  it('Mehr: sperrt Layout- und Kabeloptimierungs-Zeilen bei aktiven busy-Zuständen mit „Läuft gerade“ statt „Plan ist leer“', () => {
+    planState.nodes = [
+      { id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } },
+      { id: 'consumer-1', type: 'consumer', data: { label: 'Kühlbox' } },
+    ];
+    planState.edges = [{ id: 'edge-1' }];
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+    actionSpies.layoutDisabled = false;
+    actionSpies.optimizeRoutingDisabled = false;
+
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const automationRowTestIds = [
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+    ] as const;
+
+    // 1. Im Ruhezustand sind alle drei Zeilen aktiv.
+    for (const testId of automationRowTestIds) {
+      expect(screen.getByTestId(testId)).not.toBeDisabled();
+    }
+
+    // 2. Fallback ohne explizite Menü-Flags bei aktivem busy (z. B. layoutV2, export, wire).
+    for (const busy of ['layoutV2', 'export', 'wire', 'layout', 'check'] as const) {
+      actionSpies.busy = busy;
+      actionSpies.layoutMenuDisabled = undefined;
+      actionSpies.optimizeRoutingMenuDisabled = undefined;
+      rerender(
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={vi.fn()}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+      );
+      for (const testId of automationRowTestIds) {
+        const btn = screen.getByTestId(testId);
+        expect(btn).toBeDisabled();
+        expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+        expect(btn).not.toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
+        expect(btn).toHaveAttribute('title', PLANNER_DISABLED_COPY.busyHint);
+      }
+    }
+
+    // 3. Explizite busy-aware Flags aus usePlannerActions (layoutMenuDisabled/optimizeRoutingMenuDisabled).
+    actionSpies.busy = 'layoutV2';
+    actionSpies.layoutMenuDisabled = true;
+    actionSpies.optimizeRoutingMenuDisabled = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const testId of automationRowTestIds) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    }
+
+    // 4. Nach Abschluss der Aktion werden alle drei Zeilen wieder frei.
+    actionSpies.busy = null;
+    actionSpies.layoutMenuDisabled = false;
+    actionSpies.optimizeRoutingMenuDisabled = false;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const testId of automationRowTestIds) {
+      expect(screen.getByTestId(testId)).not.toBeDisabled();
     }
   });
 

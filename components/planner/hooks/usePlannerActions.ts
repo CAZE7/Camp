@@ -209,6 +209,10 @@ export interface PlannerActions {
   exportMenuDisabled: boolean;
   /** Busy-aware Sperrzustand für Auto-Wire-Menüeinträge (Desktop-Menü & Mobil-Mehr). */
   autoWireMenuDisabled: boolean;
+  /** Busy-aware Sperrzustand für Layout-Menüeinträge (Desktop-Menü & Mobil-Mehr). */
+  layoutMenuDisabled: boolean;
+  /** Busy-aware Sperrzustand für Kabeloptimierungs-Menüeinträge (Desktop-Menü & Mobil-Mehr). */
+  optimizeRoutingMenuDisabled: boolean;
   layoutDisabled: boolean;
   optimizeRoutingDisabled: boolean;
   /** „Am Raster ausrichten“ (bestehender `onLayout`, ohne ELK). */
@@ -429,7 +433,13 @@ export function usePlannerActions({
   );
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
+  const busyRef = useRef<PlannerBusy>(null);
+  const layoutV2RunIdRef = useRef(0);
   const exportInFlightRef = useRef(false);
+  const setBusyState = useCallback((next: PlannerBusy) => {
+    busyRef.current = next;
+    setBusy(next);
+  }, []);
   const findingCounts = usePlannerFindingCounts({
     warnings,
     includeRouting: viewMode !== 'water',
@@ -454,14 +464,22 @@ export function usePlannerActions({
    * Kurze Rückmeldung am Werkzeugknopf (150–350 ms). Kein Dauer-Spinner: Die
    * Aktion selbst ist synchron, die Anzeige soll nur die Aufnahme bestätigen.
    */
-  const flashBusy = useCallback((state: Exclude<PlannerBusy, null>, ms = 320) => {
-    setBusy(state);
-    if (busyTimer.current !== null) window.clearTimeout(busyTimer.current);
-    busyTimer.current = window.setTimeout(() => setBusy(null), ms);
-  }, []);
+  const flashBusy = useCallback(
+    (state: Exclude<PlannerBusy, null>, ms = 320) => {
+      setBusyState(state);
+      if (busyTimer.current !== null) window.clearTimeout(busyTimer.current);
+      busyTimer.current = window.setTimeout(() => {
+        busyTimer.current = null;
+        if (busyRef.current === state) {
+          setBusyState(null);
+        }
+      }, ms);
+    },
+    [setBusyState]
+  );
 
   const runAutoWire = useCallback(() => {
-    if (busy !== null) return;
+    if (busyRef.current !== null || busy !== null) return;
     const current = usePlannerStore.getState();
     if (!selectPlannerCapabilities(current).canEditDetailTopology) return;
     // N1 (Nachtest): Im Wasserplan erklärt die Aktion sich, statt einen
@@ -493,35 +511,42 @@ export function usePlannerActions({
   }, [autoWireSystem, busy, flashBusy, onFeedback]);
 
   const runLayoutV2 = useCallback(async () => {
+    if (busyRef.current !== null) return;
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canRunAutoLayout) return;
-    setBusy('layoutV2');
-    let outcome: LayoutV2Outcome;
+    const runId = ++layoutV2RunIdRef.current;
+    setBusyState('layoutV2');
     try {
-      outcome = await onLayoutV2();
-    } catch {
-      outcome = { applied: false, reason: 'error' };
+      let outcome: LayoutV2Outcome;
+      try {
+        outcome = await onLayoutV2();
+      } catch {
+        outcome = { applied: false, reason: 'error' };
+      }
+      if (outcome.applied) {
+        // B-15 (QA): Nach dem Anordnen die Gesamtansicht neu einpassen. Der Einpass
+        // kommt aus dem Store (`onLayoutV2` → requestAutoFit, genau einmal); hier
+        // wird bewusst kein zweiter Auftrag geplant (AP-2).
+        onFeedback({
+          type: outcome.engine === 'elk' ? 'success' : 'info',
+          message:
+            outcome.engine === 'elk'
+              ? 'Anordnung angepasst. Rückgängig ist möglich.'
+              : 'Anordnung war nicht rechtzeitig fertig — stattdessen am Raster ausgerichtet. Rückgängig ist möglich.',
+        });
+      } else if (outcome.reason === 'empty') {
+        onFeedback({ type: 'info', message: 'Keine Bauteile zum Anordnen im Plan.' });
+      } else if (outcome.reason === 'error') {
+        onFeedback({
+          type: 'error',
+          message: 'Automatische Anordnung fehlgeschlagen — der Plan konnte nicht neu geordnet werden.',
+        });
+      }
+    } finally {
+      if (layoutV2RunIdRef.current === runId && busyRef.current === 'layoutV2') {
+        setBusyState(null);
+      }
     }
-    if (outcome.applied) {
-      // B-15 (QA): Nach dem Anordnen die Gesamtansicht neu einpassen. Der Einpass
-      // kommt aus dem Store (`onLayoutV2` → requestAutoFit, genau einmal); hier
-      // wird bewusst kein zweiter Auftrag geplant (AP-2).
-      onFeedback({
-        type: outcome.engine === 'elk' ? 'success' : 'info',
-        message:
-          outcome.engine === 'elk'
-            ? 'Anordnung angepasst. Rückgängig ist möglich.'
-            : 'Anordnung war nicht rechtzeitig fertig — stattdessen am Raster ausgerichtet. Rückgängig ist möglich.',
-      });
-    } else if (outcome.reason === 'empty') {
-      onFeedback({ type: 'info', message: 'Keine Bauteile zum Anordnen im Plan.' });
-    } else if (outcome.reason === 'error') {
-      onFeedback({
-        type: 'error',
-        message: 'Automatische Anordnung fehlgeschlagen — der Plan konnte nicht neu geordnet werden.',
-      });
-    }
-    setBusy(null);
-  }, [onLayoutV2, onFeedback]);
+  }, [onLayoutV2, onFeedback, setBusyState]);
 
   /**
    * EIN Handler für „Prüfung“ (Spezifikation §16.2).
@@ -545,9 +570,11 @@ export function usePlannerActions({
   const openWarnings = runCheck;
   const openShortcuts = useCallback(() => dispatchPlannerEvent('open-shortcut-overlay'), []);
   const runGridLayout = useCallback(() => {
+    if (busyRef.current !== null) return;
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canRunAutoLayout) return;
+    flashBusy('layout');
     onLayout();
-  }, [onLayout]);
+  }, [flashBusy, onLayout]);
 
   const toggleBackboneGrouping = useCallback(() => {
     const state = usePlannerStore.getState();
@@ -581,16 +608,18 @@ export function usePlannerActions({
     }
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
-    setBusy('export');
+    setBusyState('export');
     try {
       const { exportPlanImage } = await import('../utils/exportPlanImage');
       const result = await exportPlanImage();
       onFeedback(result);
     } finally {
       exportInFlightRef.current = false;
-      setBusy(null);
+      if (busyRef.current === 'export') {
+        setBusyState(null);
+      }
     }
-  }, [onFeedback]);
+  }, [onFeedback, setBusyState]);
 
   const exportSvg = useCallback(async () => {
     const current = usePlannerStore.getState();
@@ -600,16 +629,18 @@ export function usePlannerActions({
     }
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
-    setBusy('export');
+    setBusyState('export');
     try {
       const { exportPlanImage } = await import('../utils/exportPlanImage');
       const result = await exportPlanImage('svg');
       onFeedback(result);
     } finally {
       exportInFlightRef.current = false;
-      setBusy(null);
+      if (busyRef.current === 'export') {
+        setBusyState(null);
+      }
     }
-  }, [onFeedback]);
+  }, [onFeedback, setBusyState]);
 
   const exportPinterest = useCallback(async () => {
     const current = usePlannerStore.getState();
@@ -619,16 +650,18 @@ export function usePlannerActions({
     }
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
-    setBusy('export');
+    setBusyState('export');
     try {
       const { exportPlanImage } = await import('../utils/exportPlanImage');
       const result = await exportPlanImage('pinterest');
       onFeedback(result);
     } finally {
       exportInFlightRef.current = false;
-      setBusy(null);
+      if (busyRef.current === 'export') {
+        setBusyState(null);
+      }
     }
-  }, [onFeedback]);
+  }, [onFeedback, setBusyState]);
 
   /**
    * Öffnet den „Teilen & Forum-Export“-Dialog (Nur-Lese-Link als Standard,
@@ -859,14 +892,21 @@ export function usePlannerActions({
      eine Wahrheit). Sie wird im Menümodell gebraucht und deshalb VOR `menus`
      gelesen — der `⋯`-Eintrag und der Menüleisten-Eintrag sind derselbe
      Datensatz und dürfen nie unterschiedlich gesperrt sein. */
-  const { disabled: optimizeRoutingCommandDisabled, run: runOptimizeRouting } = useOptimizeRoutingCommand();
+  const { disabled: optimizeRoutingCommandDisabled, run: runOptimizeRoutingCommand } =
+    useOptimizeRoutingCommand(busy);
+  const runOptimizeRouting = useCallback(() => {
+    if (busyRef.current !== null) return;
+    runOptimizeRoutingCommand();
+  }, [runOptimizeRoutingCommand]);
   const exportDisabled = !contentCapabilities.canExportPlan || isCircuitsView;
   const autoWireDisabled = !contentCapabilities.canAutoWirePlan;
   const exportMenuDisabled = exportDisabled || busy === 'export';
   const autoWireMenuDisabled = autoWireDisabled || busy !== null;
   const layoutDisabled = !contentCapabilities.canLayoutPlan || isCircuitsView;
+  const layoutMenuDisabled = layoutDisabled || busy !== null;
   const optimizeRoutingDisabled =
     !contentCapabilities.canOptimizeRoutingPlan || optimizeRoutingCommandDisabled || isCircuitsView;
+  const optimizeRoutingMenuDisabled = optimizeRoutingDisabled || busy !== null;
   const kabelplanDisabled = !domainCapabilities.hasKabelplan;
 
   const toggleKabelplan = useCallback(() => {
@@ -1208,7 +1248,7 @@ export function usePlannerActions({
               hint: automationHints.layoutV2,
               title: disabledReasons.layout,
               testId: 'action-layout-v2-menu',
-              disabled: layoutDisabled,
+              disabled: layoutMenuDisabled,
               run: () => void runLayoutV2(),
             },
             {
@@ -1217,7 +1257,7 @@ export function usePlannerActions({
               hint: automationHints.optimizeRouting,
               title: disabledReasons.optimizeRouting,
               testId: 'action-optimize-routing',
-              disabled: optimizeRoutingDisabled,
+              disabled: optimizeRoutingMenuDisabled,
               run: runOptimizeRouting,
             },
           ],
@@ -1231,7 +1271,7 @@ export function usePlannerActions({
               hint: automationHints.gridLayout,
               title: disabledReasons.layout,
               testId: 'action-layout',
-              disabled: layoutDisabled,
+              disabled: layoutMenuDisabled,
               run: runGridLayout,
             },
           ],
@@ -1417,7 +1457,7 @@ export function usePlannerActions({
       isKabelplanOpen,
       isSidebarOpen,
       kabelplanDisabled,
-      layoutDisabled,
+      layoutMenuDisabled,
       onFeedback,
       openBom,
       openCatalog,
@@ -1425,7 +1465,7 @@ export function usePlannerActions({
       openOnboarding,
       openShortcuts,
       openWarnings,
-      optimizeRoutingDisabled,
+      optimizeRoutingMenuDisabled,
       requestReset,
       runAutoWire,
       runCheck,
@@ -1602,6 +1642,8 @@ export function usePlannerActions({
     autoWireDisabled,
     exportMenuDisabled,
     autoWireMenuDisabled,
+    layoutMenuDisabled,
+    optimizeRoutingMenuDisabled,
     layoutDisabled,
     optimizeRoutingDisabled,
     runGridLayout,

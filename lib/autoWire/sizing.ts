@@ -377,19 +377,21 @@ export function sizeDcEdges(
     return result.hasSupplyPath ? result.supply : result.any;
   };
   const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
-  const edgeNominalVoltage = (edge: CableEdge): Volts => {
+  const edgeNominalVoltage = (edge: CableEdge): Volts | null => {
     const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
     const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
-    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
-      ? volts(island.nominalVoltageV)
-      : sysVoltage;
+    if (island) {
+      return island.nominalVoltageV !== null ? volts(island.nominalVoltageV) : null;
+    }
+    return sysVoltage;
   };
-  const nodeNominalVoltage = (nodeId: string): Volts => {
+  const nodeNominalVoltage = (nodeId: string): Volts | null => {
     const islandId = dcIslands.islandIdByNodeId.get(nodeId);
     const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
-    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
-      ? volts(island.nominalVoltageV)
-      : sysVoltage;
+    if (island) {
+      return island.nominalVoltageV !== null ? volts(island.nominalVoltageV) : null;
+    }
+    return sysVoltage;
   };
   const loadDropBudgetOf = (loadNode: Node, basisVoltage: Volts): { limit: Volts; edgeCap: Volts } => {
     const budgetFraction = voltageDropBudgetPercent(loadClassOf(loadNode)) / 100;
@@ -409,7 +411,7 @@ export function sizeDcEdges(
       edgeCap: scaleVolts(basis, VDE_MAX_DC_DROP_PER_EDGE_FRACTION),
     };
   };
-  const dcEdgeDropBudgetOf = (edge: CableEdge): { limit: Volts; edgeCap: Volts } => {
+  const dcEdgeDropBudgetOf = (edge: CableEdge): { limit: Volts; edgeCap: Volts } | null => {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (
@@ -420,6 +422,7 @@ export function sizeDcEdges(
       return solarDropBudgetOf(edge);
     }
     const basisVoltage = edgeNominalVoltage(edge);
+    if (basisVoltage === null) return null;
     const loadNode = dcLoadEndOf(sourceNode, targetNode);
     if (loadNode) return loadDropBudgetOf(loadNode, basisVoltage);
     return {
@@ -428,7 +431,7 @@ export function sizeDcEdges(
     };
   };
 
-  const sizeEdge = (edge: CableEdge, allowedOwn: Volts): Mm2 => {
+  const sizeEdge = (edge: CableEdge, allowedOwn: Volts | null): Mm2 => {
     const I = currentFromMap(currentsByEdgeId, edge.id);
     // AUDIT ELE-007: Solar-Zuleitungen (inkl. paralleler Strings und
     // PV-Passthrough-Kanten über Sicherungen, Leerrohre oder Sammelschienen)
@@ -440,13 +443,16 @@ export function sizeDcEdges(
     const length = planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH;
     const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
 
-    let requiredCs: Mm2 = MAX_CROSS_SECTION;
-    if (allowedOwn > 0) {
-      const need = crossSectionForDrop(sizingI, length, allowedOwn);
-      // Rechnerischer Bedarf über der Normreihe bleibt bei 70 mm² gedeckelt;
-      // nur ein tatsächlich vorhandener Nutzer-/Importquerschnitt (>70 mm²)
-      // wird erhalten statt verkleinert.
-      requiredCs = need > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : nextStandardCrossSection(need);
+    let requiredCs: Mm2 = MIN_CROSS_SECTION;
+    if (allowedOwn !== null) {
+      requiredCs = MAX_CROSS_SECTION;
+      if (allowedOwn > 0) {
+        const need = crossSectionForDrop(sizingI, length, allowedOwn);
+        // Rechnerischer Bedarf über der Normreihe bleibt bei 70 mm² gedeckelt;
+        // nur ein tatsächlich vorhandener Nutzer-/Importquerschnitt (>70 mm²)
+        // wird erhalten statt verkleinert.
+        requiredCs = need > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : nextStandardCrossSection(need);
+      }
     }
     // P0-3: Verlegebedingungen DIESER Leitung bestimmen die thermische
     // Grenze. Ohne Angabe delegiert `cableSizingFor` an den unveränderten
@@ -468,8 +474,10 @@ export function sizeDcEdges(
     if (!edge.data) edge.data = {};
     // ELE-007: Panel-Kanten an der aufgelösten String-Vmp, Lastkanten nach
     // Lastklasse (1 % für sensitive/charging/safety, 3 % für standard).
-    const initialCap = dcEdgeDropBudgetOf(edge).edgeCap;
-    edge.data.crossSection = sizeEdge(edge, initialCap);
+    // Bei unaufgelöster DC-Inselspannung (Regel M) wird kein Haus-Spannungsbudget
+    // untergeschoben — es gilt nur die thermische Mindestdimensionierung.
+    const initialBudget = dcEdgeDropBudgetOf(edge);
+    edge.data.crossSection = sizeEdge(edge, initialBudget ? initialBudget.edgeCap : null);
     edge.data.dropWarning = false;
   }
 
@@ -481,7 +489,9 @@ export function sizeDcEdges(
       const cumAtSource = dropAt(edge.source);
       const ownDrop = edgeVoltageDrop(I, planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH, currentCs);
 
-      const { limit, edgeCap } = dcEdgeDropBudgetOf(edge);
+      const budget = dcEdgeDropBudgetOf(edge);
+      if (budget === null) continue;
+      const { limit, edgeCap } = budget;
       if (addVolts(cumAtSource, ownDrop) <= limit) continue;
 
       const remaining = cumAtSource >= limit ? ZERO_VOLTS : subtractVolts(limit, cumAtSource);
@@ -524,7 +534,9 @@ export function sizeDcEdges(
 
   for (const loadNode of nodes) {
     if (loadNode.type !== 'consumer' && loadNode.type !== 'inverter') continue;
-    const loadDropLimit = loadDropBudgetOf(loadNode, nodeNominalVoltage(loadNode.id)).limit;
+    const basisVoltage = nodeNominalVoltage(loadNode.id);
+    if (basisVoltage === null) continue;
+    const loadDropLimit = loadDropBudgetOf(loadNode, basisVoltage).limit;
     if (dropAt(loadNode.id) <= loadDropLimit) continue;
     const chain = chainOf(loadNode.id, new Set<string>());
     if (chain.length === 0) continue;

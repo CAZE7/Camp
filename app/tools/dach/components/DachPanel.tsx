@@ -60,9 +60,7 @@ export function DachSelectedNodeEditor({
   if (!isSolar && !isWindow) return null;
 
   return (
-    <Card
-      className={cn('w-72 max-w-full rounded-none border border-rule bg-bone shadow-xl ring-0', className)}
-    >
+    <Card className={cn('w-72 max-w-full rounded-none border border-rule-strong bg-bone ring-0', className)}>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm font-semibold text-ink">
           {isSolar ? (
@@ -367,7 +365,7 @@ export function DachHandoffCard({
     <Card
       data-testid="dach-handoff-card"
       className={cn(
-        'w-72 max-w-full rounded-none border border-rule bg-surface-inverted text-ink-on-inverted shadow-xl ring-0',
+        'w-72 max-w-full rounded-none border border-rule-strong bg-surface-inverted text-ink-on-inverted ring-0',
         className
       )}
     >
