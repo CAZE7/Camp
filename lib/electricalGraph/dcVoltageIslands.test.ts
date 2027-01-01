@@ -163,6 +163,133 @@ describe('lib/electricalGraph/dcVoltageIslands', () => {
     expect(model.islandIdByEdgeId.get('e-neg-chassis')).toBeUndefined();
   });
 
+  it('markiert gemeinsame Minus-Sammelschiene auch bei asymmetrischer Hop-Tiefe (Haus-Shunt) und löst explizite Wandler-Minus-Handles auf', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starter',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      makeNode('shunt', 'shunt', { label: 'Haus-Shunt', rating: 500 }),
+      makeNode('negBus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative' }),
+    ];
+    // Keine direkten Haus-Verbraucher an negBus: Starter liegt 1 Hop von negBus,
+    // Aufbaubatterie 2 Hops über den Shunt.
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e_st_dcdc', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+      makeEdge('e_dcdc_house', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+      makeEdge('e_st_neg', 'starter', 'negBus', 'minus', 'minus'),
+      makeEdge('e_house_shunt', 'house', 'shunt', 'minus', 'minus'),
+      makeEdge('e_shunt_neg', 'shunt', 'negBus', 'minus', 'minus'),
+      makeEdge('e_in_m', 'dcdc', 'negBus', 'dc_in_minus', 'minus'),
+      makeEdge('e_out_m', 'dcdc', 'negBus', 'dc_out_minus', 'minus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const starterIslandId = model.islandIdByEdgeId.get('e_st_dcdc')!;
+    const houseIslandId = model.islandIdByEdgeId.get('e_dcdc_house')!;
+
+    expect(starterIslandId).not.toBe(houseIslandId);
+    expect(model.islandById.get(starterIslandId)?.nominalVoltageV).toBe(12);
+    expect(model.islandById.get(houseIslandId)?.nominalVoltageV).toBe(51.2);
+
+    // Gemeinsame Minus-Sammelschiene bleibt geteilt, Shunt & Shunt-Kabel gehören zu 51,2 V
+    expect(model.islandIdByNodeId.get('negBus')).toBeUndefined();
+    expect(model.islandIdByNodeId.get('shunt')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_house_shunt')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_shunt_neg')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_st_neg')).toBe(starterIslandId);
+    // Explizite Wandler-Minus-Kabel erben ihre jeweilige Wandlerseite
+    expect(model.islandIdByEdgeId.get('e_in_m')).toBe(starterIslandId);
+    expect(model.islandIdByEdgeId.get('e_out_m')).toBe(houseIslandId);
+  });
+
+  it('erkennt asymmetrische gemeinsame Minus-Sammelschiene auch ohne Wandler-Minuskabel', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starter',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      makeNode('shunt', 'shunt', { label: 'Haus-Shunt', rating: 500 }),
+      makeNode('negBus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative' }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e_st_dcdc', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+      makeEdge('e_dcdc_house', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+      makeEdge('e_st_neg', 'starter', 'negBus', 'minus', 'minus'),
+      makeEdge('e_house_shunt', 'house', 'shunt', 'minus', 'minus'),
+      makeEdge('e_shunt_neg', 'shunt', 'negBus', 'minus', 'minus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const starterIslandId = model.islandIdByEdgeId.get('e_st_dcdc')!;
+    const houseIslandId = model.islandIdByEdgeId.get('e_dcdc_house')!;
+
+    expect(model.islandIdByNodeId.get('negBus')).toBeUndefined();
+    expect(model.islandIdByNodeId.get('shunt')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_shunt_neg')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_st_neg')).toBe(starterIslandId);
+  });
+
+  it('lässt einen Nicht-Sammelpunkt (Shunt) geteilt, wenn zwei Inseln direkt darauf treffen, und lässt generische Wandler-Minus-Kanten zu geteilten Schienen unzugeordnet', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starter',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      makeNode('sharedShunt', 'shunt', { label: 'Direkt geteilter Shunt', rating: 500 }),
+      makeNode('negBus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative' }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e_st_dcdc', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+      makeEdge('e_dcdc_house', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+      // Zwei Inseln treffen direkt am Shunt aufeinander
+      makeEdge('e_st_shunt', 'starter', 'sharedShunt', 'minus', 'minus'),
+      makeEdge('e_house_shunt', 'house', 'sharedShunt', 'minus', 'minus'),
+      // Gemeinsame Schiene + generisches Wandler-Minus-Handle
+      makeEdge('e_st_neg', 'starter', 'negBus', 'minus', 'minus'),
+      makeEdge('e_house_neg', 'house', 'negBus', 'minus', 'minus'),
+      makeEdge('e_dcdc_generic_neg', 'dcdc', 'negBus', 'minus', 'minus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    expect(model.islandIdByNodeId.get('sharedShunt')).toBeUndefined();
+    expect(model.islandIdByNodeId.get('negBus')).toBeUndefined();
+    expect(model.islandIdByEdgeId.get('e_dcdc_generic_neg')).toBeUndefined();
+  });
+
   it('stoppt an inverter, mpptController und acBatteryCharger und ordnet deren DC-Seite eindeutig zu', () => {
     const nodes: Node[] = [
       makeNode('house', 'battery', {
