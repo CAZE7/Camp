@@ -1194,12 +1194,232 @@ describe('lib/verify/protection — RCD-006 (FI-Selektivität)', () => {
 });
 
 describe('lib/verify/protection — NET-001 (PEN im Fahrzeug verboten)', () => {
+  const shoreCombiPlan = (params: {
+    converterType: 'inverter' | 'powerstation';
+    hasTransferSwitch: boolean;
+    neutralEarthBond?: 'always' | 'dynamic' | 'never';
+    includeDownstreamLoad?: boolean;
+  }): FixturePlan => {
+    const converterData =
+      params.converterType === 'powerstation'
+        ? {
+            label: 'Powerstation Combi',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            continuousPower: 2000,
+            hasTransferSwitch: params.hasTransferSwitch,
+            ...(params.neutralEarthBond !== undefined ? { neutralEarthBond: params.neutralEarthBond } : {}),
+          }
+        : {
+            label: 'MultiPlus',
+            continuousPower: 1600,
+            hasTransferSwitch: params.hasTransferSwitch,
+            ...(params.neutralEarthBond !== undefined ? { neutralEarthBond: params.neutralEarthBond } : {}),
+          };
+    const outHandle = params.converterType === 'powerstation' ? 'ac_out' : 'plus';
+    const nodes = [
+      fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S', hasRcd: true }),
+      fixtureNode('combi1', params.converterType, converterData),
+    ];
+    const edges = [
+      fixtureEdge('e-shore-in', 'shore1', 'plus', 'combi1', 'ac_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+      }),
+    ];
+    if (params.includeDownstreamLoad) {
+      nodes.push(fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }));
+      edges.push(
+        fixtureEdge('e-combi-load', 'combi1', outHandle, 'load1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        })
+      );
+    }
+    return { nodes, edges };
+  };
+
   it('meldet TN-C als Befund und akzeptiert TN-S', () => {
     expect(checkPenForbidden(contextOf(shorePlan())).status).toBe('PASS');
     const tnc = checkPenForbidden(contextOf(shoreWith({ hasRcd: true, systemForm: 'TN-C' })));
     expect(tnc.status).toBe('FAIL');
     expect(tnc.events[0]?.severity).toBe('CRITICAL_SAFETY');
     expect(tnc.events[0]?.message).toContain('PEN');
+  });
+
+  it.each(['inverter', 'powerstation'] as const)(
+    'meldet landstromgespeisten Kombi-%s mit fester N-PE-Brücke (always) als CRITICAL_SAFETY in NORM_CORE und CAMP_MODEL — auch ohne nachgelagerte Last',
+    (converterType) => {
+      const plan = shoreCombiPlan({
+        converterType,
+        hasTransferSwitch: true,
+        neutralEarthBond: 'always',
+        includeDownstreamLoad: false,
+      });
+
+      const direct = checkPenForbidden(contextOf(plan));
+      expect(direct.status).toBe('FAIL');
+      expect(direct.evaluatedEntities).toBe(2);
+      expect(direct.events).toHaveLength(1);
+      const event = direct.events[0];
+      expect(event?.ruleId).toBe('NET-001-pen-forbidden');
+      expect(event?.kind).toBe('VIOLATION');
+      expect(event?.severity).toBe('CRITICAL_SAFETY');
+      expect(event?.entity).toEqual({ kind: 'node', id: 'combi1' });
+      expect(event?.message).toContain('N-PE-Brücke');
+      expect(event?.autoFixRemedy).toContain('Erdungsrelais');
+      expect(event?.message).not.toMatch(/\b(always|neutralEarthBond|NET-001)\b/);
+      expect(event?.autoFixRemedy).not.toMatch(/\b(always|dynamic|neutralEarthBond|NET-001)\b/);
+
+      for (const profile of ['NORM_CORE', 'CAMP_MODEL'] as const) {
+        const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges, options: { profile } });
+        const net001 = report.events.filter((entry) => entry.ruleId === 'NET-001-pen-forbidden');
+        expect(net001, profile).toHaveLength(1);
+        expect(net001[0]?.severity).toBe('CRITICAL_SAFETY');
+        expect(net001[0]?.kind).toBe('VIOLATION');
+        expect(net001[0]?.entity).toEqual({ kind: 'node', id: 'combi1' });
+      }
+    }
+  );
+
+  it.each([
+    ['inverter', 'dynamic'],
+    ['inverter', 'never'],
+    ['inverter', undefined],
+    ['powerstation', 'dynamic'],
+    ['powerstation', 'never'],
+    ['powerstation', undefined],
+  ] as const)(
+    'akzeptiert landstromgespeisten Kombi-%s mit neutralEarthBond=%s unter NET-001',
+    (converterType, neutralEarthBond) => {
+      const plan = shoreCombiPlan({
+        converterType,
+        hasTransferSwitch: true,
+        neutralEarthBond,
+        includeDownstreamLoad: true,
+      });
+      const check = checkPenForbidden(contextOf(plan));
+      expect(check.status).toBe('PASS');
+      expect(check.evaluatedEntities).toBe(2);
+      expect(check.events).toHaveLength(0);
+    }
+  );
+
+  it('lässt reine Insel-Wechselrichter mit always, Wandler mit hasTransferSwitch=false und extern verriegelte NVS ohne NET-001-Befund bestehen', () => {
+    // 1. Reine Insel mit fester N-PE-Brücke (kein Landstrom)
+    const pureIsland = checkPenForbidden(contextOf(islandWith({ hasRcd: true, neutralEarthBond: 'always' })));
+    expect(pureIsland.status).toBe('PASS');
+    expect(pureIsland.evaluatedEntities).toBe(0);
+    expect(pureIsland.events).toHaveLength(0);
+
+    // 2. Landstrom am ac_in, aber hasTransferSwitch: false (kein Durchschleifbetrieb)
+    for (const converterType of ['inverter', 'powerstation'] as const) {
+      const noTransfer = checkPenForbidden(
+        contextOf(
+          shoreCombiPlan({
+            converterType,
+            hasTransferSwitch: false,
+            neutralEarthBond: 'always',
+            includeDownstreamLoad: true,
+          })
+        )
+      );
+      expect(noTransfer.status).toBe('PASS');
+      expect(noTransfer.evaluatedEntities).toBe(1);
+      expect(noTransfer.events).toHaveLength(0);
+    }
+
+    // 3. Nicht-Kombi-Wechselrichter mit always hinter externer verriegelter NVS (transferSwitch)
+    const externalAtsPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S', hasRcd: true }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Insel-WR',
+          continuousPower: 1600,
+          hasTransferSwitch: false,
+          neutralEarthBond: 'always',
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'NVS', interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'load1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+      ],
+    };
+    const externalAts = checkPenForbidden(contextOf(externalAtsPlan));
+    expect(externalAts.status).toBe('PASS');
+    expect(externalAts.evaluatedEntities).toBe(1);
+    expect(externalAts.events).toHaveLength(0);
+  });
+
+  it('meldet mehrere landstromgespeiste Kombi-Wandler mit fester N-PE-Brücke in deterministischer nodeId-Reihenfolge', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S', hasRcd: true }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('combi-b', 'inverter', {
+          label: 'MultiPlus B',
+          continuousPower: 1600,
+          hasTransferSwitch: true,
+          neutralEarthBond: 'always',
+        }),
+        fixtureNode('combi-a', 'powerstation', {
+          label: 'Powerstation A',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          continuousPower: 2000,
+          hasTransferSwitch: true,
+          neutralEarthBond: 'always',
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-bus', 'shore1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-bus-b', 'bus1', 'plus', 'combi-b', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-bus-a', 'bus1', 'plus', 'combi-a', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+      ],
+    };
+    const check = checkPenForbidden(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.evaluatedEntities).toBe(3);
+    expect(check.events.map((event) => event.entity.id)).toEqual(['combi-a', 'combi-b']);
   });
 });
 

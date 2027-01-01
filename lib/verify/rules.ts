@@ -805,7 +805,8 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'DERIVED',
     formalTest: 'declaredSystemForm ≠ TN-C ∧ N- und PE-Führung getrennt',
-    abortCriterion: '∃ Einspeisung mit deklariertem TN-C/PEN → FAIL (CRITICAL_SAFETY)',
+    abortCriterion:
+      '∃ Einspeisung mit deklariertem TN-C/PEN ∨ ∃ landstromgespeister Kombi-Wandler mit fester N-PE-Brücke → FAIL (CRITICAL_SAFETY)',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
