@@ -473,7 +473,7 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
   const batteries = sortedNodes.filter((node) => node.type === 'battery');
   for (const battery of batteries) parent.set(battery.id, battery.id);
 
-  const seriesEdgesByRoot = new Map<string, string[]>();
+  const seriesEdges: Array<{ edgeId: string; batteryId: string }> = [];
   for (const edge of validEdges) {
     const sourceNode = nodeById.get(edge.source);
     const targetNode = nodeById.get(edge.target);
@@ -485,10 +485,7 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
       (sourcePol === 'plus' && targetPol === 'minus') || (sourcePol === 'minus' && targetPol === 'plus');
     if (!isSeries) continue;
     union(sourceNode.id, targetNode.id);
-    const root = find(sourceNode.id);
-    const list = seriesEdgesByRoot.get(root) ?? [];
-    list.push(edge.id);
-    seriesEdgesByRoot.set(root, list);
+    seriesEdges.push({ edgeId: edge.id, batteryId: sourceNode.id });
   }
 
   const stringsById = new Map<string, BatteryString>();
@@ -503,12 +500,10 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
     entry.batteryIds.push(battery.id);
     stringOfBattery.set(battery.id, entry.id);
   }
-  for (const [root, edgeIds] of seriesEdgesByRoot) {
-    const entry = stringsById.get(root);
+  for (const { edgeId, batteryId } of seriesEdges) {
+    const entry = stringsById.get(find(batteryId));
     if (!entry) continue;
-    for (const edgeId of edgeIds) {
-      entry.internalEdgeIds.push(edgeId);
-    }
+    entry.internalEdgeIds.push(edgeId);
   }
   const internalEdgeOfString = new Map<string, string>();
   const strings: BatteryString[] = [];
