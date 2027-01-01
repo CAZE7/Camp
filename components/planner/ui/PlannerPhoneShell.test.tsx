@@ -1598,4 +1598,98 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       expect(screen.getByTestId(testId)).not.toBeDisabled();
     }
   });
+
+  it('Fokusübergabe: In-View-Wechsel von Mehr zu Prüfung fokussiert den Ansichtscontainer, Fußleiste behält Fokus und Modale bleiben geschützt', () => {
+    const onSelectView = vi.fn();
+    const { rerender } = render(
+      <>
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={onSelectView}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+        <PlannerPhoneNav activeView="mehr" onSelectView={onSelectView} />
+      </>
+    );
+
+    // 1. In-View-Aktion „Prüfung“ in Mehr → Fokus wechselt auf planner-phone-view statt BODY.
+    const checkAction = screen.getByTestId('action-check');
+    checkAction.focus();
+    expect(document.activeElement).toBe(checkAction);
+
+    fireEvent.click(checkAction);
+    expect(actionSpies.runCheck).toHaveBeenCalledTimes(1);
+    expect(onSelectView).toHaveBeenCalledWith('pruefung');
+
+    rerender(
+      <>
+        <PlannerPhoneLayer
+          view="pruefung"
+          onSelectView={onSelectView}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+        <PlannerPhoneNav activeView="pruefung" onSelectView={onSelectView} />
+      </>
+    );
+
+    const viewSection = screen.getByTestId('planner-phone-view');
+    expect(viewSection).toHaveAttribute('data-phone-view', 'pruefung');
+    expect(viewSection).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(viewSection);
+
+    // 2. Wechsel über die Fußnavigation lässt den Fokus auf dem Tab-Button.
+    const mehrTab = screen.getByTestId('nav-tab-mehr');
+    mehrTab.focus();
+    fireEvent.click(mehrTab);
+    expect(onSelectView).toHaveBeenLastCalledWith('mehr');
+
+    rerender(
+      <>
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={onSelectView}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+        <PlannerPhoneNav activeView="mehr" onSelectView={onSelectView} />
+      </>
+    );
+
+    expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'mehr');
+    expect(document.activeElement).toBe(mehrTab);
+
+    // 3. Ein geöffneter Modal-Dialog verhindert Fokus-Diebstahl durch die Ansicht.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    const modalButton = document.createElement('button');
+    modalButton.type = 'button';
+    modalButton.textContent = 'Dialog-Aktion';
+    modal.appendChild(modalButton);
+    document.body.appendChild(modal);
+    try {
+      const checkActionAgain = screen.getByTestId('action-check');
+      checkActionAgain.focus();
+      fireEvent.click(checkActionAgain);
+      modalButton.focus();
+
+      rerender(
+        <>
+          <PlannerPhoneLayer
+            view="pruefung"
+            onSelectView={onSelectView}
+            onOpenCatalog={vi.fn()}
+            onOpenDetail={vi.fn()}
+          />
+          <PlannerPhoneNav activeView="pruefung" onSelectView={onSelectView} />
+        </>
+      );
+
+      expect(document.activeElement).toBe(modalButton);
+    } finally {
+      modal.remove();
+    }
+  });
 });

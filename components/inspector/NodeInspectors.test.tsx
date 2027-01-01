@@ -3150,6 +3150,149 @@ describe('PowerstationInspector, AcSourceSelector & PowerstationNode Parität', 
     expect(screen.queryByText('0,0 A / 30 A')).not.toBeInTheDocument();
   });
 
+  it('erkennt umgekehrt gezogene DC-Out-Kanten (Überlast und Unbestimmt) und ignoriert Nicht-DC-Out-/AC-Handles', () => {
+    const psNode: InspectorNode<'powerstation'> = {
+      id: 'ps-rev',
+      type: 'powerstation',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'EcoFlow DELTA 2',
+        capacityWh: 1024,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        maxDcOutAmps: 10,
+      },
+    };
+    const heavyConsumer: InspectorNode<'consumer'> = {
+      id: 'load-heavy',
+      type: 'consumer',
+      position: { x: 250, y: 0 },
+      data: { label: '12-V-Verbraucher', watts: 180, hours: 2 },
+    };
+    const lightConsumer: InspectorNode<'consumer'> = {
+      id: 'load-light',
+      type: 'consumer',
+      position: { x: 250, y: 80 },
+      data: { label: 'Kühlbox', watts: 60, hours: 4 },
+    };
+    const unknownConsumer: InspectorNode<'consumer'> = {
+      id: 'load-unknown',
+      type: 'consumer',
+      position: { x: 250, y: 160 },
+      data: { label: 'Unbekannter Verbraucher' },
+    };
+    const acConsumer: InspectorNode<'consumer230v'> = {
+      id: 'load-ac',
+      type: 'consumer230v',
+      position: { x: 250, y: 240 },
+      data: { label: 'Wasserkocher', watts: 1200, hours: 0.2 },
+    };
+
+    // 1. Umgekehrt gezogene Überlast-Kante (load-heavy:plus -> ps-rev:dc_out_plus): 16,0 A / 10 A in Rot
+    //    Doppelte Kanten-ID darf den Strom nicht doppelt zählen.
+    const reverseOverloadEdge = {
+      id: 'e-dc-out-rev-over',
+      source: 'load-heavy',
+      sourceHandle: 'plus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_plus',
+      data: { crossSection: 6, length: 2, fuseSize: 20, fuseType: 'ato' },
+    };
+    const reverseMinusEdge = {
+      id: 'e-dc-minus-rev',
+      source: 'load-heavy',
+      sourceHandle: 'minus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_minus',
+      data: { crossSection: 6, length: 2 },
+    };
+    const { rerender } = render(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[psNode, heavyConsumer]}
+        edges={[reverseOverloadEdge, reverseOverloadEdge, reverseMinusEdge]}
+      />
+    );
+    const overloadText = screen.getByText('16,0 A / 10 A');
+    expect(screen.getByTestId('powerstation-live-status')).toContainElement(overloadText);
+    expect(overloadText.className).toContain('text-destructive');
+    expect(screen.queryByText('0,0 A / 10 A')).not.toBeInTheDocument();
+
+    // 2. Umgekehrt gezogene Kante mit unbestimmtem Strom: Warnung statt 0,0 A
+    const reverseUndeterminedEdge = {
+      id: 'e-dc-out-rev-unknown',
+      source: 'load-unknown',
+      sourceHandle: 'plus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_plus',
+    };
+    rerender(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[psNode, unknownConsumer]}
+        edges={[reverseUndeterminedEdge]}
+      />
+    );
+    const undeterminedText = screen.getByText('Unbestimmt / 10 A');
+    expect(screen.getByTestId('powerstation-live-status')).toContainElement(undeterminedText);
+    expect(undeterminedText.className).toContain('text-warn-warning');
+
+    // 3. Umgekehrt gezogene Nicht-DC-Out-Handles (dc_in_plus, dc_out_minus, ac_out) sowie AC_230V-Kanten werden ignoriert
+    const reverseOkDcOutEdge = {
+      id: 'e-dc-out-rev-ok',
+      source: 'load-light',
+      sourceHandle: 'plus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_plus',
+      data: { crossSection: 2.5, length: 2 },
+    };
+    const ignoredEdges = [
+      {
+        id: 'e-dc-minus-ignored',
+        source: 'load-light',
+        sourceHandle: 'minus',
+        target: 'ps-rev',
+        targetHandle: 'dc_out_minus',
+        data: { crossSection: 2.5, length: 2 },
+      },
+      {
+        id: 'e-dc-in-ignored',
+        source: 'load-heavy',
+        sourceHandle: 'plus',
+        target: 'ps-rev',
+        targetHandle: 'dc_in_plus',
+        data: { crossSection: 6, length: 2 },
+      },
+      {
+        id: 'e-ac-out-ignored',
+        source: 'load-ac',
+        sourceHandle: 'ac_in',
+        target: 'ps-rev',
+        targetHandle: 'ac_out',
+        data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+      },
+      {
+        id: 'e-ac-domain-on-dc-handle-ignored',
+        source: 'load-ac',
+        sourceHandle: 'ac_in',
+        target: 'ps-rev',
+        targetHandle: 'dc_out_plus',
+        data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+      },
+    ];
+    rerender(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[psNode, lightConsumer, heavyConsumer, acConsumer]}
+        edges={[reverseOkDcOutEdge, ...ignoredEdges]}
+      />
+    );
+    const okLoadText = screen.getByText('5,3 A / 10 A');
+    expect(screen.getByTestId('powerstation-live-status')).toContainElement(okLoadText);
+    expect(okLoadText.className).toContain('text-foreground');
+    expect(okLoadText.className).not.toContain('text-destructive');
+  });
+
   it('passt DC-Last- und DC-Ausgang-Beschriftungen dynamisch an 25,6 V, 51,2 V und fehlende Nennspannung an', () => {
     const baseNode = (nominalVoltage?: number): InspectorNode<'powerstation'> => ({
       id: 'ps-volt',

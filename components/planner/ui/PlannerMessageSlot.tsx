@@ -7,6 +7,7 @@ import {
   getDialogOpenSnapshot,
   subscribeDialogOpen,
 } from '@/components/ui/AccessibleDialog';
+import { useDismissFocusHandoff } from './useDismissFocusHandoff';
 
 /**
  * Meldungsplatz des Planers — EINE Meldung, im Dokumentfluss.
@@ -46,6 +47,8 @@ export interface PlannerMessageSlotProps {
   onDismiss: () => void;
   /** Ein sichtbarer modaler Dialog hat Vorrang — der Platz bleibt leer. */
   hidden?: boolean;
+  /** Optionales bevorzugtes Fokusziel beim Schließen oder Ausführen per Tastatur. */
+  resolveReturnFocus?: () => HTMLElement | null;
   /**
    * Auf dem Handy liegt der Platz zwischen Ansicht und Fußleiste; ab `md`
    * unter der Werkzeugleiste. Beide Varianten kommen aus derselben Komponente,
@@ -91,11 +94,24 @@ export function PlannerMessageSlot({
   message,
   onDismiss,
   hidden = false,
+  resolveReturnFocus,
   className = '',
 }: PlannerMessageSlotProps) {
   const visible = message !== null && !hidden;
+  const { containerRef, wrapDismissAction } = useDismissFocusHandoff<HTMLDivElement>({
+    visible,
+    resolveReturnFocus,
+  });
+
+  const handleActionAndDismiss = wrapDismissAction(() => {
+    message?.onAction?.();
+    onDismiss();
+  });
+  const handleDismiss = wrapDismissAction(onDismiss);
+
   return (
     <div
+      ref={containerRef}
       // Der Platz bleibt auch leer im DOM: Screenreader-Live-Regionen wirken
       // nur, wenn der Knoten existiert und sein INHALT wechselt (A6-Befund der
       // Warnzentrale). Höhe 0 bei leerem Platz — kein Leerraum, kein Sprung.
@@ -118,10 +134,7 @@ export function PlannerMessageSlot({
             <button
               type="button"
               data-testid="feedback-action"
-              onClick={() => {
-                message.onAction?.();
-                onDismiss();
-              }}
+              onClick={handleActionAndDismiss}
               className="cad-btn cad-btn--line min-h-11 shrink-0"
             >
               {message.actionLabel}
@@ -130,7 +143,7 @@ export function PlannerMessageSlot({
           <button
             type="button"
             aria-label="Meldung schließen"
-            onClick={onDismiss}
+            onClick={handleDismiss}
             className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
           >
             <X className="h-4 w-4" aria-hidden="true" />

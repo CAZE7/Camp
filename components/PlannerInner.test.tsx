@@ -1719,6 +1719,31 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
   });
 
+  it('stellt auf dem Handy beim Minimieren der SizingHandoffBar den Fokus außerhalb von document.body wieder her', () => {
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 400;
+
+    const mainEl = document.createElement('main');
+    mainEl.id = 'main';
+    mainEl.setAttribute('tabindex', '-1');
+    document.body.appendChild(mainEl);
+
+    try {
+      render(<PlannerInner />);
+      const minimizeBtn = screen.getByTestId('sizing-handoff-minimize');
+      minimizeBtn.focus();
+      expect(document.activeElement).toBe(minimizeBtn);
+
+      fireEvent.click(minimizeBtn);
+
+      expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(mainEl);
+    } finally {
+      mainEl.remove();
+    }
+  });
+
   it('blendet SizingHandoffBar im Schreibschutz (readOnlyShare) aus ohne sizingHandoff zu löschen', () => {
     plannerState.readOnlyShare = true;
     onboardingMock.hasOnboarded = true;

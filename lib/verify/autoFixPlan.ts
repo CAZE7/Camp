@@ -28,8 +28,13 @@ import {
   maxCurrentAOfFuseType,
   maxVoltageVOfFuseType,
 } from '../shortCircuit';
-import type { SolarEdgeFuseStatus } from '../solar';
-import { mm2 } from '../units';
+import {
+  solarArrayTopologyOf,
+  solarEdgeFuseFloorOf,
+  type SolarArrayTopology,
+  type SolarEdgeFuseStatus,
+} from '../solar';
+import { mm2, toNumber } from '../units';
 
 import {
   bundledCircuitsFor,
@@ -1096,6 +1101,15 @@ export function computeAutoFixPlan(
       }
       return selectivityFloorCache.get(edgeId) ?? 0;
     };
+    let solarTopologyCache: SolarArrayTopology | null = null;
+    const getSolarFuseFloorA = (edge: PlanEdge): number => {
+      const cable = context.graph.cableById.get(edge.id);
+      if (cable?.carrier !== 'solar') return 0;
+      if (solarTopologyCache === null) {
+        solarTopologyCache = solarArrayTopologyOf(nodes, workingEdges);
+      }
+      return toNumber(solarEdgeFuseFloorOf(nodes, edge, workingEdges, solarTopologyCache));
+    };
 
     for (const event of edgeViolations) {
       if (event.ruleId !== 'AMP-001-ib-in-iz') continue;
@@ -1135,7 +1149,10 @@ export function computeAutoFixPlan(
           continue;
         }
 
-        const coordination = selectCoordinatedFuseFromCatalog(catalog, ib, currentIz);
+        const solarFloorA = getSolarFuseFloorA(edge);
+        const minFuseA = Math.max(ib, solarFloorA);
+        const usesSolarFloor = solarFloorA > ib + EPSILON;
+        const coordination = selectCoordinatedFuseFromCatalog(catalog, minFuseA, currentIz);
         if (coordination.kind === 'matched') {
           if (edge.data.fuseSize !== coordination.rating) {
             const mutation: CandidateMutation = {
@@ -1149,7 +1166,9 @@ export function computeAutoFixPlan(
                   fuseSize: coordination.rating,
                   clearI2A: true,
                   ruleId: event.ruleId,
-                  reason: `Koordiniert Sicherungsschutz: ${coordination.rating}-A-Sicherung deckt den Betriebsstrom von ${formatDe(ib)} A ab.`,
+                  reason: usesSolarFloor
+                    ? `Koordiniert PV-Sicherungsschutz: ${coordination.rating}-A-Sicherung erfüllt die PV-Mindestabsicherung von ${formatDe(solarFloorA)} A (1,5625 × Isc).`
+                    : `Koordiniert Sicherungsschutz: ${coordination.rating}-A-Sicherung deckt den Betriebsstrom von ${formatDe(ib)} A ab.`,
                 },
               ],
             };
@@ -1190,7 +1209,9 @@ export function computeAutoFixPlan(
                   fuseSize: minStandardFuse,
                   clearI2A: true,
                   ruleId: event.ruleId,
-                  reason: `Koordiniert Querschnitt und Sicherung: ${minStandardFuse}-A-Sicherung deckt ${formatDe(ib)} A Betriebsstrom ab und bleibt unter der neuen Belastbarkeit von ${formatDe(targetCross.izA)} A.`,
+                  reason: usesSolarFloor
+                    ? `Koordiniert PV-Querschnitt und Sicherung: ${minStandardFuse}-A-Sicherung erfüllt die PV-Mindestabsicherung von ${formatDe(solarFloorA)} A (1,5625 × Isc) und bleibt unter der neuen Belastbarkeit von ${formatDe(targetCross.izA)} A.`
+                    : `Koordiniert Querschnitt und Sicherung: ${minStandardFuse}-A-Sicherung deckt ${formatDe(ib)} A Betriebsstrom ab und bleibt unter der neuen Belastbarkeit von ${formatDe(targetCross.izA)} A.`,
                 },
                 ...buildPairedReturnSteps(context, workingEdgeById, edge.id, targetCross.size, event.ruleId),
               ],
@@ -1217,7 +1238,8 @@ export function computeAutoFixPlan(
           }
 
           const selectivityFloorA = getSelectivityFloorA(edge.id);
-          const minFuseA = Math.max(ib, selectivityFloorA);
+          const solarFloorA = getSolarFuseFloorA(edge);
+          const minFuseA = Math.max(ib, selectivityFloorA, solarFloorA);
           const coordination = selectCoordinatedFuseFromCatalog(catalog, minFuseA, currentIz);
           if (coordination.kind === 'matched' && coordination.rating !== edge.data.fuseSize) {
             const mutation: CandidateMutation = {

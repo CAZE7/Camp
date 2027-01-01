@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
 import { AlertTriangle, Check, CheckCircle2, Info, X } from 'lucide-react';
-import { hasValidActiveFocus, restoreFallbackFocus } from '@/components/ui/AccessibleDialog';
 import { cn } from '@/lib/utils';
+import { useDismissFocusHandoff } from './useDismissFocusHandoff';
 
 export type InlineFeedbackTone = 'success' | 'error' | 'info';
 export type InlineFeedbackVariant = 'dialog' | 'compact';
@@ -84,37 +83,20 @@ export function InlineFeedbackBanner({
   bannerTestId,
   dismissTestId,
 }: InlineFeedbackBannerProps) {
-  const dismissButtonRef = useRef<HTMLButtonElement>(null);
-  const pendingFocusRestoreRef = useRef(false);
   const visible = Boolean(message);
   const isError = tone === 'error';
+  const { containerRef, wrapDismissAction } = useDismissFocusHandoff<HTMLDivElement>({
+    visible,
+    resolveReturnFocus: resolveDismissFocus,
+  });
 
-  const handleDismiss = () => {
-    const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
-    const dismissOwnsFocus = Boolean(
-      dismissButtonRef.current &&
-      activeElement &&
-      (activeElement === dismissButtonRef.current || dismissButtonRef.current.contains(activeElement))
-    );
-    pendingFocusRestoreRef.current = dismissOwnsFocus;
-    onDismiss();
-  };
-
-  useEffect(() => {
-    if (!pendingFocusRestoreRef.current) return;
-    pendingFocusRestoreRef.current = false;
-    if (!visible && !hasValidActiveFocus()) {
-      restoreFallbackFocus({
-        resolveReturnFocus: resolveDismissFocus,
-        preventScroll: true,
-      });
-    }
-  }, [visible, resolveDismissFocus]);
+  const handleDismiss = wrapDismissAction(onDismiss);
 
   const outerClassName = visible ? className || undefined : variant === 'compact' ? 'sr-only' : undefined;
 
   return (
     <div
+      ref={containerRef}
       data-testid={testId}
       data-empty={visible ? 'false' : 'true'}
       role={isError ? 'alert' : 'status'}
@@ -135,7 +117,6 @@ export function InlineFeedbackBanner({
             {COMPACT_TONE[tone].icon}
             <p className="min-w-0 flex-1 leading-snug font-medium break-words">{message}</p>
             <button
-              ref={dismissButtonRef}
               type="button"
               data-testid={dismissTestId}
               aria-label={dismissLabel}
@@ -156,7 +137,6 @@ export function InlineFeedbackBanner({
             {DIALOG_TONE[tone].icon}
             <span className="min-w-0 flex-1 break-words">{message}</span>
             <button
-              ref={dismissButtonRef}
               type="button"
               data-testid={dismissTestId}
               aria-label={dismissLabel}

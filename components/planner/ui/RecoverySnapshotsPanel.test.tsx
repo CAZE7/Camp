@@ -163,4 +163,72 @@ describe('RecoverySnapshotsPanel', () => {
     expect(screen.getByTestId('recovery-snapshots')).toBeInTheDocument();
     expect(screen.getByText(/nach Schreibfehler/)).toBeInTheDocument();
   });
+
+  it('übergibt den Tastaturfokus beim Schließen an resolveReturnFocus statt document.body', () => {
+    writePlannerRecovery(KEY, plan('a'), 'conflict');
+    render(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="recovery-return-target">
+          Planfläche
+        </button>
+        <RecoverySnapshotsPanel
+          resolveReturnFocus={() =>
+            document.querySelector<HTMLElement>('[data-testid="recovery-return-target"]')
+          }
+        />
+      </main>
+    );
+
+    const closeBtn = screen.getByRole('button', { name: 'Gesicherte Stände schließen' });
+    closeBtn.focus();
+    expect(document.activeElement).toBe(closeBtn);
+
+    fireEvent.click(closeBtn);
+
+    expect(screen.queryByTestId('recovery-snapshots')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId('recovery-return-target'));
+  });
+
+  it('übergibt den Tastaturfokus beim Entfernen des letzten gesicherten Stands an main#main statt document.body', () => {
+    writePlannerRecovery(KEY, plan('a'), 'conflict');
+    render(
+      <main id="main" tabIndex={-1}>
+        <RecoverySnapshotsPanel />
+      </main>
+    );
+
+    const removeBtn = screen.getByRole('button', { name: 'Entfernen' });
+    removeBtn.focus();
+    fireEvent.click(removeBtn);
+
+    const confirmBtn = screen.getByRole('button', { name: 'Endgültig entfernen' });
+    confirmBtn.focus();
+    expect(document.activeElement).toBe(confirmBtn);
+
+    fireEvent.click(confirmBtn);
+
+    expect(screen.queryByTestId('recovery-snapshots')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('main#main'));
+  });
+
+  it('stiehlt keinen Fokus, wenn das Panel bei Fokus außerhalb geschlossen wird', () => {
+    writePlannerRecovery(KEY, plan('a'), 'conflict');
+    render(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="outside-btn">
+          Außen
+        </button>
+        <RecoverySnapshotsPanel />
+      </main>
+    );
+
+    const outsideBtn = screen.getByTestId('outside-btn');
+    outsideBtn.focus();
+    expect(document.activeElement).toBe(outsideBtn);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gesicherte Stände schließen' }));
+
+    expect(screen.queryByTestId('recovery-snapshots')).toBeNull();
+    expect(document.activeElement).toBe(outsideBtn);
+  });
 });
