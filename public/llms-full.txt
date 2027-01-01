@@ -4262,7 +4262,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Alternator Charger (DC-DC) | 50 A |
 | Sicherungskasten | 30 A ATO |
 | Kompressorkühlschrank | 45 W, 10 h/Tag |
-| Kaffeemaschine (230 V) | 1.200 W, 0,3 h/Tag |
+| Kaffeemaschine (230 V) | 800 W, 0,5 h/Tag |
 
 ### Verkabelung und Absicherung
 
