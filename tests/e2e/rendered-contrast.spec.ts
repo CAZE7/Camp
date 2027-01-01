@@ -806,6 +806,24 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
       },
     ],
   },
+  {
+    route: '/elektrik-planung/',
+    groups: [
+      {
+        label: 'Elektrik-Planung sekundäre CTA-Links',
+        selector: '.node-card a.border',
+      },
+    ],
+  },
+  {
+    route: '/',
+    groups: [
+      {
+        label: 'Startseite interaktive Link-Karten (a.node-card)',
+        selector: 'a.node-card',
+      },
+    ],
+  },
 ] as const;
 
 test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclosure-Ränder', () => {
@@ -1250,6 +1268,177 @@ test.describe('WCAG 1.4.11 & G195 — Planer-Assistenten, Canvas-HUD & Dachplane
       expect(
         focusViolations,
         `Planer-/Dachplaner-Fokus-Zustände unter 3:1 (${schema}):\n${focusViolations.join('\n')}`
+      ).toEqual([]);
+    });
+  }
+});
+
+test.describe('WCAG 1.4.11 & G195 — Range-Slider-Spurkontrast (/tools/heizung/)', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`.range-slider Spuren auf /tools/heizung/ halten ≥ 3:1 Kontrast und sichtbaren Fokusring (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({
+        colorScheme: schema === 'dunkel' ? 'dark' : 'light',
+        reducedMotion: 'reduce',
+      });
+
+      await page.goto('/tools/heizung/');
+
+      const advancedDisclosure = page.locator('[data-testid="heizung-advanced-disclosure"]');
+      if (await advancedDisclosure.isVisible().catch(() => false)) {
+        if (!(await advancedDisclosure.evaluate((el) => el.hasAttribute('open')))) {
+          await advancedDisclosure.locator('> summary').click();
+          await expect(advancedDisclosure).toHaveAttribute('open', '');
+        }
+      }
+
+      const sliders = page.locator('input[type="range"].range-slider');
+      await expect(sliders.first(), '/tools/heizung/ zeigt keinen .range-slider').toBeVisible({
+        timeout: 15_000,
+      });
+
+      const count = await sliders.count();
+      expect(count, '/tools/heizung/ sollte sichtbare .range-slider enthalten').toBeGreaterThan(0);
+
+      const trackViolations: string[] = [];
+      const focusViolations: string[] = [];
+
+      await page.keyboard.press('Shift');
+      for (let i = 0; i < count; i += 1) {
+        const slider = sliders.nth(i);
+        if (!(await slider.isVisible().catch(() => false))) continue;
+
+        const trackInfo = await slider.evaluate((el) => {
+          const toHex = (value: string): string | null => {
+            const m = value.match(/rgba?\(([^)]+)\)/);
+            if (!m) return null;
+            const parts = (m[1] ?? '')
+              .split(/[,\s/]+/)
+              .filter(Boolean)
+              .map(Number);
+            if ((parts[3] ?? 1) < 0.02) return null;
+            const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+            return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+          };
+          const effectiveBg = (node: Element | null): string => {
+            for (let cur = node; cur; cur = cur.parentElement) {
+              const c = toHex(getComputedStyle(cur).backgroundColor);
+              if (c) return c;
+            }
+            return '#ffffff';
+          };
+          // Chromium gibt für UA-Shadow-Pseudoelemente (::-webkit-slider-runnable-track)
+          // über getComputedStyle(el, pseudo) keinen Track-Hintergrund zurück. Deshalb
+          // lesen wir die aktive CSS-Regel aus document.styleSheets (inkl. @layer) und
+          // werten ihren Wert im echten Element-Kontext per Probe-Element aus.
+          let trackBgDecl = '';
+          const walkRules = (rules: CSSRuleList) => {
+            for (const rule of Array.from(rules)) {
+              if ('selectorText' in rule && typeof rule.selectorText === 'string') {
+                const styleRule = rule as CSSStyleRule;
+                const selectors = styleRule.selectorText.split(',').map((s) => s.trim());
+                if (selectors.includes('.range-slider::-webkit-slider-runnable-track')) {
+                  const candidate =
+                    styleRule.style.getPropertyValue('background-color').trim() ||
+                    styleRule.style.getPropertyValue('background').trim();
+                  if (candidate) trackBgDecl = candidate;
+                }
+              }
+              if ('cssRules' in rule && rule.cssRules) {
+                walkRules((rule as CSSGroupingRule).cssRules);
+              }
+            }
+          };
+          for (const sheet of Array.from(document.styleSheets)) {
+            try {
+              if (sheet.cssRules) walkRules(sheet.cssRules);
+            } catch {
+              // Externe Stylesheets ohne CORS ignorieren.
+            }
+          }
+
+          let trackColor: string | null = null;
+          if (trackBgDecl && el.parentElement) {
+            const probe = document.createElement('span');
+            probe.style.background = trackBgDecl;
+            el.parentElement.appendChild(probe);
+            trackColor = toHex(getComputedStyle(probe).backgroundColor);
+            probe.remove();
+          }
+
+          return {
+            name: el.getAttribute('aria-label') || el.id || 'slider',
+            trackColor,
+            parentBg: effectiveBg(el.parentElement),
+          };
+        });
+
+        if (!trackInfo.trackColor) {
+          trackViolations.push(`/tools/heizung/ [${trackInfo.name}]: keine sichtbare Slider-Spur`);
+        } else {
+          const ratio = kontrast(trackInfo.trackColor, trackInfo.parentBg);
+          if (ratio < 3) {
+            trackViolations.push(
+              `/tools/heizung/ [${trackInfo.name}]: Spur ${trackInfo.trackColor} auf ${trackInfo.parentBg} = ${ratio.toFixed(2)}:1 (< 3:1)`
+            );
+          }
+        }
+
+        await slider.scrollIntoViewIfNeeded();
+        await expect(async () => {
+          await page.keyboard.press('Shift');
+          await slider.focus();
+          const isFocusVisible = await slider.evaluate((el) => el.matches(':focus-visible'));
+          expect(isFocusVisible).toBe(true);
+        }).toPass({ timeout: 5_000 });
+
+        const focusInfo = await slider.evaluate((el) => {
+          const toHex = (value: string): string | null => {
+            const m = value.match(/rgba?\(([^)]+)\)/);
+            if (!m) return null;
+            const parts = (m[1] ?? '')
+              .split(/[,\s/]+/)
+              .filter(Boolean)
+              .map(Number);
+            if ((parts[3] ?? 1) < 0.02) return null;
+            const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+            return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+          };
+          const effectiveBg = (node: Element | null): string => {
+            for (let cur = node; cur; cur = cur.parentElement) {
+              const c = toHex(getComputedStyle(cur).backgroundColor);
+              if (c) return c;
+            }
+            return '#ffffff';
+          };
+          const style = getComputedStyle(el);
+          const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
+          const outlineColor = outlineWidth > 0 ? toHex(style.outlineColor) : null;
+          return {
+            name: el.getAttribute('aria-label') || el.id || 'slider',
+            outlineWidth,
+            outlineColor,
+            parentBg: effectiveBg(el.parentElement),
+          };
+        });
+
+        const outlineRatio = focusInfo.outlineColor
+          ? kontrast(focusInfo.outlineColor, focusInfo.parentBg)
+          : 0;
+        if (outlineRatio < 3) {
+          focusViolations.push(
+            `/tools/heizung/ [${focusInfo.name}]: kein Fokusring ≥ 3:1 (outline=${focusInfo.outlineWidth}px ${focusInfo.outlineColor ?? 'none'})`
+          );
+        }
+      }
+
+      expect(trackViolations, `Slider-Spuren unter 3:1 (${schema}):\n${trackViolations.join('\n')}`).toEqual(
+        []
+      );
+      expect(
+        focusViolations,
+        `Slider-Fokusrings unter 3:1 (${schema}):\n${focusViolations.join('\n')}`
       ).toEqual([]);
     });
   }

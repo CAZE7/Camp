@@ -817,12 +817,12 @@
   .range-slider::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 4px;
-    background: var(--rule-strong);
+    background: var(--control-border);
   }
   .range-slider::-moz-range-track {
     height: 4px;
     border-radius: 4px;
-    background: var(--rule-strong);
+    background: var(--control-border);
   }
   .range-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
@@ -1042,6 +1042,13 @@
     border-color: var(--rule-strong);
     box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 14%, transparent);
   }
+  /* Interaktive Link-Karten (GuideCard, ToolCard, Beispielkarten) brauchen
+     als UI-Komponenten ≥ 3:1 Randkontrast (WCAG 1.4.11); statische Container
+     (<div class="node-card">, <figure class="node-card">) behalten --rule-strong. */
+  a.node-card,
+  a.node-card:hover {
+    border-color: var(--control-border);
+  }
   /* Auswahl wird NICHT über Farbe gezeigt (Designkonzept 2026-10, §Oxid
      und DC-Plus): --oxide (#a34a24) und die Plus-Leitung --wire-dc (#c62f21)
      liegen bei 1,08:1 — ein rostfarbener Auswahlrahmen wäre von einer
@@ -1154,12 +1161,12 @@
 .stepper-slider__range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--rule) 40%, transparent);
+  background: var(--control-border);
 }
 .stepper-slider__range::-moz-range-track {
   height: 4px;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--rule) 40%, transparent);
+  background: var(--control-border);
 }
 .stepper-slider__range::-webkit-slider-thumb {
   width: 20px;
@@ -1169,7 +1176,7 @@
   border: 2px solid var(--surface-panel);
   border-radius: 9999px;
   background: var(--moss);
-  box-shadow: 0 0 0 1px var(--rule-strong);
+  box-shadow: 0 0 0 1px var(--control-border);
 }
 .stepper-slider__range::-moz-range-thumb {
   width: 16px;
@@ -1177,7 +1184,7 @@
   border: 2px solid var(--surface-panel);
   border-radius: 9999px;
   background: var(--moss);
-  box-shadow: 0 0 0 1px var(--rule-strong);
+  box-shadow: 0 0 0 1px var(--control-border);
 }
 .stepper-slider__range:focus-visible {
   outline: 2px solid var(--moss);
