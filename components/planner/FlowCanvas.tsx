@@ -1870,7 +1870,7 @@ export function FlowCanvas() {
         </div>
       )}
 
-      {waterWarning && (
+      {viewMode === 'water' && waterWarning && (
         <div
           role="status"
           aria-live="polite"
