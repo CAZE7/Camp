@@ -755,7 +755,7 @@ function PhoneCheckView({
                   data-testid={`phone-check-group-${entry.key}`}
                   className="border-l-4 border-l-warn-warning bg-card px-3 py-3"
                 >
-                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-xs font-semibold text-foreground">
                     {entry.warnings.length}× gleichartiger Hinweis
                   </span>
                   <p className="mt-1.5 text-sm font-bold text-foreground">
