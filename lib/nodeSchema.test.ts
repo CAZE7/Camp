@@ -378,6 +378,43 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     expect(outOfRange.removedFields.sort()).toEqual(['fuseBreakingCapacity', 'fuseMaxVoltageV', 'i2A']);
   });
 
+  it('validiert outputVoltageV an dcdcCharger (positiver Bereich (0, 1000] V, 0 verworfen)', () => {
+    const valid = sanitizeNodeDataBySchema('dcdcCharger', {
+      amps: 30,
+      efficiency: 90,
+      outputVoltageV: 12,
+    });
+    expect(valid.removedFields).toEqual([]);
+    expect(valid.data.outputVoltageV).toBe(12);
+
+    const validHigh = sanitizeNodeDataBySchema('dcdcCharger', {
+      outputVoltageV: 48,
+    });
+    expect(validHigh.removedFields).toEqual([]);
+    expect(validHigh.data.outputVoltageV).toBe(48);
+
+    const zeroRejected = sanitizeNodeDataBySchema('dcdcCharger', {
+      outputVoltageV: 0,
+    });
+    expect(zeroRejected.removedFields).toEqual(['outputVoltageV']);
+    expect(zeroRejected.data.outputVoltageV).toBeUndefined();
+
+    const negativeRejected = sanitizeNodeDataBySchema('dcdcCharger', {
+      outputVoltageV: -12,
+    });
+    expect(negativeRejected.removedFields).toEqual(['outputVoltageV']);
+
+    const tooHighRejected = sanitizeNodeDataBySchema('dcdcCharger', {
+      outputVoltageV: 1_001,
+    });
+    expect(tooHighRejected.removedFields).toEqual(['outputVoltageV']);
+
+    const wrongTypeRejected = sanitizeNodeDataBySchema('dcdcCharger', {
+      outputVoltageV: '12V',
+    });
+    expect(wrongTypeRejected.removedFields).toEqual(['outputVoltageV']);
+  });
+
   it('validiert loadClass an consumer und consumer230v sowie acSourceId an acBatteryCharger und consumer230v', () => {
     const validDc = sanitizeNodeDataBySchema('consumer', { loadClass: 'safety', watts: 60, hours: 12 });
     expect(validDc.removedFields).toEqual([]);
