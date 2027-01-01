@@ -81,6 +81,7 @@ export function ComponentTile({
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
+            event.stopPropagation();
             exitRename(true);
           }
         }}

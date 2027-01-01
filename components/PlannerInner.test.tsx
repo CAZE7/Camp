@@ -1945,6 +1945,60 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     }
   });
 
+  it('lässt auf dem Handy verschachtelte Bubble-Phase-Escape-Handler in Katalog und Detail zuerst laufen und schließt erst beim zweiten Escape', () => {
+    viewportMock.phone = true;
+    try {
+      render(<PlannerInner />);
+
+      // 1. Mobiler Katalog: erster Escape wird vom inneren Bubble-Handler abgefangen, zweiter schließt
+      const catalogTrigger = screen.getByTestId('mock-phone-open-catalog');
+      catalogTrigger.focus();
+      fireEvent.click(catalogTrigger);
+
+      const searchInput = document.getElementById('component-search');
+      expect(searchInput).not.toBeNull();
+      const handleFirstCatalogEscape = vi.fn((event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      });
+      searchInput!.addEventListener('keydown', handleFirstCatalogEscape, { once: true });
+
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(handleFirstCatalogEscape).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'sidebar');
+
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('mock-phone-open-catalog'));
+
+      // 2. Mobiles Detail-Blatt: erster Escape wird vom inneren Bubble-Handler abgefangen, zweiter schließt
+      const partTrigger = screen.getByTestId('phone-part-bat-1');
+      partTrigger.focus();
+      fireEvent.click(partTrigger);
+
+      const inspectorInner = screen.getByTestId('planner-inspector');
+      const handleFirstDetailEscape = vi.fn((event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      });
+      inspectorInner.addEventListener('keydown', handleFirstDetailEscape, { once: true });
+
+      fireEvent.keyDown(inspectorInner, { key: 'Escape', bubbles: true });
+      expect(handleFirstDetailEscape).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'inspector');
+
+      fireEvent.keyDown(inspectorInner, { key: 'Escape', bubbles: true });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
+    } finally {
+      viewportMock.phone = false;
+    }
+  });
+
   it('wechselt bei frischer Rechner-Übergabe aus persistiertem Wassermodus automatisch auf Elektrik und konsumiert das Ankunfts-Flag', () => {
     plannerState.viewMode = 'water';
     const setViewModeMock = vi.fn((mode: string) => {
