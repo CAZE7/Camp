@@ -1,10 +1,17 @@
 /**
  * scripts/pinterest/analyticsReport.ts — Read-only CLI that generates a
- * Pinterest DACH traction report (Day 30, 60, or 90 gate) by joining
- * `PublishLogEntry` JSONL logs with Pinterest API v5 analytics or an offline
- * JSON snapshot.
+ * Pinterest DACH traction report (Day 30, 60, or 90 gate) by discovering live
+ * `12v-planer.de` pins (`listBoards` / `listPins`) and/or reading optional
+ * `PublishLogEntry` JSONL logs, then joining them with Pinterest API v5
+ * analytics or an offline JSON snapshot.
  *
  * Usage:
+ *   # Zero-log live report (discovers CSV, RSS, and API pins automatically)
+ *   PINTEREST_ACCESS_TOKEN="<token>" npm run pinterest:report -- \
+ *     --start-date 2026-11-01 --end-date 2026-11-30 \
+ *     --checkpoint 90 --format markdown
+ *
+ *   # Live report merged with an optional publish log (or --skip-discovery for log-only)
  *   PINTEREST_ACCESS_TOKEN="<token>" npm run pinterest:report -- \
  *     --log /tmp/pinterest-publish-log.jsonl \
  *     --start-date 2026-11-01 --end-date 2026-11-30 \
@@ -15,7 +22,7 @@
  *     --checkpoint 90 --format json --out /tmp/report.json
  *
  * Guardrails:
- * - Strictly read-only (uses only `user_accounts:read` / `pins:read` endpoints).
+ * - Strictly read-only (uses only `user_accounts:read`, `boards:read`, and `pins:read` endpoints).
  * - Reads `PINTEREST_ACCESS_TOKEN` from runtime env only and never logs or writes it.
  * - Offline mode performs zero network calls.
  */
@@ -27,12 +34,17 @@ import { pathToFileURL } from 'node:url';
 import {
   buildTractionReport,
   computeMetricSummary,
+  discoverPublishedPins,
   extractPublishedPins,
   formatTractionReportJson,
   formatTractionReportMarkdown,
+  mergePublishedPins,
   parsePublishLogJsonl,
   PinterestV5Client,
+  type LoggedPinRecord,
   type PinterestAccountAnalytics,
+  type PinterestBoard,
+  type PinterestPin,
   type PinterestPinAnalytics,
   type PinterestTransport,
   type TractionCheckpointDay,
@@ -40,7 +52,10 @@ import {
 
 export type AnalyticsReportFormat = 'markdown' | 'json';
 
-export type AnalyticsReadTransport = Pick<PinterestTransport, 'getAccountAnalytics' | 'getPinAnalytics'>;
+export type AnalyticsReadTransport = Pick<
+  PinterestTransport,
+  'listBoards' | 'listPins' | 'getAccountAnalytics' | 'getPinAnalytics'
+>;
 
 export interface AnalyticsReportCliIo {
   log: (line: string) => void;
@@ -59,6 +74,7 @@ export interface ParsedAnalyticsReportArgs {
   format: AnalyticsReportFormat;
   outPath?: string;
   offline: boolean;
+  skipDiscovery: boolean;
   snapshotPath?: string;
 }
 
@@ -106,6 +122,7 @@ export function parseAnalyticsReportArgs(
   let format: AnalyticsReportFormat = 'markdown';
   let outPath: string | undefined;
   let offline = false;
+  let skipDiscovery = false;
   let snapshotPath: string | undefined;
 
   const readValue = (index: number, flag: string): string => {
@@ -122,6 +139,8 @@ export function parseAnalyticsReportArgs(
 
     if (token === '--offline') {
       offline = true;
+    } else if (token === '--skip-discovery') {
+      skipDiscovery = true;
     } else if (token === '--log') {
       logPath = readValue(i, '--log');
       i += 1;
@@ -145,7 +164,7 @@ export function parseAnalyticsReportArgs(
       i += 1;
     } else if (token.startsWith('--')) {
       throw new Error(
-        `Unknown option "${token}". Supported options: --log, --start-date, --end-date, --checkpoint, --format, --out, --offline, --snapshot.`
+        `Unknown option "${token}". Supported options: --log, --start-date, --end-date, --checkpoint, --format, --out, --offline, --skip-discovery, --snapshot.`
       );
     }
   }
@@ -164,6 +183,7 @@ export function parseAnalyticsReportArgs(
     format,
     ...(outPath ? { outPath } : {}),
     offline,
+    skipDiscovery,
     ...(snapshotPath ? { snapshotPath } : {}),
   };
 }
@@ -192,6 +212,58 @@ function parseSnapshotSummary(raw: unknown) {
 interface LoadedOfflineSnapshot {
   accountAnalytics?: PinterestAccountAnalytics;
   pinAnalytics: readonly PinterestPinAnalytics[];
+  boards: readonly PinterestBoard[];
+  discoveredPins: readonly PinterestPin[];
+}
+
+function parseSnapshotBoards(raw: unknown): readonly PinterestBoard[] {
+  if (!Array.isArray(raw)) return [];
+  const boards: PinterestBoard[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!id || !name) continue;
+    const description =
+      typeof obj.description === 'string' && obj.description.trim() ? obj.description : undefined;
+    const privacy =
+      obj.privacy === 'PUBLIC' || obj.privacy === 'PROTECTED' || obj.privacy === 'SECRET'
+        ? obj.privacy
+        : undefined;
+    boards.push({
+      id,
+      name,
+      ...(description ? { description } : {}),
+      ...(privacy ? { privacy } : {}),
+    });
+  }
+  return boards;
+}
+
+function parseSnapshotDiscoveredPins(raw: unknown): readonly PinterestPin[] {
+  if (!Array.isArray(raw)) return [];
+  const pins: PinterestPin[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const rawBoardId = obj.boardId ?? obj.board_id;
+    const boardId = typeof rawBoardId === 'string' ? rawBoardId.trim() : '';
+    if (!id) continue;
+    const title = typeof obj.title === 'string' && obj.title.trim() ? obj.title : undefined;
+    const description =
+      typeof obj.description === 'string' && obj.description.trim() ? obj.description : undefined;
+    const link = typeof obj.link === 'string' && obj.link.trim() ? obj.link.trim() : undefined;
+    pins.push({
+      id,
+      boardId,
+      ...(title ? { title } : {}),
+      ...(description ? { description } : {}),
+      ...(link ? { link } : {}),
+    });
+  }
+  return pins;
 }
 
 function loadOfflineSnapshot(
@@ -257,9 +329,14 @@ function loadOfflineSnapshot(
     }
   }
 
+  const boards = parseSnapshotBoards(record.boards);
+  const discoveredPins = parseSnapshotDiscoveredPins(record.discoveredPins);
+
   return {
     ...(accountAnalytics ? { accountAnalytics } : {}),
     pinAnalytics,
+    boards,
+    discoveredPins,
   };
 }
 
@@ -289,6 +366,8 @@ export async function runAnalyticsReportCli(
 
     let accountAnalytics: PinterestAccountAnalytics | undefined;
     let pinAnalytics: readonly PinterestPinAnalytics[] = [];
+    let discoveredPins: readonly LoggedPinRecord[] = [];
+    let trackedPins: readonly LoggedPinRecord[] = loggedPins;
 
     if (args.offline) {
       if (!args.snapshotPath) {
@@ -299,6 +378,10 @@ export async function runAnalyticsReportCli(
       const snapshot = loadOfflineSnapshot(resolvedSnapshotPath, args.startDate, args.endDate);
       accountAnalytics = snapshot.accountAnalytics;
       pinAnalytics = snapshot.pinAnalytics;
+      if (!args.skipDiscovery) {
+        discoveredPins = discoverPublishedPins(snapshot.boards, snapshot.discoveredPins);
+      }
+      trackedPins = mergePublishedPins(loggedPins, discoveredPins);
     } else {
       const token = env.PINTEREST_ACCESS_TOKEN?.trim() ?? '';
       if (!token) {
@@ -314,10 +397,21 @@ export async function runAnalyticsReportCli(
       const query = { startDate: args.startDate, endDate: args.endDate };
       accountAnalytics = await transport.getAccountAnalytics(query);
 
+      if (!args.skipDiscovery) {
+        const boards = await transport.listBoards();
+        const livePins = await transport.listPins();
+        discoveredPins = discoverPublishedPins(boards, livePins);
+      }
+      trackedPins = mergePublishedPins(loggedPins, discoveredPins);
+
       const fetchedPins: PinterestPinAnalytics[] = [];
-      for (const pin of loggedPins) {
-        const metrics = await transport.getPinAnalytics(pin.pinId, query);
-        fetchedPins.push(metrics);
+      for (const pin of trackedPins) {
+        try {
+          const metrics = await transport.getPinAnalytics(pin.pinId, query);
+          fetchedPins.push(metrics);
+        } catch {
+          // Record missing per-pin analytics via `missingAnalyticsPinIds` instead of aborting.
+        }
       }
       pinAnalytics = fetchedPins;
     }
@@ -326,7 +420,7 @@ export async function runAnalyticsReportCli(
       startDate: args.startDate,
       endDate: args.endDate,
       checkpointDay: args.checkpoint,
-      loggedPins,
+      loggedPins: trackedPins,
       pinAnalytics,
       ...(accountAnalytics ? { accountAnalytics } : {}),
       malformedLogLines: parsedLog.malformedLines,
