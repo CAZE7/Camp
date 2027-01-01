@@ -3632,7 +3632,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Plus- und Minus-Sammelschiene | je eine |
 | Batteriecomputer (Shunt) | Messshunt (Batteriemonitor) |
 | Sicherungskasten | 40 A MRBF |
-| Wechselrichter | 500 W Dauerleistung, 6 W Leerlauf, mit FI/RCD |
+| Wechselrichter | 500 W Dauerleistung, 6 W Leerlauf |
 | LED-Beleuchtung | 20 W, 4 h/Tag |
 | Kompressorkühlschrank | 60 W, 8 h/Tag |
 | Wasserpumpe | 40 W, 0,5 h/Tag |
@@ -3737,7 +3737,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | DC-DC-Ladebooster | 20 A |
 | Plus- und Minus-Sammelschiene | je eine |
 | Sicherungskasten | 40 A MIDI |
-| Wechselrichter | 600 W Dauerleistung, 10 W Leerlauf, mit FI/RCD |
+| Wechselrichter | 600 W Dauerleistung, 10 W Leerlauf |
 | Kompressorkühlschrank | 60 W, 8 h/Tag |
 | Standheizung | 40 W, 3 h/Tag |
 | MaxxFan (Dachlüfter) | 40 W, 4 h/Tag |
@@ -3764,7 +3764,7 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | Plus-Sammelschiene → Wechselrichter + | 1 m | 35 mm² | 60 A MRBF |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 35 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
-| Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Landstrom → Wechselrichter | 2 m | 2,5 mm² | LS-Schalter (MCB) B16, 2-polig, 6 kA |
 | Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.
@@ -3845,7 +3845,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Plus- und Minus-Sammelschiene | je eine |
 | Batteriecomputer (Shunt) | Messshunt (Batteriemonitor) |
 | Sicherungskasten | 40 A MRBF |
-| Wechselrichter | 1.200 W Dauerleistung, 15 W Leerlauf, mit FI/RCD |
+| Wechselrichter | 1.200 W Dauerleistung, 15 W Leerlauf |
 | Kompressorkühlschrank | 60 W, 8 h/Tag |
 | Standheizung | 40 W, 3 h/Tag |
 | MaxxFan (Dachlüfter) | 40 W, 4 h/Tag |
@@ -3873,7 +3873,7 @@ Tagesenergie aus den Startwerten: 1.260 Wh, ohne Leerlauf des Wechselrichters. D
 | Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A MRBF |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
-| Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Landstrom → Wechselrichter | 2 m | 2,5 mm² | LS-Schalter (MCB) B16, 2-polig, 6 kA |
 | Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.260 Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.
@@ -3954,7 +3954,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Plus- und Minus-Sammelschiene | je eine |
 | Batteriecomputer (Shunt) | Messshunt (Batteriemonitor) |
 | Sicherungskasten | 40 A (Datenblatt, 10 kA) |
-| Wechselrichter | 2.000 W Dauerleistung, 20 W Leerlauf, mit FI/RCD |
+| Wechselrichter | 2.000 W Dauerleistung, 20 W Leerlauf |
 | Kompressorkühlschrank | 60 W, 8 h/Tag |
 | Standheizung | 40 W, 3 h/Tag |
 | MaxxFan (Dachlüfter) | 40 W, 4 h/Tag |
@@ -3982,7 +3982,7 @@ Tagesenergie aus den Startwerten: 1.660 Wh, ohne Leerlauf des Wechselrichters. D
 | Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A (Datenblatt, 10 kA) |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
-| Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Landstrom → Wechselrichter | 2 m | 2,5 mm² | LS-Schalter (MCB) B16, 2-polig, 6 kA |
 | Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.660 Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.
@@ -4058,7 +4058,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Landstrom | 16 A, mit FI/RCD, Netzform TN-S |
 | 230-V-Ladegerät | 20 A Ladestrom (230 V AC → DC) |
 | Plus- und Minus-Sammelschiene | je eine |
-| Wechselrichter | 600 W Dauerleistung, 10 W Leerlauf, mit FI/RCD |
+| Wechselrichter | 600 W Dauerleistung, 10 W Leerlauf |
 | Netzvorrangschaltung (NVS) | 16 A, gegenseitig verriegelt |
 | 230-V-Steckdose | 500 W, 1 h/Tag |
 
@@ -4179,7 +4179,7 @@ Tagesenergie aus den Startwerten: 780 Wh für Kühlschrank, Standheizung sowie L
 | MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A ATO |
 | Starterbatterie → Ladebooster | 4 m | 25 mm² | 50 A MRBF |
 | Ladebooster → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
-| Landstrom → 230-V-Ladegerät | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Landstrom → 230-V-Ladegerät | 2 m | 2,5 mm² | LS-Schalter (MCB) B16, 2-polig, 6 kA |
 | 230-V-Ladegerät → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
 | Plus-Sammelschiene → Elektroblock (EBL) | 1 m | 16 mm² | 40 A (Datenblatt, 10 kA) |
 | Elektroblock (EBL) → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
@@ -4278,7 +4278,7 @@ Tagesenergie aus den Startwerten: 810 Wh für Kompressor-Kühlbox (12 V) und Kaf
 | Starterbatterie − → Alternator Charger − | 3 m | 35 mm² | – |
 | Alternator Charger + → Powerstation DC-In + | 1 m | 25 mm² | 60 A MIDI |
 | Alternator Charger − → Powerstation DC-In − | 1 m | 25 mm² | – |
-| Landstrom → Powerstation AC-In | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Landstrom → Powerstation AC-In | 2 m | 2,5 mm² | LS-Schalter (MCB) B16, 2-polig, 6 kA |
 | Powerstation 12 V Out + → Sicherungskasten | 1 m | 10 mm² | 30 A ATO |
 | Powerstation 12 V Out − → Sicherungskasten | 1 m | 10 mm² | – |
 | Sicherungskasten + → Kompressor-Kühlbox | 2,5 m | 2,5 mm² | 10 A ATO |
