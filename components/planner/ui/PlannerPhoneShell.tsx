@@ -299,8 +299,14 @@ export function PlannerPhoneMessageBar({ entryMessage }: { entryMessage: Planner
   return (
     <PlannerMessageSlot
       message={resolvePlannerMessage(message, entryMessage)}
-      onDismiss={() => setMessage(null)}
+      onDismiss={() => {
+        if (message?.persistent || (!message && entryMessage)) {
+          window.dispatchEvent(new CustomEvent('planner-dismiss-entry-notice'));
+        }
+        setMessage(null);
+      }}
       hidden={dialogOpen}
+      resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
       className="planner-message-slot--phone"
     />
   );
