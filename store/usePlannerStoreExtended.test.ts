@@ -1784,6 +1784,207 @@ describe('applyTemplate: lässt den Wasserplan unberührt', () => {
       expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
     });
 
+    it('Pumpe → Spüle: erneutes Auslösen setzt den 5000-ms-Timer zurück statt die neue Warnung frühzeitig zu löschen', () => {
+      vi.useFakeTimers();
+      try {
+        usePlannerStore.setState({
+          viewMode: 'water',
+          waterNodes: [wn('pump1', 'pump'), wn('sink1', 'sink'), wn('sink2', 'sink')],
+          waterEdges: [],
+        });
+
+        act(() => {
+          usePlannerStore
+            .getState()
+            .onConnect({ source: 'pump1', target: 'sink1', sourceHandle: 'out', targetHandle: 'in' });
+        });
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        vi.advanceTimersByTime(3000);
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        const edgeId = usePlannerStore.getState().waterEdges[0]!.id;
+        act(() => {
+          usePlannerStore.getState().reconnectEdge(edgeId, {
+            source: 'pump1',
+            target: 'sink2',
+            sourceHandle: 'out',
+            targetHandle: 'in',
+          });
+        });
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        // 2500 ms nach dem zweiten Trigger (5500 ms nach dem ersten): alter Timer darf nicht löschen.
+        vi.advanceTimersByTime(2500);
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        // Nach insgesamt 5000 ms seit dem zweiten Trigger wird die Warnung gelöscht.
+        vi.advanceTimersByTime(2500);
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('superseded 5000 ms timer does not clear a newer waterWarning', () => {
+      vi.useFakeTimers();
+      try {
+        usePlannerStore.setState({
+          viewMode: 'water',
+          waterNodes: [wn('pump1', 'pump'), wn('sink1', 'sink')],
+          waterEdges: [],
+        });
+
+        act(() => {
+          usePlannerStore
+            .getState()
+            .onConnect({ source: 'pump1', target: 'sink1', sourceHandle: 'out', targetHandle: 'in' });
+        });
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        vi.advanceTimersByTime(2000);
+        act(() => {
+          usePlannerStore.getState().setWaterWarning('Neuere Wasser-Warnung');
+        });
+
+        vi.advanceTimersByTime(4000);
+        expect(usePlannerStore.getState().waterWarning).toBe('Neuere Wasser-Warnung');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('clears waterWarning and pending timer on mode, planView, share, and plan transitions', () => {
+      vi.useFakeTimers();
+      try {
+        const triggerTimedWarning = () => {
+          usePlannerStore.setState({
+            viewMode: 'water',
+            planView: 'detail',
+            readOnlyShare: false,
+            readOnlySharePlan: null,
+            readOnlyShareBackup: null,
+            waterNodes: [wn('pump1', 'pump'), wn('sink1', 'sink')],
+            waterEdges: [],
+          });
+          act(() => {
+            usePlannerStore
+              .getState()
+              .onConnect({ source: 'pump1', target: 'sink1', sourceHandle: 'out', targetHandle: 'in' });
+          });
+          expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+        };
+
+        // 1. setViewMode
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().setViewMode('electric');
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+        act(() => {
+          usePlannerStore.getState().setWaterWarning('Bleibt erhalten');
+        });
+        vi.advanceTimersByTime(6000);
+        expect(usePlannerStore.getState().waterWarning).toBe('Bleibt erhalten');
+
+        // 2. setPlanView
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().setPlanView('single-line');
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 3. enterReadOnlyShare (even when shared plan opens directly in water mode)
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().enterReadOnlyShare({
+            viewMode: 'water',
+            season: 'summer',
+            nodes: [],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+          });
+        });
+        expect(usePlannerStore.getState().viewMode).toBe('water');
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 4. exitReadOnlyShare
+        act(() => {
+          usePlannerStore.getState().setWaterWarning('Share-Warnung', 5000);
+        });
+        act(() => {
+          usePlannerStore.getState().exitReadOnlyShare();
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 5. promoteReadOnlyShareToEditable
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().enterReadOnlyShare({
+            viewMode: 'water',
+            season: 'summer',
+            nodes: [],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+          });
+          usePlannerStore.getState().setWaterWarning('Share-Warnung', 5000);
+        });
+        act(() => {
+          usePlannerStore.getState().promoteReadOnlyShareToEditable();
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 6. clearPlan
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().clearPlan();
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 7. importProject
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().importProject({
+            viewMode: 'water',
+            season: 'winter',
+            nodes: [],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+          });
+        });
+        expect(usePlannerStore.getState().viewMode).toBe('water');
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 8. applyTemplate
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().applyTemplate('minimalist');
+        });
+        expect(usePlannerStore.getState().viewMode).toBe('electric');
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 9. applyCustomPlan (with and without explicit edges)
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().applyCustomPlan(TEMPLATE_MINIMALIST.nodes, {
+            edges: TEMPLATE_MINIMALIST.edges,
+          });
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().applyCustomPlan(TEMPLATE_MINIMALIST.nodes);
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('Solar-Modul → Batterie direkt bleibt im Produktivpfad blockiert (ELE-002-Store-Beweis)', () => {
       const en = (id: string, type: string): Node => ({ id, type, position: { x: 0, y: 0 }, data: {} });
       usePlannerStore.setState({
