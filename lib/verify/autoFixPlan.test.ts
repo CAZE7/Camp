@@ -2094,4 +2094,247 @@ describe('lib/verify/autoFixPlan', () => {
       )
     ).toBe(false);
   });
+
+  it('erzwingt die PV-Sicherungsuntergrenze (1,5625 × Isc) bei AMP-001 I_n > I_z und vergrößert das Kabel statt die 30-A-Sicherung unter Isc zu senken', () => {
+    // 200 W Modul (Voc = 22 V, Vmp = 18 V, Isc = 12 A → PV-Untergrenze = 18,75 A).
+    // 1,5 mm² (I_z = 11,55 A) mit 30-A-Sicherung: I_b ≈ 11,11 A ≤ I_z < I_n = 30 A.
+    // Ohne PV-Floor würde AutoFix die 30-A-Sicherung auf 10 A (< Isc) absenken.
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('pv1', 'solar', { label: 'PV 200W', watts: 200, vmp: 18, voc: 22, isc: 12 }),
+      fixtureNode('mppt1', 'mpptController', { label: 'MPPT 100/30', amps: 30, maxPvVoltage: 100 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pv-p', 'pv1', 'plus', 'mppt1', 'plus', {
+        edgeDomain: 'Solar',
+        crossSection: 1.5,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-pv-m', 'mppt1', 'minus', 'pv1', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 1.5,
+        length: 1,
+      }),
+      fixtureEdge('e-bat-p', 'mppt1', 'out', 'bat1', 'plus', {
+        crossSection: 10,
+        length: 1,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-m', 'bat1', 'minus', 'mppt1', 'minus', {
+        crossSection: 10,
+        length: 1,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const pvPlusDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pv-p');
+    const pvMinusDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pv-m');
+
+    expect(pvPlusDiff).toBeDefined();
+    expect(pvPlusDiff?.proposed.fuseSize).toBeUndefined();
+    expect(pvPlusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(10);
+    expect(pvMinusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(10);
+    expect(
+      plan.simulatedReport.events.filter(
+        (event) =>
+          event.kind === 'VIOLATION' && event.ruleId === 'AMP-001-ib-in-iz' && event.entity.id === 'e-pv-p'
+      )
+    ).toEqual([]);
+  });
+
+  it('senkt eine überdimensionierte PV-Sicherung bei AMP-001 I_n > I_z auf 20 A ab, wenn I_z die 18,75-A-Untergrenze zulässt', () => {
+    // 200 W Modul (Isc = 12 A → PV-Untergrenze = 18,75 A) auf 4 mm² (I_z = 21 A) mit 30-A-Sicherung.
+    // 20 A liegt im gültigen Koordinationsfenster [18,75 A; 21 A].
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('pv1', 'solar', { label: 'PV 200W', watts: 200, vmp: 18, voc: 22, isc: 12 }),
+      fixtureNode('mppt1', 'mpptController', { label: 'MPPT 100/30', amps: 30, maxPvVoltage: 100 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pv-p', 'pv1', 'plus', 'mppt1', 'plus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-pv-m', 'mppt1', 'minus', 'pv1', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 1,
+      }),
+      fixtureEdge('e-bat-p', 'mppt1', 'out', 'bat1', 'plus', {
+        crossSection: 10,
+        length: 1,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-m', 'bat1', 'minus', 'mppt1', 'minus', {
+        crossSection: 10,
+        length: 1,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const pvPlusDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pv-p');
+
+    expect(pvPlusDiff).toBeDefined();
+    expect(pvPlusDiff?.proposed.fuseSize).toBe(20);
+    expect(pvPlusDiff?.proposed.crossSection).toBeUndefined();
+    expect(
+      plan.simulatedReport.events.filter(
+        (event) =>
+          event.kind === 'VIOLATION' && event.ruleId === 'AMP-001-ib-in-iz' && event.entity.id === 'e-pv-p'
+      )
+    ).toEqual([]);
+  });
+
+  it('hebt eine zu kleine 5-A-PV-Sicherung bei AMP-001 I_b > I_n mindestens auf 20 A (≥ 1,5625 × Isc) an', () => {
+    const buildPlan = (crossSection: number) => {
+      const nodes: Node[] = [
+        houseBattery('bat1', 200, 15),
+        fixtureNode('pv1', 'solar', { label: 'PV 200W', watts: 200, vmp: 18, voc: 22, isc: 12 }),
+        fixtureNode('mppt1', 'mpptController', { label: 'MPPT 100/30', amps: 30, maxPvVoltage: 100 }),
+      ];
+      const edges: PlanEdge[] = [
+        fixtureEdge('e-pv-p', 'pv1', 'plus', 'mppt1', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection,
+          length: 1,
+          fuseSize: 5,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-pv-m', 'mppt1', 'minus', 'pv1', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection,
+          length: 1,
+        }),
+        fixtureEdge('e-bat-p', 'mppt1', 'out', 'bat1', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 40,
+          fuseType: 'midi',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-bat-m', 'bat1', 'minus', 'mppt1', 'minus', {
+          crossSection: 10,
+          length: 1,
+        }),
+      ];
+      return computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    };
+
+    // Fall A: 4 mm² (I_z = 21 A) erlaubt direktes Anheben auf 20 A (nicht nur 15 A für I_b = 11,1 A)
+    const planAdequateCable = buildPlan(4);
+    const diffA = planAdequateCable.edgeDiffs.find((diff) => diff.edgeId === 'e-pv-p');
+    expect(diffA).toBeDefined();
+    expect(diffA?.proposed.fuseSize).toBe(20);
+    expect(diffA?.proposed.crossSection).toBeUndefined();
+    expect(diffA?.reasons.some((reason) => reason.includes('1,5625 × Isc'))).toBe(true);
+
+    // Fall B: 1,5 mm² (I_z = 11,55 A) hebt Kabel + Rückleiter + Sicherung gemeinsam an
+    const planThinCable = buildPlan(1.5);
+    const diffB = planThinCable.edgeDiffs.find((diff) => diff.edgeId === 'e-pv-p');
+    const diffBReturn = planThinCable.edgeDiffs.find((diff) => diff.edgeId === 'e-pv-m');
+    expect(diffB).toBeDefined();
+    expect(diffB?.proposed.fuseSize).toBe(20);
+    expect(diffB?.proposed.crossSection).toBeGreaterThanOrEqual(4);
+    expect(diffBReturn?.proposed.crossSection).toBeGreaterThanOrEqual(4);
+    expect(diffB?.reasons.some((reason) => reason.includes('1,5625 × Isc'))).toBe(true);
+  });
+
+  it('nutzt auf einer 2-String-Parallel-Sammelleitung die summierte Isc-Untergrenze (37,5 A) statt die Sicherung auf 25 A abzusenken', () => {
+    // 2× 200 W parallel (je Isc = 12 A → Σ Isc = 24 A → PV-Untergrenze = 37,5 A → min. 40 A).
+    const buildCombinerPlan = (combinerCrossSection: number) => {
+      const nodes: Node[] = [
+        houseBattery('bat1', 200, 15),
+        fixtureNode('pv1', 'solar', { label: 'PV 1', watts: 200, vmp: 18, voc: 22, isc: 12 }),
+        fixtureNode('pv2', 'solar', { label: 'PV 2', watts: 200, vmp: 18, voc: 22, isc: 12 }),
+        fixtureNode('busP', 'busbar', { label: 'PV Plus', role: 'plus', rating: 100 }),
+        fixtureNode('busM', 'busbar', { label: 'PV Minus', role: 'minus', rating: 100 }),
+        fixtureNode('mppt1', 'mpptController', { label: 'MPPT 100/50', amps: 50, maxPvVoltage: 100 }),
+      ];
+      const edges: PlanEdge[] = [
+        fixtureEdge('e-pv1-p', 'pv1', 'plus', 'busP', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-pv1-m', 'busM', 'minus', 'pv1', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection: 4,
+          length: 1,
+        }),
+        fixtureEdge('e-pv2-p', 'pv2', 'plus', 'busP', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-pv2-m', 'busM', 'minus', 'pv2', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection: 4,
+          length: 1,
+        }),
+        fixtureEdge('e-comb-p', 'busP', 'plus', 'mppt1', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: combinerCrossSection,
+          length: 1,
+          fuseSize: 50,
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-comb-m', 'mppt1', 'minus', 'busM', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection: combinerCrossSection,
+          length: 1,
+        }),
+        fixtureEdge('e-bat-p', 'mppt1', 'out', 'bat1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 60,
+          fuseType: 'midi',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-bat-m', 'bat1', 'minus', 'mppt1', 'minus', {
+          crossSection: 16,
+          length: 1,
+        }),
+      ];
+      return computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    };
+
+    // Fall A: 6 mm² (I_z = 26,6 A < 37,5 A) → darf 50 A nicht auf 25 A senken, sondern hebt Querschnitt auf ≥ 16 mm² an
+    const planThin = buildCombinerPlan(6);
+    const combThinDiff = planThin.edgeDiffs.find((diff) => diff.edgeId === 'e-comb-p');
+    expect(combThinDiff).toBeDefined();
+    expect(combThinDiff?.proposed.fuseSize).toBeUndefined();
+    expect(combThinDiff?.proposed.crossSection).toBeGreaterThanOrEqual(16);
+    expect(
+      planThin.simulatedReport.events.filter(
+        (event) =>
+          event.kind === 'VIOLATION' && event.ruleId === 'AMP-001-ib-in-iz' && event.entity.id === 'e-comb-p'
+      )
+    ).toEqual([]);
+
+    // Fall B: 10 mm² (I_z = 39,9 A ≥ 37,5 A, aber < 40 A Normstufe) → hebt Querschnitt auf ≥ 16 mm² an
+    // und 16 mm² ist bereits ≥ 50 A; bei 10 mm² und 50 A darf also nicht auf 35 A gesenkt werden
+    const planTen = buildCombinerPlan(10);
+    const combTenDiff = planTen.edgeDiffs.find((diff) => diff.edgeId === 'e-comb-p');
+    expect(combTenDiff).toBeDefined();
+    expect(combTenDiff?.proposed.fuseSize).toBeUndefined();
+    expect(combTenDiff?.proposed.crossSection).toBeGreaterThanOrEqual(16);
+  });
 });
