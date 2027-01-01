@@ -1858,7 +1858,11 @@ export function FlowCanvas() {
 
   return (
     <>
-      {!readOnlyShare && <RecoverySnapshotsPanel />}
+      {!readOnlyShare && (
+        <RecoverySnapshotsPanel
+          resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
+        />
+      )}
       {saveFailure && (
         <div
           role="alert"

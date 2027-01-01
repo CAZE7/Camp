@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Edge } from '@xyflow/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -727,5 +728,86 @@ describe('SizingHandoffBar (inverter handoff)', () => {
     expect(noticeConvert).toHaveTextContent(
       'Aufbaubatterie (Liontron LX Smart BMS 12,8V 100Ah) und Wechselrichter (Victron MultiPlus 12/1600/70)'
     );
+  });
+
+  it.each([
+    ['docked-desktop', 'sizing-handoff-dismiss'],
+    ['docked-desktop', 'sizing-handoff-apply'],
+    ['docked-mobile', 'sizing-handoff-minimize'],
+    ['docked-mobile', 'sizing-handoff-dismiss'],
+    ['docked-mobile', 'sizing-handoff-apply'],
+  ] as const)(
+    'stellt den Tastaturfokus bei %s (%s) über resolveReturnFocus statt document.body wieder her',
+    (variant, buttonTestId) => {
+      function Harness() {
+        const [visible, setVisible] = useState(true);
+        const returnTargetRef = useRef<HTMLButtonElement>(null);
+        return (
+          <main id="main" tabIndex={-1}>
+            <button ref={returnTargetRef} type="button" data-testid="sizing-return-target">
+              Canvas-Ziel
+            </button>
+            <button type="button" data-testid="sizing-external-btn">
+              Außen
+            </button>
+            {visible && (
+              <SizingHandoffBar
+                variant={variant}
+                handoff={inverterHandoff}
+                calculatedSolarWatts={0}
+                nodes={[]}
+                onApply={() => setVisible(false)}
+                onDismiss={() => setVisible(false)}
+                onMinimize={variant === 'docked-mobile' ? () => setVisible(false) : undefined}
+                resolveReturnFocus={() => returnTargetRef.current}
+              />
+            )}
+          </main>
+        );
+      }
+
+      render(<Harness />);
+      const trigger = screen.getByTestId(buttonTestId);
+      trigger.focus();
+      expect(document.activeElement).toBe(trigger);
+
+      fireEvent.click(trigger);
+
+      expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByTestId('sizing-return-target'));
+    }
+  );
+
+  it('stiehlt keinen Fokus, wenn Fokus beim Verwerfen außerhalb der SizingHandoffBar liegt', () => {
+    function Harness() {
+      const [visible, setVisible] = useState(true);
+      return (
+        <main id="main" tabIndex={-1}>
+          <button type="button" data-testid="sizing-external-btn">
+            Außen
+          </button>
+          {visible && (
+            <SizingHandoffBar
+              variant="docked-desktop"
+              handoff={inverterHandoff}
+              calculatedSolarWatts={0}
+              nodes={[]}
+              onApply={() => setVisible(false)}
+              onDismiss={() => setVisible(false)}
+            />
+          )}
+        </main>
+      );
+    }
+
+    render(<Harness />);
+    const external = screen.getByTestId('sizing-external-btn');
+    external.focus();
+    expect(document.activeElement).toBe(external);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Verwerfen' }));
+
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(external);
   });
 });

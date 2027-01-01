@@ -15,6 +15,7 @@ import {
   type RestoreOutcome,
 } from '@/store/usePlannerStore';
 import { useSaveFailure } from '../hooks/useSaveFailure';
+import { useDismissFocusHandoff } from './useDismissFocusHandoff';
 
 /**
  * Wiederherstellung gesicherter Planstände dieser Sitzung.
@@ -56,7 +57,12 @@ function downloadEntry(entry: PlannerRecoveryEntry, index: number): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export function RecoverySnapshotsPanel() {
+export interface RecoverySnapshotsPanelProps {
+  /** Optionales bevorzugtes Fokusziel beim Schließen oder Entfernen des letzten Eintrags. */
+  resolveReturnFocus?: () => HTMLElement | null;
+}
+
+export function RecoverySnapshotsPanel({ resolveReturnFocus }: RecoverySnapshotsPanelProps = {}) {
   // Abonnieren: Jede Speicherstörung und jeder Wechsel des Zustands zeichnet die Liste neu.
   useSaveFailure();
   const capabilities = usePlannerStore(selectPlannerCapabilities);
@@ -65,11 +71,16 @@ export function RecoverySnapshotsPanel() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [dismissedSignature, setDismissedSignature] = useState<string | null>(null);
 
-  if (!capabilities.canMutatePlan) return null;
-
-  const entries = readPlannerRecoverySnapshots();
+  const entries = capabilities.canMutatePlan ? readPlannerRecoverySnapshots() : [];
   const snapshotSignature = entries.map((entry) => `${entry.at}:${entry.key}:${entry.reason}`).join('|');
-  if (entries.length === 0 || dismissedSignature === snapshotSignature) return null;
+  const visible =
+    capabilities.canMutatePlan && entries.length > 0 && dismissedSignature !== snapshotSignature;
+  const { containerRef, markDismissPending, wrapDismissAction } = useDismissFocusHandoff<HTMLElement>({
+    visible,
+    resolveReturnFocus,
+  });
+
+  if (!visible) return null;
 
   const restore = (entry: PlannerRecoveryEntry) => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) {
@@ -93,13 +104,19 @@ export function RecoverySnapshotsPanel() {
       setMessage('Zum Entfernen erneut auf „Endgültig entfernen“ tippen.');
       return;
     }
+    if (entries.length <= 1) {
+      markDismissPending();
+    }
     const removed = removePlannerRecoverySnapshot(entry);
     setConfirmId(null);
     setMessage(removed ? 'Gesicherter Stand entfernt.' : 'Der Stand konnte nicht entfernt werden.');
   };
 
+  const handleClose = wrapDismissAction(() => setDismissedSignature(snapshotSignature));
+
   return (
     <section
+      ref={containerRef}
       aria-labelledby="recovery-snapshots-title"
       data-testid="recovery-snapshots"
       className="absolute right-4 bottom-4 left-4 z-overlay rounded border border-rule-strong bg-surface-panel p-3 text-sm text-ink shadow-md md:bottom-28 md:left-auto md:w-auto md:max-w-xl"
@@ -111,7 +128,7 @@ export function RecoverySnapshotsPanel() {
         <button
           type="button"
           aria-label="Gesicherte Stände schließen"
-          onClick={() => setDismissedSignature(snapshotSignature)}
+          onClick={handleClose}
           className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded border border-transparent text-ink hover:border-control-border"
         >
           <X className="h-4 w-4" aria-hidden="true" />

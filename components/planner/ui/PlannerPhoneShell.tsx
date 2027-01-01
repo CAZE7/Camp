@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -46,6 +46,7 @@ import { VerificationSeal } from './VerificationSeal';
 import { PLANNER_TEMPLATES } from '../templates';
 import { PHONE_CHROME_QUERY as PHONE_CHROME_QUERY_SOURCE } from './breakpoints';
 import { usePhoneSheetFocus } from './usePhoneSheetFocus';
+import { hasOpenModalDialog } from './useDismissableLayer';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import {
   buildFindingDisplayEntries,
@@ -298,8 +299,14 @@ export function PlannerPhoneMessageBar({ entryMessage }: { entryMessage: Planner
   return (
     <PlannerMessageSlot
       message={resolvePlannerMessage(message, entryMessage)}
-      onDismiss={() => setMessage(null)}
+      onDismiss={() => {
+        if (message?.persistent || (!message && entryMessage)) {
+          window.dispatchEvent(new CustomEvent('planner-dismiss-entry-notice'));
+        }
+        setMessage(null);
+      }}
       hidden={dialogOpen}
+      resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
       className="planner-message-slot--phone"
     />
   );
@@ -400,23 +407,43 @@ export function PlannerPhoneView({
   onOpenCatalog,
   onOpenDetail,
 }: PlannerPhoneViewProps) {
+  const viewSectionRef = useRef<HTMLElement>(null);
+  const pendingInViewFocusRef = useRef(false);
+
+  const handleInViewSelect = useCallback(
+    (nextView: PhoneView) => {
+      pendingInViewFocusRef.current = nextView !== 'schaltplan' && nextView !== view;
+      onSelectView(nextView);
+    },
+    [onSelectView, view]
+  );
+
+  useEffect(() => {
+    if (!pendingInViewFocusRef.current) return;
+    pendingInViewFocusRef.current = false;
+    if (hasOpenModalDialog()) return;
+    viewSectionRef.current?.focus({ preventScroll: true });
+  }, [view]);
+
   return (
     <section
+      ref={viewSectionRef}
+      tabIndex={-1}
       data-testid="planner-phone-view"
       data-phone-view={view}
       aria-label={PHONE_VIEW_LABELS[view]}
-      className="planner-phone-view flex min-h-0 flex-1 flex-col"
+      className="planner-phone-view flex min-h-0 flex-1 flex-col focus:outline-none"
     >
       {view === 'bauteile' && <PhonePartsList onOpenCatalog={onOpenCatalog} onOpenDetail={onOpenDetail} />}
       {view === 'pruefung' &&
         (validation ? (
-          <PhoneCheckView validation={validation} onSelectView={onSelectView} />
+          <PhoneCheckView validation={validation} onSelectView={handleInViewSelect} />
         ) : (
           <WithPlannerValidation>
-            {(resolved) => <PhoneCheckView validation={resolved} onSelectView={onSelectView} />}
+            {(resolved) => <PhoneCheckView validation={resolved} onSelectView={handleInViewSelect} />}
           </WithPlannerValidation>
         ))}
-      {view === 'mehr' && <PhoneMoreView actions={actions} onSelectView={onSelectView} />}
+      {view === 'mehr' && <PhoneMoreView actions={actions} onSelectView={handleInViewSelect} />}
     </section>
   );
 }
