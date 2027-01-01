@@ -77,7 +77,7 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
     {
       question: 'Welcher Querschnitt passt zu einem 600-W-Wechselrichter an 12 V?',
       answer:
-        'In der Vorlage sind es 35 mm² über 1 m mit 60 A Class T an der Plus-Sammelschiene. Andere Längen oder Leistungen rechnet der Planer neu.',
+        'In der Vorlage sind es 35 mm² über 1 m mit 60 A MRBF an der Plus-Sammelschiene. Andere Längen oder Leistungen rechnet der Planer neu.',
     },
     {
       question: 'Warum hat der Ladebooster hier nur 20 A?',

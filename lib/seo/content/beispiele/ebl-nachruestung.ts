@@ -57,7 +57,7 @@ export const EBL_NACHRUESTUNG_CONTENT: SeoPageContent = {
         items: [
           'Internes EBL-Trennrelais deaktivieren: Sobald ein externer 30-A-DC-DC-Ladebooster parallel zur Serienverkabelung arbeitet, muss das interne Trennrelais im Elektroblock deaktiviert sein, sonst entsteht ein ungewollter Bypass zwischen Starter- und Bordbatterie. Details stehen im [EBL-Integrations-Leitfaden](/camper-elektrik/ebl-integration/).',
           'Smart Shunt als einziger Minus-Flaschenhals: Alle Lade- und Entladeströme laufen über den zentralen Messshunt zur Minus-Sammelschiene (70 mm²), damit die Batterieanzeige den realen Ladezustand ohne Drift erfasst.',
-          'Ladebooster beidseitig absichern: Von der Starterbatterie zum Booster liegen 25 mm² über 4 m mit 50 A Class T; ausgangsseitig zur Plus-Sammelschiene 16 mm² (1 m) mit 40 A MIDI.',
+          'Ladebooster beidseitig absichern: Von der Starterbatterie zum Booster liegen 25 mm² über 4 m mit 50 A MRBF; ausgangsseitig zur Plus-Sammelschiene 16 mm² (1 m) mit 40 A MIDI.',
           '230-V-Landstrom-Zuleitung prüfen lassen: Das externe 20-A-LiFePO4-Ladegerät wird über 2,5 mm² mit FI/LS B16 Typ B vom Landstrom gespeist. Änderungen an der 230-V-Seite nach DIN VDE 0100-721 gehören in die Hände einer Elektrofachkraft.',
         ],
       },
@@ -77,7 +77,7 @@ export const EBL_NACHRUESTUNG_CONTENT: SeoPageContent = {
     {
       question: 'Wie wird der Elektroblock an die neue Plus-Sammelschiene angebunden?',
       answer:
-        'In dieser Vorlage über 16 mm² (1 m Länge) mit einer 40-A-MIDI-Sicherung direkt an der Plus-Sammelschiene. Die Verbraucherabgänge am EBL sind einzeln mit 10 A bzw. 15 A ATO abgesichert.',
+        'In dieser Vorlage über 16 mm² (1 m Länge) mit 40 A (Datenblatt, 10 kA) direkt an der Plus-Sammelschiene. Die Verbraucherabgänge am EBL sind einzeln mit 10 A bzw. 15 A ATO abgesichert.',
     },
     {
       question: 'Wie viel Tagesenergie deckt diese EBL-Vorlage ab?',

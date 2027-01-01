@@ -59,7 +59,7 @@ export const POWERSTATION_HYBRID_CONTENT: SeoPageContent = {
         items: [
           'Kalt-Leerlaufspannung am PV-Eingang prüfen: Der integrierte MPPT-Eingang der Powerstation verträgt maximal 60 V. Bei Kälte steigt die Modul-Voc an — der Planer rechnet die Kalt-Voc bei −20 °C automatisch gegen das Datenblatt-Limit.',
           '12-V-Ausgangsgrenze der Powerstation beachten: Der geregelte 12-V-Ausgang liefert in dieser Vorlage maximal 30 A. Der angeschlossene Sicherungskasten ist über 10 mm² mit 30 A ATO abgesichert; starke Verbraucher gehören nicht an den 12-V-Ausgang.',
-          'Alternator Charger beidseitig absichern: Die Zuleitung von der Starterbatterie (35 mm², 3 m) liegt an einer 60-A-Class-T-Sicherung, der Ausgang zur Powerstation (25 mm², 1 m) an 60 A MIDI.',
+          'Alternator Charger beidseitig absichern: Die Zuleitung von der Starterbatterie (35 mm², 3 m) liegt an einer 60-A-MRBF-Sicherung, der Ausgang zur Powerstation (25 mm², 1 m) an 60 A MIDI.',
           '230-V-Inselbetrieb (IT-Netz) und Landstrom trennen: Im reinen Batteriebetrieb arbeitet die Powerstation ohne N-PE-Brücke als IT-Netz — ein nachgeschalteter FI/RCD löst im Erstfehlerfall nicht aus. Details zur Schutzabgrenzung stehen im Ratgeber [Powerstation oder Festverbau](/camper-elektrik/powerstation-oder-festverbau/).',
         ],
       },

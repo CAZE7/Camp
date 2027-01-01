@@ -15,7 +15,7 @@ export const WOCHENEND_CAMPER_CONTENT: SeoPageContent = {
   description:
     'Schaltplan für den Wochenend-Camper ohne 230 V: 100 Ah AGM, 25-A-Hauptsicherung am Pol, Sicherungskasten, LED, USB und Kühlbox – im 12V-Planer öffnen.',
   h1: 'Wochenend-Camper: Schaltplan-Beispiel ohne 230 V',
-  lead: 'Für einen Wochenend-Camper ohne 230 V reicht ein einfacher Schaltplan: eine Bordbatterie, eine Hauptsicherung direkt am Pol und ein Sicherungskasten mit einzeln abgesicherten Verbrauchern. Die Vorlage im 12V-Planer nutzt dafür eine 100-Ah-AGM-Batterie mit 25-A-Class-T-Hauptsicherung (16 mm², 0,2 m). Dazu kommen LED-Licht (5 A), USB-Steckdosen (10 A) und Kühlbox (10 A) an ATO-Sicherungen.',
+  lead: 'Für einen Wochenend-Camper ohne 230 V reicht ein einfacher Schaltplan: eine Bordbatterie, eine Hauptsicherung direkt am Pol und ein Sicherungskasten mit einzeln abgesicherten Verbrauchern. Die Vorlage im 12V-Planer nutzt dafür eine 100-Ah-AGM-Batterie mit 25-A-Hauptsicherung (Datenblatt, 10 kA) auf 16 mm² und 0,2 m. Dazu kommen LED-Licht (5 A), USB-Steckdosen (10 A) und Kühlbox (10 A) an ATO-Sicherungen.',
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.5,
@@ -55,7 +55,7 @@ export const WOCHENEND_CAMPER_CONTENT: SeoPageContent = {
       heading: 'Worauf du bei diesem Aufbau achten solltest',
       list: {
         items: [
-          'Hauptsicherung direkt am Pol: Die 25-A-Class-T-Sicherung sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Für Caravans ist die Anwendbarkeit nicht nachgewiesen.',
+          'Hauptsicherung direkt am Pol: Die 25-A-Sicherung (Datenblatt, 10 kA) sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Für Caravans ist die Anwendbarkeit nicht nachgewiesen.',
           'Selektivität: 25 A vorn und höchstens 10 A in den Abgängen ergibt ein Verhältnis von 2,5. Der Planer prüft mindestens 1,6 als Daumenregel für gleichartige Sicherungen; das ist kein Normzitat und keine Garantie, welche Sicherung zuerst öffnet.',
           'Die Sicherung schützt die Leitung, nicht das Gerät: Wenn du einen Verbraucher tauschst oder die Leitung verlängerst, rechnet der Planer Querschnitt und Spannungsabfall neu (κ = 58 m/(Ω·mm²)). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch.',
           'Keine Ladequelle in der Vorlage: Die Batterie wird hier extern geladen. Wenn du in der Fahrt laden willst, ergänze im Planer einen Ladebooster, wie im Beispiel [Autarker Kastenwagen](/beispiele/autarker-kastenwagen/).',
@@ -67,7 +67,7 @@ export const WOCHENEND_CAMPER_CONTENT: SeoPageContent = {
     {
       question: 'Welche Hauptsicherung braucht ein einfacher Camper-Schaltplan?',
       answer:
-        'In diesem Beispiel sind es 25 A Class T, direkt am Pluspol der 100-Ah-AGM-Batterie, auf 16 mm² und 0,2 m Leitung. Die Abgänge dahinter sind mit 5 A und 10 A ATO abgesichert, damit nur die betroffene Sicherung auslöst.',
+        'In diesem Beispiel sind es 25 A (Datenblatt, 10 kA), direkt am Pluspol der 100-Ah-AGM-Batterie, auf 16 mm² und 0,2 m Leitung. Die Abgänge dahinter sind mit 5 A und 10 A ATO abgesichert, damit nur die betroffene Sicherung auslöst.',
     },
     {
       question: 'Reicht 2,5 mm² für LED-Licht und USB im Camper?',

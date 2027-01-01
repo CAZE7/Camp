@@ -125,7 +125,7 @@ Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800
 - **Thema:** Wochenend-Camper
 - **Stand:** 2026-12
 
-Für einen Wochenend-Camper ohne 230 V reicht ein einfacher Schaltplan: eine Bordbatterie, eine Hauptsicherung direkt am Pol und ein Sicherungskasten mit einzeln abgesicherten Verbrauchern. Die Vorlage im 12V-Planer nutzt dafür eine 100-Ah-AGM-Batterie mit 25-A-Class-T-Hauptsicherung (16 mm², 0,2 m). Dazu kommen LED-Licht (5 A), USB-Steckdosen (10 A) und Kühlbox (10 A) an ATO-Sicherungen.
+Für einen Wochenend-Camper ohne 230 V reicht ein einfacher Schaltplan: eine Bordbatterie, eine Hauptsicherung direkt am Pol und ein Sicherungskasten mit einzeln abgesicherten Verbrauchern. Die Vorlage im 12V-Planer nutzt dafür eine 100-Ah-AGM-Batterie mit 25-A-Hauptsicherung (Datenblatt, 10 kA) auf 16 mm² und 0,2 m. Dazu kommen LED-Licht (5 A), USB-Steckdosen (10 A) und Kühlbox (10 A) an ATO-Sicherungen.
 
 ### Vorlage direkt im Planer nutzen
 
@@ -164,7 +164,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 512 Wh, also Watt mal Stu
 
 ### Worauf du bei diesem Aufbau achten solltest
 
-- Hauptsicherung direkt am Pol: Die 25-A-Class-T-Sicherung sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- Hauptsicherung direkt am Pol: Die 25-A-Sicherung (Datenblatt, 10 kA) sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Für Caravans ist die Anwendbarkeit nicht nachgewiesen.
 - Selektivität: 25 A vorn und höchstens 10 A in den Abgängen ergibt ein Verhältnis von 2,5. Der Planer prüft mindestens 1,6 als Daumenregel für gleichartige Sicherungen; das ist kein Normzitat und keine Garantie, welche Sicherung zuerst öffnet.
 - Die Sicherung schützt die Leitung, nicht das Gerät: Wenn du einen Verbraucher tauschst oder die Leitung verlängerst, rechnet der Planer Querschnitt und Spannungsabfall neu (κ = 58 m/(Ω·mm²)). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch.
 - Keine Ladequelle in der Vorlage: Die Batterie wird hier extern geladen. Wenn du in der Fahrt laden willst, ergänze im Planer einen Ladebooster, wie im Beispiel [Autarker Kastenwagen](https://12v-planer.de/beispiele/autarker-kastenwagen/).
@@ -173,7 +173,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 512 Wh, also Watt mal Stu
 
 #### Welche Hauptsicherung braucht ein einfacher Camper-Schaltplan?
 
-In diesem Beispiel sind es 25 A Class T, direkt am Pluspol der 100-Ah-AGM-Batterie, auf 16 mm² und 0,2 m Leitung. Die Abgänge dahinter sind mit 5 A und 10 A ATO abgesichert, damit nur die betroffene Sicherung auslöst.
+In diesem Beispiel sind es 25 A (Datenblatt, 10 kA), direkt am Pluspol der 100-Ah-AGM-Batterie, auf 16 mm² und 0,2 m Leitung. Die Abgänge dahinter sind mit 5 A und 10 A ATO abgesichert, damit nur die betroffene Sicherung auslöst.
 
 #### Reicht 2,5 mm² für LED-Licht und USB im Camper?
 
@@ -270,8 +270,8 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des
 
 ### Worauf du bei diesem Aufbau achten solltest
 
-- Jede Ladequelle beidseitig absichern: Der Ladebooster hat 40-A-MIDI-Sicherungen auf der Starter- und auf der Bordbatterieseite. Die Leitung kann von beiden Batterien aus gespeist werden.
-- Wechselrichter als eigener Abgang: Er hängt mit 25 mm² und 60 A Class T direkt an der Sammelschiene, nicht am Sicherungskasten. Der Sicherungskasten ist nur mit 40 A angebunden.
+- Jede Ladequelle beidseitig absichern: Der Ladebooster ist auf der Starterseite mit 40 A MRBF (25 mm²) und auf der Bordbatterieseite mit 40 A MIDI (16 mm²) abgesichert. Die Leitung kann von beiden Batterien aus gespeist werden.
+- Wechselrichter als eigener Abgang: Er hängt mit 25 mm² und 60 A MRBF direkt an der Sammelschiene, nicht am Sicherungskasten. Der Sicherungskasten ist nur mit 40 A angebunden.
 - Solar-Leerlaufspannung prüfen: Ein Modul mit Voc 22,5 V liegt weit unter der 75-V-Grenze des MPPT. Wenn du Module in Reihe schaltest, steigt die Leerlaufspannung, bei Kälte zusätzlich. Der Planer prüft das gegen die Reglergrenze.
 - Spannungsabfall: Der Planer rechnet mit κ = 58 m/(Ω·mm²). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.
 - 230 V nur vom Fachbetrieb: Die Steckdose hinter dem Wechselrichter ist in der Vorlage über einen FI/LS (B10, Typ B) geschützt. Aufbau und Erstprüfung der 230-V-Seite gehören in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](https://12v-planer.de/camper-elektrik/230v/).
@@ -284,11 +284,11 @@ In dieser Vorlage sind es 100 A Class T auf 70 mm² und 0,5 m Leitung zur Plus-S
 
 #### Wie wird ein 30-A-Ladebooster abgesichert?
 
-Mit je einer 40-A-MIDI-Sicherung auf beiden Seiten: 16 mm² über 5 m von der Starterbatterie und 16 mm² über 1 m zur Sammelschiene.
+Beidseitig abgesichert: mit 40 A MRBF auf 25 mm² über 5 m von der Starterbatterie und mit 40 A MIDI auf 16 mm² über 1 m zur Sammelschiene.
 
 #### Welcher Querschnitt passt zum 500-W-Wechselrichter?
 
-In der Vorlage sind es 25 mm² über 1 m, abgesichert mit 60 A Class T direkt an der Plus-Sammelschiene. Wenn du die Leistung oder die Länge änderst, rechnet der 12V-Planer neu.
+In der Vorlage sind es 25 mm² über 1 m, abgesichert mit 60 A MRBF direkt an der Plus-Sammelschiene. Wenn du die Leistung oder die Länge änderst, rechnet der 12V-Planer neu.
 
 #### Ist das der Plan, der beim ersten Öffnen des 12V-Planers erscheint?
 
@@ -392,7 +392,7 @@ In diesem Beispiel mit 16 A, FI/RCD am Einspeisepunkt und einem FI/LS B16 Typ B 
 
 #### Welcher Querschnitt passt zu einem 600-W-Wechselrichter an 12 V?
 
-In der Vorlage sind es 35 mm² über 1 m mit 60 A Class T an der Plus-Sammelschiene. Andere Längen oder Leistungen rechnet der Planer neu.
+In der Vorlage sind es 35 mm² über 1 m mit 60 A MRBF an der Plus-Sammelschiene. Andere Längen oder Leistungen rechnet der Planer neu.
 
 #### Warum hat der Ladebooster hier nur 20 A?
 
@@ -484,8 +484,8 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.260 Wh, ohne Leerlauf d
 
 ### Worauf du bei diesem Aufbau achten solltest
 
-- 12-V-Eingangsseite des Ladeboosters deutlich dicker auslegen: Der 20-A-Booster lädt mit 25,6 V auf der Bordseite (10 mm², 25 A Class T), zieht dafür auf der 12-V-Starterseite aber mehr als den doppelten Strom. Deshalb liegen zwischen Starterbatterie und Booster 35 mm² mit 63 A Class T über 4 m.
-- Wechselrichter über eigene Zuleitung an der Sammelschiene: Der 1200-W-Wechselrichter hängt mit 25 mm² und 60 A Class T direkt an der Plus- und Minus-Sammelschiene — deutlich schlanker als ein vergleichbares 12-V-System.
+- 12-V-Eingangsseite des Ladeboosters deutlich dicker auslegen: Der 20-A-Booster lädt mit 25,6 V auf der Bordseite (10 mm², 25 A nach Datenblatt mit 10 kA Abschaltvermögen), zieht dafür auf der 12-V-Starterseite aber mehr als den doppelten Strom. Deshalb liegen zwischen Starterbatterie und Booster 35 mm² mit 63 A MRBF über 4 m.
+- Wechselrichter über eigene Zuleitung an der Sammelschiene: Der 1200-W-Wechselrichter hängt mit 25 mm² und 60 A MRBF direkt an der Plus- und Minus-Sammelschiene — deutlich schlanker als ein vergleichbares 12-V-System.
 - Solar-Spannung an 24 V anpassen: Das 400-W-Modulfeld arbeitet mit 36 V MPP-Spannung und 44 V Leerlaufspannung (Voc), damit der 30-A-MPPT-Regler (max. 100 V PV) die 25,6-V-Batterie zuverlässig laden kann.
 - 230 V und Landstrom sind Sache der Elektrofachkraft: Beide 230-V-Leitungen sind in der Vorlage über FI/LS Typ B (B16 Landstrom, B10 Verbraucher) geschützt. Errichtung und Erstprüfung nach DIN VDE 0100-721 gehören in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](https://12v-planer.de/camper-elektrik/230v/).
 
@@ -497,7 +497,7 @@ Ab etwa 1000 bis 1500 W Wechselrichterleistung oder langen Kabelwegen spart 24 V
 
 #### Warum braucht die Leitung zum 24-V-Ladebooster 35 mm²?
 
-Der Booster hebt die Spannung von 12 V (Starterbatterie) auf 24 V (Bordbatterie) an. Bei 20 A Ladestrom auf der 24-V-Seite fließt auf der 12-V-Eingangsseite inklusive Wirkungsgradverlust mehr als der doppelte Strom — über 4 m Länge erfordert das 35 mm² und 63 A Class T.
+Der Booster hebt die Spannung von 12 V (Starterbatterie) auf 24 V (Bordbatterie) an. Bei 20 A Ladestrom auf der 24-V-Seite fließt auf der 12-V-Eingangsseite inklusive Wirkungsgradverlust mehr als der doppelte Strom — über 4 m Länge erfordert das 35 mm² und 63 A MRBF.
 
 #### Wie hoch ist der Tagesverbrauch in dieser 24-V-Vorlage?
 
@@ -593,8 +593,8 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.660 Wh, ohne Leerlauf d
 
 ### Worauf du bei diesem Aufbau achten solltest
 
-- 12-V-Zuleitung zum 48-V-Booster sauber dimensionieren: 15 A Ladestrom bei 51,2 V entsprechen auf der 12-V-Starterseite inklusive Wirkungsgrad rund 71 A. Deshalb liegen von der Starterbatterie zum Booster 50 mm² mit 80 A Class T (4 m), während ausgangsseitig 6 mm² mit 20 A Class T ausreichen.
-- Selektivität am 48-V-Hauptstrang: Die Batterie speist die Sammelschiene über 70 mm² und 100 A Class T; der 2000-W-Wechselrichter hängt an 25 mm² und 60 A Class T. Bei 48 V Entladeschlussspannung zieht er knapp 50 A — deutlich unter dem 100-A-BMS-Limit.
+- 12-V-Zuleitung zum 48-V-Booster sauber dimensionieren: 15 A Ladestrom bei 51,2 V entsprechen auf der 12-V-Starterseite inklusive Wirkungsgrad rund 71 A. Deshalb liegen von der Starterbatterie zum Booster 50 mm² mit 80 A MRBF (4 m), während ausgangsseitig 6 mm² mit 20 A (Datenblatt, 10 kA) ausreichen.
+- Selektivität am 48-V-Hauptstrang: Die Batterie speist die Sammelschiene über 70 mm² und 100 A Class T; der 2000-W-Wechselrichter hängt an 25 mm² und 60 A (Datenblatt, 10 kA). Bei 48 V Entladeschlussspannung zieht er knapp 50 A — deutlich unter dem 100-A-BMS-Limit.
 - Höhere PV-Spannung nötig: Damit der MPPT-Regler eine 51,2-V-Batterie laden kann, arbeitet das 800-W-Modulfeld bei 72 V Arbeitspunkt und 88 V Leerlaufspannung (Voc) an einem 150-V-MPPT. Bei Frost steigt Voc weiter — der Planer prüft das gegen die Reglergrenze.
 - Berührungsschutz und 230-V-Prüfung: Gleichspannungen ab 48 V (Ladeschlussspannung nahe 58 V) erfordern sorgfältige Abdeckung aller stromführenden Teile und passende DC-Schaltgeräte. Die 230-V-Seite (FI/LS B16 Typ B) gehört nach DIN VDE 0100-721 in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](https://12v-planer.de/camper-elektrik/230v/).
 
@@ -602,7 +602,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.660 Wh, ohne Leerlauf d
 
 #### Warum reichen 25 mm² für einen 2000-W-Wechselrichter an 48 V?
 
-Bei 48 V fließen für 2000 W Ausgangsleistung nur rund 49 A (inklusive Wechselrichter-Wirkungsgrad) — etwa ein Viertel des Stroms eines 12-V-Systems. Über 1 m Leitung genügen daher 25 mm² mit 60 A Class T.
+Bei 48 V fließen für 2000 W Ausgangsleistung nur rund 49 A (inklusive Wechselrichter-Wirkungsgrad) — etwa ein Viertel des Stroms eines 12-V-Systems. Über 1 m Leitung genügen daher 25 mm² mit 60 A (Datenblatt, 10 kA).
 
 #### Wie viel Energie speichert eine 100-Ah-48-V-LiFePO4-Batterie?
 
@@ -610,7 +610,7 @@ Bei 51,2 V Nennspannung entsprechen 100 Ah genau 5.120 Wh (5,12 kWh) — so viel
 
 #### Welche Sicherungsbauform ist bei 48 V wichtig?
 
-Sicherungen müssen für mindestens 58 V bis 60 V DC Bemessungsspannung und hohe Abschaltströme einer LiFePO4-Bank zugelassen sein. In dieser Vorlage kommen durchgängig Class-T-Sicherungen auf den DC-Kreisen zum Einsatz.
+Sicherungen müssen für mindestens 58 V bis 60 V DC Bemessungsspannung und hohe Abschaltströme einer LiFePO4-Bank zugelassen sein. In dieser Vorlage sichert eine 100 A Class T den Batterie-Hauptstrang ab; die 12-V-Starterleitung zum Booster nutzt 80 A MRBF, und die übrigen DC-Kreise unter 100 A verwenden Sicherungen mit 10 kA Abschaltvermögen nach Datenblatt.
 
 #### Kann ich die 48-V-Vorlage für mein Expeditionsmobil anpassen?
 
@@ -707,7 +707,7 @@ Alle vier 230-V-Verbindungen (Landstrom zu Ladegerät und NVS, Wechselrichter zu
 
 #### Wie ist die DC-Seite des 600-W-Wechselrichters ausgelegt?
 
-Die 200-Ah-LiFePO4-Batterie speist die Sammelschienen über 70 mm² (0,2 m) mit 100 A Class T. Vom Plus- und Minus-Verteiler gehen je 35 mm² (1 m) mit 60 A Class T zum Wechselrichter.
+Die 200-Ah-LiFePO4-Batterie speist die Sammelschienen über 70 mm² (0,2 m) mit 100 A Class T. Vom Plus- und Minus-Verteiler gehen je 35 mm² (1 m) mit 60 A MRBF zum Wechselrichter.
 
 #### Darf ich eine Netzvorrangschaltung im Camper selbst anschließen?
 
@@ -797,7 +797,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 780 Wh für Kühlschrank,
 
 - Internes EBL-Trennrelais deaktivieren: Sobald ein externer 30-A-DC-DC-Ladebooster parallel zur Serienverkabelung arbeitet, muss das interne Trennrelais im Elektroblock deaktiviert sein, sonst entsteht ein ungewollter Bypass zwischen Starter- und Bordbatterie. Details stehen im [EBL-Integrations-Leitfaden](https://12v-planer.de/camper-elektrik/ebl-integration/).
 - Smart Shunt als einziger Minus-Flaschenhals: Alle Lade- und Entladeströme laufen über den zentralen Messshunt zur Minus-Sammelschiene (70 mm²), damit die Batterieanzeige den realen Ladezustand ohne Drift erfasst.
-- Ladebooster beidseitig absichern: Von der Starterbatterie zum Booster liegen 25 mm² über 4 m mit 50 A Class T; ausgangsseitig zur Plus-Sammelschiene 16 mm² (1 m) mit 40 A MIDI.
+- Ladebooster beidseitig absichern: Von der Starterbatterie zum Booster liegen 25 mm² über 4 m mit 50 A MRBF; ausgangsseitig zur Plus-Sammelschiene 16 mm² (1 m) mit 40 A MIDI.
 - 230-V-Landstrom-Zuleitung prüfen lassen: Das externe 20-A-LiFePO4-Ladegerät wird über 2,5 mm² mit FI/LS B16 Typ B vom Landstrom gespeist. Änderungen an der 230-V-Seite nach DIN VDE 0100-721 gehören in die Hände einer Elektrofachkraft.
 
 ### Häufige Fragen
@@ -812,7 +812,7 @@ Ja. Der Elektroblock bleibt als 12-V-Verteiler und Sicherungsblock für die Seri
 
 #### Wie wird der Elektroblock an die neue Plus-Sammelschiene angebunden?
 
-In dieser Vorlage über 16 mm² (1 m Länge) mit einer 40-A-MIDI-Sicherung direkt an der Plus-Sammelschiene. Die Verbraucherabgänge am EBL sind einzeln mit 10 A bzw. 15 A ATO abgesichert.
+In dieser Vorlage über 16 mm² (1 m Länge) mit 40 A (Datenblatt, 10 kA) direkt an der Plus-Sammelschiene. Die Verbraucherabgänge am EBL sind einzeln mit 10 A bzw. 15 A ATO abgesichert.
 
 #### Wie viel Tagesenergie deckt diese EBL-Vorlage ab?
 
@@ -896,7 +896,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 810 Wh für Kompressor-K�
 
 - Kalt-Leerlaufspannung am PV-Eingang prüfen: Der integrierte MPPT-Eingang der Powerstation verträgt maximal 60 V. Bei Kälte steigt die Modul-Voc an — der Planer rechnet die Kalt-Voc bei −20 °C automatisch gegen das Datenblatt-Limit.
 - 12-V-Ausgangsgrenze der Powerstation beachten: Der geregelte 12-V-Ausgang liefert in dieser Vorlage maximal 30 A. Der angeschlossene Sicherungskasten ist über 10 mm² mit 30 A ATO abgesichert; starke Verbraucher gehören nicht an den 12-V-Ausgang.
-- Alternator Charger beidseitig absichern: Die Zuleitung von der Starterbatterie (35 mm², 3 m) liegt an einer 60-A-Class-T-Sicherung, der Ausgang zur Powerstation (25 mm², 1 m) an 60 A MIDI.
+- Alternator Charger beidseitig absichern: Die Zuleitung von der Starterbatterie (35 mm², 3 m) liegt an einer 60-A-MRBF-Sicherung, der Ausgang zur Powerstation (25 mm², 1 m) an 60 A MIDI.
 - 230-V-Inselbetrieb (IT-Netz) und Landstrom trennen: Im reinen Batteriebetrieb arbeitet die Powerstation ohne N-PE-Brücke als IT-Netz — ein nachgeschalteter FI/RCD löst im Erstfehlerfall nicht aus. Details zur Schutzabgrenzung stehen im Ratgeber [Powerstation oder Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/).
 
 ### Häufige Fragen

@@ -55,8 +55,8 @@ export const AUTARK_24V_CONTENT: SeoPageContent = {
       heading: 'Worauf du bei diesem Aufbau achten solltest',
       list: {
         items: [
-          '12-V-Eingangsseite des Ladeboosters deutlich dicker auslegen: Der 20-A-Booster lädt mit 25,6 V auf der Bordseite (10 mm², 25 A Class T), zieht dafür auf der 12-V-Starterseite aber mehr als den doppelten Strom. Deshalb liegen zwischen Starterbatterie und Booster 35 mm² mit 63 A Class T über 4 m.',
-          'Wechselrichter über eigene Zuleitung an der Sammelschiene: Der 1200-W-Wechselrichter hängt mit 25 mm² und 60 A Class T direkt an der Plus- und Minus-Sammelschiene — deutlich schlanker als ein vergleichbares 12-V-System.',
+          '12-V-Eingangsseite des Ladeboosters deutlich dicker auslegen: Der 20-A-Booster lädt mit 25,6 V auf der Bordseite (10 mm², 25 A nach Datenblatt mit 10 kA Abschaltvermögen), zieht dafür auf der 12-V-Starterseite aber mehr als den doppelten Strom. Deshalb liegen zwischen Starterbatterie und Booster 35 mm² mit 63 A MRBF über 4 m.',
+          'Wechselrichter über eigene Zuleitung an der Sammelschiene: Der 1200-W-Wechselrichter hängt mit 25 mm² und 60 A MRBF direkt an der Plus- und Minus-Sammelschiene — deutlich schlanker als ein vergleichbares 12-V-System.',
           'Solar-Spannung an 24 V anpassen: Das 400-W-Modulfeld arbeitet mit 36 V MPP-Spannung und 44 V Leerlaufspannung (Voc), damit der 30-A-MPPT-Regler (max. 100 V PV) die 25,6-V-Batterie zuverlässig laden kann.',
           '230 V und Landstrom sind Sache der Elektrofachkraft: Beide 230-V-Leitungen sind in der Vorlage über FI/LS Typ B (B16 Landstrom, B10 Verbraucher) geschützt. Errichtung und Erstprüfung nach DIN VDE 0100-721 gehören in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](/camper-elektrik/230v/).',
         ],
@@ -72,7 +72,7 @@ export const AUTARK_24V_CONTENT: SeoPageContent = {
     {
       question: 'Warum braucht die Leitung zum 24-V-Ladebooster 35 mm²?',
       answer:
-        'Der Booster hebt die Spannung von 12 V (Starterbatterie) auf 24 V (Bordbatterie) an. Bei 20 A Ladestrom auf der 24-V-Seite fließt auf der 12-V-Eingangsseite inklusive Wirkungsgradverlust mehr als der doppelte Strom — über 4 m Länge erfordert das 35 mm² und 63 A Class T.',
+        'Der Booster hebt die Spannung von 12 V (Starterbatterie) auf 24 V (Bordbatterie) an. Bei 20 A Ladestrom auf der 24-V-Seite fließt auf der 12-V-Eingangsseite inklusive Wirkungsgradverlust mehr als der doppelte Strom — über 4 m Länge erfordert das 35 mm² und 63 A MRBF.',
     },
     {
       question: 'Wie hoch ist der Tagesverbrauch in dieser 24-V-Vorlage?',

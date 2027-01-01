@@ -55,8 +55,8 @@ export const AUTARKER_KASTENWAGEN_CONTENT: SeoPageContent = {
       heading: 'Worauf du bei diesem Aufbau achten solltest',
       list: {
         items: [
-          'Jede Ladequelle beidseitig absichern: Der Ladebooster hat 40-A-MIDI-Sicherungen auf der Starter- und auf der Bordbatterieseite. Die Leitung kann von beiden Batterien aus gespeist werden.',
-          'Wechselrichter als eigener Abgang: Er hängt mit 25 mm² und 60 A Class T direkt an der Sammelschiene, nicht am Sicherungskasten. Der Sicherungskasten ist nur mit 40 A angebunden.',
+          'Jede Ladequelle beidseitig absichern: Der Ladebooster ist auf der Starterseite mit 40 A MRBF (25 mm²) und auf der Bordbatterieseite mit 40 A MIDI (16 mm²) abgesichert. Die Leitung kann von beiden Batterien aus gespeist werden.',
+          'Wechselrichter als eigener Abgang: Er hängt mit 25 mm² und 60 A MRBF direkt an der Sammelschiene, nicht am Sicherungskasten. Der Sicherungskasten ist nur mit 40 A angebunden.',
           'Solar-Leerlaufspannung prüfen: Ein Modul mit Voc 22,5 V liegt weit unter der 75-V-Grenze des MPPT. Wenn du Module in Reihe schaltest, steigt die Leerlaufspannung, bei Kälte zusätzlich. Der Planer prüft das gegen die Reglergrenze.',
           'Spannungsabfall: Der Planer rechnet mit κ = 58 m/(Ω·mm²). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.',
           '230 V nur vom Fachbetrieb: Die Steckdose hinter dem Wechselrichter ist in der Vorlage über einen FI/LS (B10, Typ B) geschützt. Aufbau und Erstprüfung der 230-V-Seite gehören in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](/camper-elektrik/230v/).',
@@ -73,12 +73,12 @@ export const AUTARKER_KASTENWAGEN_CONTENT: SeoPageContent = {
     {
       question: 'Wie wird ein 30-A-Ladebooster abgesichert?',
       answer:
-        'Mit je einer 40-A-MIDI-Sicherung auf beiden Seiten: 16 mm² über 5 m von der Starterbatterie und 16 mm² über 1 m zur Sammelschiene.',
+        'Beidseitig abgesichert: mit 40 A MRBF auf 25 mm² über 5 m von der Starterbatterie und mit 40 A MIDI auf 16 mm² über 1 m zur Sammelschiene.',
     },
     {
       question: 'Welcher Querschnitt passt zum 500-W-Wechselrichter?',
       answer:
-        'In der Vorlage sind es 25 mm² über 1 m, abgesichert mit 60 A Class T direkt an der Plus-Sammelschiene. Wenn du die Leistung oder die Länge änderst, rechnet der 12V-Planer neu.',
+        'In der Vorlage sind es 25 mm² über 1 m, abgesichert mit 60 A MRBF direkt an der Plus-Sammelschiene. Wenn du die Leistung oder die Länge änderst, rechnet der 12V-Planer neu.',
     },
     {
       question: 'Ist das der Plan, der beim ersten Öffnen des 12V-Planers erscheint?',

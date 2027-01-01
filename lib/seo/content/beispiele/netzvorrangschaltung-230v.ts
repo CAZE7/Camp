@@ -77,7 +77,7 @@ export const NETZVORRANGSCHALTUNG_230V_CONTENT: SeoPageContent = {
     {
       question: 'Wie ist die DC-Seite des 600-W-Wechselrichters ausgelegt?',
       answer:
-        'Die 200-Ah-LiFePO4-Batterie speist die Sammelschienen über 70 mm² (0,2 m) mit 100 A Class T. Vom Plus- und Minus-Verteiler gehen je 35 mm² (1 m) mit 60 A Class T zum Wechselrichter.',
+        'Die 200-Ah-LiFePO4-Batterie speist die Sammelschienen über 70 mm² (0,2 m) mit 100 A Class T. Vom Plus- und Minus-Verteiler gehen je 35 mm² (1 m) mit 60 A MRBF zum Wechselrichter.',
     },
     {
       question: 'Darf ich eine Netzvorrangschaltung im Camper selbst anschließen?',

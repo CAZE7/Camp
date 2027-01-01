@@ -55,8 +55,8 @@ export const EXPEDITION_48V_CONTENT: SeoPageContent = {
       heading: 'Worauf du bei diesem Aufbau achten solltest',
       list: {
         items: [
-          '12-V-Zuleitung zum 48-V-Booster sauber dimensionieren: 15 A Ladestrom bei 51,2 V entsprechen auf der 12-V-Starterseite inklusive Wirkungsgrad rund 71 A. Deshalb liegen von der Starterbatterie zum Booster 50 mm² mit 80 A Class T (4 m), während ausgangsseitig 6 mm² mit 20 A Class T ausreichen.',
-          'Selektivität am 48-V-Hauptstrang: Die Batterie speist die Sammelschiene über 70 mm² und 100 A Class T; der 2000-W-Wechselrichter hängt an 25 mm² und 60 A Class T. Bei 48 V Entladeschlussspannung zieht er knapp 50 A — deutlich unter dem 100-A-BMS-Limit.',
+          '12-V-Zuleitung zum 48-V-Booster sauber dimensionieren: 15 A Ladestrom bei 51,2 V entsprechen auf der 12-V-Starterseite inklusive Wirkungsgrad rund 71 A. Deshalb liegen von der Starterbatterie zum Booster 50 mm² mit 80 A MRBF (4 m), während ausgangsseitig 6 mm² mit 20 A (Datenblatt, 10 kA) ausreichen.',
+          'Selektivität am 48-V-Hauptstrang: Die Batterie speist die Sammelschiene über 70 mm² und 100 A Class T; der 2000-W-Wechselrichter hängt an 25 mm² und 60 A (Datenblatt, 10 kA). Bei 48 V Entladeschlussspannung zieht er knapp 50 A — deutlich unter dem 100-A-BMS-Limit.',
           'Höhere PV-Spannung nötig: Damit der MPPT-Regler eine 51,2-V-Batterie laden kann, arbeitet das 800-W-Modulfeld bei 72 V Arbeitspunkt und 88 V Leerlaufspannung (Voc) an einem 150-V-MPPT. Bei Frost steigt Voc weiter — der Planer prüft das gegen die Reglergrenze.',
           'Berührungsschutz und 230-V-Prüfung: Gleichspannungen ab 48 V (Ladeschlussspannung nahe 58 V) erfordern sorgfältige Abdeckung aller stromführenden Teile und passende DC-Schaltgeräte. Die 230-V-Seite (FI/LS B16 Typ B) gehört nach DIN VDE 0100-721 in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](/camper-elektrik/230v/).',
         ],
@@ -67,7 +67,7 @@ export const EXPEDITION_48V_CONTENT: SeoPageContent = {
     {
       question: 'Warum reichen 25 mm² für einen 2000-W-Wechselrichter an 48 V?',
       answer:
-        'Bei 48 V fließen für 2000 W Ausgangsleistung nur rund 49 A (inklusive Wechselrichter-Wirkungsgrad) — etwa ein Viertel des Stroms eines 12-V-Systems. Über 1 m Leitung genügen daher 25 mm² mit 60 A Class T.',
+        'Bei 48 V fließen für 2000 W Ausgangsleistung nur rund 49 A (inklusive Wechselrichter-Wirkungsgrad) — etwa ein Viertel des Stroms eines 12-V-Systems. Über 1 m Leitung genügen daher 25 mm² mit 60 A (Datenblatt, 10 kA).',
     },
     {
       question: 'Wie viel Energie speichert eine 100-Ah-48-V-LiFePO4-Batterie?',
@@ -77,7 +77,7 @@ export const EXPEDITION_48V_CONTENT: SeoPageContent = {
     {
       question: 'Welche Sicherungsbauform ist bei 48 V wichtig?',
       answer:
-        'Sicherungen müssen für mindestens 58 V bis 60 V DC Bemessungsspannung und hohe Abschaltströme einer LiFePO4-Bank zugelassen sein. In dieser Vorlage kommen durchgängig Class-T-Sicherungen auf den DC-Kreisen zum Einsatz.',
+        'Sicherungen müssen für mindestens 58 V bis 60 V DC Bemessungsspannung und hohe Abschaltströme einer LiFePO4-Bank zugelassen sein. In dieser Vorlage sichert eine 100 A Class T den Batterie-Hauptstrang ab; die 12-V-Starterleitung zum Booster nutzt 80 A MRBF, und die übrigen DC-Kreise unter 100 A verwenden Sicherungen mit 10 kA Abschaltvermögen nach Datenblatt.',
     },
     {
       question: 'Kann ich die 48-V-Vorlage für mein Expeditionsmobil anpassen?',

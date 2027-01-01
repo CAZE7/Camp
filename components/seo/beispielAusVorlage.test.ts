@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isFuseType, isFuseTypeRatedForCurrent, type FuseType } from '@/lib/shortCircuit';
 import { verifyPlan } from '@/lib/verify';
 import { AUTARK_24V_CONTENT } from '@/lib/seo/content/beispiele/autark-24v';
 import { AUTARKER_KASTENWAGEN_CONTENT } from '@/lib/seo/content/beispiele/autarker-kastenwagen';
@@ -145,4 +146,222 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
     expect(sichtbar).not.toContain('geprüfter Aufbau');
     expect(sichtbar).not.toContain('ohne Befund');
   });
+
+  it('hält Prosa in allen 8 Beispielseiten konsistent zu TEMPLATES_DICT und FUSE_SPECS', () => {
+    for (const { id, page } of ALLE_DETAILSEITEN) {
+      expect(findProseParityViolations(page, id), id).toEqual([]);
+    }
+  });
+
+  it('meldet unzulässige Class-T-Sicherungen unter 100 A, vorlagenfremde Bauformen und Querschnitt-Abweichungen in der Prosa', () => {
+    const illegalClassTPage: SeoPageContent = {
+      ...GROSSES_AUTARK_CONTENT,
+      lead: `${GROSSES_AUTARK_CONTENT.lead} Testweise mit 60 A Class T abgesichert.`,
+    };
+    const illegalClassTViolations = findProseParityViolations(illegalClassTPage, 'autark');
+    expect(illegalClassTViolations.some((msg) => msg.includes('60 A Class T'))).toBe(true);
+    expect(illegalClassTViolations.some((msg) => msg.includes('FUSE_SPECS'))).toBe(true);
+
+    const foreignFusePage: SeoPageContent = {
+      ...WOCHENEND_CAMPER_CONTENT,
+      faq: [
+        ...(WOCHENEND_CAMPER_CONTENT.faq ?? []),
+        {
+          question: 'Test',
+          answer: 'Testweise mit 40 A MIDI in dieser Vorlage.',
+        },
+      ],
+    };
+    const foreignFuseViolations = findProseParityViolations(foreignFusePage, 'minimalist');
+    expect(foreignFuseViolations.some((msg) => msg.includes('40 A MIDI'))).toBe(true);
+
+    const wrongGaugePage: SeoPageContent = {
+      ...AUTARKER_KASTENWAGEN_CONTENT,
+      description: 'Testweise 16 mm² mit 40 A MRBF zwischen Starterbatterie und Booster.',
+    };
+    const wrongGaugeViolations = findProseParityViolations(wrongGaugePage, 'kastenwagen');
+    expect(wrongGaugeViolations.some((msg) => msg.includes('16 mm²') && msg.includes('40 A MRBF'))).toBe(
+      true
+    );
+  });
 });
+
+type FuseMention = {
+  ratingA: number;
+  fuseType: FuseType | null;
+  raw: string;
+  index: number;
+  end: number;
+};
+
+const FUSE_LABEL_TO_TYPE: Record<string, FuseType> = {
+  classt: 'classT',
+  mrbf: 'mrbf',
+  midi: 'midi',
+  mega: 'mega',
+  anl: 'anl',
+  ato: 'ato',
+};
+
+function parseGermanNumber(raw: string): number {
+  return Number(raw.replace(',', '.'));
+}
+
+function normalizeFuseTypeLabel(label: string): FuseType | null {
+  const key = label.toLowerCase().replaceAll(/[\s-]+/g, '');
+  return FUSE_LABEL_TO_TYPE[key] ?? null;
+}
+
+function collectProseEntries(page: SeoPageContent): Array<{ source: string; text: string }> {
+  const entries: Array<{ source: string; text: string }> = [
+    { source: 'description', text: page.description },
+    { source: 'lead', text: page.lead },
+  ];
+  for (const section of page.sections) {
+    for (const [idx, paragraph] of (section.body ?? []).entries()) {
+      entries.push({ source: `sections[${section.id}].body[${idx}]`, text: paragraph });
+    }
+    for (const [idx, item] of (section.list?.items ?? []).entries()) {
+      entries.push({ source: `sections[${section.id}].list.items[${idx}]`, text: item });
+    }
+  }
+  for (const [idx, faq] of (page.faq ?? []).entries()) {
+    entries.push({ source: `faq[${idx}].answer`, text: faq.answer });
+  }
+  return entries;
+}
+
+function extractExplicitFuseMentions(text: string): Array<FuseMention & { fuseType: FuseType }> {
+  const mentions: Array<FuseMention & { fuseType: FuseType }> = [];
+  const singlePattern = /\b(\d+(?:,\d+)?)(?:\s+A\s+|\s*-\s*A\s*-\s*)(Class[\s-]T|MRBF|MIDI|MEGA|ANL|ATO)\b/gi;
+  for (const match of text.matchAll(singlePattern)) {
+    const ratingA = parseGermanNumber(match[1]!);
+    const fuseType = normalizeFuseTypeLabel(match[2]!);
+    if (!fuseType || !Number.isFinite(ratingA)) continue;
+    const index = match.index ?? 0;
+    mentions.push({ ratingA, fuseType, raw: match[0], index, end: index + match[0].length });
+  }
+
+  const compoundPattern =
+    /\b(\d+(?:,\d+)?)\s+A\s+(?:und|bzw\.)\s+\d+(?:,\d+)?\s+A\s+(Class[\s-]T|MRBF|MIDI|MEGA|ANL|ATO)\b/gi;
+  for (const match of text.matchAll(compoundPattern)) {
+    const ratingA = parseGermanNumber(match[1]!);
+    const fuseType = normalizeFuseTypeLabel(match[2]!);
+    if (!fuseType || !Number.isFinite(ratingA)) continue;
+    const index = match.index ?? 0;
+    mentions.push({
+      ratingA,
+      fuseType,
+      raw: `${match[1]} A ${match[2]}`,
+      index,
+      end: index + match[0].length,
+    });
+  }
+  return mentions;
+}
+
+function extractFuseMentionsForGaugePairing(sentence: string): FuseMention[] {
+  const mentions: FuseMention[] = [...extractExplicitFuseMentions(sentence)];
+  const overlapsExisting = (start: number, end: number) =>
+    mentions.some((existing) => start < existing.end && end > existing.index);
+
+  const untypedPatterns = [
+    /\b(\d+(?:,\d+)?)\s+A\s*(?:\(\s*Datenblatt\b|nach\s+Datenblatt\b)/gi,
+    /\b(\d+(?:,\d+)?)-A-(?:Haupt)?sicherung\b/gi,
+    /\b(?:FI\/LS|LS-Schalter)[^.;,]*?\bB(\d+)\b/gi,
+  ];
+  for (const pattern of untypedPatterns) {
+    for (const match of sentence.matchAll(pattern)) {
+      const ratingA = parseGermanNumber(match[1]!);
+      if (!Number.isFinite(ratingA)) continue;
+      const index = match.index ?? 0;
+      const end = index + match[0].length;
+      if (overlapsExisting(index, end)) continue;
+      mentions.push({ ratingA, fuseType: null, raw: match[0], index, end });
+    }
+  }
+  return mentions;
+}
+
+function findProseParityViolations(page: SeoPageContent, templateId: BeispielVorlageId): string[] {
+  const template = TEMPLATES_DICT[templateId];
+  if (!template) return [`Vorlage ${templateId} fehlt in TEMPLATES_DICT`];
+
+  const typedFuses = new Set<string>();
+  const liveEdges: Array<{ crossSection: number; fuseSize: number; fuseType: FuseType | null }> = [];
+
+  for (const edge of template.edges) {
+    const data = edge.data;
+    if (!data || typeof data.fuseSize !== 'number') continue;
+    const fuseType = isFuseType(data.fuseType) ? data.fuseType : null;
+    if (fuseType) typedFuses.add(`${data.fuseSize}:${fuseType}`);
+    if (typeof data.crossSection === 'number') {
+      liveEdges.push({ crossSection: data.crossSection, fuseSize: data.fuseSize, fuseType });
+    }
+  }
+
+  for (const node of template.nodes) {
+    const data = (node.data ?? {}) as Record<string, unknown>;
+    const isFuseNode = node.type === 'fuse' || (node.type === 'busbar' && data.fused === true);
+    if (!isFuseNode) continue;
+    if (typeof data.rating === 'number' && isFuseType(data.fuseType)) {
+      typedFuses.add(`${data.rating}:${data.fuseType}`);
+    }
+  }
+
+  const hydrated = mitVorlagenTabellen(page, templateId);
+  const violations: string[] = [];
+
+  for (const { source, text } of collectProseEntries(hydrated)) {
+    for (const mention of extractExplicitFuseMentions(text)) {
+      if (!isFuseTypeRatedForCurrent(mention.fuseType, mention.ratingA)) {
+        violations.push(
+          `${templateId} (${source}): "${mention.raw}" verstößt gegen FUSE_SPECS (${mention.fuseType}, ${mention.ratingA} A)`
+        );
+      }
+      if (!typedFuses.has(`${mention.ratingA}:${mention.fuseType}`)) {
+        violations.push(
+          `${templateId} (${source}): "${mention.raw}" existiert nicht in TEMPLATES_DICT[${templateId}]`
+        );
+      }
+    }
+
+    const sentences = text.split(/(?<=[.!?])\s+/);
+    for (const sentence of sentences) {
+      const gauges = Array.from(sentence.matchAll(/\b(\d+(?:,\d+)?)(?:\s+|-)?mm²/gi)).map((match) => ({
+        gaugeMm2: parseGermanNumber(match[1]!),
+        raw: match[0],
+        index: match.index ?? 0,
+      }));
+      if (gauges.length === 0) continue;
+
+      const fuses = extractFuseMentionsForGaugePairing(sentence);
+      if (fuses.length === 0) continue;
+
+      for (const gauge of gauges) {
+        let nearest = fuses[0]!;
+        let bestDist = Math.abs(nearest.index - gauge.index);
+        for (const candidate of fuses.slice(1)) {
+          const dist = Math.abs(candidate.index - gauge.index);
+          if (dist < bestDist) {
+            nearest = candidate;
+            bestDist = dist;
+          }
+        }
+        const matched = liveEdges.some(
+          (edge) =>
+            edge.crossSection === gauge.gaugeMm2 &&
+            edge.fuseSize === nearest.ratingA &&
+            (nearest.fuseType === null || edge.fuseType === nearest.fuseType)
+        );
+        if (!matched) {
+          violations.push(
+            `${templateId} (${source}): Querschnitt "${gauge.raw}" mit Sicherung "${nearest.raw}" passt zu keiner Kante in TEMPLATES_DICT[${templateId}]`
+          );
+        }
+      }
+    }
+  }
+
+  return violations;
+}
