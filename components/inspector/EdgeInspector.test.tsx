@@ -1571,4 +1571,31 @@ describe('EdgeInspector — Schema-Grenzen (EDGE_DATA_SCHEMA)', () => {
     expect(onChangeCableConditions).not.toHaveBeenCalled();
     expect(document.getElementById('cable-ambient-input-error')).toHaveAttribute('role', 'alert');
   });
+
+  it('formatiert 230-V-Querschnitte, Impedanzen und Begründungen konsistent mit deutschem Komma', () => {
+    const acEdge: Edge<CableEdgeData> = {
+      id: 'e-ac-de-format',
+      source: 'shore-1',
+      target: 'sock-1',
+      data: {
+        edgeDomain: 'AC_230V',
+        length: 5,
+        crossSection: 2.5,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+      },
+    };
+    const { container } = render(
+      <EdgeInspector edge={acEdge} onChangeLength={vi.fn()} onChangeAcProtection={vi.fn()} />
+    );
+
+    const text = container.textContent ?? '';
+    expect(text).toContain('L/N je 2,5 mm², PE = 2,5 mm² (IEC 60364-5-54, Tabelle 54.2)');
+    expect(text).toContain('vorgelagert ≈ 0,8 Ω');
+    expect(text).toContain('≈ 0,87 Ω ≤ 1,92 Ω');
+    expect(text).not.toMatch(/\d+\.\d+\s*(mm²|Ω|kA)/);
+    expect(text).not.toContain('(fuseSize)');
+    expect(text).not.toContain('AC-Kante');
+    expect(text).not.toContain('(UNKNOWN)');
+  });
 });

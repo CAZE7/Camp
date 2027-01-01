@@ -704,7 +704,7 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
         expect(event.allowedLimit).toBe(32);
         expect(event.unit).toBe('V');
         expect(event.message).toContain('32 V DC');
-        expect(event.message).toContain('51.2 V');
+        expect(event.message).toContain('51,2 V');
         expect(event.message).toMatch(/MRBF|Class T/);
       }
     );
@@ -995,7 +995,7 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
         unit: 'V',
       });
       expect(amp004Events[0]?.calculatedValue).toBeCloseTo(76.395, 3);
-      expect(amp004Events[0]?.message).toContain('76.39 V');
+      expect(amp004Events[0]?.message).toContain('76,39 V');
       expect(amp004Events[0]?.message).toContain('32 V DC');
       expect(amp004Events[0]?.autoFixRemedy).toContain('fuseMaxVoltageV');
       expect(amp004Events[0]?.autoFixRemedy).toContain('fuseBreakingCapacity');
@@ -1016,7 +1016,7 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
         allowedLimit: 58,
         unit: 'V',
       });
-      expect(amp004Events[0]?.message).toContain('76.39 V');
+      expect(amp004Events[0]?.message).toContain('76,39 V');
       expect(amp004Events[0]?.message).toContain('58 V DC');
     });
 
@@ -1997,7 +1997,7 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
     const message = checkIbInIz(contextOf(saturatedPlan())).events.find((entry) =>
       entry.message.includes('überschreitet die korrigierte Belastbarkeit')
     )?.message;
-    expect(message).toContain('f₁ = 1.000');
+    expect(message).toContain('f₁ = 1,000');
     expect(message).toContain('pauschale Planer-Abminderung');
     expect(message).not.toContain('DERATE_FACTOR');
     expect(message).not.toContain('AUDIT ELE-001');
@@ -2012,7 +2012,7 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
     const hotMessage = checkIbInIz(hot).events.find((entry) =>
       entry.message.includes('überschreitet die korrigierte Belastbarkeit')
     )?.message;
-    expect(hotMessage).toContain('× 0.612');
+    expect(hotMessage).toContain('× 0,612');
     expect(hotMessage).not.toContain('pauschale Planer-Abminderung');
   });
 });

@@ -36,6 +36,7 @@ import {
   maxFuseForDisplay,
   selectFuseSize,
 } from '../electrical';
+import { formatDeDecimal, formatDeFixed } from '../formatDe';
 import {
   FUSE_SPECS,
   bankShortCircuitCurrentA,
@@ -156,19 +157,6 @@ function nextCrossSectionFor(currentMm2: number): number | null {
 }
 
 /**
- * Deutsche Zahlenschreibweise in Vorgabetexten („120,4 A").
- *
- * Der Report schreibt Ist/Soll über die eigenen Felder; in den Klartext-
- * vorgaben stand bisher `toFixed` mit Punkt — „I_z = 120.4 A" neben
- * „Ist: 158,73 A". Ein Dokument, das zwei Dezimaltrennzeichen mischt,
- * liest sich wie ein Zahlendreher.
- */
-const formatA = (value: number): string => value.toFixed(1).replace('.', ',');
-
-/** Verhältnis-Zahl mit deutschem Dezimaltrennzeichen („1,6:1", nicht „1.6:1"). */
-const formatRatio = (value: number): string => value.toFixed(1).replace('.', ',');
-
-/**
  * Auswege, wenn der Strom größer ist als das, was die Normreihe bis zum
  * größten Querschnitt unter den angesetzten Korrekturfaktoren tragen kann.
  *
@@ -218,16 +206,16 @@ function remedyForAmpacity(
   const needed = nextCrossSectionFor(currentMm2);
   if (needed === null || izNextA === null) {
     return (
-      `Betriebsstrom auf ≤ ${formatA(izA)} A senken — mehr trägt ${currentMm2} mm² unter den angesetzten ` +
-      `Korrekturfaktoren nicht, und ${currentMm2} mm² ist der größte Querschnitt der Auslegungstabelle ` +
+      `Betriebsstrom auf ≤ ${formatDeFixed(izA, 1)} A senken — mehr trägt ${formatDeDecimal(currentMm2)} mm² unter den angesetzten ` +
+      `Korrekturfaktoren nicht, und ${formatDeDecimal(currentMm2)} mm² ist der größte Querschnitt der Auslegungstabelle ` +
       `(Sicherungsstufe höchstens ${maxFuseForDisplay(currentMm2)} A). Reicht das nicht, ` +
       `${structuralRemedy()}`
     );
   }
   return (
-    `Querschnitt ${currentMm2} mm² → ${needed} mm² erhöhen (trägt dann I_z = ${formatA(izNextA)} A, ` +
-    `Sicherungsstufe bis ${maxFuseForDisplay(needed)} A) oder Betriebsstrom auf ≤ ${formatA(izA)} A senken ` +
-    `(I_z des verlegten ${currentMm2} mm²).`
+    `Querschnitt ${formatDeDecimal(currentMm2)} mm² → ${formatDeDecimal(needed)} mm² erhöhen (trägt dann I_z = ${formatDeFixed(izNextA, 1)} A, ` +
+    `Sicherungsstufe bis ${maxFuseForDisplay(needed)} A) oder Betriebsstrom auf ≤ ${formatDeFixed(izA, 1)} A senken ` +
+    `(I_z des verlegten ${formatDeDecimal(currentMm2)} mm²).`
   );
 }
 
@@ -254,20 +242,20 @@ function remedyForFuseLargerThanAmpacity(
   if (candidateFuse !== undefined && candidateFuse <= maxFuse) {
     return (
       `Sicherung auf ${candidateFuse} A verringern — kleinste Normstufe, die ` +
-      `I_b = ${formatA(ibA)} A trägt und mit I_n ≤ I_z = ${formatA(izA)} A vereinbar ist ` +
+      `I_b = ${formatDeFixed(ibA, 1)} A trägt und mit I_n ≤ I_z = ${formatDeFixed(izA, 1)} A vereinbar ist ` +
       `(zulässig bis ${Math.min(maxFuse, Math.floor(izA + EPSILON_A))} A).`
     );
   }
   const needed = nextCrossSectionFor(crossSectionMm2);
   if (needed !== null && izNextA !== null && izNextA + EPSILON_A >= ibA) {
     return (
-      `Querschnitt ${crossSectionMm2} mm² → ${needed} mm² erhöhen (trägt dann I_z = ${formatA(izNextA)} A), ` +
-      `da zwischen Betriebsstrom I_b = ${formatA(ibA)} A und I_z = ${formatA(izA)} A keine Norm-Sicherungsstufe liegt.`
+      `Querschnitt ${formatDeDecimal(crossSectionMm2)} mm² → ${formatDeDecimal(needed)} mm² erhöhen (trägt dann I_z = ${formatDeFixed(izNextA, 1)} A), ` +
+      `da zwischen Betriebsstrom I_b = ${formatDeFixed(ibA, 1)} A und I_z = ${formatDeFixed(izA, 1)} A keine Norm-Sicherungsstufe liegt.`
     );
   }
   return (
-    `Eine kleinere Sicherung löst diesen Fall nicht: I_b = ${formatA(ibA)} A liegt bereits über ` +
-    `I_z = ${formatA(izA)} A, und I_n muss ≥ I_b und ≤ I_z sein — Bedingung (1) ist für diese Leitung ` +
+    `Eine kleinere Sicherung löst diesen Fall nicht: I_b = ${formatDeFixed(ibA, 1)} A liegt bereits über ` +
+    `I_z = ${formatDeFixed(izA, 1)} A, und I_n muss ≥ I_b und ≤ I_z sein — Bedingung (1) ist für diese Leitung ` +
     `nicht erfüllbar. Eine Sicherung ≤ ${maxFuse} A würde im Normalbetrieb auslösen und den Befund nur ` +
     `auf I_b > I_n verschieben; ${structuralRemedy()}`
   );
@@ -336,22 +324,22 @@ function selectivityRemedy(target: SelectivityTarget): string {
   switch (target.kind) {
     case 'raise':
       return (
-        `Vorgelagerte Sicherung auf mindestens ${formatA(target.ratingA)} A vergrößern ` +
-        `(Verhältnis mindestens ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1) ${prove}.`
+        `Vorgelagerte Sicherung auf mindestens ${formatDeFixed(target.ratingA, 1)} A vergrößern ` +
+        `(Verhältnis mindestens ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1) ${prove}.`
       );
     case 'capped':
       return (
-        `Über den Nennstrom ist diese Kaskade nicht selektiv zu bekommen: mindestens ${formatA(target.ratingA)} A ` +
-        `wären für das Verhältnis ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1 nötig, die Leitung des ` +
+        `Über den Nennstrom ist diese Kaskade nicht selektiv zu bekommen: mindestens ${formatDeFixed(target.ratingA, 1)} A ` +
+        `wären für das Verhältnis ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1 nötig, die Leitung des ` +
         `vorgelagerten Schutzorgans lässt aber höchstens ${target.ceilingA} A zu ` +
         `(der Nennstrom darf die zulässige Strombelastbarkeit nicht übersteigen). ` +
-        `Das nachgelagerte Schutzorgan auf höchstens ${formatA(target.ceilingA / SELECTIVITY_RATIO_HEURISTIC)} A ` +
+        `Das nachgelagerte Schutzorgan auf höchstens ${formatDeFixed(target.ceilingA / SELECTIVITY_RATIO_HEURISTIC, 1)} A ` +
         `verkleinern (den Betriebsstrom dabei nicht unterschreiten), den Querschnitt der vorgelagerten Leitung erhöhen ${prove}.`
       );
     case 'unknown-ceiling':
       return (
-        `Vorgelagerte Sicherung auf mindestens ${formatA(target.ratingA)} A vergrößern ` +
-        `(Verhältnis mindestens ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1) — die Leitung, auf der dieses Organ ` +
+        `Vorgelagerte Sicherung auf mindestens ${formatDeFixed(target.ratingA, 1)} A vergrößern ` +
+        `(Verhältnis mindestens ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1) — die Leitung, auf der dieses Organ ` +
         `sitzt, ist hier nicht zugeordnet, ihre Belastbarkeitsgrenze wurde deshalb nicht mitgeprüft; ` +
         `dass der Nennstrom die zulässige Strombelastbarkeit dieser Zuleitung nicht übersteigt, ist gesondert nachzuweisen — ${prove}.`
       );
@@ -376,7 +364,7 @@ function deratingExplanation(result: ReturnType<typeof effectiveAmpacityA>): str
   const physics = result.ambientFactor * result.groupingFactor;
   if (Math.abs(result.combinedFactor - DERATE_FACTOR) <= 1e-12 && physics > DERATE_FACTOR + 1e-12) {
     return (
-      ` — der Faktor ${DERATE_FACTOR.toFixed(3).replace('.', ',')} ist die pauschale Planer-Abminderung: ` +
+      ` — der Faktor ${formatDeFixed(DERATE_FACTOR, 3)} ist die pauschale Planer-Abminderung: ` +
       `Umgebungstemperatur und Häufung liegen auf Tabellenreferenz, ` +
       `die Pauschale ist hier der strengere Wert`
     );
@@ -752,7 +740,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
           allowedLimit: ampacity.izA,
           unit: 'A',
           details: ibInIzDetails(context, cable, ampacity, null),
-          message: `Kabel ${label}: I_b = ${ib.toFixed(1)} A überschreitet die korrigierte Belastbarkeit I_z = ${ampacity.izA.toFixed(1)} A (Basis ${ampacity.baseAmpacityA} A × ${ampacity.combinedFactor.toFixed(3)}; f₁ = ${ampacity.ambientFactor.toFixed(3)}, f₂ = ${ampacity.groupingFactor.toFixed(3)})${deratingExplanation(ampacity)}.`,
+          message: `Kabel ${label}: I_b = ${formatDeFixed(ib, 1)} A überschreitet die korrigierte Belastbarkeit I_z = ${formatDeFixed(ampacity.izA, 1)} A (Basis ${formatDeDecimal(ampacity.baseAmpacityA)} A × ${formatDeFixed(ampacity.combinedFactor, 3)}; f₁ = ${formatDeFixed(ampacity.ambientFactor, 3)}, f₂ = ${formatDeFixed(ampacity.groupingFactor, 3)})${deratingExplanation(ampacity)}.`,
           autoFixRemedy: remedyForAmpacity(
             ib,
             cable.crossSectionMm2,
@@ -839,8 +827,8 @@ export function checkIbInIz(context: PassContext): CheckResult {
           unit: 'A',
           equation: 'I_b ≤ I_n ≤ I_z (hier: I_b > I_n)',
           details: ibInIzDetails(context, cable, ampacity, device.ratedCurrentA),
-          message: `Kabel ${label}: Betriebsstrom I_b = ${ib.toFixed(1)} A liegt über dem Nennstrom I_n = ${device.ratedCurrentA} A des wirksamen Schutzorgans (${describeDevice(device)}) ${hostDescription}.`,
-          autoFixRemedy: `Schutzorgan mit einem Nennstrom von mindestens ${ib.toFixed(1)} A einsetzen (Vorschlag ${selectFuseSize(ib, cable.crossSectionMm2)} A), sofern dieser Nennstrom die zulässige Strombelastbarkeit von ${ampacity.izA.toFixed(1)} A nicht übersteigt — sonst Querschnitt erhöhen.`,
+          message: `Kabel ${label}: Betriebsstrom I_b = ${formatDeFixed(ib, 1)} A liegt über dem Nennstrom I_n = ${formatDeDecimal(device.ratedCurrentA)} A des wirksamen Schutzorgans (${describeDevice(device)}) ${hostDescription}.`,
+          autoFixRemedy: `Schutzorgan mit einem Nennstrom von mindestens ${formatDeFixed(ib, 1)} A einsetzen (Vorschlag ${selectFuseSize(ib, cable.crossSectionMm2)} A), sofern dieser Nennstrom die zulässige Strombelastbarkeit von ${formatDeFixed(ampacity.izA, 1)} A nicht übersteigt — sonst Querschnitt erhöhen.`,
         })
       );
     }
@@ -856,8 +844,8 @@ export function checkIbInIz(context: PassContext): CheckResult {
           equation: 'I_b ≤ I_n ≤ I_z (hier: I_n > I_z)',
           details: ibInIzDetails(context, cable, ampacity, device.ratedCurrentA),
           message: isPairedReturn
-            ? `Kabel ${label}: Nennstrom I_n = ${device.ratedCurrentA} A des Schutzorgans (${describeDevice(device)}) ${hostDescription} liegt über der Leitungsbelastbarkeit I_z = ${ampacity.izA.toFixed(1)} A.`
-            : `Kabel ${label}: Nennstrom I_n = ${device.ratedCurrentA} A des Schutzorgans liegt über der Leitungsbelastbarkeit I_z = ${ampacity.izA.toFixed(1)} A.`,
+            ? `Kabel ${label}: Nennstrom I_n = ${formatDeDecimal(device.ratedCurrentA)} A des Schutzorgans (${describeDevice(device)}) ${hostDescription} liegt über der Leitungsbelastbarkeit I_z = ${formatDeFixed(ampacity.izA, 1)} A.`
+            : `Kabel ${label}: Nennstrom I_n = ${formatDeDecimal(device.ratedCurrentA)} A des Schutzorgans liegt über der Leitungsbelastbarkeit I_z = ${formatDeFixed(ampacity.izA, 1)} A.`,
           autoFixRemedy: remedyForFuseLargerThanAmpacity(
             ib,
             cable.crossSectionMm2,
@@ -976,9 +964,9 @@ export function checkI2VsIz(context: PassContext): CheckResult {
             allowedLimit: limit,
             unit: 'A',
             message: isPairedReturn
-              ? `Kabel ${label}: I_2 = ${conventional.i2A.toFixed(1)} A (${conventional.source}) ${hostDescription} überschreitet 1,45 · I_z = ${limit.toFixed(1)} A.`
-              : `Kabel ${label}: I_2 = ${conventional.i2A.toFixed(1)} A (${conventional.source}) überschreitet 1,45 · I_z = ${limit.toFixed(1)} A.`,
-            autoFixRemedy: `Schutzorgan mit kleinerem I_2 wählen (I_n ≤ ${(limit / (conventional.ratio ?? I2_IZ_FACTOR)).toFixed(1)} A) oder Querschnitt erhöhen.`,
+              ? `Kabel ${label}: I_2 = ${formatDeFixed(conventional.i2A, 1)} A (${conventional.source}) ${hostDescription} überschreitet 1,45 · I_z = ${formatDeFixed(limit, 1)} A.`
+              : `Kabel ${label}: I_2 = ${formatDeFixed(conventional.i2A, 1)} A (${conventional.source}) überschreitet 1,45 · I_z = ${formatDeFixed(limit, 1)} A.`,
+            autoFixRemedy: `Schutzorgan mit kleinerem I_2 wählen (I_n ≤ ${formatDeFixed(limit / (conventional.ratio ?? I2_IZ_FACTOR), 1)} A) oder Querschnitt erhöhen.`,
           })
         );
       }
@@ -1165,7 +1153,7 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
               calculatedValue: totalProtectionDistanceM,
               allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
               unit: 'm',
-              message: `Leitung ${label} ab ${sourceLabel}: erstes Schutzorgan sitzt ${totalProtectionDistanceM.toFixed(2)} m von der Quelle entfernt${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
+              message: `Leitung ${label} ab ${sourceLabel}: erstes Schutzorgan sitzt ${formatDeFixed(totalProtectionDistanceM, 2)} m von der Quelle entfernt${lengthNote} — zulässig sind höchstens ${formatDeFixed(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000, 0)} mm.`,
               autoFixRemedy: `Sicherung an den ${sourceLabel}-Pol versetzen (Sicherungsabstand 0 m) oder einen zweiten Schutz unmittelbar am Pol ergänzen.`,
             })
           );
@@ -1212,7 +1200,7 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
             calculatedValue: nextDistanceM,
             allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
             unit: 'm',
-            message: `Leitung ${label} ab ${sourceLabel}: ${nextDistanceM.toFixed(2)} m ohne Schutzorgan${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
+            message: `Leitung ${label} ab ${sourceLabel}: ${formatDeFixed(nextDistanceM, 2)} m ohne Schutzorgan${lengthNote} — zulässig sind höchstens ${formatDeFixed(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000, 0)} mm.`,
             autoFixRemedy: `Sicherung mit I_n ≤ ${maxFuseForDisplay(cable.crossSectionMm2 ?? 2.5)} A unmittelbar am ${sourceLabel}-Pol anordnen (Sicherungsgröße und Abstand zum Pol im Kabel-Inspektor eintragen) oder die Leitung auf ≤ 0,2 m kürzen.`,
           })
         );
@@ -1427,13 +1415,13 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
       const maxVoltageV = maxVoltageVOf(device);
       if (maxVoltageV !== null && evalVoltageV > maxVoltageV) {
         const message = isSolarCable
-          ? `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${evalVoltageV.toFixed(2)} V PV-Kalt-Leerlaufspannung (Modellannahme −20 °C, Standard-TK −0,35 %/K) droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr).`
-          : `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${evalVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`;
+          ? `Kabel ${label}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 2)} V PV-Kalt-Leerlaufspannung (Modellannahme −20 °C, Standard-TK −0,35 %/K) droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr).`
+          : `Kabel ${label}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`;
         const autoFixRemedy = isSolarCable
           ? evalVoltageV > 58 && device.ratedCurrentA < 100
-            ? `Für PV-Stränge über 58 V bei Strömen unter 100 A eine PV-geeignete Sicherung einsetzen: Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(2)} V und \`fuseBreakingCapacity\`) eintragen.`
-            : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. MRBF bis 58 V oder Class T bis 160 V ab 100 A) oder Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(2)} V und \`fuseBreakingCapacity\`) eintragen.`
-          : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${evalVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`;
+            ? `Für PV-Stränge über 58 V bei Strömen unter 100 A eine PV-geeignete Sicherung einsetzen: Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${formatDeFixed(evalVoltageV, 2)} V und \`fuseBreakingCapacity\`) eintragen.`
+            : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. MRBF bis 58 V oder Class T bis 160 V ab 100 A) oder Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${formatDeFixed(evalVoltageV, 2)} V und \`fuseBreakingCapacity\`) eintragen.`
+          : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${formatDeFixed(evalVoltageV, 1)} V und \`fuseBreakingCapacity\`) eintragen.`;
         events.push(
           auditEvent({
             ruleId,
@@ -1482,7 +1470,7 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             allowedLimit: null,
             unit: 'A',
             message: isSolarCable
-              ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder PV-Datenblattwert (\`fuseBreakingCapacity\`) eintragen (Strang-Kurzschlussstrom I_sc = ${ikAtDevice.toFixed(1)} A).`
+              ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder PV-Datenblattwert (\`fuseBreakingCapacity\`) eintragen (Strang-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A).`
               : `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder Datenblattwert eintragen.`,
             autoFixRemedy: isSolarCable
               ? 'Passende Bauform wählen oder „fuseType“ leeren und explizite Datenblattwerte (`fuseBreakingCapacity` und `fuseMaxVoltageV`) einer PV-Sicherung eintragen.'
@@ -1502,10 +1490,10 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             allowedLimit: ikAtDevice,
             unit: 'A',
             message: isSolarCable
-              ? `Kabel ${label}: Abschaltvermögen ${breaking} A liegt unter dem PV-Kurzschlussstrom I_sc = ${ikAtDevice.toFixed(1)} A am Einbauort von ${describeDevice(device)}.`
-              : `Kabel ${label}: Abschaltvermögen ${breaking} A liegt unter dem prospektiven Kurzschlussstrom ${ikAtDevice.toFixed(0)} A am Einbauort von ${describeDevice(device)}.`,
+              ? `Kabel ${label}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem PV-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A am Einbauort von ${describeDevice(device)}.`
+              : `Kabel ${label}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem prospektiven Kurzschlussstrom ${formatDeFixed(ikAtDevice, 0)} A am Einbauort von ${describeDevice(device)}.`,
             autoFixRemedy: isSolarCable
-              ? `PV-Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A und ausreichender DC-Spannungsfestigkeit (≥ ${evalVoltageV.toFixed(2)} V) einsetzen.`
+              ? `PV-Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A und ausreichender DC-Spannungsfestigkeit (≥ ${formatDeFixed(evalVoltageV, 2)} V) einsetzen.`
               : `Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen (z. B. Class T) oder die ungeschützte Länge durch Polnähe verkürzen; ggf. Batterie-Innenwiderstand/Anzahl prüfen.`,
           })
         );
@@ -1649,7 +1637,7 @@ export function checkSelectivity(context: PassContext): CheckResult {
         entity,
         calculatedValue: ratio,
         allowedLimit: SELECTIVITY_RATIO_HEURISTIC,
-        message: `Kabel ${label}: Selektivität nicht belegt (${pair}) — Verhältnis ${ratio.toFixed(2).replace('.', ',')}:1 liegt unter ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1.`,
+        message: `Kabel ${label}: Selektivität nicht belegt (${pair}) — Verhältnis ${formatDeFixed(ratio, 2)}:1 liegt unter ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1.`,
         autoFixRemedy: selectivityRemedy(selectivity),
       })
     );
@@ -2039,7 +2027,7 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Batterie-Hauptschalter „${label}“: nachgelagerter Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `Batterie-Hauptschalter „${label}“: nachgelagerter Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen Verbraucher eintragen.',
         })
       );
@@ -2056,8 +2044,8 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,geschaltet ≤ I_n,Schalter',
-          message: `Batterie-Hauptschalter „${label}“: geschalteter Betriebsstrom I_b = ${formatA(switchedCurrentA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Batterie-Hauptschalter mit mindestens ${Math.ceil(switchedCurrentA)} A Dauerstrom wählen oder die geschaltete Spitzenlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `Batterie-Hauptschalter „${label}“: geschalteter Betriebsstrom I_b = ${formatDeFixed(switchedCurrentA, 1)} A überschreitet den zulässigen Dauerstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `Batterie-Hauptschalter mit mindestens ${Math.ceil(switchedCurrentA)} A Dauerstrom wählen oder die geschaltete Spitzenlast auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -2145,7 +2133,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            message: `${deviceKind} „${label}“: AC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+            message: `${deviceKind} „${label}“: AC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
             autoFixRemedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
           })
         );
@@ -2163,7 +2151,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
             allowedLimit: ratingA,
             unit: 'A',
             equation: 'I_AC,ATS ≤ I_n,ATS',
-            message: `${deviceKind} „${label}“: AC-Strom I_AC = ${formatA(effectiveA)} A überschreitet den Transferschalter-Nennstrom ${formatA(ratingA)} A.`,
+            message: `${deviceKind} „${label}“: AC-Strom I_AC = ${formatDeFixed(effectiveA, 1)} A überschreitet den Transferschalter-Nennstrom ${formatDeFixed(ratingA, 1)} A.`,
             autoFixRemedy: `${
               isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter'
             } mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
@@ -2185,7 +2173,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
         })
       );
@@ -2206,8 +2194,8 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_AC,ATS ≤ I_n,ATS',
-          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom I_AC = ${formatA(passThroughA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Netzvorrangschaltung mit mindestens ${Math.ceil(passThroughA)} A Dauerstrom wählen oder die gleichzeitig angeschlossene 230-V-Last auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom I_AC = ${formatDeFixed(passThroughA, 1)} A überschreitet den zulässigen Dauerstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `Netzvorrangschaltung mit mindestens ${Math.ceil(passThroughA)} A Dauerstrom wählen oder die gleichzeitig angeschlossene 230-V-Last auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -2271,7 +2259,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `${deviceKind} „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(limitA)} A nicht möglich.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatDeFixed(limitA, 1)} A nicht möglich.`,
           autoFixRemedy: 'Leistung (W) aller nachgelagerten 230-V-Verbraucher eintragen.',
         })
       );
@@ -2288,8 +2276,8 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           allowedLimit: limitA,
           unit: 'A',
           equation: 'I_AC,in ≤ I_limit,AC',
-          message: `${deviceKind} „${label}“: AC-Eingangsstrom I_AC,in = ${formatA(acInCurrentA)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatA(limitA)} A.`,
-          autoFixRemedy: `AC-Eingangslimit prüfen, 230-V-Last reduzieren oder integrierten Ladestrom (chargerAmps) senken, sodass I_AC,in ≤ ${formatA(limitA)} A bleibt.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom I_AC,in = ${formatDeFixed(acInCurrentA, 1)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatDeFixed(limitA, 1)} A.`,
+          autoFixRemedy: `AC-Eingangslimit prüfen, 230-V-Last reduzieren oder integrierten Ladestrom (chargerAmps) senken, sodass I_AC,in ≤ ${formatDeFixed(limitA, 1)} A bleibt.`,
         })
       );
     }
@@ -2440,7 +2428,7 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `${deviceLabel} „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `${deviceLabel} „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy:
             'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
@@ -2457,8 +2445,8 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Schiene ≤ I_n,Schiene',
-          message: `${deviceLabel} „${label}“: Dauerbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `${deviceLabel} mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `${deviceLabel} „${label}“: Dauerbetriebsstrom I_b = ${formatDeFixed(railCurrentA, 1)} A überschreitet den zulässigen Nennstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `${deviceLabel} mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -2510,7 +2498,7 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Batteriemonitor (Shunt) „${label}“: Batteriestrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `Batteriemonitor (Shunt) „${label}“: Batteriestrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy:
             'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
@@ -2529,8 +2517,8 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Shunt ≤ I_n,Shunt',
-          message: `Batteriemonitor (Shunt) „${label}“: Dauerbetriebsstrom I_b = ${formatA(shuntCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `Batteriemonitor (Shunt) „${label}“: Dauerbetriebsstrom I_b = ${formatDeFixed(shuntCurrentA, 1)} A überschreitet den zulässigen Nennstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -2592,7 +2580,7 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Powerstation „${label}“: 12-V-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(maxDcOutAmps)} A nicht möglich.`,
+          message: `Powerstation „${label}“: 12-V-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatDeFixed(maxDcOutAmps, 1)} A nicht möglich.`,
           autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen 12-V-Verbraucher eintragen.',
         })
       );
@@ -2609,8 +2597,8 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           allowedLimit: maxDcOutAmps,
           unit: 'A',
           equation: 'I_b,DC-Out ≤ I_max,DC-Out',
-          message: `Powerstation „${label}“: angeschlossene 12-V-Verbraucher ziehen ${formatA(dcOutLoadA)} A — der 12-V-DC-Ausgang ist auf max. ${formatA(maxDcOutAmps)} A begrenzt.`,
-          autoFixRemedy: `12-V-Gesamtlast auf ≤ ${formatA(maxDcOutAmps)} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
+          message: `Powerstation „${label}“: angeschlossene 12-V-Verbraucher ziehen ${formatDeFixed(dcOutLoadA, 1)} A — der 12-V-DC-Ausgang ist auf max. ${formatDeFixed(maxDcOutAmps, 1)} A begrenzt.`,
+          autoFixRemedy: `12-V-Gesamtlast auf ≤ ${formatDeFixed(maxDcOutAmps, 1)} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
         })
       );
     }

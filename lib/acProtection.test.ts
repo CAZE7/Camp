@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatDeDecimal, formatDeFixed } from './formatDe';
 import {
   AC_MODEL_VOLTAGE_V,
   STANDARD_MCB_RATINGS_A,
@@ -361,8 +362,11 @@ describe('evaluateAcEdgeProtection — Abschaltvermögen erreichbar (AUDIT N1)',
       expect(assessed.reason).toMatch(/Reichweitengrenze/);
       expect(assessed.reason).toMatch(/netznahe Einspeisung|Generator/);
       // Der Hinweis nennt beide Zahlen — sonst ist er nicht überprüfbar.
-      expect(assessed.reason).toContain(`Icn = ${icnKA} kA`);
-      expect(assessed.reason).toContain((upperBoundOf(assessed) / 1000).toFixed(2));
+      expect(assessed.reason).toContain(`Icn = ${formatDeDecimal(icnKA)} kA`);
+      expect(assessed.reason).toContain(formatDeFixed(upperBoundOf(assessed) / 1000, 2));
+      expect(assessed.reason).toContain('0,15 Ω');
+      expect(assessed.reason).toContain('Campingplatz-Stellplatz');
+      expect(assessed.reason).not.toContain('Campingplatz-Pitch');
     }
   });
 
@@ -436,8 +440,10 @@ describe('evaluateAcEdgeProtection — Abschaltvermögen erreichbar (AUDIT N1)',
     expect(assessed.prospectiveIkUpperBoundA).toBe(150);
     expect(assessed.prospectiveIkSource).toBe('declared');
     expect(assessed.limitation).toBeUndefined();
-    expect(assessed.reason).toContain('1.53 Ω');
-    expect(assessed.reason).not.toContain(`vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`);
+    expect(assessed.reason).toContain('1,53 Ω');
+    expect(assessed.reason).not.toContain(
+      `vorgelagert ≈ ${formatDeDecimal(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM)} Ω`
+    );
   });
 
   it('nennt bei angegebenem starkem I_k die abgeleitete Netzimpedanz im Begründungstext statt 0,8 Ω', () => {
@@ -449,8 +455,37 @@ describe('evaluateAcEdgeProtection — Abschaltvermögen erreichbar (AUDIT N1)',
     const expectedUpstream = AC_MODEL_VOLTAGE_V / 6000;
     expect(assessed.verdict).toBe('ok-with-assumption');
     expect(assessed.zsEstimateOhm).toBeCloseTo(expectedUpstream + assessed.cableLoopOhm, 9);
-    expect(assessed.reason).toContain(`vorgelagert ≈ ${expectedUpstream.toFixed(2)} Ω`);
-    expect(assessed.reason).not.toContain(`vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`);
+    expect(assessed.reason).toContain(`vorgelagert ≈ ${formatDeFixed(expectedUpstream, 2)} Ω`);
+    expect(assessed.reason).not.toContain(
+      `vorgelagert ≈ ${formatDeDecimal(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM)} Ω`
+    );
+  });
+
+  it('gibt im Klartext deutsche Dezimalkommas und keine internen Feld-/Kanten-Begriffe aus', () => {
+    const cases = [
+      evaluateAcEdgeProtection({ descriptor: mcb(6), lengthM: 5, crossSection: 2.5 }),
+      evaluateAcEdgeProtection({ ratedCurrentA: 16, descriptor: mcb(6), crossSection: 2.5 }),
+      evaluateAcEdgeProtection({ ratedCurrentA: 16, descriptor: mcb(6), lengthM: 5 }),
+      evaluateAcEdgeProtection({ ratedCurrentA: 16, descriptor: mcb(0.1), lengthM: 5, crossSection: 2.5 }),
+      evaluateAcEdgeProtection({ ratedCurrentA: 16, descriptor: mcb(0.5), lengthM: 5, crossSection: 2.5 }),
+      evaluateAcEdgeProtection({ ratedCurrentA: 16, descriptor: mcb(6), lengthM: 5, crossSection: 2.5 }),
+      evaluateAcEdgeProtection({ ratedCurrentA: 16, descriptor: mcb(6), lengthM: 70, crossSection: 2.5 }),
+      evaluateAcEdgeProtection({ ratedCurrentA: 16, descriptor: mcb(6), lengthM: 200, crossSection: 2.5 }),
+      evaluateAcEdgeProtection({
+        ratedCurrentA: 16,
+        descriptor: mcb(6),
+        lengthM: 200,
+        crossSection: 2.5,
+        upstreamRcd: true,
+      }),
+    ];
+    for (const assessed of cases) {
+      expect(assessed.reason).not.toContain('(fuseSize)');
+      expect(assessed.reason).not.toContain('AC-Kante');
+      expect(assessed.reason).not.toContain('(UNKNOWN)');
+      expect(assessed.reason).not.toContain('Campingplatz-Pitch');
+      expect(assessed.reason).not.toMatch(/\d+\.\d+\s*(Ω|kA)/);
+    }
   });
 });
 
@@ -461,6 +496,9 @@ describe('describeAcProtection', () => {
     );
     expect(describeAcProtection({ kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 10 })).toBe(
       'FI/LS (RCBO, 30 mA) C · 10 kA'
+    );
+    expect(describeAcProtection({ kind: 'mcb', characteristic: 'B', breakingCapacityKA: 4.5 })).toBe(
+      'LS-Schalter (MCB) B · 4,5 kA'
     );
     expect(describeAcProtection(undefined)).toBe('nicht angegeben');
     expect(describeAcProtection({ kind: 'mcb' })).toBe('nicht angegeben');

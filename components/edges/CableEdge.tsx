@@ -29,6 +29,7 @@ import { isBackboneConnection } from '../planner/utils/backbone';
 import { routeStatusDetailsFor } from '../planner/utils/leitungAria';
 import { toPlainGerman } from '../planner/utils/plainGerman';
 import { getWireColor } from './utils/edgeColors';
+import { formatDeDecimal, formatDeFixed } from '../../lib/formatDe';
 import { evaluateCableEdge, hasVoltageDropError } from './utils/voltageDrop';
 import {
   calculateStrokeWidth,
@@ -286,10 +287,10 @@ export const collectEdgeErrors = (input: {
       errors.push({
         ruleId: 'ampacity-outside-model',
         severity: 'info',
-        message: `Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor (${I.toFixed(1).replace(
-          '.',
-          ','
-        )} A erforderlich, größter Tabellenwert ${boundary.maximumModeledCurrentA.toFixed(1).replace('.', ',')} A).`,
+        message: `Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor (${formatDeFixed(
+          I,
+          1
+        )} A erforderlich, größter Tabellenwert ${formatDeFixed(boundary.maximumModeledCurrentA, 1)} A).`,
         measuredValue: Number(I.toFixed(1)),
         expectedValue: Number(boundary.maximumModeledCurrentA.toFixed(1)),
         unit: 'A',
@@ -339,7 +340,7 @@ export const collectEdgeErrors = (input: {
     errors.push({
       ruleId: 'cross-section-undersized',
       severity: 'critical',
-      message: `Querschnitt zu klein (${crossSection} mm² < ${recommendedCrossSection} mm²)!`,
+      message: `Querschnitt zu klein (${formatDeDecimal(crossSection)} mm² < ${formatDeDecimal(recommendedCrossSection)} mm²)!`,
       measuredValue: crossSection,
       expectedValue: recommendedCrossSection,
       unit: 'mm²',
@@ -355,7 +356,7 @@ export const collectEdgeErrors = (input: {
     errors.push({
       ruleId: 'drop-exceeded',
       severity: 'critical',
-      message: `Gesamt-Drop! (${totalDropPercentage.toFixed(1).replace('.', ',')}% > ${dropLimitPct}%)`,
+      message: `Gesamt-Drop! (${formatDeFixed(totalDropPercentage, 1)}% > ${formatDeDecimal(dropLimitPct)}%)`,
       measuredValue: Number(totalDropPercentage.toFixed(1)),
       expectedValue: dropLimitPct,
       unit: '%',
@@ -454,7 +455,9 @@ export const collectEdgeErrors = (input: {
         errors.push({
           ruleId: 'fuse-undetermined',
           severity: 'info',
-          message: `Sicherung ${effectiveFuseSize} A — keine Tabellenzeile für ${crossSection} mm² (beweisbar bis ${effectiveProvableMaxFuse} A).`,
+          message: `Sicherung ${formatDeDecimal(effectiveFuseSize)} A — keine Tabellenzeile für ${
+            typeof crossSection === 'number' ? formatDeDecimal(crossSection) : String(crossSection)
+          } mm² (beweisbar bis ${formatDeDecimal(effectiveProvableMaxFuse)} A).`,
           measuredValue: effectiveFuseSize,
           expectedValue: effectiveProvableMaxFuse,
           unit: 'A',
@@ -533,7 +536,7 @@ export const collectEdgeErrors = (input: {
         errors.push({
           ruleId: 'fuse-offset',
           severity: 'critical',
-          message: `Sicherung sitzt ${data.fuseOffset.toFixed(1).replace('.', ',')}m vom Batteriepol (max ${String(FUSE_MAX_UNPROTECTED_LENGTH_M).replace('.', ',')}m)!`,
+          message: `Sicherung sitzt ${formatDeFixed(data.fuseOffset, 1)}m vom Batteriepol (max ${formatDeDecimal(FUSE_MAX_UNPROTECTED_LENGTH_M)}m)!`,
           measuredValue: data.fuseOffset,
           expectedValue: FUSE_MAX_UNPROTECTED_LENGTH_M,
           unit: 'm',
@@ -1088,9 +1091,9 @@ const CableEdge = function ({
   const labelCompact = globalRoute?.labelCompact === true;
   const labelHidden = globalRoute?.labelHidden === true;
 
-  const crossSectionToken = String(crossSection).replace('.', ',');
-  const lengthToken = length.toFixed(1).replace('.', ',');
-  const recommendedToken = String(recommendedCrossSection).replace('.', ',');
+  const crossSectionToken = formatDeDecimal(crossSection);
+  const lengthToken = formatDeFixed(length, 1);
+  const recommendedToken = formatDeDecimal(recommendedCrossSection);
   // Der ausgeschriebene Warnsatz wanderte aus dem Chip in den `title` (L10):
   // „zu klein · … (empf. 70)“ machte das Label rund 270 px breit und damit
   // breiter als jede Prüfbox — der Chip lag auf Karten und Nachbar-Labels.
@@ -1446,8 +1449,9 @@ const CableEdge = function ({
             {emphasized && edgeDomain === 'AC_230V' ? (
               <>
                 <span className="edge-label__detail">
-                  real ausführen: {acCableComposition(crossSection).label} (L/N je {crossSection} mm² + PE{' '}
-                  {acCableComposition(crossSection).protectiveEarth} mm² · Tab. 54.2)
+                  real ausführen: {acCableComposition(crossSection).label} (L/N je{' '}
+                  {formatDeDecimal(crossSection)} mm² + PE{' '}
+                  {formatDeDecimal(acCableComposition(crossSection).protectiveEarth)} mm² · Tab. 54.2)
                 </span>
                 <span className="edge-label__note">
                   {data?.acProtection?.kind === 'rcbo'
@@ -1500,7 +1504,7 @@ const CableEdge = function ({
         onMouseLeave={() => setIsHovered(false)}
       >
         <title>
-          {`${length.toFixed(2).replace('.', ',')} m${lengthIsAssumption ? ' (Planungsannahme aus der Vorlage — im Inspektor überschreibbar)' : lengthIsEstimated ? ' (Schätzung: gerouteter Verlegeweg)' : ' (eingetragen)'} | ${String(crossSection).replace('.', ',')} mm²${routeCrossings > 0 ? ` | ${routeCrossings} Kreuzung(en)` : ''}${routeStatusDetails.length > 0 ? ` | ${routeStatusDetails.join('; ')}` : ''}`}
+          {`${formatDeFixed(length, 2)} m${lengthIsAssumption ? ' (Planungsannahme aus der Vorlage — im Inspektor überschreibbar)' : lengthIsEstimated ? ' (Schätzung: gerouteter Verlegeweg)' : ' (eingetragen)'} | ${formatDeDecimal(crossSection)} mm²${routeCrossings > 0 ? ` | ${routeCrossings} Kreuzung(en)` : ''}${routeStatusDetails.length > 0 ? ` | ${routeStatusDetails.join('; ')}` : ''}`}
         </title>
       </path>
 

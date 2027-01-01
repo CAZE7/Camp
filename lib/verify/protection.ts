@@ -27,6 +27,7 @@
 import { acSourceKindOf, cableLoopContributionOhm, evaluateAcEdgeProtection } from '../acProtection';
 import type { AcProtectionDescriptor, AcSourceKind, AcTripAssessment, AcTripVerdict } from '../acProtection';
 import { findAcBackfeedFindings } from '../electricalGraph/acSystem';
+import { formatDeFixed } from '../formatDe';
 import { isOvercurrentProtection, type OvercurrentProtectionDevice } from './deviceClasses';
 
 import type { PassContext } from './context';
@@ -1362,7 +1363,7 @@ export function checkRcdSelectivity(context: PassContext): CheckResult {
       const reasons: string[] = [];
       if (upstream.device.selective !== true) reasons.push('nicht selektiv/zeitverzögert (Typ S)');
       if (ratio < RCD_SELECTIVITY_RATIO_HEURISTIC) {
-        reasons.push(`Verhältnis ${ratio.toFixed(2)}:1 < ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
+        reasons.push(`Verhältnis ${formatDeFixed(ratio, 2)}:1 < ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
       }
       events.push(
         auditEvent({
