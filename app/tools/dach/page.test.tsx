@@ -20,6 +20,7 @@ const { screenToFlowPositionMock, zoomInMock, zoomOutMock, fitViewMock, rfStoreS
     rfStoreSetStateMock: vi.fn(),
     rfMockState: {
       latestNodes: [] as Node<RoofNodeData>[],
+      latestOnNodesDelete: undefined as ((nodes: Node<RoofNodeData>[]) => void) | undefined,
       shouldThrow: false,
       storeState: {
         nodesDraggable: true,
@@ -83,12 +84,14 @@ vi.mock('@xyflow/react', async () => {
       children,
       nodes,
       onNodesChange,
+      onNodesDelete,
       onDrop,
       onDragOver,
     }: {
       children: React.ReactNode;
       nodes?: Node<RoofNodeData>[];
       onNodesChange?: (changes: Array<{ type: string; id: string; selected?: boolean }>) => void;
+      onNodesDelete?: (nodes: Node<RoofNodeData>[]) => void;
       onDrop?: React.DragEventHandler;
       onDragOver?: React.DragEventHandler;
     }) => {
@@ -96,6 +99,7 @@ vi.mock('@xyflow/react', async () => {
         throw new Error('Simulated ReactFlow crash');
       }
       rfMockState.latestNodes = nodes ?? [];
+      rfMockState.latestOnNodesDelete = onNodesDelete;
       return (
         <div
           data-testid="react-flow-wrapper"
@@ -116,13 +120,29 @@ vi.mock('@xyflow/react', async () => {
                 data-testid={`mock-node-${n.id}`}
                 tabIndex={0}
                 className="react-flow__node"
-                onClick={() =>
+                onClick={(event) => {
+                  const additive = event.shiftKey || event.ctrlKey || event.metaKey;
                   onNodesChange?.(
                     (nodes ?? [])
                       .filter((item) => item.type === 'roofSolar' || item.type === 'roofWindow')
-                      .map((item) => ({ type: 'select', id: item.id, selected: item.id === n.id }))
-                  )
-                }
+                      .map((item) => ({
+                        type: 'select',
+                        id: item.id,
+                        selected: additive
+                          ? item.id === n.id
+                            ? true
+                            : Boolean(item.selected)
+                          : item.id === n.id,
+                      }))
+                  );
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+                  const selected = (nodes ?? []).filter((item) => item.selected);
+                  if (selected.length === 0) return;
+                  onNodesChange?.(selected.map((item) => ({ type: 'remove', id: item.id })));
+                  onNodesDelete?.(selected);
+                }}
               />
             ))}
           {children}
@@ -157,11 +177,17 @@ vi.mock('@xyflow/react', async () => {
     applyNodeChanges: (
       changes: Array<{ type: string; id?: string; selected?: boolean }>,
       nodes: Array<{ id: string; selected?: boolean }>
-    ) =>
-      nodes.map((node) => {
-        const selectChange = changes.find((c) => c.type === 'select' && c.id === node.id);
-        return selectChange ? { ...node, selected: selectChange.selected } : node;
-      }),
+    ) => {
+      const removedIds = new Set(
+        changes.filter((c) => c.type === 'remove' && typeof c.id === 'string').map((c) => c.id as string)
+      );
+      return nodes
+        .filter((node) => !removedIds.has(node.id))
+        .map((node) => {
+          const selectChange = changes.find((c) => c.type === 'select' && c.id === node.id);
+          return selectChange ? { ...node, selected: selectChange.selected } : node;
+        });
+    },
     ReactFlowProvider: ({ children }: { children: React.ReactNode }) => (
       <div data-testid="rf-provider">{children}</div>
     ),
@@ -180,6 +206,7 @@ describe('DachPlanerPage', () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     rfMockState.latestNodes = [];
+    rfMockState.latestOnNodesDelete = undefined;
     rfMockState.shouldThrow = false;
     rfMockState.storeState.nodesDraggable = true;
     rfMockState.storeState.nodesConnectable = true;
@@ -757,6 +784,160 @@ describe('DachPlanerPage', () => {
     } finally {
       matchMediaSpy.mockRestore();
     }
+  });
+
+  it('recovers focus and updates status announcement on desktop keyboard Backspace deletion', () => {
+    render(<DachPlanerPage />);
+
+    // Add a roof window so deleting solar-1 via Backspace moves focus to the remaining window node
+    fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+    const windowNode = rfMockState.latestNodes.find((n) => n.type === 'roofWindow');
+    expect(windowNode).toBeDefined();
+
+    const solarNodeEl = screen.getByTestId('mock-node-solar-1');
+    solarNodeEl.focus();
+    fireEvent.click(solarNodeEl);
+    fireEvent.keyDown(solarNodeEl, { key: 'Backspace' });
+
+    expect(rfMockState.latestNodes.some((n) => n.id === 'solar-1')).toBe(false);
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      'Solarpanel wurde entfernt. Noch 1 Element auf dem Dach.'
+    );
+    const windowNodeEl = screen.getByTestId(`mock-node-${windowNode!.id}`);
+    expect(document.activeElement).toBe(windowNodeEl);
+    expect(document.activeElement).not.toBe(document.body);
+
+    // Delete the final node via Delete key -> focus moves to desktop sidebar
+    fireEvent.click(windowNodeEl);
+    fireEvent.keyDown(windowNodeEl, { key: 'Delete' });
+
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      'Dachfenster wurde entfernt. Keine Elemente mehr auf dem Dach.'
+    );
+    const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    expect(document.activeElement).toBe(aside);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('announces multi-node keyboard deletion in plural form and ignores roofBackground deletions', () => {
+    render(<DachPlanerPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+    const windowNode = rfMockState.latestNodes.find((n) => n.type === 'roofWindow');
+    expect(windowNode).toBeDefined();
+
+    // Select both solar-1 and the newly added window, then press Backspace
+    const solarNodeEl = screen.getByTestId('mock-node-solar-1');
+    const windowNodeEl = screen.getByTestId(`mock-node-${windowNode!.id}`);
+    fireEvent.click(solarNodeEl);
+    fireEvent.click(windowNodeEl, { shiftKey: true });
+    fireEvent.keyDown(windowNodeEl, { key: 'Backspace' });
+
+    expect(
+      rfMockState.latestNodes.filter((n) => n.type === 'roofSolar' || n.type === 'roofWindow')
+    ).toHaveLength(0);
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      '2 Elemente wurden entfernt. Keine Elemente mehr auf dem Dach.'
+    );
+    expect(document.activeElement).toBe(screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' }));
+
+    // Deleting a non-placed roofBackground node must not overwrite the status announcement
+    const bgNode = rfMockState.latestNodes.find((n) => n.type === 'roofBackground');
+    expect(bgNode).toBeDefined();
+    rfMockState.latestOnNodesDelete?.([bgNode!]);
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      '2 Elemente wurden entfernt. Keine Elemente mehr auf dem Dach.'
+    );
+  });
+
+  it('recovers focus to next node or Bauteile dock trigger on compact-viewport keyboard deletion with sheet closed', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Open components sheet, add a roof window (which auto-closes the sheet), leaving 2 placed items
+      const componentsBtn = screen.getByRole('button', { name: /Bauteile/i });
+      fireEvent.click(componentsBtn);
+      fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+
+      const windowNode = rfMockState.latestNodes.find((n) => n.type === 'roofWindow');
+      expect(windowNode).toBeDefined();
+
+      // Delete solar-1 via Backspace with mobile sheet closed -> focus moves to remaining window node
+      const solarNodeEl = screen.getByTestId('mock-node-solar-1');
+      solarNodeEl.focus();
+      fireEvent.click(solarNodeEl);
+      fireEvent.keyDown(solarNodeEl, { key: 'Backspace' });
+
+      expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+        'Solarpanel wurde entfernt. Noch 1 Element auf dem Dach.'
+      );
+      const windowNodeEl = screen.getByTestId(`mock-node-${windowNode!.id}`);
+      expect(document.activeElement).toBe(windowNodeEl);
+      expect(document.activeElement).not.toBe(document.body);
+
+      // Delete the last remaining node via Backspace -> focus falls back to Bauteile dock trigger
+      fireEvent.click(windowNodeEl);
+      fireEvent.keyDown(windowNodeEl, { key: 'Backspace' });
+
+      expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+        'Dachfenster wurde entfernt. Keine Elemente mehr auf dem Dach.'
+      );
+      expect(document.activeElement).toBe(componentsBtn);
+      expect(document.activeElement).not.toBe(document.body);
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('announces placed roof items in the polite live region on addNode and onDrop with incrementing counts', () => {
+    screenToFlowPositionMock.mockReturnValue({ x: 140, y: 340 });
+    render(<DachPlanerPage />);
+
+    const status = screen.getByTestId('dach-status-announcement');
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+
+    // Consecutive clicks on the same add button must produce distinct live-region text
+    fireEvent.click(addSolarBtn);
+    const firstAnnouncement = status.textContent;
+    expect(firstAnnouncement).toBe('Solarpanel wurde auf das Dach gesetzt. 2 Elemente auf dem Dach.');
+
+    fireEvent.click(addSolarBtn);
+    const secondAnnouncement = status.textContent;
+    expect(secondAnnouncement).toBe('Solarpanel wurde auf das Dach gesetzt. 3 Elemente auf dem Dach.');
+    expect(secondAnnouncement).not.toBe(firstAnnouncement);
+
+    // Drag-and-drop placement also updates the live region
+    const mockReactFlow = document.querySelector('.react-flow-mock')!;
+    const dropEvent = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 420,
+      clientY: 510,
+    });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
+        getData: vi.fn().mockReturnValue('roofWindow'),
+        dropEffect: 'move',
+      },
+    });
+    fireEvent(mockReactFlow, dropEvent);
+
+    expect(status).toHaveTextContent('Dachfenster wurde auf das Dach gesetzt. 4 Elemente auf dem Dach.');
   });
 });
 
