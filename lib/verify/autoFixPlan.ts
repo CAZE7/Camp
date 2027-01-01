@@ -616,7 +616,10 @@ function formatUnresolvedVoltageNote(
     return 'PV-Sicherungskontext nicht eindeutig bestimmbar: Automatische Sicherungsanpassung wurde blockiert. Bitte PV-Topologie und Modul-Datenblattwerte (Voc, Isc) prüfen.';
   }
   if (catalog.status === 'voltage-conflict') {
-    return 'Inselspannung nicht eindeutig (Spannungskonflikt): Automatische Sicherungsanpassung wurde blockiert. Bitte Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler trennen oder eine einheitliche Nennspannung festlegen.';
+    return 'Inselspannung nicht eindeutig (Spannungskonflikt): Automatische Sicherungsanpassung wurde blockiert. Bitte Batterien oder DC-DC-Wandler unterschiedlicher Nennspannung trennen bzw. eine einheitliche Spannung festlegen.';
+  }
+  if (catalog.status === 'no-battery') {
+    return 'Ausgangsspannung des DC-DC-Wandlers fehlt: Automatische Sicherungsanpassung wurde blockiert. Bitte die Nenn-Ausgangsspannung (V) am speisenden DC-DC-Wandler eintragen.';
   }
   return 'Inselspannung nicht eindeutig (Banktopologie unentschieden): Automatische Sicherungsanpassung wurde blockiert. Bitte die Batteriebank-Topologie (parallel, seriell oder seriell-parallel) im Batterie-Inspektor festlegen.';
 }
