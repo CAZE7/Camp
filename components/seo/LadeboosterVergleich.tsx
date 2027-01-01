@@ -4,6 +4,7 @@ import Link from 'next/link';
 import '@/app/ladebooster-vergleich.css';
 
 import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
+import { buttonVariants } from '@/components/ui/button';
 import {
   ATTRIBUTE,
   EINSATZFAELLE,
@@ -12,8 +13,15 @@ import {
   PREISSTAND_LABEL,
   geraetAnker,
 } from '@/lib/seo/ladeboosterGeraete';
+import { cn } from '@/lib/utils';
 
+import { LadeboosterDeviceHandoffLink } from './LadeboosterDeviceHandoffLink';
 import { LadeboosterVergleichBehavior } from './LadeboosterVergleichBehavior';
+
+const CARD_RECHNER_LINK_CLASS = cn(
+  buttonVariants({ variant: 'outline', size: 'sm' }),
+  'h-auto min-h-11 max-w-full py-2 text-left whitespace-normal no-underline! text-ink! hover:text-ink!'
+);
 
 export function LadeboosterVergleich() {
   return (
@@ -299,7 +307,7 @@ export function LadeboosterVergleich() {
           <div className="lb-device-grid" id="geraete-karten">
             {GERAETE.map((g) => (
               <article
-                className="lb-device"
+                className="lb-device scroll-mt-20"
                 id={geraetAnker(g.id)}
                 key={g.id}
                 data-lb-class={g.klasse}
@@ -337,12 +345,25 @@ export function LadeboosterVergleich() {
                     ))}
                   </div>
                 )}
+                <div
+                  className={cn(
+                    'flex flex-wrap items-center gap-2 border-t border-rule pt-3',
+                    g.links.length === 0 && 'mt-auto'
+                  )}
+                >
+                  {g.stromA !== null && <LadeboosterDeviceHandoffLink stromA={g.stromA} />}
+                  <a href="#vergleich-rechner" className={CARD_RECHNER_LINK_CLASS}>
+                    Im Rechner prüfen
+                  </a>
+                </div>
               </article>
             ))}
           </div>
 
           <nav className="lb-weiter mt-5" aria-label="Weiterrechnen und vertiefen">
             <span className="caption-xs text-ink-soft">Bevor du bestellst:</span>
+            <a href="#vergleich-rechner">Ladestrom-Rechner</a>
+            <Link href="/planer/">Im Schaltplan planen</Link>
             <Link href="/camper-elektrik/kabelquerschnitt/">Kabelquerschnitt</Link>
             <Link href="/camper-elektrik/sicherungen/">Sicherungen</Link>
             <Link href="/camper-elektrik/lifepo4/">LiFePO4</Link>

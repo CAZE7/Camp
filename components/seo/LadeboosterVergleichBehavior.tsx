@@ -90,30 +90,80 @@ export function LadeboosterVergleichBehavior() {
     updateCount();
 
     /**
-     * Ein Sprungziel innerhalb eines <details> wird vor dem Scrollen geöffnet.
+     * Ein Sprungziel innerhalb eines <details> oder hinter einem aktiven
+     * Klassenfilter wird vor dem Scrollen geöffnet bzw. eingeblendet.
      * <details> ist natives HTML: Ohne JavaScript bleibt es per Klick bedienbar,
      * die Anker zeigen dann auf die sichtbare Zusammenfassung.
      */
     const navLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>('[data-lb-nav] a[href^="#"]'));
-    const openTarget = (hash: string) => {
-      if (!hash.startsWith('#')) return;
-      const target = document.getElementById(hash.slice(1));
-      if (!target) return;
+    let scrollRafId: number | null = null;
+    const scheduleScrollTo = (target: HTMLElement) => {
+      if (typeof target.scrollIntoView !== 'function') return;
+      if (scrollRafId !== null) window.cancelAnimationFrame(scrollRafId);
+      const reducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      scrollRafId = window.requestAnimationFrame(() => {
+        scrollRafId = null;
+        target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+      });
+    };
+    cleanups.push(() => {
+      if (scrollRafId !== null) {
+        window.cancelAnimationFrame(scrollRafId);
+        scrollRafId = null;
+      }
+    });
+
+    const openTarget = (hash: string): { target: HTMLElement; wasHidden: boolean } | null => {
+      if (!hash.startsWith('#') || hash.length <= 1) return null;
+      let targetId = hash.slice(1);
+      try {
+        targetId = decodeURIComponent(targetId);
+      } catch {
+        // Ungültige Percent-Codierung unverändert als ID prüfen.
+      }
+      const target = document.getElementById(targetId);
+      if (!target) return null;
       const details = target.closest<HTMLDetailsElement>('details');
       if (details) details.open = true;
+      const hiddenFiltered = target.closest<HTMLElement>('[data-lb-class].is-hidden');
+      const wasHidden = hiddenFiltered !== null;
+      if (wasHidden) {
+        applyFilter('all');
+      }
+      return { target, wasHidden };
     };
 
-    navLinks.forEach((link) => {
-      link.addEventListener(
-        'click',
-        () => {
-          openTarget(link.getAttribute('href') ?? '');
+    root.addEventListener(
+      'click',
+      (event) => {
+        const eventTarget = event.target;
+        if (!(eventTarget instanceof Element)) return;
+        const link = eventTarget.closest<HTMLAnchorElement>('a[href^="#"]');
+        if (!link || !root.contains(link)) return;
+        const href = link.getAttribute('href') ?? '';
+        const resolved = openTarget(href);
+        if (navLinks.includes(link)) {
           navLinks.forEach((other) => other.removeAttribute('aria-current'));
           link.setAttribute('aria-current', 'true');
-        },
-        { signal }
-      );
-    });
+        }
+        if (resolved && (resolved.wasHidden || href.startsWith('#p-'))) {
+          scheduleScrollTo(resolved.target);
+        }
+      },
+      { signal }
+    );
+
+    const handleHashChange = () => {
+      const hash = window.location.hash;
+      const resolved = openTarget(hash);
+      if (resolved && (resolved.wasHidden || hash.startsWith('#p-'))) {
+        scheduleScrollTo(resolved.target);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange, { signal });
+
     if (window.location.hash) openTarget(window.location.hash);
 
     const sections = navLinks
