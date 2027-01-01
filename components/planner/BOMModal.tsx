@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
 import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
@@ -36,6 +36,8 @@ import { subscribeToBomModalOpen } from './utils/modalEvents';
 import { useCustomPresets } from '../sidebar/useCustomPresets';
 import { buildPlanExportSnapshot, type PlanExportSnapshot } from './utils/planExportSnapshot';
 import { useClipboardCopy } from './hooks/useClipboardCopy';
+import { focusFirstMenuItem, focusLastMenuItem, handleMenuKeyDown } from './ui/menuKeyboard';
+import { useDismissableLayer } from './ui/useDismissableLayer';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
@@ -92,7 +94,9 @@ export function BOMModal() {
   const [lengthNotesOpen, setLengthNotesOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportMenuPopupRef = useRef<HTMLDivElement | null>(null);
   const exportTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const exportMenuInitialFocusRef = useRef<'first' | 'last'>('first');
   const sharedValidation = useSharedPlannerValidation();
   const sharedValidationRef = useRef(sharedValidation);
   useEffect(() => {
@@ -218,53 +222,33 @@ export function BOMModal() {
     [bomData, snapshot, planFingerprint]
   );
 
+  const closeExportMenu = useCallback((restoreFocus = false) => {
+    setExportMenuOpen(false);
+    if (restoreFocus) {
+      exportTriggerRef.current?.focus();
+    }
+  }, []);
+
   useEffect(() => {
     if (!exportMenuOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
-        setExportMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setExportMenuOpen(false);
-        exportTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
+    if (exportMenuInitialFocusRef.current === 'last') {
+      focusLastMenuItem(exportMenuPopupRef.current);
+    } else {
+      focusFirstMenuItem(exportMenuPopupRef.current);
+    }
   }, [exportMenuOpen]);
 
-  const handleExportMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      setExportMenuOpen(false);
-      exportTriggerRef.current?.focus();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
-    );
-    if (items.length === 0) return;
-    event.preventDefault();
-    const currentIndex = items.findIndex((item) => item === document.activeElement);
-    if (event.key === 'Home') {
-      items[0]?.focus();
-    } else if (event.key === 'End') {
-      items[items.length - 1]?.focus();
-    } else if (event.key === 'ArrowDown') {
-      items[(currentIndex + 1 + items.length) % items.length]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      items[(currentIndex - 1 + items.length) % items.length]?.focus();
-    }
-  };
+  useDismissableLayer({
+    open: exportMenuOpen,
+    refs: [exportMenuRef],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    ignoreWhenModalOpen: false,
+    returnFocusTo: exportTriggerRef,
+    restoreFocusPolicy: 'escape-always',
+    onDismiss: () => setExportMenuOpen(false),
+  });
 
   const exportCsv = () => {
     if (!assessment?.canExportDocument) return;
@@ -909,7 +893,27 @@ export function BOMModal() {
                 aria-haspopup="menu"
                 aria-expanded={exportMenuOpen}
                 aria-controls="bom-export-menu"
-                onClick={() => setExportMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  exportMenuInitialFocusRef.current = 'first';
+                  setExportMenuOpen((prev) => !prev);
+                }}
+                onKeyDown={(event) => {
+                  if (empty) return;
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const initialFocus = event.key === 'ArrowUp' ? 'last' : 'first';
+                  if (exportMenuOpen) {
+                    if (initialFocus === 'last') {
+                      focusLastMenuItem(exportMenuPopupRef.current);
+                    } else {
+                      focusFirstMenuItem(exportMenuPopupRef.current);
+                    }
+                    return;
+                  }
+                  exportMenuInitialFocusRef.current = initialFocus;
+                  setExportMenuOpen(true);
+                }}
                 className="min-h-11 shrink-0 gap-1.5"
               >
                 Exportieren
@@ -920,20 +924,21 @@ export function BOMModal() {
               </Button>
               {exportMenuOpen && (
                 <div
+                  ref={exportMenuPopupRef}
                   id="bom-export-menu"
                   role="menu"
                   aria-label="Exportoptionen"
                   data-testid="bom-export-menu"
-                  onKeyDown={handleExportMenuKeyDown}
+                  onKeyDown={(event) => handleMenuKeyDown(event, closeExportMenu)}
                   className="absolute bottom-full left-0 z-20 mb-1.5 flex w-64 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-card p-1 shadow-lg sm:right-0 sm:left-auto"
                 >
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     onClick={() => {
                       exportCsv();
-                      setExportMenuOpen(false);
-                      exportTriggerRef.current?.focus();
+                      closeExportMenu(true);
                     }}
                     disabled={empty || !assessment?.canExportDocument}
                     data-testid="bom-export-csv"
@@ -952,10 +957,10 @@ export function BOMModal() {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     onClick={() => {
                       void copyForumMarkdown();
-                      setExportMenuOpen(false);
-                      exportTriggerRef.current?.focus();
+                      closeExportMenu(true);
                     }}
                     disabled={empty || shareUrlPending}
                     data-testid="bom-copy-markdown"
@@ -974,10 +979,10 @@ export function BOMModal() {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     onClick={() => {
                       void copyBomJsonToClipboard();
-                      setExportMenuOpen(false);
-                      exportTriggerRef.current?.focus();
+                      closeExportMenu(true);
                     }}
                     disabled={empty}
                     data-testid="bom-copy-json"
