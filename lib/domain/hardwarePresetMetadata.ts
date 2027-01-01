@@ -112,7 +112,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
     'peukertExponent',
   ],
   mpptController: ['amps', 'efficiency', 'maxPvVoltage', 'maxPvIsc', 'startupVoltageOffset'],
-  dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
+  dcdcCharger: ['amps', 'efficiency', 'outputVoltageV', 'controlSignal', 'dplusRequirement'],
   acBatteryCharger: ['amps', 'efficiency'],
   solar: ['watts', 'vmp', 'voltage', 'amps', 'voc', 'isc', 'tempCoefficient'],
   inverter: [

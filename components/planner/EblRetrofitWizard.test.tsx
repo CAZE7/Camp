@@ -335,7 +335,7 @@ describe('EblRetrofitWizard', () => {
       const spans = Array.from(option.querySelectorAll('span'));
       expect(spans).toHaveLength(2);
       const sublabel = spans[1]!;
-      expect(sublabel).toHaveClass('text-[10px]');
+      expect(sublabel).toHaveClass('text-xs');
       expect(sublabel).not.toHaveClass('opacity-80');
     }
   });

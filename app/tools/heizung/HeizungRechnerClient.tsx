@@ -240,14 +240,14 @@ function InfoHint({
         aria-label={`Erklärung zu ${title}`}
         title={title}
       >
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-control-border bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-sm border border-control-border bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
           <Info className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
       </summary>
       <div
         ref={panelRef}
         className={cn(
-          'z-popover w-60 max-w-[calc(100vw-2rem)] border border-rule bg-bone p-3 text-xs leading-relaxed text-ink-soft shadow-lg',
+          'z-popover w-60 max-w-[calc(100vw-2rem)] border border-rule-strong bg-bone p-3 text-xs leading-relaxed text-ink-soft',
           open ? 'fixed' : cn('absolute top-full mt-1', align === 'right' ? 'right-0' : 'left-0')
         )}
       >
@@ -262,13 +262,11 @@ function InfoHint({
 function SectionAnchor({
   id,
   label,
-  icon,
   className,
   onClick,
 }: {
   id: string;
   label: string;
-  icon: React.ReactNode;
   className?: string;
   onClick?: () => void;
 }) {
@@ -277,13 +275,10 @@ function SectionAnchor({
       href={`#${id}`}
       onClick={onClick}
       className={cn(
-        'flex min-h-11 items-center gap-1.5 border border-control-border bg-bone px-2.5 py-2 text-xs font-medium text-ink hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none',
+        'inline-flex min-h-11 items-center border-b-2 border-transparent text-xs font-medium text-ink-soft transition-colors hover:border-copper hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none',
         className
       )}
     >
-      <span aria-hidden="true" className="text-copper">
-        {icon}
-      </span>
       {label}
     </a>
   );
@@ -1554,28 +1549,18 @@ export function HeizungRechnerClient() {
           {/* Non-sticky inline section jump row */}
           <nav
             aria-label="Abschnitte"
-            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2 print:hidden"
+            className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-rule print:hidden"
           >
-            <SectionAnchor id="section-fahrzeug" label="Fahrzeug" icon={<Home className="h-4 w-4" />} />
-            <SectionAnchor id="section-heizgeraet" label="Heizgerät" icon={<Flame className="h-4 w-4" />} />
-            <SectionAnchor
-              id="section-temperatur"
-              label="Temperatur"
-              icon={<Thermometer className="h-4 w-4" />}
-            />
-            <SectionAnchor id="section-daemmung" label="Dämmung" icon={<Ruler className="h-4 w-4" />} />
+            <SectionAnchor id="section-fahrzeug" label="Fahrzeug" />
+            <SectionAnchor id="section-heizgeraet" label="Heizgerät" />
+            <SectionAnchor id="section-temperatur" label="Temperatur" />
+            <SectionAnchor id="section-daemmung" label="Dämmung" />
             <SectionAnchor
               id="section-erweitert"
               label="Erweitert"
-              icon={<Wind className="h-4 w-4" />}
               onClick={() => setAdvancedOpenOverride(true)}
             />
-            <SectionAnchor
-              id="section-ergebnis"
-              label="Ergebnis"
-              icon={<Gauge className="h-4 w-4" />}
-              className="lg:hidden"
-            />
+            <SectionAnchor id="section-ergebnis" label="Ergebnis" className="lg:hidden" />
           </nav>
 
           <VehicleConfiguration
@@ -1645,7 +1630,7 @@ export function HeizungRechnerClient() {
       {!isResultsVisible && (
         <div
           data-testid="heizung-mobile-summary-bar"
-          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden print:hidden"
+          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 md:bottom-0 lg:hidden print:hidden"
         >
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="flex min-w-0 items-baseline gap-2">

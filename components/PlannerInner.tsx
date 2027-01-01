@@ -985,6 +985,7 @@ function PlannerShell() {
     open: phoneChrome && effectiveActiveTab === 'sidebar',
     sheetRef: sidebarSlotRef,
     initialFocusTarget: '#component-search',
+    escapeCapture: false,
     onClose: closePanels,
     returnFocusTo: () => queryElementByTestId(catalogTriggerTestIdRef.current),
   });
@@ -992,6 +993,7 @@ function PlannerShell() {
   usePhoneSheetFocus({
     open: phoneChrome && effectiveActiveTab === 'inspector',
     sheetRef: inspectorPanelRef,
+    escapeCapture: false,
     onClose: closePhoneInspector,
     returnFocusTo: () => queryElementByTestId(inspectorTriggerTestIdRef.current),
   });

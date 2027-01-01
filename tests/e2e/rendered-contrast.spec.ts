@@ -784,11 +784,7 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
       {
         label: 'Heizung-Info-Trigger',
         selector: 'details > summary[aria-label^="Erklärung zu "]',
-        borderTargetSelector: 'span.rounded-full',
-      },
-      {
-        label: 'Heizung-Abschnittsanker',
-        selector: 'nav[aria-label="Abschnitte"] a',
+        borderTargetSelector: 'span.rounded-sm',
       },
       {
         label: 'Heizung-Details-Klappfeld',

@@ -755,7 +755,7 @@ function PhoneCheckView({
                   data-testid={`phone-check-group-${entry.key}`}
                   className="border-l-4 border-l-warn-warning bg-card px-3 py-3"
                 >
-                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-xs font-semibold text-foreground">
                     {entry.warnings.length}× gleichartiger Hinweis
                   </span>
                   <p className="mt-1.5 text-sm font-bold text-foreground">
@@ -914,12 +914,15 @@ function PhoneMoreView({
       domainCapabilities,
       isSingleLineView,
       isCircuitsView,
-      hasActiveNodes: !actions.layoutDisabled,
-      hasRoutableEdges: !actions.optimizeRoutingDisabled,
+      hasActiveNodes: storeContentCapabilities.hasActiveNodes,
+      hasRoutableEdges: storeContentCapabilities.hasRoutableEdges,
       busy: actions.busy,
     });
   const isAutoWireDisabled =
     actions.autoWireMenuDisabled ?? (actions.autoWireDisabled || actions.busy !== null);
+  const isLayoutDisabled = actions.layoutMenuDisabled ?? (actions.layoutDisabled || actions.busy !== null);
+  const isOptimizeRoutingDisabled =
+    actions.optimizeRoutingMenuDisabled ?? (actions.optimizeRoutingDisabled || actions.busy !== null);
   const isExportDisabled =
     actions.exportMenuDisabled ?? (actions.exportDisabled || actions.busy === 'export');
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
@@ -1001,7 +1004,7 @@ function PhoneMoreView({
               automationHints.layoutV2,
               () => void actions.runLayoutV2(),
               'action-layout-v2-menu',
-              actions.layoutDisabled
+              isLayoutDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
@@ -1009,7 +1012,7 @@ function PhoneMoreView({
               automationHints.optimizeRouting,
               actions.runOptimizeRouting,
               'action-optimize-routing',
-              actions.optimizeRoutingDisabled
+              isOptimizeRoutingDisabled
             )}
           {row(
             'Prüfung',
@@ -1026,7 +1029,7 @@ function PhoneMoreView({
               automationHints.gridLayout,
               actions.runGridLayout,
               'action-layout',
-              actions.layoutDisabled
+              isLayoutDisabled
             )}
         </section>
 
