@@ -12,7 +12,7 @@ export function BackboneGroupNode({ data }: NodeProps<BackboneGroupNodeType>) {
           der PV-Karte. Über der Rahmenkante (`bottom-full`) sitzt das Label in
           der 56-px-Reserve, die `backboneGroup` über den Kern-Bauteilen frei
           hält, und kollidiert nicht mit einer Karte. */}
-      <span className="absolute bottom-full left-2 mb-1 rounded-full border border-copper/40 bg-card px-3 py-1 text-xs font-semibold tracking-wider whitespace-nowrap text-copper uppercase">
+      <span className="absolute bottom-full left-2 mb-1 rounded-[2px] border border-copper/40 bg-card px-3 py-1 text-xs font-semibold tracking-wider whitespace-nowrap text-copper uppercase">
         {data.label || 'Hauptstromkreis'}
       </span>
     </div>

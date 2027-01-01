@@ -197,11 +197,11 @@
     height: 44px;
     align-items: center;
     justify-content: center;
-    border-radius: 9999px;
-    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    border: 1px solid var(--rule-strong);
     background: var(--bone);
     color: var(--muted-ink);
-    box-shadow: 0 1px 3px rgba(20, 17, 14, 0.25);
+    box-shadow: var(--cad-shadow-overlay);
     touch-action: none; /* Der Griff zieht — er scrollt nicht. */
     cursor: grab;
   }
@@ -500,7 +500,7 @@
   .react-flow__pane:focus-visible {
     outline: 3px solid var(--oxide) !important;
     outline-offset: 3px;
-    border-radius: 8px;
+    border-radius: var(--radius);
   }
 
   .cable-segment-handle:focus {
@@ -2022,7 +2022,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 .de-canvas[data-planner-mode='pruefung'] .react-flow__node.planner-node--finding {
   outline: 2px solid var(--warn-critical, var(--error));
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .de-canvas[data-planner-mode='pruefung'] .react-flow__edge.planner-edge--clean {
   opacity: 0.35;
@@ -4057,7 +4057,7 @@ html.planner-root-active body {
   .planner-mode-switch-panel [role='group'] {
     width: max-content;
     max-width: 100%;
-    border-radius: 8px;
+    border-radius: var(--radius);
     border: 1px solid var(--rule-strong);
     background: var(--surface-panel);
     padding: 2px;
@@ -4068,7 +4068,7 @@ html.planner-root-active body {
     min-height: 44px;
     max-height: 44px;
     flex: 0 0 auto;
-    border-radius: 6px;
+    border-radius: var(--radius-md, calc(var(--radius) - 1px));
     border: 1px solid transparent;
     background: transparent;
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
@@ -4139,7 +4139,7 @@ html.planner-root-active body {
     max-height: none;
     overflow: hidden;
     border: 1px solid var(--rule-strong);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-raised);
     color: var(--text-high);
     padding: 0;
@@ -4171,7 +4171,7 @@ html.planner-root-active body {
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-md, calc(var(--radius) - 1px));
     background: transparent;
     color: var(--text-high);
   }
@@ -4193,7 +4193,7 @@ html.planner-root-active body {
     align-items: center;
     padding-inline: 0.75rem;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-md, calc(var(--radius) - 1px));
     background: transparent;
     color: var(--text-high);
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
@@ -4210,7 +4210,7 @@ html.planner-root-active body {
     position: static;
     margin: 0 0.15rem 0.35rem;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: var(--radius);
     background: var(--surface-panel);
     color: var(--text-high);
   }
@@ -4390,7 +4390,7 @@ html.planner-root-active body {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md, calc(var(--radius) - 1px));
   background: transparent;
   color: var(--text-high);
 }
@@ -4921,7 +4921,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 
 .planner-phone-summary-pill {
-  border-radius: 9999px;
+  border-radius: var(--radius);
   padding-inline: 0.5rem;
   font-weight: 600;
   border-color: color-mix(in srgb, var(--oxide) 45%, var(--rule-strong));

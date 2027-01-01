@@ -2108,3 +2108,225 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
     ).toEqual([]);
   });
 });
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte Schatten)
+ *
+ * `app/globals.css` deckelt `--radius` auf 4 px (`0.25rem`), `planner.css`
+ * definiert `--cad-shadow-overlay` als einzigen schwebenden Overlay-Schatten
+ * und verbietet Status-Pillen (Konzept §2.2). Diese PostCSS- und TS-AST-Checks
+ * verhindern Rückfälle in `app/planer/planner.css`, Canvas-Nodes, Planer-
+ * Overlays und `components/ui/Tooltip.tsx`.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte Overlay-Schatten)', () => {
+  function resolveCadRadiusPx(raw: string): number | null {
+    const trimmed = raw.replace(/\s*!important\s*$/i, '').trim();
+    if (trimmed === '0') return 0;
+
+    // var(--radius) / var(--radius-md, ...) / var(--radius-sm)
+    const varMatch = trimmed.match(/^var\(--([\w-]+)(?:\s*,\s*(.+))?\)$/);
+    const varName = varMatch?.[1];
+    if (varName !== undefined) {
+      if (varName === 'radius-sm') return 0;
+      if (varName === 'radius-md') {
+        const base = resolveCadRadiusPx('var(--radius)');
+        return base !== null ? Math.max(0, base - 1) : null;
+      }
+      if (varName === 'radius-lg') {
+        return resolveCadRadiusPx('var(--radius)');
+      }
+      const resolved = rootTokens.get(varName);
+      if (resolved !== undefined) return resolveCadRadiusPx(resolved);
+      const fallback = varMatch?.[2];
+      return fallback !== undefined ? resolveCadRadiusPx(fallback) : null;
+    }
+
+    const calcRadiusMinusMatch = trimmed.match(/^calc\(\s*var\(--radius\)\s*-\s*(\d+(?:\.\d+)?)px\s*\)$/);
+    if (calcRadiusMinusMatch?.[1] !== undefined) {
+      const base = resolveCadRadiusPx('var(--radius)');
+      const delta = Number.parseFloat(calcRadiusMinusMatch[1]);
+      return base !== null && Number.isFinite(delta) ? Math.max(0, base - delta) : null;
+    }
+
+    const unitMatch = trimmed.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
+    if (!unitMatch) return null;
+    const value = Number.parseFloat(unitMatch[1] ?? '');
+    if (!Number.isFinite(value)) return null;
+    return unitMatch[2] === 'rem' ? value * 16 : value;
+  }
+
+  function walkTsxFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        if (entry !== 'node_modules') out.push(...walkTsxFiles(full));
+      } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
+        out.push(full.replace(/\\/g, '/'));
+      }
+    }
+    return out;
+  }
+
+  function visitStringLiterals(
+    file: string,
+    callback: (text: string, node: ts.Node, sf: ts.SourceFile) => void
+  ): void {
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(
+      file,
+      src,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    );
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        callback(node.text, node, sf);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+
+  function isNodeResizerHandleClassAttr(node: ts.Node, sf: ts.SourceFile): boolean {
+    let cur: ts.Node | undefined = node.parent;
+    while (cur) {
+      if (ts.isJsxAttribute(cur) && cur.name.getText(sf) === 'handleClassName') {
+        return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  it('app/planer/planner.css hält jeden border-radius ≤ 4 px (außer funktionale Kreis-Handles)', () => {
+    // Explizite Allowlist für funktionale Kreisformen im Schaltplan:
+    // - Fokusring des runden Kabel-Ziehgriffs (.cable-segment-handle:focus-visible)
+    // - Runde elektrische Plus-/Eingangsklemmen (.react-flow__handle[data-handleid*='plus'] / 'in')
+    const CIRCULAR_SELECTOR_ALLOWLIST = [
+      '.cable-segment-handle:focus-visible',
+      ".react-flow__handle[data-handleid*='plus'] > div",
+      ".react-flow__handle[data-handleid='in'] > div",
+    ];
+
+    const offenders: string[] = [];
+
+    plannerAst.walkDecls(/^border-(?:(?:top|bottom)-(?:left|right)-)?radius$/, (decl) => {
+      const selector =
+        decl.parent?.type === 'rule' ? decl.parent.selector.replace(/\s+/g, ' ').trim() : 'unknown';
+      const parts = selector.split(',').map((s) => s.trim());
+      if (parts.length > 0 && parts.every((part) => CIRCULAR_SELECTOR_ALLOWLIST.includes(part))) {
+        return;
+      }
+
+      const value = decl.value.replace(/\s*!important\s*$/i, '').trim();
+      const wholePx = resolveCadRadiusPx(value);
+      if (wholePx !== null) {
+        if (wholePx > 4) {
+          offenders.push(`${selector}: ${decl.prop} ${decl.value.trim()} (${wholePx}px > 4px)`);
+        }
+        return;
+      }
+
+      const tokens = value.split(/[\s/]+/).filter(Boolean);
+      for (const token of tokens) {
+        const px = resolveCadRadiusPx(token);
+        if (px !== null && px > 4) {
+          offenders.push(`${selector}: ${decl.prop} ${decl.value.trim()} (${px}px > 4px)`);
+        }
+      }
+    });
+
+    expect(
+      offenders,
+      `Off-scale border-radius (> 4px) in app/planer/planner.css:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('.node-drag-handle in app/planer/planner.css nutzt keinen rohen rgba()-Schatten', () => {
+    const rawShadows: string[] = [];
+    plannerAst.walkRules((rule) => {
+      if (!rule.selector.includes('.node-drag-handle')) return;
+      rule.walkDecls('box-shadow', (decl) => {
+        if (/\brgba?\s*\(/i.test(decl.value)) {
+          rawShadows.push(`${rule.selector}: box-shadow ${decl.value.trim()}`);
+        }
+      });
+    });
+    expect(rawShadows, `Roher box-shadow auf .node-drag-handle:\n${rawShadows.join('\n')}`).toEqual([]);
+  });
+
+  it('Planer-Overlays, Canvas-Nodes und Tooltip verwenden keine rohen Tailwind-Schatten (shadow-sm/md/lg)', () => {
+    // Wizard- und BOM-Modals liegen außerhalb des Planer-Overlay-Scopes.
+    const OUT_OF_SCOPE_MODALS = new Set([
+      'components/planner/BOMModal.tsx',
+      'components/planner/OnboardingWizard.tsx',
+    ]);
+    const RAW_SHADOW_RE = /\bshadow-(?:sm|md|lg)\b/g;
+    const files = [
+      ...walkTsxFiles('components/nodes'),
+      ...walkTsxFiles('components/planner'),
+      'components/ui/Tooltip.tsx',
+    ].filter((file) => !OUT_OF_SCOPE_MODALS.has(file));
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        for (const match of text.matchAll(RAW_SHADOW_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rohen Schatten ${match[0]}`);
+        }
+      });
+    }
+
+    expect(
+      offenders,
+      `Rohe Tailwind-Schatten in Planer-Overlays/Nodes/Tooltip (nutze shadow-[var(--cad-shadow-overlay)] oder flachen border-rule-strong):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('Canvas-Nodes und Planer-Overlays verwenden keine dekorativen rounded-full Pillen', () => {
+    // Wizard-Modals liegen außerhalb des Planer-Overlay-Scopes.
+    const OUT_OF_SCOPE_MODALS = new Set([
+      'components/planner/OnboardingWizard.tsx',
+      'components/planner/EblRetrofitWizard.tsx',
+    ]);
+    // Explizite Allowlist für funktionale Mikro-Indikatoren, Fortschrittsbalken und Drawer-Ziehgriffe:
+    const isAllowlistedCircularClass = (file: string, text: string): boolean => {
+      // 6px / 8px Farbpunkte in Legenden & Statuszeilen
+      if (/\b(?:h-1\.5\s+w-1\.5|h-2\s+w-2)\b/.test(text)) return true;
+      // Füllstandsbalken im Leerrohr-Knoten
+      if (file === 'components/nodes/ConduitNode.tsx' && /\bh-2\.5\b/.test(text)) return true;
+      // Ziehgriff des Kabelplan-Drawers
+      if (file === 'components/planner/ui/KabelplanDrawer.tsx' && /\bh-3\.5\b/.test(text)) return true;
+      return false;
+    };
+
+    const files = [...walkTsxFiles('components/nodes'), ...walkTsxFiles('components/planner')].filter(
+      (file) => !OUT_OF_SCOPE_MODALS.has(file)
+    );
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        if (!/\brounded-full\b/.test(text)) return;
+        if (isNodeResizerHandleClassAttr(node, sf)) return;
+        if (isAllowlistedCircularClass(file, text)) return;
+        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        offenders.push(`${file}:${line + 1} nutzt nicht-erlaubtes rounded-full in "${text.trim()}"`);
+      });
+    }
+
+    expect(
+      offenders,
+      `Dekorative rounded-full Pillen in Canvas-Nodes oder Planer-Overlays:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+});
