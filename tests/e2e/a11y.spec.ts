@@ -2465,3 +2465,74 @@ test.describe('WCAG 2.2 SC 2.5.3: Heizlast-Rechner Aufheizzuschlag-Schalter trä
     await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'true');
   });
 });
+
+test.describe('WCAG 2.2 SC 1.4.3: Veraltete Solar-Monatskarte hält Kontrast ohne Opacity-Dimmung', () => {
+  const VIEWPORTS = [
+    { name: 'Desktop 1280x800', width: 1280, height: 800, project: 'desktop-1440' },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375' },
+  ] as const;
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const vp of VIEWPORTS) {
+      test(`/rechner/solaranlage/ veraltete Monatskarte ohne color-contrast-Verstöße bei ${vp.name} (${colorScheme})`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== vp.project,
+          `Solar-Stale-Kontrastprüfung für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+        );
+
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto('/rechner/solaranlage/', { waitUntil: 'load' });
+        await expect(page.locator('body')).not.toBeEmpty();
+        await page.waitForLoadState('networkidle');
+
+        const energyInput = page.locator('#solar-energie');
+        await expect(energyInput).toBeVisible();
+        await energyInput.fill('9999999');
+
+        await expect(page.locator('#solar-energie-fehler')).toBeVisible();
+        await expect(page.getByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')).toBeVisible();
+
+        const coverageCard = page.getByTestId('solar-monthly-coverage-card');
+        await expect(coverageCard).toBeVisible();
+        await expect(coverageCard).not.toHaveClass(/opacity-70/);
+        await expect(coverageCard).toHaveClass(/border-dashed/);
+
+        const computedOpacity = await coverageCard.evaluate((el) => getComputedStyle(el).opacity);
+        expect(computedOpacity).toBe('1');
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+
+        const contrastViolations = results.violations.filter((v) => v.id === 'color-contrast');
+        expect(
+          contrastViolations,
+          `[${colorScheme} ${vp.name}] color-contrast:\n${contrastViolations
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => `${String(n.target).slice(0, 120)}: ${n.failureSummary ?? ''}`)
+                  .join('\n  → ')}`
+            )
+            .join('\n')}`
+        ).toEqual([]);
+
+        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+        expect(
+          blocking,
+          `[${colorScheme} ${vp.name}] blocking:\n${blocking
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => String(n.target).slice(0, 120))
+                  .join('\n  → ')}`
+            )
+            .join('\n')}`
+        ).toEqual([]);
+      });
+    }
+  }
+});

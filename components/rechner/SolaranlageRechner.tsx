@@ -465,7 +465,8 @@ export function SolaranlageRechner() {
 
                 {/* 12-Monats-Deckungsübersicht (Jan–Dez) */}
                 <div
-                  className={cn('rounded border border-rule/60 bg-accent/50 p-3', isStale && 'opacity-70')}
+                  data-testid="solar-monthly-coverage-card"
+                  className={cn('rounded border border-rule/60 bg-accent/50 p-3', isStale && 'border-dashed')}
                 >
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className={cn('text-xs font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
