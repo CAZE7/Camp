@@ -2,13 +2,18 @@
 
 import { useState } from 'react';
 import { X } from 'lucide-react';
+import { selectPlannerCapabilities } from '@/store/plannerCapabilities';
 import {
   readPlannerRecoverySnapshots,
   removePlannerRecoverySnapshot,
   type BackupReason,
   type PlannerRecoveryEntry,
 } from '@/store/storage';
-import { restorePlannerRecoverySnapshot, type RestoreOutcome } from '@/store/usePlannerStore';
+import {
+  restorePlannerRecoverySnapshot,
+  usePlannerStore,
+  type RestoreOutcome,
+} from '@/store/usePlannerStore';
 import { useSaveFailure } from '../hooks/useSaveFailure';
 
 /**
@@ -33,6 +38,8 @@ const OUTCOME_TEXT: Record<RestoreOutcome, string> = {
   invalid: 'Dieser gesicherte Stand ist unlesbar und wurde nicht übernommen. Er bleibt erhalten.',
   'not-secured':
     'Dein aktueller Stand konnte nicht gesichert werden. Es wurde nichts geändert. Diesen Tab offen lassen.',
+  'read-only':
+    'In der schreibgeschützten Ansicht können gesicherte Stände nicht übernommen oder entfernt werden.',
 };
 
 function downloadEntry(entry: PlannerRecoveryEntry, index: number): void {
@@ -52,22 +59,35 @@ function downloadEntry(entry: PlannerRecoveryEntry, index: number): void {
 export function RecoverySnapshotsPanel() {
   // Abonnieren: Jede Speicherstörung und jeder Wechsel des Zustands zeichnet die Liste neu.
   useSaveFailure();
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
   const [message, setMessage] = useState<string | null>(null);
   // Bestätigung je Eintrag: Zwei Stände können im selben Millisekundenstempel entstehen.
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [dismissedSignature, setDismissedSignature] = useState<string | null>(null);
+
+  if (!capabilities.canMutatePlan) return null;
 
   const entries = readPlannerRecoverySnapshots();
   const snapshotSignature = entries.map((entry) => `${entry.at}:${entry.key}:${entry.reason}`).join('|');
   if (entries.length === 0 || dismissedSignature === snapshotSignature) return null;
 
   const restore = (entry: PlannerRecoveryEntry) => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) {
+      setConfirmId(null);
+      setMessage(OUTCOME_TEXT['read-only']);
+      return;
+    }
     const outcome = restorePlannerRecoverySnapshot(entry);
     setConfirmId(null);
     setMessage(OUTCOME_TEXT[outcome]);
   };
 
   const remove = (entry: PlannerRecoveryEntry, id: string) => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) {
+      setConfirmId(null);
+      setMessage(OUTCOME_TEXT['read-only']);
+      return;
+    }
     if (confirmId !== id) {
       setConfirmId(id);
       setMessage('Zum Entfernen erneut auf „Endgültig entfernen“ tippen.');

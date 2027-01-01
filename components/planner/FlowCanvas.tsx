@@ -1858,7 +1858,7 @@ export function FlowCanvas() {
 
   return (
     <>
-      <RecoverySnapshotsPanel />
+      {!readOnlyShare && <RecoverySnapshotsPanel />}
       {saveFailure && (
         <div
           role="alert"

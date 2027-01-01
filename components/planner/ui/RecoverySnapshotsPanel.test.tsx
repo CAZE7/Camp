@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
+import type { PlannerProjectContent } from '@/store/projectFile';
+import { setReadOnlyPersistenceSuppressed } from '@/store/readOnlyPersistenceGuard';
 import {
   PLANNER_RECOVERY_LIMIT,
   readPlannerRecoverySnapshots,
@@ -8,10 +10,20 @@ import {
   resetStorageAdaptersForTests,
   writePlannerRecovery,
 } from '@/store/storage';
-import { usePlannerStore } from '@/store/usePlannerStore';
+import { restorePlannerRecoverySnapshot, usePlannerStore } from '@/store/usePlannerStore';
 import { RecoverySnapshotsPanel } from './RecoverySnapshotsPanel';
 
 const KEY = PLANNER_STORAGE_KEY;
+const SHARED_PLAN: PlannerProjectContent = {
+  viewMode: 'electric',
+  season: 'winter',
+  nodes: [
+    { id: 'shared-bat', type: 'battery', position: { x: 100, y: 0 }, data: { label: 'Geteilter Plan' } },
+  ],
+  edges: [],
+  waterNodes: [],
+  waterEdges: [],
+};
 const plan = (id: string) =>
   JSON.stringify({
     state: {
@@ -28,7 +40,16 @@ beforeEach(() => {
   window.sessionStorage.clear();
   resetSaveFailure();
   resetStorageAdaptersForTests();
-  usePlannerStore.setState({ nodes: [], edges: [] });
+  setReadOnlyPersistenceSuppressed(false);
+  usePlannerStore.setState({
+    readOnlyShare: false,
+    readOnlySharePlan: null,
+    readOnlyShareBackup: null,
+    nodes: [],
+    edges: [],
+    waterNodes: [],
+    waterEdges: [],
+  });
 });
 
 afterEach(() => {
@@ -162,5 +183,52 @@ describe('RecoverySnapshotsPanel', () => {
     rerender(<RecoverySnapshotsPanel />);
     expect(screen.getByTestId('recovery-snapshots')).toBeInTheDocument();
     expect(screen.getByText(/nach Schreibfehler/)).toBeInTheDocument();
+  });
+
+  it('blendet gesicherte Stände im schreibgeschützten Teilen-Modus aus und zeigt sie nach dem Verlassen unverändert wieder an', () => {
+    usePlannerStore.setState({
+      nodes: [{ id: 'own-bat', type: 'battery', position: { x: 0, y: 0 }, data: {} }],
+      edges: [],
+    });
+    writePlannerRecovery(KEY, plan('gesichert'), 'conflict');
+
+    render(<RecoverySnapshotsPanel />);
+    expect(screen.getByTestId('recovery-snapshots')).toBeInTheDocument();
+
+    act(() => {
+      usePlannerStore.getState().enterReadOnlyShare(SHARED_PLAN);
+    });
+    expect(screen.queryByTestId('recovery-snapshots')).toBeNull();
+    expect(readPlannerRecoverySnapshots()).toHaveLength(1);
+
+    act(() => {
+      usePlannerStore.getState().exitReadOnlyShare();
+    });
+    expect(screen.getByTestId('recovery-snapshots')).toBeInTheDocument();
+    expect(screen.getByText(/fremder Stand im Speicher/)).toBeInTheDocument();
+    expect(usePlannerStore.getState().nodes.map((node) => node.id)).toEqual(['own-bat']);
+    expect(readPlannerRecoverySnapshots()).toHaveLength(1);
+    expect(readPlannerRecoverySnapshots()[0]!.value).toContain('"gesichert"');
+  });
+
+  it('blockiert restorePlannerRecoverySnapshot im schreibgeschützten Teilen-Modus ohne Seiteneffekte', () => {
+    usePlannerStore.setState({
+      nodes: [{ id: 'own-bat', type: 'battery', position: { x: 0, y: 0 }, data: {} }],
+      edges: [],
+    });
+    writePlannerRecovery(KEY, plan('gesichert'), 'conflict');
+    const [entry] = readPlannerRecoverySnapshots();
+    expect(entry).toBeDefined();
+
+    usePlannerStore.getState().enterReadOnlyShare(SHARED_PLAN);
+    const beforeSnapshots = readPlannerRecoverySnapshots();
+    const beforeNodes = usePlannerStore.getState().nodes.map((node) => node.id);
+
+    const outcome = restorePlannerRecoverySnapshot(entry!);
+
+    expect(outcome).toBe('read-only');
+    expect(usePlannerStore.getState().readOnlyShare).toBe(true);
+    expect(usePlannerStore.getState().nodes.map((node) => node.id)).toEqual(beforeNodes);
+    expect(readPlannerRecoverySnapshots()).toEqual(beforeSnapshots);
   });
 });
