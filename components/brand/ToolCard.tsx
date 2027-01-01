@@ -45,7 +45,7 @@ export function ToolCard({
       className={cn(
         'node-card group flex h-full min-h-44 flex-col justify-between gap-4 rounded p-4',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
-        primary && 'border-oxide/40 hover:border-oxide',
+        primary && 'border-oxide',
         className
       )}
     >

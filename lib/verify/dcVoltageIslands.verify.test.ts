@@ -359,4 +359,162 @@ describe('Dual-Voltage DC-Inseln — End-to-End-Verifikation (CAMP_MODEL)', () =
       )
     ).toBe(true);
   });
+
+  it('48-V-zu-12-V-Abwärtswandler mit outputVoltageV: 12 berechnet korrekte Ströme und meldet AMP-001, VDR-001 und VDR-002', () => {
+    const nodes: Node[] = [
+      makeNode('house', 'battery', {
+        label: '48V Hausbatterie',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', {
+        label: 'Orion 48/12-30',
+        amps: 30,
+        efficiency: 90,
+        outputVoltageV: 12,
+      }),
+      makeNode('load', 'consumer', {
+        label: '12V 240W Verbraucher',
+        watts: 240,
+        hours: 2,
+      }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('in_p', 'house', 'dcdc', 'plus', 'dc_in_plus', {
+        crossSection: 6,
+        length: 1.5,
+        fuseSize: 20,
+        fuseBreakingCapacity: 20_000,
+        fuseMaxVoltageV: 160,
+        fuseOffset: 0.1,
+      }),
+      makeEdge('in_m', 'house', 'dcdc', 'minus', 'dc_in_minus', {
+        crossSection: 6,
+        length: 1.5,
+      }),
+      makeEdge('out_p', 'dcdc', 'load', 'dc_out_plus', 'plus', {
+        crossSection: 1.5,
+        length: 4,
+        fuseSize: 10,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      makeEdge('out_m', 'dcdc', 'load', 'dc_out_minus', 'minus', {
+        crossSection: 1.5,
+        length: 4,
+      }),
+    ];
+
+    const currents = getCableCurrents(nodes, edges);
+    // Ausgangsstrom auf 12-V-Insel (Entladeschluss-Faktor 0,9375 → 240 / 11,25 = 21,33 A; ≥ 20 A)
+    expect(currents.byEdgeId.get('out_p')?.operatingCurrent).toBeCloseTo(240 / (12 * 0.9375), 2);
+    expect(currents.byEdgeId.get('out_m')?.operatingCurrent).toBeCloseTo(240 / (12 * 0.9375), 2);
+    // Eingangsstrom auf 51,2-V-Insel: (30 * 12) / (51,2 * 0,9) = 7,8125 → 7,81 A
+    expect(currents.byEdgeId.get('in_p')?.operatingCurrent).toBeCloseTo(7.81, 2);
+    expect(currents.byEdgeId.get('in_m')?.operatingCurrent).toBeCloseTo(7.81, 2);
+
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    // Überlastete 1,5-mm²-Leitung mit 10-A-ATO muss AMP-001, VDR-001 und VDR-002 verletzen
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'AMP-001-ib-in-iz' && e.entity.id === 'out_p' && e.kind === 'VIOLATION'
+      )
+    ).toBe(true);
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'VDR-001-voltage-drop-edge' && e.entity.id === 'out_p' && e.kind === 'VIOLATION'
+      )
+    ).toBe(true);
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'VDR-002-voltage-drop-path' && e.entity.id === 'load' && e.kind === 'VIOLATION'
+      )
+    ).toBe(true);
+    // Batterielose Wandler-Ausgangsinsel darf keinen Batteriebank-Kurzschlussfehler in AMP-004 erfinden
+    expect(
+      report.events.some((e) => e.ruleId === 'AMP-004-breaking-capacity' && e.entity.id === 'out_p')
+    ).toBe(false);
+  });
+
+  it('meldet UNVERIFIABLE in AMP-001, VDR-001 und VDR-002 ohne stilles Durchwinken wenn outputVoltageV fehlt (Regel M)', () => {
+    const nodes: Node[] = [
+      makeNode('house', 'battery', {
+        label: '48V Hausbatterie',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', {
+        label: 'Orion 48/12-30 ohne outputVoltageV',
+        amps: 30,
+        efficiency: 90,
+      }),
+      makeNode('load', 'consumer', {
+        label: '12V 240W Verbraucher',
+        watts: 240,
+        hours: 2,
+      }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('in_p', 'house', 'dcdc', 'plus', 'dc_in_plus', {
+        crossSection: 6,
+        length: 1.5,
+        fuseSize: 20,
+        fuseBreakingCapacity: 20_000,
+        fuseMaxVoltageV: 160,
+        fuseOffset: 0.1,
+      }),
+      makeEdge('in_m', 'house', 'dcdc', 'minus', 'dc_in_minus', {
+        crossSection: 6,
+        length: 1.5,
+      }),
+      makeEdge('out_p', 'dcdc', 'load', 'dc_out_plus', 'plus', {
+        crossSection: 1.5,
+        length: 4,
+        fuseSize: 10,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      makeEdge('out_m', 'dcdc', 'load', 'dc_out_minus', 'minus', {
+        crossSection: 1.5,
+        length: 4,
+      }),
+    ];
+
+    const currents = getCableCurrents(nodes, edges);
+    expect(currents.byEdgeId.get('out_p')?.operatingCurrent).toBeNull();
+    expect(currents.byEdgeId.get('out_m')?.operatingCurrent).toBeNull();
+    expect(currents.byEdgeId.get('in_p')?.operatingCurrent).toBeNull();
+    expect(currents.byEdgeId.get('in_m')?.operatingCurrent).toBeNull();
+
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'AMP-001-ib-in-iz' && e.entity.id === 'out_p' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    const vdr1Event = report.events.find(
+      (e) => e.ruleId === 'VDR-001-voltage-drop-edge' && e.entity.id === 'out_p' && e.kind === 'UNVERIFIABLE'
+    );
+    expect(vdr1Event).toBeDefined();
+    expect(vdr1Event?.message).toContain('Ausgangsspannung des DC-DC-Wandlers');
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'VDR-002-voltage-drop-path' && e.entity.id === 'load' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+  });
 });

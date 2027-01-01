@@ -2,6 +2,12 @@ import { describe, it, expect } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { cableSizingFor } from '../../../lib/cableConditions';
+import {
+  DERATE_FACTOR,
+  MAX_MODELED_AMPACITY_A,
+  MAX_MODELED_CROSS_SECTION_MM2,
+} from '../../../lib/electrical';
 import { hasVoltageDropError, edgeDropInputs, evaluateCableEdge, resolveCableLength } from './voltageDrop';
 
 describe('hasVoltageDropError', () => {
@@ -802,5 +808,187 @@ describe('PV-Durchführungen auf Solar-Vmp-Basis (solar-panel currentFlow)', () 
 
     expect(evaluation.edgeDomain).toBe('Solar');
     expect(evaluation.sysVoltage).toBe(18);
+  });
+});
+
+describe('evaluateCableEdge — Thermisches Derating bei unbestimmbarer DC-Spannung (dcSystemVoltage: null)', () => {
+  const sourceNode: Node = { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: {} };
+  const targetNode: Node = { id: 'load', type: 'consumer', position: { x: 100, y: 0 }, data: {} };
+
+  it('wendet Verlegebedingungen (55 °C, 4 gebündelte Stromkreise) bei 45 A / 16 mm² auch bei dcSystemVoltage: null an', () => {
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-derated',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        crossSection: 16,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 55,
+        bundledCircuits: 4,
+      },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    const expectedMax = cableSizingFor({ ambientC: 55, bundledCircuits: 4 }).thermalCrossSection(
+      45
+    ).maximumModeledCurrentA;
+    expect(evaluation.voltageUnverifiable).toBe(true);
+    expect(evaluation.sysVoltage).toBe(0);
+    expect(evaluation.crossSection).toBe(16);
+    expect(evaluation.recommendedCrossSection).toBe(50);
+    expect(evaluation.undersized).toBe(true);
+    expect(evaluation.selection.conditionsValid).toBe(true);
+    expect(evaluation.selection.beyondModeledRange).toBe(false);
+    expect(evaluation.selection.requiredTableCurrentA).toBeNull();
+    expect(evaluation.selection.maximumModeledCurrentA).toBeCloseTo(expectedMax, 6);
+    expect(evaluation.selection.maximumModeledCurrentA).toBeLessThan(MAX_MODELED_AMPACITY_A * DERATE_FACTOR);
+  });
+
+  it('erkennt beyondModeledRange anhand der reduzierten 185-mm²-Grenze statt der Referenzgrenze', () => {
+    const deratedMax = cableSizingFor({ ambientC: 55, bundledCircuits: 4 }).thermalCrossSection(
+      0
+    ).maximumModeledCurrentA;
+    const referenceMax = MAX_MODELED_AMPACITY_A * DERATE_FACTOR;
+    const currentBetweenLimits = Math.ceil(deratedMax + 10);
+    expect(currentBetweenLimits).toBeGreaterThan(deratedMax);
+    expect(currentBetweenLimits).toBeLessThan(referenceMax);
+
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-derated-limit',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 1,
+        crossSection: 185,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 55,
+        bundledCircuits: 4,
+      },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      operatingCurrent: currentBetweenLimits,
+      dcSystemVoltage: null,
+    });
+
+    expect(evaluation.voltageUnverifiable).toBe(true);
+    expect(evaluation.selection.conditionsValid).toBe(true);
+    expect(evaluation.selection.beyondModeledRange).toBe(true);
+    expect(evaluation.selection.requiredTableCurrentA).toBe(currentBetweenLimits);
+    expect(evaluation.selection.maximumModeledCurrentA).toBeCloseTo(deratedMax, 6);
+    expect(evaluation.recommendedCrossSection).toBe(MAX_MODELED_CROSS_SECTION_MM2);
+  });
+
+  it('bleibt unter Standard-Referenzbedingungen bei dcSystemVoltage: null identisch zur Referenz-Thermik', () => {
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-reference',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        crossSection: 16,
+        edgeDomain: 'DC_12V' as const,
+      },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    expect(evaluation.voltageUnverifiable).toBe(true);
+    expect(evaluation.crossSection).toBe(16);
+    expect(evaluation.recommendedCrossSection).toBe(16);
+    expect(evaluation.undersized).toBe(false);
+    expect(evaluation.selection.conditionsValid).toBe(true);
+    expect(evaluation.selection.beyondModeledRange).toBe(false);
+    expect(evaluation.selection.requiredTableCurrentA).toBeNull();
+    expect(evaluation.selection.maximumModeledCurrentA).toBeCloseTo(
+      MAX_MODELED_AMPACITY_A * DERATE_FACTOR,
+      6
+    );
+  });
+
+  it('meldet ungültige Verlegebedingungen (ambientC: 999) nach Regel M auch bei dcSystemVoltage: null', () => {
+    const withStored: Edge<CableEdgeData> = {
+      id: 'e-invalid-stored',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        crossSection: 16,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 999,
+      },
+    };
+
+    const evalWithStored = evaluateCableEdge({
+      edge: withStored,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    expect(evalWithStored.voltageUnverifiable).toBe(true);
+    expect(evalWithStored.selection.conditionsValid).toBe(false);
+    expect(evalWithStored.selection.conditionsError).toBeTruthy();
+    expect(evalWithStored.selection.beyondModeledRange).toBe(false);
+    expect(evalWithStored.selection.requiredTableCurrentA).toBeNull();
+    expect(evalWithStored.selection.maximumModeledCurrentA).toBe(0);
+    expect(evalWithStored.recommendedCrossSection).toBe(1.5);
+    expect(evalWithStored.crossSection).toBe(16);
+    expect(evalWithStored.selection.crossSectionIsStored).toBe(true);
+    expect(evalWithStored.undersized).toBe(false);
+
+    const withoutStored: Edge<CableEdgeData> = {
+      id: 'e-invalid-unstored',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 999,
+      },
+    };
+
+    const evalWithoutStored = evaluateCableEdge({
+      edge: withoutStored,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    expect(evalWithoutStored.selection.conditionsValid).toBe(false);
+    expect(evalWithoutStored.selection.conditionsError).toBeTruthy();
+    expect(evalWithoutStored.recommendedCrossSection).toBe(1.5);
+    expect(evalWithoutStored.crossSection).toBe(1.5);
+    expect(evalWithoutStored.selection.crossSectionIsStored).toBe(false);
+    expect(evalWithoutStored.undersized).toBe(false);
   });
 });

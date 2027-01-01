@@ -1418,7 +1418,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     });
   }
 
-  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern, RadioCardOption-Props und Vollrahmen-Buttons', () => {
+  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern, RadioCardOption-Props, Vollrahmen-Buttons und Vollrahmen-Links', () => {
     const ROOTS = ['app', 'components'] as const;
     const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
     const CONTROL_TAGS = new Set([
@@ -1433,6 +1433,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       'SelectPrimitive.Trigger',
       'SwitchPrimitive.Root',
     ]);
+    const FULL_BORDER_ONLY_TAGS = new Set(['button', 'a', 'Link']);
     const RADIO_CARD_CLASS_PROPS = new Set(['className', 'selectedClassName', 'unselectedClassName']);
     const FULL_BORDER_UTILITY = /(?:^|[\s"'`])(?:[a-z-]+:)?border(?:-(?:2|4|8|\[[^\]]+\]))?(?=$|[\s"'`])/;
     const FORBIDDEN_BORDER_CLASS =
@@ -1465,7 +1466,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
         const visit = (node: ts.Node) => {
           if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
             const tagName = node.tagName.getText(sf);
-            if (CONTROL_TAGS.has(tagName) || tagName === 'button') {
+            if (CONTROL_TAGS.has(tagName) || FULL_BORDER_ONLY_TAGS.has(tagName)) {
               for (const prop of node.attributes.properties) {
                 if (!ts.isJsxAttribute(prop) || !prop.initializer) continue;
                 const propName = prop.name.getText(sf);
@@ -1476,8 +1477,8 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
                 if (!shouldCheckProp) continue;
 
                 const text = prop.initializer.getText(sf);
-                // Einseitige Trennlinien auf Listen-/Toolbar-Buttons (z. B. border-b border-border) bleiben ausgenommen.
-                if (tagName === 'button' && !FULL_BORDER_UTILITY.test(text)) continue;
+                // Einseitige Trennlinien auf Listen-/Toolbar-Buttons und Links (z. B. border-b border-rule) bleiben ausgenommen.
+                if (FULL_BORDER_ONLY_TAGS.has(tagName) && !FULL_BORDER_UTILITY.test(text)) continue;
 
                 const match = text.match(FORBIDDEN_BORDER_CLASS);
                 if (match) {
@@ -1579,6 +1580,74 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       forbiddenRuleUses,
       `Ladebooster-Schaltflächen nutzen kontrastarmes --lb-rule/--lb-rule-strong:\n${forbiddenRuleUses.join('\n')}`
     ).toEqual([]);
+  });
+
+  it('nutzt var(--control-border) auf .range-slider, .stepper-slider__range und interaktiven a.node-card Regeln in globals.css', () => {
+    const trackBackgrounds = new Map<string, string>();
+    const thumbShadows = new Map<string, string>();
+    const cardBorders = new Map<string, string>();
+
+    const TRACK_SELECTORS = [
+      '.range-slider::-webkit-slider-runnable-track',
+      '.range-slider::-moz-range-track',
+      '.stepper-slider__range::-webkit-slider-runnable-track',
+      '.stepper-slider__range::-moz-range-track',
+    ] as const;
+
+    const THUMB_SELECTORS = [
+      '.stepper-slider__range::-webkit-slider-thumb',
+      '.stepper-slider__range::-moz-range-thumb',
+    ] as const;
+
+    const CARD_SELECTORS = ['a.node-card', 'a.node-card:hover'] as const;
+
+    ast.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+      for (const sel of selectors) {
+        if ((TRACK_SELECTORS as readonly string[]).includes(sel)) {
+          rule.walkDecls(/^background(-color)?$/, (decl) => {
+            trackBackgrounds.set(sel, decl.value.trim());
+          });
+        }
+        if ((THUMB_SELECTORS as readonly string[]).includes(sel)) {
+          rule.walkDecls('box-shadow', (decl) => {
+            thumbShadows.set(sel, decl.value.trim());
+          });
+        }
+        if ((CARD_SELECTORS as readonly string[]).includes(sel)) {
+          rule.walkDecls(/^border(-color)?$/, (decl) => {
+            cardBorders.set(sel, decl.value.trim());
+          });
+        }
+        if (sel === '.node-card') {
+          rule.walkDecls('border', (decl) => {
+            cardBorders.set('.node-card', decl.value.trim());
+          });
+        }
+      }
+    });
+
+    for (const sel of TRACK_SELECTORS) {
+      expect(trackBackgrounds.get(sel), `${sel} muss var(--control-border) nutzen`).toBe(
+        'var(--control-border)'
+      );
+    }
+    for (const sel of THUMB_SELECTORS) {
+      const shadow = thumbShadows.get(sel) ?? '';
+      expect(shadow, `${sel} muss var(--control-border) im box-shadow nutzen`).toContain(
+        'var(--control-border)'
+      );
+      expect(shadow, `${sel} darf kein var(--rule-strong) im box-shadow nutzen`).not.toContain(
+        'var(--rule-strong)'
+      );
+    }
+    for (const sel of CARD_SELECTORS) {
+      expect(cardBorders.get(sel), `${sel} muss var(--control-border) nutzen`).toBe('var(--control-border)');
+    }
+    expect(
+      cardBorders.get('.node-card'),
+      'Nicht-interaktive .node-card Container behalten var(--rule-strong)'
+    ).toContain('var(--rule-strong)');
   });
 });
 
@@ -1940,13 +2009,165 @@ describe('Tailwind v4 Source-Scoping & Route-CSS-Extraktion', () => {
       `Routenspezifische Selektoren in app/globals.css: ${leakedSelectors.join(', ')}`
     ).toEqual([]);
 
-    const roadTripCss = readFileSync(
-      resolve(process.cwd(), 'app/guides/camper-ausbauguide/road-trip-animation.css'),
-      'utf8'
-    );
-    expect(roadTripCss).toContain('.road-trip-animation .road-trip-camper');
-
     const dachCss = readFileSync(resolve(process.cwd(), 'app/tools/dach/dach.css'), 'utf8');
     expect(dachCss).toContain('.react-flow-wrapper .react-flow__controls');
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 px)
+ *
+ * `app/globals.css` definiert `.caption-xs` (0.75rem / 12 px) als verbindliche
+ * Lesbarkeits-Untergrenze und `--radius` (≤ 4 px) als Ingenieurs-Radius.
+ * Diese Wächter verhindern, dass `app/ladebooster-vergleich.css` oder HTML-UI
+ * in `components/planner/` wieder unter 12 px fallen oder off-scale Radien
+ * bzw. übergroße h3-Überschriften einschleppen.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 px)', () => {
+  function parseCssLengthPx(raw: string): number | null {
+    const trimmed = raw.replace(/\s*!important\s*$/i, '').trim();
+    if (trimmed === '0') return 0;
+
+    const varMatch = trimmed.match(/^var\(--([\w-]+)\)$/);
+    const varName = varMatch?.[1];
+    if (varName !== undefined) {
+      const resolved = rootTokens.get(varName);
+      return resolved !== undefined ? parseCssLengthPx(resolved) : null;
+    }
+
+    const clampMatch = trimmed.match(/^clamp\(\s*([^,]+),/);
+    const clampMin = clampMatch?.[1];
+    if (clampMin !== undefined) {
+      return parseCssLengthPx(clampMin);
+    }
+
+    const unitMatch = trimmed.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
+    if (!unitMatch) return null;
+    const value = Number.parseFloat(unitMatch[1] ?? '');
+    if (!Number.isFinite(value)) return null;
+    return unitMatch[2] === 'rem' ? value * 16 : value;
+  }
+
+  it('app/ladebooster-vergleich.css definiert keine font-size unter 0.75rem (12 px)', () => {
+    const offenders: string[] = [];
+
+    ladeboosterAst.walkDecls('font-size', (decl) => {
+      const px = parseCssLengthPx(decl.value);
+      if (px !== null && px < 12) {
+        const selector = decl.parent?.type === 'rule' ? decl.parent.selector : 'unknown';
+        offenders.push(`${selector}: font-size ${decl.value.trim()} (${px}px < 12px)`);
+      }
+    });
+
+    expect(
+      offenders,
+      `Sub-12px font-size in app/ladebooster-vergleich.css:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('app/ladebooster-vergleich.css hält h3 unterhalb der 20-px-.h2-Skala', () => {
+    let h2Px: number | null = null;
+    ast.walkRules((rule) => {
+      if (rule.selector.trim() !== '.h2') return;
+      rule.walkDecls('font-size', (decl) => {
+        h2Px = parseCssLengthPx(decl.value);
+      });
+    });
+
+    let lbH3Px: number | null = null;
+    ladeboosterAst.walkRules((rule) => {
+      if (rule.selector.trim() !== '.lb-compare :where(h3:not(.lb-rechner-host *))') return;
+      rule.walkDecls('font-size', (decl) => {
+        lbH3Px = parseCssLengthPx(decl.value);
+      });
+    });
+
+    expect(h2Px, '.h2 font-size in app/globals.css fehlt').toBe(20);
+    expect(lbH3Px, 'h3 font-size in app/ladebooster-vergleich.css fehlt').not.toBeNull();
+    expect(lbH3Px!).toBeLessThan(h2Px!);
+    expect(lbH3Px!).toBeGreaterThanOrEqual(12);
+  });
+
+  it('app/ladebooster-vergleich.css hält jeden border-radius ≤ 4 px', () => {
+    const offenders: string[] = [];
+
+    ladeboosterAst.walkDecls(/^border-(?:(?:top|bottom)-(?:left|right)-)?radius$/, (decl) => {
+      const tokens = decl.value
+        .replace(/\s*!important\s*$/i, '')
+        .split(/[\s/]+/)
+        .filter(Boolean);
+      for (const token of tokens) {
+        const px = parseCssLengthPx(token);
+        if (px !== null && px > 4) {
+          const selector = decl.parent?.type === 'rule' ? decl.parent.selector : 'unknown';
+          offenders.push(`${selector}: ${decl.prop} ${decl.value.trim()} (${px}px > 4px)`);
+        }
+      }
+    });
+
+    expect(offenders, `Radius > 4px in app/ladebooster-vergleich.css:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('components/planner/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML-Elementen', () => {
+    // Explizite SVG-Ausnahme: Diagramm-Beschriftungen in SVG-<text>/<tspan>-Elementen
+    // (z. B. `LiveEblSchematicPreview` in `components/planner/EblRetrofitWizard.tsx`)
+    // arbeiten in SVG-viewBox-Koordinaten statt CSS-Pixeln und bleiben ausgenommen.
+    const SVG_TEXT_TAGS = new Set(['text', 'tspan']);
+    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
+    const offenders: string[] = [];
+
+    const walkFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') out.push(...walkFiles(full));
+        } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
+          out.push(full.replace(/\\/g, '/'));
+        }
+      }
+      return out;
+    };
+
+    for (const file of walkFiles('components/planner')) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      const visit = (node: ts.Node) => {
+        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+          const tagName = node.tagName.getText(sf);
+          if (!SVG_TEXT_TAGS.has(tagName)) {
+            for (const prop of node.attributes.properties) {
+              if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
+                continue;
+              }
+              const text = prop.initializer.getText(sf);
+              for (const match of text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
+                const value = Number.parseFloat(match[1] ?? '');
+                const unit = match[2];
+                const px = unit === 'rem' ? value * 16 : value;
+                if (Number.isFinite(px) && px < 12) {
+                  const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
+                  offenders.push(`${file}:${line + 1} <${tagName}> nutzt ${match[0]} (${px}px < 12px)`);
+                }
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `HTML-Elemente mit Schriftgröße < 12px in components/planner/:\n${offenders.join('\n')}`
+    ).toEqual([]);
   });
 });

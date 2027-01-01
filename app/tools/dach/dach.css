@@ -14,7 +14,7 @@
 .react-flow-wrapper .react-flow__node.selectable:focus-visible {
   outline: 3px solid var(--oxide);
   outline-offset: 3px;
-  border-radius: 8px;
+  border-radius: 0;
 }
 .react-flow-wrapper .react-flow__controls-button:disabled {
   cursor: not-allowed;
@@ -22,7 +22,8 @@
 }
 .react-flow-wrapper .react-flow__controls {
   background: var(--surface-1);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 18%, transparent);
+  border: 1px solid var(--rule);
+  box-shadow: none;
 }
 .react-flow-wrapper .react-flow__controls-button {
   width: 2.75rem;
