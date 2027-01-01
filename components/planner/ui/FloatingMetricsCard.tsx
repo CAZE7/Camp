@@ -10,7 +10,13 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 import { formatFixedComma } from '../../nodes/formatNumber';
-import { calculateEnergyBalance, type EnergyBalanceResult } from '../../../lib/energyBalance';
+import { DecimalInput } from '../../ui/DecimalInput';
+import {
+  calculateEnergyBalance,
+  MANUAL_YIELD_MAX_KWH_PER_KWP_DAY,
+  MANUAL_YIELD_MIN_KWH_PER_KWP_DAY,
+  type EnergyBalanceResult,
+} from '../../../lib/energyBalance';
 import { useDismissableLayer } from './useDismissableLayer';
 import {
   DEFAULT_SOLAR_REGION_ID,
@@ -123,7 +129,10 @@ export function useEnergyBalanceState() {
       ? Number(manualYieldInput.replace(',', '.'))
       : undefined;
   const manualYieldKwhPerKwpDay =
-    parsedManualYield !== undefined && Number.isFinite(parsedManualYield) && parsedManualYield >= 0
+    parsedManualYield !== undefined &&
+    Number.isFinite(parsedManualYield) &&
+    parsedManualYield >= MANUAL_YIELD_MIN_KWH_PER_KWP_DAY &&
+    parsedManualYield <= MANUAL_YIELD_MAX_KWH_PER_KWP_DAY
       ? parsedManualYield
       : undefined;
 
@@ -199,6 +208,7 @@ export function useEnergyBalanceState() {
     setManualYieldOpen,
     manualYieldInput,
     setManualYieldInput,
+    manualYieldKwhPerKwpDay,
     displayDrivingHours,
     setDrivingHoursOverride,
     shoreEnabled,
@@ -236,6 +246,7 @@ export function EnergyBalanceView({
     setManualYieldOpen,
     manualYieldInput,
     setManualYieldInput,
+    manualYieldKwhPerKwpDay,
     displayDrivingHours,
     setDrivingHoursOverride,
     shoreEnabled,
@@ -389,16 +400,15 @@ export function EnergyBalanceView({
             <label htmlFor="eb-manual-yield" className="text-xs text-ink-soft">
               Ertrag (kWh/kWp/Tag)
             </label>
-            <input
+            <DecimalInput
               id="eb-manual-yield"
-              type="number"
-              min="0"
-              max="10"
-              step="0.1"
               value={manualYieldInput}
               placeholder={formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)}
+              aria-invalid={
+                manualYieldInput.trim() !== '' && manualYieldKwhPerKwpDay === undefined ? 'true' : undefined
+              }
               onChange={(event) => setManualYieldInput(event.target.value)}
-              className="w-20 rounded border border-control-border bg-surface-panel px-2 py-0.5 text-right font-mono text-xs text-ink tabular-nums focus:ring-2 focus:ring-ring focus:outline-none"
+              className="h-auto w-20 bg-surface-panel px-2 py-0.5 text-right font-mono text-xs tabular-nums md:text-xs"
             />
           </div>
         )}
