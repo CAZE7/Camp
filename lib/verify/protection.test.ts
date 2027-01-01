@@ -3557,11 +3557,16 @@ describe('lib/verify/protection — RCD-005 Endpunkt-agnostische Suche und Kombi
       ],
     };
 
-    const [chainInputOnly] = analyseAcProtectionChains(contextOf(rcdOnInputOnly));
+    const chainsInputOnly = analyseAcProtectionChains(contextOf(rcdOnInputOnly));
+    const chainInputOnly = chainsInputOnly.find((chain) => chain.consumerId === 'load1');
+    const mpChainInputOnly = chainsInputOnly.find((chain) => chain.consumerId === 'mp1');
     expect(chainInputOnly?.paths.length).toBe(2);
     expect(chainInputOnly?.rcdPresent).toBe(false);
     expect(chainInputOnly?.status).toBe('violated');
     expect(chainInputOnly?.exampleUnprotectedPath).toEqual(['load1', 'mp1']);
+    expect(mpChainInputOnly?.sourceId).toBe('shore1');
+    expect(mpChainInputOnly?.rcdPresent).toBe(true);
+    expect(mpChainInputOnly?.status).toBe('satisfied');
 
     const integratedRcdPlan: FixturePlan = {
       ...rcdOnInputOnly,
@@ -3581,9 +3586,317 @@ describe('lib/verify/protection — RCD-005 Endpunkt-agnostische Suche und Kombi
       ),
     };
 
-    const [chainIntegrated] = analyseAcProtectionChains(contextOf(integratedRcdPlan));
+    const chainsIntegrated = analyseAcProtectionChains(contextOf(integratedRcdPlan));
+    const chainIntegrated = chainsIntegrated.find((chain) => chain.consumerId === 'load1');
+    const mpChainIntegrated = chainsIntegrated.find((chain) => chain.consumerId === 'mp1');
     expect(chainIntegrated?.paths.length).toBe(2);
     expect(chainIntegrated?.rcdPresent).toBe(true);
     expect(chainIntegrated?.status).toBe('satisfied');
+    expect(mpChainIntegrated?.sourceId).toBe('shore1');
+    expect(mpChainIntegrated?.rcdPresent).toBe(false);
+    expect(mpChainIntegrated?.status).toBe('violated');
+    expect(mpChainIntegrated?.exampleUnprotectedPath).toEqual(['mp1', 'shore1']);
+  });
+
+  it('RCD-001 prüft angeschlossene ac_in-Landstromzuleitungen an Kombi-Wechselrichter und Powerstation', () => {
+    const combiMcbOnly: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('mp1', 'inverter', {
+          label: 'MultiPlus',
+          continuousPower: 1600,
+          hasTransferSwitch: true,
+          hasRcd: false,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'shore1', 'plus', 'mp1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+
+    const combiChains = analyseAcProtectionChains(contextOf(combiMcbOnly));
+    expect(combiChains).toHaveLength(1);
+    expect(combiChains[0]).toMatchObject({
+      consumerId: 'mp1',
+      sourceId: 'shore1',
+      rcdPresent: false,
+      status: 'violated',
+      exampleUnprotectedPath: ['mp1', 'shore1'],
+    });
+    const combiRcd = checkRcdCoverage(contextOf(combiMcbOnly));
+    expect(combiRcd.status).toBe('FAIL');
+    expect(combiRcd.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleId: 'RCD-001-rcd-deviation',
+          entity: { kind: 'node', id: 'mp1' },
+          severity: 'CRITICAL_SAFETY',
+        }),
+      ])
+    );
+
+    const combiReport = verifyPlan({ nodes: combiMcbOnly.nodes, edges: combiMcbOnly.edges });
+    expect(
+      combiReport.events.some(
+        (event) =>
+          event.ruleId === 'RCD-001-rcd-deviation' &&
+          event.entity.id === 'mp1' &&
+          event.severity === 'CRITICAL_SAFETY'
+      )
+    ).toBe(true);
+
+    const powerstationMcbOnly: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation',
+          continuousPower: 1800,
+          capacityWh: 1024,
+          hasRcd: true,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'shore1', 'plus', 'ps1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+
+    const psRcd = checkRcdCoverage(contextOf(powerstationMcbOnly));
+    expect(psRcd.status).toBe('FAIL');
+    expect(psRcd.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleId: 'RCD-001-rcd-deviation',
+          entity: { kind: 'node', id: 'ps1' },
+          severity: 'CRITICAL_SAFETY',
+        }),
+      ])
+    );
+  });
+
+  it('RCD-001 besteht bei RCBO auf ac_in oder shorePower.hasRcd: true für Wechselrichter und Powerstation', () => {
+    const withRcbo: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('mp1', 'inverter', { label: 'MultiPlus', continuousPower: 1600 }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'shore1', 'plus', 'mp1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+      ],
+    };
+    const rcboChains = analyseAcProtectionChains(contextOf(withRcbo));
+    expect(rcboChains).toHaveLength(1);
+    expect(rcboChains[0]?.status).toBe('satisfied');
+    expect(rcboChains[0]?.rcdResidualCurrent).toBe(MAX_RCD_RESIDUAL_CURRENT_A);
+    expect(checkRcdCoverage(contextOf(withRcbo)).status).toBe('PASS');
+
+    const withShoreRcd: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S', hasRcd: true }),
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation',
+          continuousPower: 1800,
+          capacityWh: 1024,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'shore1', 'plus', 'ps1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+    const shoreRcdChains = analyseAcProtectionChains(contextOf(withShoreRcd));
+    expect(shoreRcdChains).toHaveLength(1);
+    expect(shoreRcdChains[0]?.status).toBe('satisfied');
+    expect(shoreRcdChains[0]?.sourceId).toBe('shore1');
+    expect(checkRcdCoverage(contextOf(withShoreRcd)).status).toBe('PASS');
+  });
+
+  it('RCD-001 erkennt invertierte ac_in-Kanten (mp1:ac_in → shore1:plus)', () => {
+    const reversedUnprotected: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('mp1', 'inverter', { label: 'MultiPlus', continuousPower: 1600 }),
+      ],
+      edges: [
+        fixtureEdge('e-in-rev', 'mp1', 'ac_in', 'shore1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+    const revChains = analyseAcProtectionChains(contextOf(reversedUnprotected));
+    expect(revChains).toHaveLength(1);
+    expect(revChains[0]).toMatchObject({
+      consumerId: 'mp1',
+      sourceId: 'shore1',
+      rcdPresent: false,
+      status: 'violated',
+    });
+    expect(checkRcdCoverage(contextOf(reversedUnprotected)).status).toBe('FAIL');
+
+    const reversedProtected: FixturePlan = {
+      ...reversedUnprotected,
+      edges: [
+        fixtureEdge('e-in-rev', 'mp1', 'ac_in', 'shore1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+      ],
+    };
+    expect(checkRcdCoverage(contextOf(reversedProtected)).status).toBe('PASS');
+  });
+
+  it('Insel-Wandler ohne ac_in bleiben außerhalb von analyseAcProtectionChains und unverändert in RCD-002/NET-002', () => {
+    const islandInverter: FixturePlan = islandWith({
+      neutralEarthBond: 'always',
+      hasRcd: true,
+      rcdType: 'B',
+    });
+    const invChains = analyseAcProtectionChains(contextOf(islandInverter));
+    expect(invChains.map((chain) => chain.consumerId)).toEqual(['load230a', 'load230b']);
+    expect(checkRcdType(contextOf(islandInverter)).status).toBe('PASS');
+    expect(checkIslandFaultLoop(contextOf(islandInverter)).status).toBe('PASS');
+
+    const islandPowerstation: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation',
+          continuousPower: 1800,
+          capacityWh: 1024,
+          neutralEarthBond: 'always',
+          hasRcd: true,
+          rcdType: 'B',
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+      ],
+      edges: [
+        fixtureEdge('e-out', 'ps1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'B', poles: 2 },
+        }),
+      ],
+    };
+    const psChains = analyseAcProtectionChains(contextOf(islandPowerstation));
+    expect(psChains.map((chain) => chain.consumerId)).toEqual(['load1']);
+    expect(checkRcdType(contextOf(islandPowerstation)).status).toBe('PASS');
+    expect(checkIslandFaultLoop(contextOf(islandPowerstation)).status).toBe('PASS');
+  });
+
+  it('angeschlossenes ac_in ohne erreichbare AC-Quelle meldet incomplete / UNVERIFIABLE statt stillem PASS', () => {
+    const danglingAcIn: FixturePlan = {
+      nodes: [
+        fixtureNode('box1', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('mp1', 'inverter', { label: 'MultiPlus', continuousPower: 1600, hasRcd: true }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'box1', 'plus', 'mp1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+    const chains = analyseAcProtectionChains(contextOf(danglingAcIn));
+    expect(chains).toHaveLength(1);
+    expect(chains[0]?.consumerId).toBe('mp1');
+    expect(chains[0]?.status).toBe('incomplete');
+    const rcdCheck = checkRcdCoverage(contextOf(danglingAcIn));
+    expect(rcdCheck.status).toBe('UNPROVABLE');
+    expect(rcdCheck.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleId: 'RCD-001-rcd-deviation',
+          entity: { kind: 'node', id: 'mp1' },
+          kind: 'UNVERIFIABLE',
+        }),
+      ])
+    );
+  });
+
+  it('FI nur am Wechselrichter-Ausgang lässt ungeschützte ac_in-Zuleitung in RCD-001 und RCD-003 scheitern', () => {
+    const downstreamRcdOnly: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('mp1', 'inverter', {
+          label: 'MultiPlus',
+          continuousPower: 1600,
+          hasTransferSwitch: true,
+          hasRcd: false,
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'shore1', 'plus', 'mp1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-out', 'mp1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+      ],
+    };
+
+    const chains = analyseAcProtectionChains(contextOf(downstreamRcdOnly));
+    const loadChain = chains.find((chain) => chain.consumerId === 'load1');
+    const mpChain = chains.find((chain) => chain.consumerId === 'mp1');
+    expect(loadChain?.status).toBe('satisfied');
+    expect(mpChain?.status).toBe('violated');
+    expect(mpChain?.rcdsElsewhere).toEqual(['e-out']);
+
+    const rcd001 = checkRcdCoverage(contextOf(downstreamRcdOnly));
+    expect(rcd001.status).toBe('FAIL');
+    expect(rcd001.events.map((event) => event.entity.id)).toEqual(['mp1']);
+
+    const rcd003 = checkRcdPosition(contextOf(downstreamRcdOnly));
+    expect(rcd003.status).toBe('FAIL');
+    expect(rcd003.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleId: 'RCD-003-rcd-position',
+          entity: { kind: 'node', id: 'mp1' },
+          severity: 'CRITICAL_SAFETY',
+        }),
+      ])
+    );
   });
 });
