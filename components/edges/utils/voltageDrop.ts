@@ -2,14 +2,12 @@ import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
 import {
   assessCableSelection,
-  DERATE_FACTOR,
   getEdgeDomain,
-  MAX_MODELED_AMPACITY_A,
   MAX_MODELED_CROSS_SECTION_MM2,
-  thermalCrossSectionFor,
   voltageDropLimitPercent,
   type CableSelection,
 } from '../../../lib/electrical';
+import { cableSizingFor } from '../../../lib/cableConditions';
 import { AC_SYSTEM_VOLTAGE, getSystemVoltage } from '../../../lib/vde-standards';
 import {
   getCableCurrents,
@@ -244,26 +242,46 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
 
   let selection: CableSelection;
   if (voltageUnverifiable) {
-    const thermalBoundary = thermalCrossSectionFor(I);
-    const recommendedCrossSection =
-      thermalBoundary.status === 'within-model'
-        ? thermalBoundary.crossSectionMm2
-        : MAX_MODELED_CROSS_SECTION_MM2;
-    const installedCrossSection = storedCrossSection ?? recommendedCrossSection;
-    const beyondModeledRange = thermalBoundary.status === 'outside-model';
-    selection = {
-      installedCrossSection,
-      recommendedCrossSection,
-      crossSectionIsStored: storedCrossSection !== undefined,
-      undersized: storedCrossSection !== undefined && installedCrossSection < recommendedCrossSection - 1e-9,
-      beyondModeledRange,
-      requiredTableCurrentA: beyondModeledRange ? I : null,
-      maximumModeledCurrentA:
-        thermalBoundary.status === 'outside-model'
-          ? thermalBoundary.maximumModeledCurrentA
-          : MAX_MODELED_AMPACITY_A * DERATE_FACTOR,
-      conditionsValid: true,
-    };
+    const sizing = cableSizingFor(cableConditions);
+    if (!sizing.valid) {
+      // Regel M: Bei ungültigen Verlegebedingungen niemals still die
+      // Referenz-Belastbarkeit als gültige Empfehlung ausgeben. Da die
+      // DC-Inselspannung zusätzlich nicht bestimmbar ist, bleibt nur der
+      // Mindestquerschnitt 1,5 mm² (ohne Spannungsfall- oder Thermik-Zusage).
+      const recommendedCrossSection = 1.5;
+      const installedCrossSection = storedCrossSection ?? recommendedCrossSection;
+      selection = {
+        installedCrossSection,
+        recommendedCrossSection,
+        crossSectionIsStored: storedCrossSection !== undefined,
+        undersized:
+          storedCrossSection !== undefined && installedCrossSection < recommendedCrossSection - 1e-9,
+        beyondModeledRange: false,
+        requiredTableCurrentA: null,
+        maximumModeledCurrentA: 0,
+        conditionsValid: false,
+        ...(sizing.error !== undefined ? { conditionsError: sizing.error } : {}),
+      };
+    } else {
+      const thermalBoundary = sizing.thermalCrossSection(I);
+      const recommendedCrossSection =
+        thermalBoundary.status === 'within-model'
+          ? thermalBoundary.crossSectionMm2
+          : MAX_MODELED_CROSS_SECTION_MM2;
+      const installedCrossSection = storedCrossSection ?? recommendedCrossSection;
+      const beyondModeledRange = thermalBoundary.status === 'outside-model';
+      selection = {
+        installedCrossSection,
+        recommendedCrossSection,
+        crossSectionIsStored: storedCrossSection !== undefined,
+        undersized:
+          storedCrossSection !== undefined && installedCrossSection < recommendedCrossSection - 1e-9,
+        beyondModeledRange,
+        requiredTableCurrentA: beyondModeledRange ? I : null,
+        maximumModeledCurrentA: thermalBoundary.maximumModeledCurrentA,
+        conditionsValid: true,
+      };
+    }
   } else {
     selection = assessCableSelection(
       I,
