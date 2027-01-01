@@ -430,6 +430,7 @@ export function checkPage(
     expectedTwitterImageAlt?: string;
     expectedSocialSiteName?: string;
     expectedOgType?: 'website' | 'article';
+    expectedArticleAuthor?: string;
     expectedH1?: string;
     checkSocialMetadata?: boolean;
     forbidSocialMetadata?: boolean;
@@ -527,7 +528,7 @@ export function checkPage(
   const socialMetaTags = [...head.matchAll(/<meta\b[^>]*>/gi)].filter((match) => {
     const property = tagAttribute(match[0], 'property')?.toLocaleLowerCase('en-US') ?? '';
     const name = tagAttribute(match[0], 'name')?.toLocaleLowerCase('en-US') ?? '';
-    return property.startsWith('og:') || name.startsWith('twitter:');
+    return property.startsWith('og:') || property.startsWith('article:') || name.startsWith('twitter:');
   });
   if (options.forbidSocialMetadata && socialMetaTags.length > 0)
     add(
@@ -539,13 +540,14 @@ export function checkPage(
   if (options.checkSocialMetadata !== false && !options.forbidSocialMetadata) {
     const expectedTwitterImage = options.expectedTwitterImage ?? options.expectedSocialImage;
     const expectedTwitterImageAlt = options.expectedTwitterImageAlt ?? options.expectedSocialImageAlt;
+    const expectedOgType = options.expectedOgType ?? 'website';
     const socialSingleExpected: ReadonlyArray<readonly ['property' | 'name', string, string?]> = [
       ['property', 'og:title', options.expectedSocialTitle],
       ['property', 'og:description', options.expectedSocialDescription],
       ['property', 'og:url', options.canonical],
       ['property', 'og:site_name', options.expectedSocialSiteName],
       ['property', 'og:locale', 'de_DE'],
-      ['property', 'og:type', options.expectedOgType ?? 'website'],
+      ['property', 'og:type', expectedOgType],
       ['name', 'twitter:card', 'summary_large_image'],
       ['name', 'twitter:title', options.expectedSocialTitle],
       ['name', 'twitter:description', options.expectedSocialDescription],
@@ -558,6 +560,23 @@ export function checkPage(
         add('fehler', 'vorschaukarte', `${key}: ${values.length}× (erwartet: genau 1).`);
       else if (expected !== undefined && values[0] !== expected)
         add('fehler', key === 'og:url' ? 'og-url' : 'vorschaukarte', `${key} weicht vom erwarteten Wert ab.`);
+    }
+
+    const articleAuthors = metaContents(head, 'property', 'article:author');
+    if (expectedOgType === 'article') {
+      if (articleAuthors.length !== 1)
+        add('fehler', 'vorschaukarte', `article:author: ${articleAuthors.length}× (erwartet: genau 1).`);
+      else if (
+        options.expectedArticleAuthor !== undefined &&
+        articleAuthors[0] !== options.expectedArticleAuthor
+      )
+        add('fehler', 'vorschaukarte', 'article:author weicht vom erwarteten Wert ab.');
+    } else if (articleAuthors.length > 0) {
+      add(
+        'fehler',
+        'vorschaukarte',
+        `article:author: ${articleAuthors.length}× auf Nicht-Artikel-Seite (erwartet: 0).`
+      );
     }
 
     const expectedOgImages = options.expectedOgImages;
