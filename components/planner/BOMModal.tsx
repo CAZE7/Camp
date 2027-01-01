@@ -421,7 +421,7 @@ export function BOMModal() {
         aria-label="Inhalt der Stückliste"
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:px-5 sm:py-3"
       >
-        <div className="rounded-lg border border-border bg-card">
+        <div className="rounded border border-border bg-card">
           <button
             type="button"
             data-testid="bom-length-notes-toggle"
@@ -454,7 +454,7 @@ export function BOMModal() {
             aria-labelledby="bom-status"
             data-testid="bom-release-status"
             data-status={assessment.status}
-            className={`min-w-0 rounded-lg border px-3.5 py-2.5 break-words ${assessment.status === 'gesperrt' ? 'warn-card warn-card-critical flex-col' : 'border-border'}`}
+            className={`min-w-0 rounded border px-3.5 py-2.5 break-words ${assessment.status === 'gesperrt' ? 'warn-card warn-card-critical flex-col' : 'border-border'}`}
           >
             <h3 id="bom-status" className="text-sm font-semibold">
               Dokumentstatus: {assessment.label}
@@ -475,7 +475,7 @@ export function BOMModal() {
           </section>
         )}
         {empty ? (
-          <div className="rounded-lg border border-border bg-accent p-6 text-center">
+          <div className="rounded border border-border bg-accent p-6 text-center">
             <p className="font-semibold">Dein Plan ist noch leer.</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Füge zuerst Komponenten hinzu; danach entsteht hier deine Einkaufsliste.
@@ -488,7 +488,7 @@ export function BOMModal() {
                 <h3 id="bom-components" className="mb-1.5 text-sm font-semibold">
                   Bauteile
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {componentItems.length > 0
                     ? componentItems.map((item) => (
                         <li key={item.key} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
@@ -525,7 +525,7 @@ export function BOMModal() {
                 <h3 id="bom-fuses" className="mb-2 font-semibold">
                   Sicherungen &amp; Schutzorgane
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {fuseEntries.map((fuse) => (
                     <li key={fuse.key} className="flex min-w-0 gap-3 p-3">
                       <span className="min-w-10 shrink-0 font-mono font-bold">{fuse.count} ×</span>
@@ -546,7 +546,7 @@ export function BOMModal() {
                 <h3 id="bom-cables" className="mb-2 font-semibold">
                   Elektrische Leitungen
                 </h3>
-                <ul className="space-y-2 rounded-lg border border-border p-3">
+                <ul className="space-y-2 rounded border border-border p-3">
                   {cableEntries.map(([crossSection, length]) => {
                     const returnMeters = dcReturnLengths[crossSection] ?? 0;
                     const totalMeters = length + returnMeters;
@@ -598,7 +598,7 @@ export function BOMModal() {
                   tabIndex={0}
                   role="region"
                   aria-label="Kabelplan und Anschlüsse"
-                  className="overflow-x-auto rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                  className="overflow-x-auto rounded border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
                 >
                   <table className="w-full border-collapse text-left text-xs">
                     <thead className="border-b border-border bg-accent/50">
@@ -650,7 +650,7 @@ export function BOMModal() {
                 <h3 id="bom-accessories" className="mb-2 font-semibold">
                   Anschluss- &amp; Installationsmaterial
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {lugEntries.map((lug) => (
                     <li
                       key={lug.key ?? `${lug.crossSection}:${lug.label}`}
@@ -685,7 +685,7 @@ export function BOMModal() {
                 <h3 id="bom-conduits" className="mb-2 font-semibold">
                   Leerrohre
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {conduitEntries.map((entry) => (
                     <li key={entry.key} className="flex min-w-0 gap-3 p-3">
                       <span className="min-w-10 shrink-0 font-mono font-bold">{entry.count} ×</span>
@@ -708,7 +708,7 @@ export function BOMModal() {
                 <h3 id="bom-pipes" className="mb-2 font-semibold">
                   Wasserleitungen &amp; Anschlüsse
                 </h3>
-                <ul className="space-y-2 rounded-lg border border-border p-3">
+                <ul className="space-y-2 rounded border border-border p-3">
                   {waterPipeEntries.length > 0
                     ? waterPipeEntries.map((pipe) => (
                         <li key={pipe.key}>
@@ -741,7 +741,7 @@ export function BOMModal() {
                       ))}
                 </ul>
                 {waterFittingEntries.length > 0 && (
-                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+                  <ul className="mt-2 divide-y divide-border rounded border border-border">
                     {waterFittingEntries.map((fitting) => {
                       const dim =
                         fitting.innerDiameterMm !== null
@@ -925,7 +925,7 @@ export function BOMModal() {
                   aria-label="Exportoptionen"
                   data-testid="bom-export-menu"
                   onKeyDown={handleExportMenuKeyDown}
-                  className="absolute bottom-full left-0 z-20 mb-1.5 flex w-64 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-card p-1 shadow-lg sm:right-0 sm:left-auto"
+                  className="absolute bottom-full left-0 z-20 mb-1.5 flex w-64 max-w-[calc(100vw-2rem)] flex-col rounded border border-border bg-card p-1 shadow-[var(--cad-shadow-overlay)] sm:right-0 sm:left-auto"
                 >
                   <button
                     type="button"

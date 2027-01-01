@@ -1950,3 +1950,77 @@ describe('Tailwind v4 Source-Scoping & Route-CSS-Extraktion', () => {
     expect(dachCss).toContain('.react-flow-wrapper .react-flow__controls');
   });
 });
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * CAD-Dialog- & Assistenten-Hygiene
+ *
+ * Planer-Dialoge und Assistenten (AccessibleDialog, OnboardingWizard,
+ * EblRetrofitWizard, BOMModal sowie weitere *Modal/*Dialog/*Wizard-Komponenten)
+ * folgen der flachen CAD-Werkstatt-Ästhetik: keine AI-SaaS-Sparkles, keine
+ * schweren `shadow-2xl`/`shadow-lg`-Schatten (stattdessen `--cad-shadow-overlay`),
+ * keine vollflächig gefüllten `bg-moss rounded-full`-Statuspillen und ein
+ * 4-px-Radius (`rounded`) statt `rounded-lg`.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('CAD-Dialog- & Assistenten-Hygiene', () => {
+  const TARGET_MODAL_FILES = [
+    'components/ui/AccessibleDialog.tsx',
+    'components/planner/EblRetrofitWizard.tsx',
+    'components/planner/OnboardingWizard.tsx',
+    'components/planner/BOMModal.tsx',
+  ] as const;
+
+  function collectPlannerModalFiles(): string[] {
+    const files = new Set<string>(TARGET_MODAL_FILES);
+    const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
+    const MODAL_NAME = /(Modal|Dialog|Wizard)\.tsx$/;
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') walk(full);
+        } else if (MODAL_NAME.test(entry) && !IGNORED.test(entry)) {
+          files.add(full.replaceAll('\\', '/'));
+        }
+      }
+    };
+    walk('components/planner');
+    return [...files].sort();
+  }
+
+  it('definiert --cad-shadow-overlay global in app/globals.css (:root)', () => {
+    expect(rootTokens.has('cad-shadow-overlay')).toBe(true);
+    expect(rootTokens.get('cad-shadow-overlay')).toBeTruthy();
+  });
+
+  it('verhindert Sparkles, shadow-2xl, shadow-lg und gefüllte bg-moss + rounded-full Pillen in Planer-Dialogen', () => {
+    const offenders: string[] = [];
+    for (const file of collectPlannerModalFiles()) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      if (/\bSparkles\b/.test(src)) {
+        offenders.push(`${file}: verwendet Sparkles`);
+      }
+      if (/(?:^|[\s"'`:])shadow-(?:2xl|lg)(?=$|[\s"'`])/.test(src)) {
+        offenders.push(
+          `${file}: verwendet shadow-2xl oder shadow-lg statt shadow-[var(--cad-shadow-overlay)]`
+        );
+      }
+      for (const [idx, line] of src.split('\n').entries()) {
+        if (/(?:^|[\s"'`:])bg-moss(?![/\w-])/.test(line) && /\brounded-full\b/.test(line)) {
+          offenders.push(`${file}:${idx + 1}: kombiniert gefülltes bg-moss mit rounded-full`);
+        }
+      }
+    }
+    expect(offenders, offenders.join('\n')).toEqual([]);
+  });
+
+  it('verwendet in den Kern-Dialogen 4-px-Radius (rounded) statt rounded-lg', () => {
+    const offenders: string[] = [];
+    for (const file of TARGET_MODAL_FILES) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      if (/(?:^|[\s"'`:])rounded-lg(?=$|[\s"'`])/.test(src)) {
+        offenders.push(`${file}: enthält rounded-lg`);
+      }
+    }
+    expect(offenders, offenders.join('\n')).toEqual([]);
+  });
+});

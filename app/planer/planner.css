@@ -1461,13 +1461,8 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   flex: 1;
 }
 
-/* Schwebende Flächen (Prüfbericht, Kontextmenü, Expertenblatt): EIN
-   Schattenwert für alle. Die Kante macht die Trennung (1px Rahmen auf
-   angehobener Fläche), der Schatten nur die Lesbarkeit über dem Raster —
-   keine „schwebenden Karten" mit 24px-Blur. */
-:root {
-  --cad-shadow-overlay: 0 8px 20px -12px rgb(0 0 0 / 0.55);
-}
+/* --cad-shadow-overlay ist global in app/globals.css (:root) definiert,
+   damit Dialoge (AccessibleDialog) und Planer-Overlays denselben Wert teilen. */
 
 /* Eigenschafts-Sektion im Inspector (Allgemein/Elektrisch/Anschluss/
    Berechnung): Titelzeile als Klappgriff, darunter die Felder. Die Trennung

@@ -498,7 +498,7 @@ export function AccessibleDialog({
               // Ein Scrollbereich pro Blatt: Kopf und Fußleiste bleiben stehen,
               // nur der Inhalt scrollt (Designkonzept 2026-10, Planer-Regel 5).
               // Radius 4 px wie alles andere; die Höhe folgt dem Fenster.
-              'planner-dialog relative flex max-h-[min(100dvh-1rem,90dvh)] w-full max-w-lg flex-col overflow-hidden rounded border border-border bg-card text-foreground shadow-2xl focus:outline-none [@media(max-height:500px)]:max-h-[calc(100dvh-0.5rem)]',
+              'planner-dialog relative flex max-h-[min(100dvh-1rem,90dvh)] w-full max-w-lg flex-col overflow-hidden rounded border border-border bg-card text-foreground shadow-[var(--cad-shadow-overlay)] focus:outline-none [@media(max-height:500px)]:max-h-[calc(100dvh-0.5rem)]',
               className
             )
       }
@@ -541,7 +541,7 @@ export function AccessibleDialog({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               aria-label={closeLabel}
             >
               <X className="h-5 w-5" />
