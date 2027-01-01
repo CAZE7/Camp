@@ -364,3 +364,54 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
   });
 });
+
+test.describe('WCAG 2.4.3 & 4.1.3: Dach-Planer Tastatur-Löschung und Live-Region (/tools/dach/)', () => {
+  test('Hinzufügen und Backspace-Löschung aktualisieren Status-Live-Region und halten Fokus außerhalb von BODY', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Dach-Planer Tastatur-Löschung wird im Desktop-Projekt (1440x900) geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+
+    await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+    const placedNodes = page.locator('.react-flow-wrapper .react-flow__node.selectable');
+    await expect(placedNodes).toHaveCount(1, { timeout: 30_000 });
+
+    const status = page.getByTestId('dach-status-announcement');
+    await expect(status).toHaveAttribute('role', 'status');
+    await expect(status).toHaveAttribute('aria-live', 'polite');
+    await expect(status).toHaveAttribute('aria-atomic', 'true');
+
+    // Dachfenster per Button hinzufügen -> Live-Region meldet Label und neue Gesamtanzahl
+    await page.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }).click();
+    await expect(placedNodes).toHaveCount(2);
+    await expect(status).toHaveText('Dachfenster wurde auf das Dach gesetzt. 2 Elemente auf dem Dach.');
+
+    // Erstes platziertes Element auswählen und per Backspace löschen -> Fokus wechselt auf verbleibendes Element
+    const firstNode = placedNodes.first();
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+    await page.keyboard.press('Backspace');
+
+    await expect(placedNodes).toHaveCount(1);
+    await expect(status).toHaveText(/wurde entfernt\. Noch 1 Element auf dem Dach\.$/);
+    await expect(placedNodes.first()).toBeFocused();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
+
+    // Verbleibendes Element auswählen und per Backspace löschen -> Fokus wechselt auf Desktop-Sidebar, nicht BODY
+    await placedNodes.first().click();
+    await expect(placedNodes.first()).toHaveClass(/selected/);
+    await page.keyboard.press('Backspace');
+
+    await expect(placedNodes).toHaveCount(0);
+    await expect(status).toHaveText(/wurde entfernt\. Keine Elemente mehr auf dem Dach\.$/);
+    await expect(page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' })).toBeFocused();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
+  });
+});
