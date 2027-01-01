@@ -264,8 +264,8 @@ function CanvasSearchPanel({
 
   const positionClass =
     variant === 'slot'
-      ? 'pointer-events-auto relative z-popover w-full max-w-full rounded border border-rule-strong bg-surface-panel shadow-md md:w-80'
-      : 'pointer-events-auto absolute top-3 inset-x-3 z-popover max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-md md:right-auto md:left-3 md:w-80';
+      ? 'pointer-events-auto relative z-popover w-full max-w-full rounded border border-rule-strong bg-surface-panel shadow-[var(--cad-shadow-overlay)] md:w-80'
+      : 'pointer-events-auto absolute top-3 inset-x-3 z-popover max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-[var(--cad-shadow-overlay)] md:right-auto md:left-3 md:w-80';
 
   return (
     <div
