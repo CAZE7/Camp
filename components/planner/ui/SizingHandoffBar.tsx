@@ -452,8 +452,8 @@ export function SizingHandoffBar({
           onClick={() => setVoltagePolicy('keep-schematic')}
           className={
             voltagePolicy === 'keep-schematic'
-              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-[11px] font-semibold text-ink'
-              : 'px-2 py-0.5 text-[11px] font-medium text-ink-soft hover:text-ink'
+              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-xs font-semibold text-ink'
+              : 'px-2 py-0.5 text-xs font-medium text-ink-soft hover:text-ink'
           }
         >
           {schematicVoltageDisplay} V behalten
@@ -465,8 +465,8 @@ export function SizingHandoffBar({
           onClick={() => setVoltagePolicy('apply-handoff')}
           className={
             voltagePolicy === 'apply-handoff'
-              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-[11px] font-semibold text-ink'
-              : 'px-2 py-0.5 text-[11px] font-medium text-ink-soft hover:text-ink'
+              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-xs font-semibold text-ink'
+              : 'px-2 py-0.5 text-xs font-medium text-ink-soft hover:text-ink'
           }
         >
           Auf {targetVoltageDisplay} V umstellen
@@ -702,7 +702,7 @@ export function SizingHandoffBar({
                       value={selectedTargetEdgeId}
                       onChange={(e) => setUserPickedEdgeId(e.target.value)}
                       wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-xs font-medium text-ink focus:border-copper"
                     >
                       {eligibleCableEdges.map((edge) => (
                         <option key={edge.id} value={edge.id}>
@@ -715,7 +715,7 @@ export function SizingHandoffBar({
                 ) : (
                   <span
                     data-testid="sizing-handoff-cable-reference-note"
-                    className="border border-rule bg-paper px-2 py-0.5 text-[11px] text-ink-soft"
+                    className="border border-rule bg-paper px-2 py-0.5 text-xs text-ink-soft"
                   >
                     Hinweis · kein DC-Kabel im Plan
                   </span>
@@ -863,7 +863,7 @@ export function SizingHandoffBar({
                 value={selectedTargetEdgeId}
                 onChange={(e) => setUserPickedEdgeId(e.target.value)}
                 wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-xs font-medium text-ink focus:border-copper"
               >
                 {eligibleCableEdges.map((edge) => (
                   <option key={edge.id} value={edge.id}>
@@ -876,7 +876,7 @@ export function SizingHandoffBar({
           ) : (
             <span
               data-testid="sizing-handoff-cable-reference-note"
-              className="border border-rule bg-paper px-2 py-0.5 text-[11px] text-ink-soft"
+              className="border border-rule bg-paper px-2 py-0.5 text-xs text-ink-soft"
             >
               Hinweis · kein DC-Kabel im Plan
             </span>

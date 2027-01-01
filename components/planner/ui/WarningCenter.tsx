@@ -733,7 +733,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-bold text-foreground">
+                        <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-bold text-foreground">
                           {entry.warnings.length}× gleichartiger Hinweis
                         </span>
                         <p className="mt-1 font-bold text-foreground">
