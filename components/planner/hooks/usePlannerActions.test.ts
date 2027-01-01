@@ -21,7 +21,11 @@ import {
   resetCustomPresetsCacheForTests,
   useCustomPresets,
 } from '../../sidebar/useCustomPresets';
-import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
+import {
+  clearCableRoutes,
+  publishCableRouteFinalValidation,
+  publishCableRouteGeneration,
+} from '../../edges/utils/cableRouteStore';
 import { validateFinalRouting } from '../../../lib/routing/finalValidation';
 
 const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(false));
@@ -2284,5 +2288,203 @@ describe('usePlannerActions — Zentrale Sperrbegründungen über alle Zustände
     expect(result.current.autoWireMenuDisabled).toBe(true);
 
     unmount();
+  });
+
+  it('sperrt Layout- und Kabeloptimierungs-Einträge in Werkzeuge und Überlauf für alle aktiven busy-Zustände mit busyReason/busyHint', async () => {
+    vi.useFakeTimers();
+    try {
+      publishCableRouteGeneration({
+        hash: 'busy-test-hash',
+        generation: 1,
+        revision: 1,
+        allowed: true,
+        converged: true,
+        state: 'valid',
+      });
+
+      let resolveExport!: (val: { type: 'success' | 'error' | 'info'; message: string }) => void;
+      exportPlanImageMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveExport = resolve;
+          })
+      );
+
+      let resolveLayoutV2!: (val: { applied: boolean; engine?: 'elk' | 'grid'; reason?: string }) => void;
+      const originalOnLayoutV2 = usePlannerStore.getState().onLayoutV2;
+      const originalOnLayout = usePlannerStore.getState().onLayout;
+      const onLayoutV2Spy = vi.fn(
+        () =>
+          new Promise<{ applied: boolean; engine?: 'elk' | 'grid'; reason?: string }>((resolve) => {
+            resolveLayoutV2 = resolve;
+          })
+      );
+      const onLayoutSpy = vi.fn();
+      usePlannerStore.setState({
+        onLayoutV2: onLayoutV2Spy as never,
+        onLayout: onLayoutSpy as never,
+      });
+
+      const { result, unmount } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      const assertLayoutAndRoutingBusy = (expectedBusy: string) => {
+        expect(result.current.busy).toBe(expectedBusy);
+        expect(result.current.layoutMenuDisabled).toBe(true);
+        expect(result.current.optimizeRoutingMenuDisabled).toBe(true);
+        for (const menuGroups of [result.current.menus.werkzeuge, result.current.overflow]) {
+          const layoutV2 = findItem(menuGroups, (i) => i.testId === 'action-layout-v2-menu');
+          const gridLayout = findItem(menuGroups, (i) => i.testId === 'action-layout');
+          const optimizeRouting = findItem(menuGroups, (i) => i.testId === 'action-optimize-routing');
+          expect(layoutV2?.disabled).toBe(true);
+          expect(layoutV2?.title).toBe(PLANNER_DISABLED_COPY.busyReason);
+          expect(layoutV2?.hint).toBe(PLANNER_DISABLED_COPY.busyHint);
+          expect(gridLayout?.disabled).toBe(true);
+          expect(gridLayout?.title).toBe(PLANNER_DISABLED_COPY.busyReason);
+          expect(gridLayout?.hint).toBe(PLANNER_DISABLED_COPY.busyHint);
+          expect(optimizeRouting?.disabled).toBe(true);
+          expect(optimizeRouting?.title).toBe(PLANNER_DISABLED_COPY.busyReason);
+          expect(optimizeRouting?.hint).toBe(PLANNER_DISABLED_COPY.busyHint);
+        }
+      };
+
+      const assertLayoutAndRoutingReady = () => {
+        expect(result.current.busy).toBeNull();
+        expect(result.current.layoutMenuDisabled).toBe(false);
+        expect(result.current.optimizeRoutingMenuDisabled).toBe(false);
+      };
+
+      try {
+        assertLayoutAndRoutingReady();
+
+        // 1. busy === 'export'
+        let exportPromise!: Promise<void>;
+        act(() => {
+          exportPromise = result.current.exportImage();
+        });
+        assertLayoutAndRoutingBusy('export');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+          resolveExport({ type: 'success', message: 'fertig' });
+          await exportPromise;
+        });
+        assertLayoutAndRoutingReady();
+
+        // 2. busy === 'wire'
+        act(() => {
+          result.current.runAutoWire();
+        });
+        assertLayoutAndRoutingBusy('wire');
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        assertLayoutAndRoutingReady();
+
+        // 3. busy === 'layout'
+        act(() => {
+          result.current.runGridLayout();
+        });
+        assertLayoutAndRoutingBusy('layout');
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        assertLayoutAndRoutingReady();
+
+        // 4. busy === 'layoutV2'
+        let layoutV2Promise!: Promise<void>;
+        act(() => {
+          layoutV2Promise = result.current.runLayoutV2();
+        });
+        assertLayoutAndRoutingBusy('layoutV2');
+        await act(async () => {
+          resolveLayoutV2({ applied: true, engine: 'elk' });
+          await layoutV2Promise;
+        });
+        assertLayoutAndRoutingReady();
+
+        // 5. busy === 'check'
+        act(() => {
+          result.current.runCheck();
+        });
+        assertLayoutAndRoutingBusy('check');
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        assertLayoutAndRoutingReady();
+      } finally {
+        unmount();
+        usePlannerStore.setState({
+          onLayoutV2: originalOnLayoutV2,
+          onLayout: originalOnLayout,
+        });
+      }
+    } finally {
+      clearCableRoutes();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignoriert parallele runLayoutV2- und runGridLayout-Aufrufe während eines laufenden Layout-Laufs und behält busy bis zum Abschluss', async () => {
+    let resolveLayoutV2!: (val: { applied: boolean; engine?: 'elk' | 'grid'; reason?: string }) => void;
+    const originalOnLayoutV2 = usePlannerStore.getState().onLayoutV2;
+    const originalOnLayout = usePlannerStore.getState().onLayout;
+    const onLayoutV2Spy = vi.fn(
+      () =>
+        new Promise<{ applied: boolean; engine?: 'elk' | 'grid'; reason?: string }>((resolve) => {
+          resolveLayoutV2 = resolve;
+        })
+    );
+    const onLayoutSpy = vi.fn();
+    usePlannerStore.setState({
+      onLayoutV2: onLayoutV2Spy as never,
+      onLayout: onLayoutSpy as never,
+    });
+
+    const { result, unmount } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    try {
+      let firstRun!: Promise<void>;
+      let secondRun!: Promise<void>;
+      act(() => {
+        firstRun = result.current.runLayoutV2();
+        // Synchroner zweiter Aufruf im selben Tick und Raster-Layout mitten im Lauf
+        secondRun = result.current.runLayoutV2();
+        result.current.runGridLayout();
+      });
+
+      await act(async () => {
+        await secondRun;
+      });
+
+      expect(onLayoutV2Spy).toHaveBeenCalledTimes(1);
+      expect(onLayoutSpy).not.toHaveBeenCalled();
+      expect(result.current.busy).toBe('layoutV2');
+
+      // Weiterer Aufruf nach dem Render bleibt ebenfalls blockiert
+      act(() => {
+        void result.current.runLayoutV2();
+        result.current.runGridLayout();
+      });
+      expect(onLayoutV2Spy).toHaveBeenCalledTimes(1);
+      expect(onLayoutSpy).not.toHaveBeenCalled();
+      expect(result.current.busy).toBe('layoutV2');
+
+      await act(async () => {
+        resolveLayoutV2({ applied: true, engine: 'elk' });
+        await firstRun;
+      });
+
+      expect(result.current.busy).toBeNull();
+      expect(result.current.layoutMenuDisabled).toBe(false);
+    } finally {
+      unmount();
+      usePlannerStore.setState({
+        onLayoutV2: originalOnLayoutV2,
+        onLayout: originalOnLayout,
+      });
+    }
   });
 });

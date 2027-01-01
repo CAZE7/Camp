@@ -178,6 +178,9 @@ export function resolvePlannerDisabledReasons(
   } else if (!hasActiveNodes) {
     layout = PLANNER_DISABLED_COPY.emptyPlanReason;
     layoutHint = PLANNER_DISABLED_COPY.emptyPlanHint;
+  } else if (busy !== null) {
+    layout = PLANNER_DISABLED_COPY.busyReason;
+    layoutHint = PLANNER_DISABLED_COPY.busyHint;
   }
 
   let optimizeRouting: string | undefined;
@@ -194,6 +197,9 @@ export function resolvePlannerDisabledReasons(
   } else if (!hasRoutableEdges) {
     optimizeRouting = PLANNER_DISABLED_COPY.noEdgesReason;
     optimizeRoutingHint = PLANNER_DISABLED_COPY.noEdgesHint;
+  } else if (busy !== null) {
+    optimizeRouting = PLANNER_DISABLED_COPY.busyReason;
+    optimizeRoutingHint = PLANNER_DISABLED_COPY.busyHint;
   }
 
   let exportPlan: string | undefined;

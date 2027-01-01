@@ -7,10 +7,12 @@
  * bereits verbraucht ist.
  */
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useOptimizeRoutingCommand } from './optimizeRoutingCommand';
+import * as cableRouteStore from '../../edges/utils/cableRouteStore';
 import { clearCableRoutes, publishCableRouteGeneration } from '../../edges/utils/cableRouteStore';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import type { PlannerBusyState } from '../../../store/plannerCapabilities';
 
 afterEach(() => {
   cleanup();
@@ -98,5 +100,49 @@ describe('useOptimizeRoutingCommand', () => {
 
     const { result } = renderHook(() => useOptimizeRoutingCommand());
     expect(result.current.disabled).toBe(true);
+  });
+
+  it('sperrt disabled und blockiert run, solange der Planer busy ist', () => {
+    const optimizeSpy = vi.spyOn(cableRouteStore, 'requestCableRouteOptimization');
+    try {
+      act(() => {
+        usePlannerStore.setState({
+          viewMode: 'electric',
+          nodes: [{ id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: {} } as never],
+          edges: [{ id: 'e1', source: 'b1', target: 'c1', data: {} } as never],
+        });
+        publishCableRouteGeneration({
+          hash: 'h',
+          generation: 1,
+          revision: 1,
+          allowed: true,
+          converged: true,
+          state: 'valid',
+        });
+      });
+
+      const { result, rerender } = renderHook(
+        ({ busy }: { busy: PlannerBusyState }) => useOptimizeRoutingCommand(busy),
+        { initialProps: { busy: 'layoutV2' as PlannerBusyState } }
+      );
+
+      for (const busy of ['export', 'wire', 'layout', 'layoutV2', 'check'] as const) {
+        rerender({ busy });
+        expect(result.current.disabled).toBe(true);
+        act(() => {
+          result.current.run();
+        });
+        expect(optimizeSpy).not.toHaveBeenCalled();
+      }
+
+      rerender({ busy: null });
+      expect(result.current.disabled).toBe(false);
+      act(() => {
+        result.current.run();
+      });
+      expect(optimizeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      optimizeSpy.mockRestore();
+    }
   });
 });
