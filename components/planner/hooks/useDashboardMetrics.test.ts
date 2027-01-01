@@ -317,8 +317,8 @@ describe('Edge cases and error conditions', () => {
       { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
     ];
     const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'summer', 120));
-    // 0–100 %: 100 Ah Nennkapazität / (120 W / 18 V) × 1,15 = 17,25 h.
-    expect(result.current.chargingTimeStr).toBe('17,3 Stunden');
+    // 0–100 % in Wh/W bei 12,8 V Systemspannung: (100 Ah × 12,8 V) / 120 W × 1,15 = 12,27 h → 12,3 Stunden.
+    expect(result.current.chargingTimeStr).toBe('12,3 Stunden');
   });
 
   it('should calculate metrics when only calculatedSolarWatts is provided in winter', () => {
@@ -326,8 +326,8 @@ describe('Edge cases and error conditions', () => {
       { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
     ];
     const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'winter', 120));
-    // Winter preset (15 %): 120 W × 0,15 / 18 V = 1,0 A → 100 / 1,0 × 1,15 = 115,0 h.
-    expect(result.current.chargingTimeStr).toBe('115,0 Stunden');
+    // Winter preset (15 %): 120 W × 0,15 = 18 W → (1280 Wh / 18 W) × 1,15 = 81,78 h → 81,8 Stunden.
+    expect(result.current.chargingTimeStr).toBe('81,8 Stunden');
   });
 
   it('should handle series solar connection missing data properly', () => {
@@ -1626,6 +1626,139 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       const { result: withInv } = renderHook(() => useDashboardMetrics(nodes, edgesWithInv, 'summer', 0));
       expect(withInv.current.dailyConsumptionAh).toBeCloseTo(900 / 0.9 / 12.8, 4);
       expect(withInv.current.energyBalance.consumption.shoreAcConsumersWh).toBe(4000);
+    });
+  });
+
+  describe('Shared Watt-based charging time & Powerstation shore charging parity', () => {
+    const mkSolar = (id: string, watts = 200, vmp = 20): Node => ({
+      id,
+      type: 'solar',
+      position: { x: 0, y: 0 },
+      data: { watts, vmp, voltage: vmp, amps: watts / vmp },
+    });
+
+    it('reports ~3,9 Stunden for 1280 Wh Powerstation with 2S 400 Wp and ~2,6 Stunden with 3S 600 Wp while keeping PV string metrics', () => {
+      const ps: Node = {
+        id: 'ps1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { capacityWh: 1280, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      };
+
+      const nodes2s: Node[] = [ps, mkSolar('s1'), mkSolar('s2')];
+      const edges2s: Edge[] = [
+        { id: 'e1', source: 's1', target: 's2', sourceHandle: 'plus', targetHandle: 'minus' },
+      ];
+      const { result: res2s } = renderHook(() => useDashboardMetrics(nodes2s, edges2s, 'summer', 0));
+      // 400 W * 0.95 = 380 W → (1280 / 380) * 1.15 = 3.87 h → "3,9 Stunden"
+      expect(res2s.current.chargingTimeStr).toBe('3,9 Stunden');
+      expect(res2s.current.totalSolarVoltage).toBe(40);
+      expect(res2s.current.totalSolarAmps).toBe(10);
+
+      const nodes3s: Node[] = [ps, mkSolar('s1'), mkSolar('s2'), mkSolar('s3')];
+      const edges3s: Edge[] = [
+        { id: 'e1', source: 's1', target: 's2', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 'e2', source: 's2', target: 's3', sourceHandle: 'plus', targetHandle: 'minus' },
+      ];
+      const { result: res3s } = renderHook(() => useDashboardMetrics(nodes3s, edges3s, 'summer', 0));
+      // 600 W * 0.95 = 570 W → (1280 / 570) * 1.15 = 2.58 h → "2,6 Stunden"
+      expect(res3s.current.chargingTimeStr).toBe('2,6 Stunden');
+      expect(res3s.current.totalSolarVoltage).toBe(60);
+      expect(res3s.current.totalSolarAmps).toBe(10);
+    });
+
+    it('reports ~14,7 Stunden for 51,2 V 100 Ah house bank with 1S 400 Wp solar node or 400 W fallback', () => {
+      const bat48v: Node = {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+      };
+
+      const { result: resNode } = renderHook(() =>
+        useDashboardMetrics([bat48v, mkSolar('s1', 400, 36)], emptyEdges, 'summer', 0)
+      );
+      expect(resNode.current.systemVoltage).toBeCloseTo(51.2, 2);
+      // (5120 Wh / 400 W) * 1.15 = 14.72 h → "14,7 Stunden"
+      expect(resNode.current.chargingTimeStr).toBe('14,7 Stunden');
+
+      const { result: resFallback } = renderHook(() =>
+        useDashboardMetrics([bat48v], emptyEdges, 'summer', 400)
+      );
+      expect(resFallback.current.chargingTimeStr).toBe('14,7 Stunden');
+    });
+
+    it('recognizes Powerstation acInputLimitAmps with shorePower and matches energyBalance shore charging availability', () => {
+      const nodes: Node[] = [
+        { id: 'sp1', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'CEE 230V' } },
+        {
+          id: 'ps1',
+          type: 'powerstation',
+          position: { x: 200, y: 0 },
+          data: { capacityWh: 1280, chemistry: 'LiFePO4', nominalVoltage: 12.8, acInputLimitAmps: 10 },
+        },
+      ];
+
+      const { result } = renderHook(() =>
+        useDashboardMetrics(nodes, emptyEdges, 'summer', 0, {
+          shoreChargingEnabled: true,
+          shoreHoursOverride: 1,
+        })
+      );
+      // 10 A * 230 V * 0.9 = 2070 W → (1280 / 2070) * 1.15 = 0.711 h → "0,7 Stunden"
+      expect(result.current.chargingTimeStr).toBe('0,7 Stunden');
+      expect(result.current.energyBalance.assumptions.hasShoreCharger).toBe(true);
+      expect(result.current.energyBalance.recharge.shoreAcWh).toBeCloseTo(2070 / 1.15, 4);
+    });
+
+    it('recalculates after debounce when acInputLimitAmps, maxDcInAmps, or chargerEfficiency changes on a Powerstation', () => {
+      const shoreNode: Node = {
+        id: 'sp1',
+        type: 'shorePower',
+        position: { x: 0, y: 0 },
+        data: { label: 'CEE 230V' },
+      };
+      const mkPs = (data: Record<string, unknown>): Node => ({
+        id: 'ps1',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { capacityWh: 2048, chemistry: 'LiFePO4', nominalVoltage: 12.8, ...data },
+      });
+
+      const { result, rerender } = renderHook(
+        ({ nodes }) => useDashboardMetrics(nodes, emptyEdges, 'summer', 0),
+        { initialProps: { nodes: [shoreNode, mkPs({ acInputLimitAmps: 4 })] } }
+      );
+      // 4 * 230 * 0.9 = 828 W → (2048 / 828) * 1.15 = 2.84 h → "2,8 Stunden"
+      expect(result.current.chargingTimeStr).toBe('2,8 Stunden');
+
+      // Edit acInputLimitAmps: 4 A -> 10 A (2070 W → 1,1 Stunden)
+      rerender({ nodes: [shoreNode, mkPs({ acInputLimitAmps: 10 })] });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.chargingTimeStr).toBe('1,1 Stunden');
+
+      // Edit chargerEfficiency: 90 % -> 50 % (10 * 230 * 0.5 = 1150 W → (2048/1150)*1.15 = 2,0 Stunden)
+      rerender({ nodes: [shoreNode, mkPs({ acInputLimitAmps: 10, chargerEfficiency: 50 })] });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.chargingTimeStr).toBe('2,0 Stunden');
+
+      // Switch to maxDcInAmps fallback: 20 A -> 256 W → (2048/256)*1.15 = 9,2 Stunden
+      rerender({ nodes: [shoreNode, mkPs({ maxDcInAmps: 20 })] });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.chargingTimeStr).toBe('9,2 Stunden');
+
+      // Edit maxDcInAmps: 20 A -> 40 A (512 W → 4,6 Stunden)
+      rerender({ nodes: [shoreNode, mkPs({ maxDcInAmps: 40 })] });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.chargingTimeStr).toBe('4,6 Stunden');
     });
   });
 });

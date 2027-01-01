@@ -1,15 +1,9 @@
 import { useMemo, useState, useEffect } from 'react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
-import {
-  type ConsumerNodeData,
-  type SolarNodeData,
-  type ChargerNodeData,
-  type InverterNodeData,
-} from '@/components/nodes/types';
+import { type ConsumerNodeData, type SolarNodeData, type InverterNodeData } from '@/components/nodes/types';
 import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { type Node, type Edge } from '@xyflow/react';
 import { getSystemVoltage } from '../utils/voltage';
-import { isAcConverterNodeType, readAcConverterChargerAmps } from '../../../lib/domain/acConverter';
 import {
   converterEfficiencyFraction,
   createShoreOnlyAcContext,
@@ -17,7 +11,6 @@ import {
   isShoreOnlyConsumer230v,
   resolveConsumer230vEfficiency,
 } from '../../../lib/domain/converterEfficiency';
-import { VDE_SOLAR_VMP_VOLTAGE, VDE_CHARGE_DERATING_FACTOR } from '@/lib/vde-standards';
 import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { solarArrayTopologyOf, solarVmpOf } from '../../../lib/solar';
 import {
@@ -30,11 +23,13 @@ import {
 } from '@/lib/solarIrradiance';
 
 import {
+  calculateChargingTime,
   calculateEnergyBalance,
   computeBatteryStats,
   defaultPresetForSeason,
   isHeaterConsumer,
   solarFactorForPreset,
+  type ChargingTimeResult,
   type ConsumptionComputationResult,
   type DuplicateWaterLoadNotice,
   type EnergyBalancePrecomputed,
@@ -159,25 +154,28 @@ function computeBaseDashboardMetrics(
   });
   const batteryStats = computeBatteryStats(nodes, dailyConsumptionAh, sysVoltage, houseBankSummary);
   const usableCapacityAh = batteryStats.usableCapacityAh;
-  const nominalCapacityAh = batteryStats.nominalCapacityAh;
 
   const autarkyStr = calculateAutarky(usableCapacityAh, dailyConsumptionAh);
 
-  const { totalSolarAmps, totalSolarVoltage, seasonalSolarWatts } = calculateSolarMetrics(
+  const { totalSolarAmps, totalSolarVoltage } = calculateSolarMetrics(
     categories.solarNodes,
     edges,
     solarFactor
   );
 
-  const chargingTimeStr = calculateChargingTime(
-    categories.chargers,
-    totalSolarAmps,
-    seasonalSolarWatts,
-    calculatedSolarWatts,
-    nominalCapacityAh,
-    categories.solarNodes.length,
-    solarFactor,
-    sysVoltage
+  const nominalEnergyWh =
+    batteryStats.nominalCapacityAh > 0
+      ? batteryStats.nominalCapacityAh * sysVoltage
+      : batteryStats.nominalEnergyWh;
+
+  const chargingTimeStr = formatChargingTime(
+    calculateChargingTime({
+      nodes,
+      systemVoltage: sysVoltage,
+      nominalEnergyWh,
+      calculatedSolarWatts,
+      solarFactor,
+    })
   );
 
   const hasDirectBatteryToConsumer = checkDirectBatteryConnection(edges, categories.nodeTypeMap);
@@ -377,6 +375,9 @@ export function useDashboardMetrics(
                     n.data?.idleWatts !== prev.data?.idleWatts ||
                     n.data?.idleW !== prev.data?.idleW ||
                     n.data?.chargerAmps !== prev.data?.chargerAmps ||
+                    n.data?.acInputLimitAmps !== prev.data?.acInputLimitAmps ||
+                    n.data?.maxDcInAmps !== prev.data?.maxDcInAmps ||
+                    n.data?.chargerEfficiency !== prev.data?.chargerEfficiency ||
                     n.data?.shoreHours !== prev.data?.shoreHours))
               );
             }));
@@ -556,7 +557,6 @@ function categorizeNodes(nodes: Node[]) {
     consumers230v: [] as Node[],
     inverters: [] as Node[],
     solarNodes: [] as Node[],
-    chargers: [] as Node[],
     manualPumpConsumerIds: [] as string[],
     manualBoilerConsumerIds: [] as string[],
   };
@@ -579,19 +579,10 @@ function categorizeNodes(nodes: Node[]) {
       case 'inverter':
       case 'powerstation':
         result.inverters.push(n);
-        if (readAcConverterChargerAmps(n.data as Record<string, unknown> | undefined) > 0) {
-          result.chargers.push(n);
-        }
         break;
       case 'solar':
       case 'roofSolar':
         result.solarNodes.push(n);
-        break;
-      case 'charger':
-      case 'mpptController':
-      case 'dcdcCharger':
-      case 'acBatteryCharger':
-        result.chargers.push(n);
         break;
     }
   }
@@ -748,7 +739,6 @@ function calculateAutarky(usableCapacityAh: number, dailyConsumptionAh: number):
 function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], solarFactor: number) {
   let totalSolarAmps = 0;
   let totalSolarVoltage = 0;
-  let rawSolarWatts = 0;
 
   if (solarNodes.length > 0) {
     const topology = solarArrayTopologyOf(solarNodes, edges);
@@ -766,7 +756,6 @@ function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], solarFactor: n
         const explicitAmps = Math.max(0, Number(sData?.amps) || 0);
         const a = explicitAmps > 0 ? explicitAmps : w > 0 && v > 0 ? w / v : 0;
 
-        rawSolarWatts += w > 0 ? w : v * a;
         stringV += v;
         if (a < stringMinA) stringMinA = a;
       }
@@ -783,82 +772,17 @@ function calculateSolarMetrics(solarNodes: Node[], edges: Edge[], solarFactor: n
   return {
     totalSolarAmps,
     totalSolarVoltage,
-    seasonalSolarWatts: rawSolarWatts * solarFactor,
   };
 }
 
-function calculateChargingTime(
-  chargers: Node[],
-  totalSolarAmps: number,
-  seasonalSolarWatts: number,
-  calculatedSolarWatts: number,
-  nominalCapacityAh: number,
-  solarNodesCount: number,
-  solarFactor: number,
-  sysVoltage: number
-): string {
-  const mpptControllers = chargers.filter((c) => c.type === 'mpptController');
-  const otherChargers = chargers.filter((c) => c.type !== 'mpptController');
-
-  let totalChargerAmps = 0;
-  for (const ch of otherChargers) {
-    // `amps` (bzw. `chargerAmps` bei Wechselrichter-Ladegerät-Kombis) ist der
-    // AUSGANGS-Nennstrom des Ladegeräts. Der Wirkungsgrad gehört auf die
-    // Eingangsseite; ihn hier abzuziehen verkürzte die angezeigte Ladezeit
-    // künstlich (Regression).
-    const rawAmps = isAcConverterNodeType(ch.type)
-      ? readAcConverterChargerAmps(ch.data as Record<string, unknown> | undefined)
-      : Math.max(0, Number((ch.data as ChargerNodeData | undefined)?.amps) || 0);
-    totalChargerAmps += rawAmps;
+function formatChargingTime(result: ChargingTimeResult): string {
+  if (result.status === 'ok' && result.hours !== null) {
+    return `${formatFixedDe(result.hours, 1)} Stunden`;
   }
-
-  const fallbackPvWatts = calculatedSolarWatts > 0 ? calculatedSolarWatts * solarFactor : 0;
-  const availablePvWatts = solarNodesCount > 0 ? seasonalSolarWatts : fallbackPvWatts;
-
-  // K2: MPPT-Laderegler und PV-Module bilden EINEN gemeinsamen Ladepfad.
-  // Vorher wurden Regler-Nennstrom (z. B. 20 A) UND Modulstrom (z. B. 10 A)
-  // addiert (= 30 A aus 200 W!). Korrekt ist min(MPPT-Ausgangsgrenze, PV-Leistung / Systemspannung).
-  if (mpptControllers.length > 0) {
-    let mpptMaxAmps = 0;
-    let weightedEffNumerator = 0;
-    let rawMpptSum = 0;
-    for (const mppt of mpptControllers) {
-      const mData = mppt.data as ChargerNodeData;
-      const rawAmps = Math.max(0, Number(mData?.amps) || 0);
-      const eff = converterEfficiencyFraction('mpptController', mData?.efficiency);
-      // Ausgangsgrenze = Nennstrom des Reglers; der Wirkungsgrad steckt
-      // bereits in der PV→Batterie-Umrechnung (pvBatteryAmps).
-      mpptMaxAmps += rawAmps;
-      weightedEffNumerator += rawAmps * eff;
-      rawMpptSum += rawAmps;
-    }
-    if (solarNodesCount > 0 || calculatedSolarWatts > 0) {
-      const avgEff =
-        rawMpptSum > 0
-          ? weightedEffNumerator / rawMpptSum
-          : DEFAULT_CONVERTER_EFFICIENCY_FRACTION.mpptController;
-      const pvBatteryAmps =
-        availablePvWatts > 0 && sysVoltage > 0 ? (availablePvWatts * avgEff) / sysVoltage : totalSolarAmps;
-      totalChargerAmps += Math.min(mpptMaxAmps, pvBatteryAmps);
-    }
-  } else if (solarNodesCount > 0) {
-    totalChargerAmps += totalSolarAmps;
-  } else if (calculatedSolarWatts > 0) {
-    // Solar-Arbeitsspannung zentral aus VDE_SOLAR_VMP_VOLTAGE (18V typ. 12V-Modul)
-    totalChargerAmps += fallbackPvWatts / VDE_SOLAR_VMP_VOLTAGE;
+  if (result.status === 'zero_power') {
+    return '0 Ladeleistung';
   }
-
-  let chargingTimeStr = 'Kein Ladegerät';
-  if (totalChargerAmps > 0 && nominalCapacityAh > 0) {
-    // Ladeverlustfaktor zentral aus VDE_CHARGE_DERATING_FACTOR (1.15 = +15% CC/CV).
-    // „0–100 %" lädt die NENNkapazität. Die nutzbare (DoD-reduzierte)
-    // Kapazität gilt für die Autarkie, nicht für den Ladehub.
-    const chargingTime = (nominalCapacityAh / totalChargerAmps) * VDE_CHARGE_DERATING_FACTOR;
-    chargingTimeStr = `${formatFixedDe(chargingTime, 1)} Stunden`;
-  } else if (chargers.length > 0 || solarNodesCount > 0 || calculatedSolarWatts > 0) {
-    chargingTimeStr = '0 Ladeleistung';
-  }
-  return chargingTimeStr;
+  return 'Kein Ladegerät';
 }
 
 function checkDirectBatteryConnection(

@@ -14,6 +14,7 @@
  * - Legt alle aktiven Modellannahmen explizit offen (Regel M).
  */
 
+import { readAcConverterChargerAmps } from './domain/acConverter';
 import {
   converterEfficiencyFraction,
   createShoreOnlyAcContext,
@@ -631,6 +632,225 @@ function computeInstalledSolarWp(nodes: readonly Node[], calculatedSolarWatts: n
   return readNonNegativeNumber(calculatedSolarWatts);
 }
 
+/** Referenz-AC-Netzspannung für Landstrom-Eingangslimits (230 V). */
+const AC_SHORE_VOLTAGE_V = 230;
+
+export interface PowerstationChargerPower {
+  /** Effektiver DC-Ladestrom auf Systemspannungsebene (A). */
+  dcChargeAmps: number;
+  /** Effektive Ladeleistung an der Batterie (W). */
+  powerWatts: number;
+}
+
+export interface ResolvePowerstationChargerOptions {
+  /** Ob im Plan ein `shorePower`-Knoten vorhanden ist. */
+  hasShorePowerNode: boolean;
+  /**
+   * Wenn `true` (Dashboard-Ladezeit), zählt ein explizit gepflegtes
+   * `chargerAmps` auch ohne platzierten `shorePower`-Knoten;
+   * `acInputLimitAmps` und `maxDcInAmps` erfordern weiterhin `hasShorePowerNode`.
+   */
+  allowExplicitChargerWithoutShore?: boolean;
+}
+
+/**
+ * Gemeinsame Auflösung der effektiven DC-Ladeleistung einer Powerstation aus
+ * `chargerAmps`, `acInputLimitAmps` (inkl. `chargerEfficiency`) oder `maxDcInAmps`.
+ *
+ * Wird sowohl von `calculateEnergyBalance` als auch von `calculateChargingTime`
+ * genutzt, damit Tagesbilanz und Dashboard identische Landstrom-Ladeleistung sehen.
+ */
+export function resolvePowerstationChargerPower(
+  data: Record<string, unknown> | undefined,
+  sysVoltage: number,
+  options: ResolvePowerstationChargerOptions
+): PowerstationChargerPower {
+  const effectiveSysVoltage =
+    Number.isFinite(sysVoltage) && sysVoltage > 0 ? sysVoltage : FALLBACK_SYSTEM_VOLTAGE;
+  const chargerAmps = readAcConverterChargerAmps(data);
+
+  if (options.hasShorePowerNode) {
+    if (chargerAmps > 0) {
+      return {
+        dcChargeAmps: chargerAmps,
+        powerWatts: chargerAmps * effectiveSysVoltage,
+      };
+    }
+    const acInAmps = readNonNegativeNumber(data?.acInputLimitAmps);
+    if (acInAmps > 0) {
+      const chargerEff = converterEfficiencyFraction('inverterCharger', data?.chargerEfficiency);
+      const powerWatts = acInAmps * AC_SHORE_VOLTAGE_V * chargerEff;
+      return {
+        dcChargeAmps: powerWatts / effectiveSysVoltage,
+        powerWatts,
+      };
+    }
+    const maxDcInAmps = readNonNegativeNumber(data?.maxDcInAmps);
+    if (maxDcInAmps > 0) {
+      return {
+        dcChargeAmps: maxDcInAmps,
+        powerWatts: maxDcInAmps * effectiveSysVoltage,
+      };
+    }
+    return { dcChargeAmps: 0, powerWatts: 0 };
+  }
+
+  if (options.allowExplicitChargerWithoutShore && chargerAmps > 0) {
+    return {
+      dcChargeAmps: chargerAmps,
+      powerWatts: chargerAmps * effectiveSysVoltage,
+    };
+  }
+
+  return { dcChargeAmps: 0, powerWatts: 0 };
+}
+
+export type ChargingTimeStatus = 'ok' | 'no_charger' | 'zero_power';
+
+export interface ChargingTimeInput {
+  nodes: readonly Node[];
+  systemVoltage: number;
+  /** Nennenergie aller Aufbaubatterien (inkl. Powerstations) in Wh. */
+  nominalEnergyWh: number;
+  /** Fallback-Solarleistung in Wp aus dem Dachplaner, wenn keine Solar-Nodes im Plan liegen. */
+  calculatedSolarWatts?: number;
+  /** Relativer Saison-/Ertragsfaktor (0…1, Standard 1). */
+  solarFactor?: number;
+}
+
+export interface ChargingTimeResult {
+  status: ChargingTimeStatus;
+  /** Berechnete 0–100-%-Ladezeit in Stunden oder `null`, wenn nicht berechenbar. */
+  hours: number | null;
+  /** Gesamte effektive Batterieladeleistung in Watt. */
+  totalChargingPowerWatts: number;
+}
+
+/**
+ * Berechnet die 0–100-%-Ladezeit der Aufbaubank konsistent in Watt und Wh.
+ *
+ * Vermeidet jede Vermischung von PV-String-Ampere mit Batterieströmen und
+ * nutzt bei Powerstations dieselbe Landstrom-Auflösung wie `calculateEnergyBalance`.
+ */
+export function calculateChargingTime(input: ChargingTimeInput): ChargingTimeResult {
+  const sysVoltage =
+    Number.isFinite(input.systemVoltage) && input.systemVoltage > 0
+      ? input.systemVoltage
+      : FALLBACK_SYSTEM_VOLTAGE;
+  const nominalEnergyWh = readNonNegativeNumber(input.nominalEnergyWh);
+  const rawSolarFactor = input.solarFactor;
+  const solarFactor =
+    rawSolarFactor !== undefined && Number.isFinite(rawSolarFactor) && rawSolarFactor >= 0
+      ? rawSolarFactor
+      : 1;
+
+  const hasShorePowerNode = input.nodes.some((n) => n.type === 'shorePower');
+  const mpptControllers: Node[] = [];
+  let hasPowerstationNode = false;
+  let hasChargerSource = false;
+  let solarNodesCount = 0;
+  let totalChargingPowerWatts = 0;
+
+  for (const node of input.nodes) {
+    const data = node.data as Record<string, unknown> | undefined;
+    switch (node.type) {
+      case 'solar':
+      case 'roofSolar':
+        solarNodesCount += 1;
+        break;
+      case 'mpptController':
+        mpptControllers.push(node);
+        hasChargerSource = true;
+        break;
+      case 'charger':
+      case 'dcdcCharger':
+      case 'acBatteryCharger': {
+        hasChargerSource = true;
+        const rawAmps = readNonNegativeNumber(data?.amps);
+        totalChargingPowerWatts += rawAmps * sysVoltage;
+        break;
+      }
+      case 'inverter': {
+        const chargerAmps = readAcConverterChargerAmps(data);
+        if (chargerAmps > 0) {
+          hasChargerSource = true;
+          totalChargingPowerWatts += chargerAmps * sysVoltage;
+        }
+        break;
+      }
+      case 'powerstation': {
+        hasPowerstationNode = true;
+        const psCharger = resolvePowerstationChargerPower(data, sysVoltage, {
+          hasShorePowerNode,
+          allowExplicitChargerWithoutShore: true,
+        });
+        if (psCharger.powerWatts > 0) {
+          hasChargerSource = true;
+          totalChargingPowerWatts += psCharger.powerWatts;
+        }
+        break;
+      }
+    }
+  }
+
+  const fallbackSolarWp = readNonNegativeNumber(input.calculatedSolarWatts);
+  const hasSolarSource = solarNodesCount > 0 || fallbackSolarWp > 0;
+  const availablePvWatts = computeInstalledSolarWp(input.nodes, fallbackSolarWp) * solarFactor;
+
+  if (mpptControllers.length > 0) {
+    let mpptMaxAmps = 0;
+    let weightedEffNumerator = 0;
+    for (const mppt of mpptControllers) {
+      const mData = mppt.data as Record<string, unknown> | undefined;
+      const rawAmps = readNonNegativeNumber(mData?.amps);
+      const eff = converterEfficiencyFraction('mpptController', mData?.efficiency);
+      mpptMaxAmps += rawAmps;
+      weightedEffNumerator += rawAmps * eff;
+    }
+    if (hasSolarSource) {
+      const avgEff =
+        mpptMaxAmps > 0
+          ? weightedEffNumerator / mpptMaxAmps
+          : DEFAULT_CONVERTER_EFFICIENCY_FRACTION.mpptController;
+      const mpptMaxPowerWatts = mpptMaxAmps * sysVoltage;
+      const pvBatteryPowerWatts = availablePvWatts * avgEff;
+      totalChargingPowerWatts += Math.min(mpptMaxPowerWatts, pvBatteryPowerWatts);
+    }
+  } else if (hasSolarSource) {
+    if (hasPowerstationNode) {
+      totalChargingPowerWatts += availablePvWatts * computeMpptEfficiency(input.nodes);
+    } else {
+      totalChargingPowerWatts += availablePvWatts;
+    }
+  }
+
+  if (totalChargingPowerWatts > 0 && nominalEnergyWh > 0) {
+    // Ladeverlustfaktor zentral aus VDE_CHARGE_DERATING_FACTOR (1.15 = +15% CC/CV).
+    // „0–100 %" lädt die NENNenergie. Die nutzbare (DoD-reduzierte)
+    // Kapazität gilt für die Autarkie, nicht für den Ladehub.
+    const hours = (nominalEnergyWh / totalChargingPowerWatts) * VDE_CHARGE_DERATING_FACTOR;
+    return {
+      status: 'ok',
+      hours,
+      totalChargingPowerWatts,
+    };
+  }
+
+  if (hasChargerSource || hasSolarSource) {
+    return {
+      status: 'zero_power',
+      hours: null,
+      totalChargingPowerWatts,
+    };
+  }
+
+  return {
+    status: 'no_charger',
+    hours: null,
+    totalChargingPowerWatts: 0,
+  };
+}
+
 /**
  * Berechnet die vollständige tägliche Netto-Energiebilanz inkl. 5-Tage-SoC-Verlauf.
  */
@@ -754,23 +974,14 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
         }
       }
     } else if (node.type === 'powerstation') {
-      if (hasShorePowerNode) {
-        const chargerAmps = readNonNegativeNumber(data?.chargerAmps);
-        const acInAmps = readNonNegativeNumber(data?.acInputLimitAmps);
-        const dcChargeAmps =
-          chargerAmps > 0
-            ? chargerAmps
-            : acInAmps > 0
-              ? (acInAmps * 230 * 0.9) / sysVoltage
-              : readNonNegativeNumber(data?.maxDcInAmps);
-        if (dcChargeAmps > 0) {
-          hasShoreCharger = true;
-          const nodeShoreHours = readOptionalHours(data?.shoreHours) ?? 0;
-          if (nodeShoreHours > maxNodeShoreHours) maxNodeShoreHours = nodeShoreHours;
-          if (shoreEnabled) {
-            const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
-            shoreAcAh += (dcChargeAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
-          }
+      const { dcChargeAmps } = resolvePowerstationChargerPower(data, sysVoltage, { hasShorePowerNode });
+      if (dcChargeAmps > 0) {
+        hasShoreCharger = true;
+        const nodeShoreHours = readOptionalHours(data?.shoreHours) ?? 0;
+        if (nodeShoreHours > maxNodeShoreHours) maxNodeShoreHours = nodeShoreHours;
+        if (shoreEnabled) {
+          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
+          shoreAcAh += (dcChargeAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
         }
       }
     }
