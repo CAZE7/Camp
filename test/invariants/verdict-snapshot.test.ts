@@ -182,8 +182,11 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // AMP-004 prüft nun auch geschützte PV-Leitungen gegen Kalt-Voc & I_sc: auf
     // `e-solar-charger` (400W Solar → MPPT, Kalt-Voc 42,83 V) überschreitet die
     // 25-A-ATO-Sicherung ihre 32-V-DC-Grenze → VIOLATION (2 → 3).
+    // analyseAcProtectionChains prüft nun auch angeschlossene `ac_in`-Zuleitungen
+    // an AC-Ausgangswandlern (`e-shore-inv` → `inverter-1:ac_in`, durch RCBO geschützt;
+    // evaluatedEntities in RCD-001/RCD-003 steigt, Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'c2c2eed526a4083c',
+    certificateHash: '6829357d3fca68f4',
     decisionRatio: 0.9032258064516129,
     coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {

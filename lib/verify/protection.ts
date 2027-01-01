@@ -326,6 +326,28 @@ function isAcOutputConverterComponent(context: PassContext, nodeId: string): boo
 }
 
 /**
+ * AC-Ausgangswandler (`inverter` / `powerstation`), deren 230-V-Eingang
+ * `ac_in` über eine `AC_LV`-Leitung angeschlossen ist.
+ *
+ * Beide Endpunkte jeder `AC_LV`-Leitung werden geprüft, damit auch invertierte
+ * Kanten (`mp1:ac_in → shore1:plus`) erkannt werden — dort meldet `handleDomain`
+ * auf der Quellseite `DC_12V`, während `cable.domain === 'AC_LV'` bleibt.
+ */
+function acInConverterTargets(context: PassContext): string[] {
+  const targets = new Set<string>();
+  for (const cable of sortedCables(context.graph)) {
+    if (cable.domain !== 'AC_LV') continue;
+    for (const endpoint of [cable.from, cable.to]) {
+      if (endpoint.handleId !== 'ac_in') continue;
+      if (isAcOutputConverterComponent(context, endpoint.nodeId)) {
+        targets.add(endpoint.nodeId);
+      }
+    }
+  }
+  return [...targets].sort();
+}
+
+/**
  * Knoten → Ports: Der Walk arbeitet auf dem Port-Graphen (dieselbe
  * Durchführungsdefinition wie die übrige Engine), braucht aber die
  * Zuordnung von Knoten zu Ports — einmal aufgebaut, deterministisch.
@@ -359,7 +381,8 @@ function acSupplyPaths(
   sourceIds: ReadonlySet<string>,
   supplyHasIntegratedRcd: ReadonlySet<string>,
   excludedCableId?: string,
-  startEntryPort: PortRef | null = null
+  startEntryPort: PortRef | null = null,
+  startOnlyAcInPorts = false
 ): AcProtectionPath[] {
   const paths: AcProtectionPath[] = [];
   const MAX_AC_PATHS = 64;
@@ -389,7 +412,7 @@ function acSupplyPaths(
       // eigene AC-Quelle für vorgelagerte Leitungen.
       return;
     }
-    let onlyAcInPorts = false;
+    let onlyAcInPorts = startOnlyAcInPorts && currentNode === startNodeId;
     let outgoingResiduals = residuals;
     if (sourceIds.has(currentNode)) {
       const rcds = supplyHasIntegratedRcd.has(currentNode)
@@ -467,6 +490,7 @@ export function analyseAcProtectionChains(context: PassContext): AcProtectionCha
     supplies.filter((supply) => supply.rcdAtSource).map((supply) => supply.nodeId)
   );
   const consumers = acLoadNodes(context);
+  const acInTargets = acInConverterTargets(context);
 
   // FI-Organe des Plans (Kanten-ID → IΔn) — für „FI existiert, schützt aber
   // diesen Stromkreis nicht".
@@ -479,13 +503,41 @@ export function analyseAcProtectionChains(context: PassContext): AcProtectionCha
     }
   }
 
-  const chains: AcProtectionChain[] = [];
+  const targets: Array<{ consumerId: string; onlyAcInPorts: boolean }> = [];
+  const seenTargets = new Set<string>();
   for (const consumerId of consumers) {
-    if (sourceIds.has(consumerId)) continue; // Wechselrichter-Eingang ist kein Endstromkreis
+    if (sourceIds.has(consumerId)) continue; // AC-Ausgangswandler werden gezielt über `ac_in` geprüft
+    seenTargets.add(consumerId);
+    targets.push({ consumerId, onlyAcInPorts: false });
+  }
+  for (const converterId of acInTargets) {
+    if (seenTargets.has(converterId)) continue;
+    seenTargets.add(converterId);
+    targets.push({ consumerId: converterId, onlyAcInPorts: true });
+  }
+
+  const chains: AcProtectionChain[] = [];
+  for (const { consumerId, onlyAcInPorts } of targets) {
+    const walkSourceIds = onlyAcInPorts
+      ? new Set([...sourceIds].filter((id) => id !== consumerId))
+      : sourceIds;
+    const walkIntegratedRcdSupplies = onlyAcInPorts
+      ? new Set([...integratedRcdSupplies].filter((id) => id !== consumerId))
+      : integratedRcdSupplies;
     const paths =
-      sourceIds.size === 0
+      walkSourceIds.size === 0
         ? []
-        : acSupplyPaths(context, portGraph, portsByNode, consumerId, sourceIds, integratedRcdSupplies);
+        : acSupplyPaths(
+            context,
+            portGraph,
+            portsByNode,
+            consumerId,
+            walkSourceIds,
+            walkIntegratedRcdSupplies,
+            undefined,
+            null,
+            onlyAcInPorts
+          );
     const withSource = paths.filter((path) => path.reachesSource);
     const usedCables = new Set(withSource.flatMap((path) => [...path.cableIds]));
 
@@ -519,7 +571,7 @@ export function analyseAcProtectionChains(context: PassContext): AcProtectionCha
     // ist der Startknoten des kürzesten dieser Pfade.
     const preferred =
       withSource.find((path) => path.rcdResidualCurrentsA.length > 0) ?? withSource[0] ?? paths[0] ?? null;
-    const sourceId = preferred ? (preferred.nodeIds.find((id) => sourceIds.has(id)) ?? null) : null;
+    const sourceId = preferred ? (preferred.nodeIds.find((id) => walkSourceIds.has(id)) ?? null) : null;
 
     chains.push({
       consumerId,
