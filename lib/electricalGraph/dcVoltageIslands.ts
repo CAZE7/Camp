@@ -549,6 +549,15 @@ export function resolveDcVoltageIslands(
     else feedingDcdcByIslandId.set(targetIslandId, [converterNode]);
   }
 
+  const fedPowerstationByIslandId = new Map<string, Node[]>();
+  for (const [converterId, inputIslandId] of converterInputIslandId) {
+    const converterNode = nodeById.get(converterId);
+    if (converterNode?.type !== 'powerstation') continue;
+    const list = fedPowerstationByIslandId.get(inputIslandId);
+    if (list) list.push(converterNode);
+    else fedPowerstationByIslandId.set(inputIslandId, [converterNode]);
+  }
+
   const islands: DcVoltageIsland[] = [];
   const islandById = new Map<string, DcVoltageIsland>();
 
@@ -558,6 +567,9 @@ export function resolveDcVoltageIslands(
 
     if (draft.batteryIds.length === 0) {
       const feedingDcdcs = feedingDcdcByIslandId.get(id);
+      const powerstationVoltages = (fedPowerstationByIslandId.get(id) ?? [])
+        .map(explicitNominalVoltageOf)
+        .filter((v): v is number => v !== null);
       let status: DcIslandReason = 'no-battery';
       let nominalVoltageV: number | null = overrideV ?? fallbackV;
       let cellVoltageV: number | null = overrideV ?? fallbackV;
@@ -565,9 +577,10 @@ export function resolveDcVoltageIslands(
       if (feedingDcdcs && feedingDcdcs.length > 0) {
         const declaredVoltages = feedingDcdcs.map(explicitOutputVoltageOf);
         const validVoltages = declaredVoltages.filter((v): v is number => v !== null);
+        const combinedVoltages = [...validVoltages, ...powerstationVoltages];
         const hasConflict =
-          validVoltages.length > 1 &&
-          validVoltages.some((v) => Math.abs(v - validVoltages[0]!) > VOLTAGE_UNIFORM_EPSILON);
+          combinedVoltages.length > 1 &&
+          combinedVoltages.some((v) => Math.abs(v - combinedVoltages[0]!) > VOLTAGE_UNIFORM_EPSILON);
         const allDeclared = validVoltages.length === feedingDcdcs.length;
 
         if (hasConflict) {
@@ -576,6 +589,11 @@ export function resolveDcVoltageIslands(
           cellVoltageV = null;
         } else if (allDeclared) {
           nominalVoltageV = overrideV ?? validVoltages[0]!;
+          cellVoltageV = nominalVoltageV;
+        } else if (powerstationVoltages.length > 0) {
+          // Powerstation auf der Ausgangsinsel bringt ihre eigene DC-Nennspannung mit
+          // (z. B. variabler Lichtmaschinen-Lader ohne festes outputVoltageV -> Powerstation).
+          nominalVoltageV = overrideV ?? powerstationVoltages[0]!;
           cellVoltageV = nominalVoltageV;
         } else {
           // Regel M (kein stiller Fallback): Fehlt `outputVoltageV` an einem speisenden

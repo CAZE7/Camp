@@ -670,5 +670,81 @@ describe('lib/electricalGraph/dcVoltageIslands', () => {
       expect(outIsland.status).toBe('no-battery');
       expect(outIsland.nominalVoltageV).toBe(12.8);
     });
+
+    it('löst DC-DC-Ausgangsinsel zu einer Powerstation über deren nominalVoltage auf, wenn dcdcCharger kein festes outputVoltageV hat', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: 'EcoFlow Alternator Charger',
+          amps: 50,
+          efficiency: 93,
+        }),
+        makeNode('ps', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          nominalVoltage: 12,
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in-p', 'starter', 'dcdc', 'plus', 'plus'),
+        makeEdge('in-m', 'starter', 'dcdc', 'minus', 'minus'),
+        makeEdge('out-p', 'dcdc', 'ps', 'plus', 'dc_in_plus'),
+        makeEdge('out-m', 'dcdc', 'ps', 'minus', 'dc_in_minus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 12.8 });
+      const outIslandId = model.converterOutputIslandId.get('dcdc')!;
+      const outIsland = model.islandById.get(outIslandId)!;
+
+      expect(outIsland.batteryIds).toEqual([]);
+      expect(outIsland.status).toBe('no-battery');
+      expect(outIsland.nominalVoltageV).toBe(12);
+      expect(outIsland.cellVoltageV).toBe(12);
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toEqual({
+        vIn: 12,
+        vOut: 12,
+      });
+    });
+
+    it('erkennt voltage-conflict wenn dcdcCharger.outputVoltageV der nominalVoltage einer gespeisten Powerstation widerspricht', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: '24V Booster',
+          amps: 20,
+          efficiency: 90,
+          outputVoltageV: 24,
+        }),
+        makeNode('ps', 'powerstation', {
+          label: '12V Powerstation',
+          capacityWh: 1024,
+          nominalVoltage: 12,
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in-p', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+        makeEdge('out-p', 'dcdc', 'ps', 'dc_out_plus', 'dc_in_plus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 12.8 });
+      const outIsland = model.islandById.get(model.converterOutputIslandId.get('dcdc')!)!;
+
+      expect(outIsland.status).toBe('voltage-conflict');
+      expect(outIsland.nominalVoltageV).toBeNull();
+      expect(outIsland.cellVoltageV).toBeNull();
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toBeUndefined();
+    });
   });
 });
