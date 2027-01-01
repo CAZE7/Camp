@@ -316,12 +316,19 @@ function capturePriorCrossSections(
   return priorByEdge;
 }
 
+function hasDatasheetAmpacity(data: NonNullable<CableEdge['data']>): boolean {
+  return data.manufacturerIzA !== undefined || data.installationCondition === 'datasheet';
+}
+
 function invalidateDatasheetIfCrossSectionChanged(
   edge: CableEdge,
   priorCrossSection: number | undefined
 ): boolean {
-  // Nutzerkanten behalten ihre Datenblattfelder unverändert (D1, analog `i2A` in `applyFuseSizes`).
-  if (!isAutoWiredEdge(edge) || !edge.data) return false;
+  // Querschnittsgebundene Datenblatt-Strombelastbarkeit (`manufacturerIzA`)
+  // gilt nur für den ursprünglichen Querschnitt und wird bei jeder
+  // Querschnittsänderung durch AutoWire verworfen — auch auf Nutzerkanten.
+  // Unveränderte Kanten sowie andere D1-Felder (`i2A`, `fuseType`, …) bleiben erhalten.
+  if (!edge.data) return false;
   const invalidated = clearDatasheetOnCrossSectionChange(
     edge.data,
     priorCrossSection,
@@ -671,11 +678,9 @@ export function applyFuseSizes(
       delete edge.data.i2A;
       const slotRating = resolvedBusbarSlot.slot.rating;
       if (sizing.valid && cs <= MAX_CROSS_SECTION && slotRating > sizing.maxFuse(cs)) {
-        const candidateSizing =
-          isAutoWiredEdge(edge) &&
-          (edge.data.manufacturerIzA !== undefined || edge.data.installationCondition === 'datasheet')
-            ? sizingForUpsizedCandidate(edge.data, cs)
-            : sizing;
+        const candidateSizing = hasDatasheetAmpacity(edge.data)
+          ? sizingForUpsizedCandidate(edge.data, cs)
+          : sizing;
         const larger = VDE_SIZES.find(
           (s) => s > cs && s <= MAX_CROSS_SECTION && slotRating <= candidateSizing.maxFuse(s)
         );
@@ -703,11 +708,9 @@ export function applyFuseSizes(
     // übersteigt, muss das Kabel hochdimensioniert werden (thermisch).
     // Eine Sicherung über dem Kabel-Maximalwert wäre Brandgefahr.
     if (!sizing.isFuseFeasible(fuseCurrent, cs)) {
-      const candidateSizing =
-        isAutoWiredEdge(edge) &&
-        (edge.data.manufacturerIzA !== undefined || edge.data.installationCondition === 'datasheet')
-          ? sizingForUpsizedCandidate(edge.data, cs)
-          : sizing;
+      const candidateSizing = hasDatasheetAmpacity(edge.data)
+        ? sizingForUpsizedCandidate(edge.data, cs)
+        : sizing;
       const larger = VDE_SIZES.find((s) => s > cs && candidateSizing.isFuseFeasible(fuseCurrent, s));
       if (larger !== undefined) {
         cs = mm2(larger);
@@ -814,12 +817,9 @@ export function applyFuseSizes(
         let cs = edgeCrossSection(upstream, MIN_CROSS_SECTION);
         if (cs > MAX_CROSS_SECTION) continue;
         if (!upstreamSizing.isFuseFeasible(requiredFloor, cs)) {
-          const candidateSizing =
-            isAutoWiredEdge(upstream) &&
-            (upstream.data.manufacturerIzA !== undefined ||
-              upstream.data.installationCondition === 'datasheet')
-              ? sizingForUpsizedCandidate(upstream.data, cs)
-              : upstreamSizing;
+          const candidateSizing = hasDatasheetAmpacity(upstream.data)
+            ? sizingForUpsizedCandidate(upstream.data, cs)
+            : upstreamSizing;
           const larger = VDE_SIZES.find((s) => s > cs && candidateSizing.isFuseFeasible(requiredFloor, s));
           if (larger === undefined) continue;
           cs = mm2(larger);
@@ -980,11 +980,9 @@ export function sizeAcEdges(
       edge.data.fuseWarning = !acSizing.valid || maxFuse === 0 || I > maxFuse;
       continue;
     }
-    const candidateAcSizing =
-      isAutoWiredEdge(edge) &&
-      (edge.data.manufacturerIzA !== undefined || edge.data.installationCondition === 'datasheet')
-        ? sizingForUpsizedCandidate(edge.data, cs)
-        : acSizing;
+    const candidateAcSizing = hasDatasheetAmpacity(edge.data)
+      ? sizingForUpsizedCandidate(edge.data, cs)
+      : acSizing;
     // ELEC-003 (B3): Eine deklarierte Anschluss-Absicherung ist das REALE
     // Schutzorgan der Leitung — dann muss der Querschnitt sie auch tragen
     // (I_B ≤ I_n ≤ I_z, DIN VDE 0100-430). Ohne diese Koordination stünde
