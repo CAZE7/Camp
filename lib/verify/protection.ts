@@ -325,6 +325,12 @@ function isAcOutputConverterComponent(context: PassContext, nodeId: string): boo
   return behavior?.kind === 'CONVERTER' && behavior.outputDomain === 'AC_LV';
 }
 
+function isCombiTransferSwitchConverter(context: PassContext, nodeId: string): boolean {
+  if (!isAcOutputConverterComponent(context, nodeId)) return false;
+  const node = context.nodes.find((entry) => entry.id === nodeId);
+  return (node?.data as { hasTransferSwitch?: unknown } | undefined)?.hasTransferSwitch === true;
+}
+
 /**
  * Knoten → Ports: Der Walk arbeitet auf dem Port-Graphen (dieselbe
  * Durchführungsdefinition wie die übrige Engine), braucht aber die
@@ -366,10 +372,7 @@ function acSupplyPaths(
   const isLoad = (nodeId: string): boolean => context.graph.components.get(nodeId)?.behavior.kind === 'LOAD';
   const combiTransferSwitchIds = new Set<string>();
   for (const node of context.nodes) {
-    if (
-      isAcOutputConverterComponent(context, node.id) &&
-      (node.data as { hasTransferSwitch?: unknown } | undefined)?.hasTransferSwitch === true
-    ) {
+    if (isCombiTransferSwitchConverter(context, node.id)) {
       combiTransferSwitchIds.add(node.id);
     }
   }
@@ -1481,6 +1484,35 @@ export function checkPenForbidden(context: PassContext): CheckResult {
           message: `Einspeisung ${label}: Netzform ${form ?? '(nicht deklariert)'} — die geforderte TN-S-Ausführung ohne PEN ist nicht belegt.`,
           autoFixRemedy:
             'Netzform der Einspeisung im Inspektor als TN-S angeben oder die PEN-Freiheit projektseitig nachweisen.',
+        })
+      );
+    }
+  }
+
+  const shoreAcPorts = shoreEntries.flatMap((entry) => entry.ports.filter((port) => port.domain === 'AC_LV'));
+  if (shoreAcPorts.length > 0) {
+    const portGraph = portGraphFor(context);
+    const reachedCombiIds = new Set<string>();
+    for (const walkEntry of acWalk(context, portGraph, shoreAcPorts)) {
+      const port = portGraph.ports.get(walkEntry.portKey);
+      if (!port || port.domain !== 'AC_LV' || port.handleId !== 'ac_in') continue;
+      if (!isCombiTransferSwitchConverter(context, walkEntry.nodeId)) continue;
+      reachedCombiIds.add(walkEntry.nodeId);
+    }
+
+    for (const nodeId of [...reachedCombiIds].sort((a, b) => a.localeCompare(b))) {
+      evaluated += 1;
+      const component = context.graph.components.get(nodeId);
+      if (!component || component.behavior.kind !== 'CONVERTER') continue;
+      if (component.behavior.neutralEarthBond !== 'always') continue;
+      const label = labelOfNode(context.graph, nodeId);
+      events.push(
+        auditEvent({
+          ruleId,
+          entity: { kind: 'node', id: nodeId },
+          severity: 'CRITICAL_SAFETY',
+          message: `Kombi-Gerät ${label}: Feste N-PE-Brücke im Landstrom-Durchschleifbetrieb unzulässig — im Netzbetrieb würden Neutralleiter und Schutzleiter hinter dem Landstrom-FI wieder verbunden (PEN-Effekt).`,
+          autoFixRemedy: `Am ${label} ein umschaltbares Erdungsrelais (N-PE-Brücke nur im Inselbetrieb aktiv) statt einer festen Brücke konfigurieren bzw. verwenden.`,
         })
       );
     }
