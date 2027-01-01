@@ -1,6 +1,7 @@
 'use client';
 
 import { lazy, Suspense, useSyncExternalStore, type ReactNode } from 'react';
+import { ToolChunkErrorBoundary } from '@/components/ToolChunkErrorBoundary';
 
 const LazyPlannerInner = lazy(() => import('./PlannerInner'));
 
@@ -25,8 +26,10 @@ export default function Planner({ fallback = null }: { fallback?: ReactNode }) {
   }
 
   return (
-    <Suspense fallback={fallback}>
-      <LazyPlannerInner />
-    </Suspense>
+    <ToolChunkErrorBoundary toolName="12V-Planer" variant="planner" preservePlanNotice>
+      <Suspense fallback={fallback}>
+        <LazyPlannerInner />
+      </Suspense>
+    </ToolChunkErrorBoundary>
   );
 }

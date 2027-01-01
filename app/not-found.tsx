@@ -14,10 +14,11 @@ export const metadata: Metadata = {
 
 const LINKS = [
   { href: '/', label: 'Zur Startseite' },
-  { href: '/tools/dach', label: 'Dach-Planer' },
-  { href: '/tools/heizung', label: 'Heizlast' },
-  { href: '/planer', label: 'Schaltplan' },
-  { href: '/guides/ausbau-fahrplan', label: 'Ausbau-Fahrplan' },
+  { href: '/tools/dach/', label: 'Dach-Planer' },
+  { href: '/tools/heizung/', label: 'Heizlast' },
+  { href: '/planer/', label: 'Schaltplan' },
+  { href: '/rechner/', label: 'Alle Rechner' },
+  { href: '/guides/ausbau-fahrplan/', label: 'Ausbau-Fahrplan' },
 ];
 
 export default function NotFound() {
