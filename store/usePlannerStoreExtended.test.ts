@@ -1739,34 +1739,69 @@ describe('applyTemplate: lässt den Wasserplan unberührt', () => {
   describe('Wasser-Modus-Negativregeln über den Store (AUDIT Verbindungsregeln)', () => {
     const wn = (id: string, type: string): Node => ({ id, type, position: { x: 0, y: 0 }, data: {} });
 
-    it('Grauwassertank → Spüle wird über isValidConnection blockiert (keine Gegen-Wasserlinie)', () => {
-      usePlannerStore.setState({
-        viewMode: 'water',
-        waterNodes: [wn('gray', 'grayWaterTank'), wn('sink', 'sink')],
-        waterEdges: [],
-      });
-      const ok = usePlannerStore.getState().isValidConnection({
-        source: 'gray',
-        target: 'sink',
-        sourceHandle: 'out',
-        targetHandle: 'in',
-      });
-      expect(ok).toBe(false);
+    it('Grauwasser-Rückfluss aus Tank, Spüle und Dusche wird über isValidConnection und onConnect blockiert', () => {
+      const blockedPairs: Array<readonly [string, string, string, string]> = [
+        ['gray', 'grayWaterTank', 'sink', 'sink'],
+        ['gray', 'grayWaterTank', 'fresh', 'freshWaterTank'],
+        ['gray', 'grayWaterTank', 'pump', 'pump'],
+        ['sink', 'sink', 'pump', 'pump'],
+        ['sink', 'sink', 'shower', 'shower'],
+        ['shower', 'shower', 'boiler', 'boiler'],
+        ['shower', 'shower', 'fresh', 'freshWaterTank'],
+      ];
+
+      for (const [srcId, srcType, tgtId, tgtType] of blockedPairs) {
+        usePlannerStore.setState({
+          viewMode: 'water',
+          waterNodes: [wn(srcId, srcType), wn(tgtId, tgtType)],
+          waterEdges: [],
+          waterWarning: null,
+        });
+        expect(
+          usePlannerStore.getState().isValidConnection({
+            source: srcId,
+            target: tgtId,
+            sourceHandle: 'out',
+            targetHandle: 'in',
+          }),
+          `${srcType} -> ${tgtType}`
+        ).toBe(false);
+
+        act(() => {
+          usePlannerStore
+            .getState()
+            .onConnect({ source: srcId, target: tgtId, sourceHandle: 'out', targetHandle: 'in' });
+        });
+        expect(usePlannerStore.getState().waterEdges, `${srcType} -> ${tgtType}`).toEqual([]);
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+      }
     });
 
-    it('Grauwassertank → Spüle wird über onConnect niemals angelegt', () => {
+    it('Spüle, Dusche und Grauwassertank dürfen über onConnect in einen Grauwassertank führen', () => {
       usePlannerStore.setState({
         viewMode: 'water',
-        waterNodes: [wn('gray', 'grayWaterTank'), wn('sink', 'sink')],
+        waterNodes: [
+          wn('sink', 'sink'),
+          wn('shower', 'shower'),
+          wn('gray1', 'grayWaterTank'),
+          wn('gray2', 'grayWaterTank'),
+        ],
         waterEdges: [],
       });
+
       act(() => {
         usePlannerStore
           .getState()
-          .onConnect({ source: 'gray', target: 'sink', sourceHandle: 'out', targetHandle: 'in' });
+          .onConnect({ source: 'sink', target: 'gray1', sourceHandle: 'out', targetHandle: 'in' });
+        usePlannerStore
+          .getState()
+          .onConnect({ source: 'shower', target: 'gray1', sourceHandle: 'out', targetHandle: 'in' });
+        usePlannerStore
+          .getState()
+          .onConnect({ source: 'gray1', target: 'gray2', sourceHandle: 'out', targetHandle: 'in' });
       });
-      expect(usePlannerStore.getState().waterEdges).toEqual([]);
-      expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+      expect(usePlannerStore.getState().waterEdges).toHaveLength(3);
     });
 
     it('Pumpe → Spüle ohne Accumulator: Hinweis wird gesetzt (Kat. A, Level: Info)', () => {

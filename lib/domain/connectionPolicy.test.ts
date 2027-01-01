@@ -4,11 +4,14 @@ import type { PlannerNodeType } from '../../components/nodes/types';
 import {
   ELECTRIC_NODE_TYPES,
   NON_CONNECTABLE_NODE_TYPES,
+  WATER_GRAY_SOURCE_TYPES,
+  WATER_GRAY_TARGET_TYPES,
   WATER_NODE_TYPES,
   allowedPoleForNode,
   busbarRoleOf,
   handlePolarity,
   isConnectableNodeType,
+  isGrayWaterBackflow,
 } from './connectionPolicy';
 import { SOLAR_NODE_TYPES } from './handleDomains';
 
@@ -177,5 +180,33 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     expect(allowedPoleForNode('busbar', {})).toBeNull();
     expect(allowedPoleForNode('battery', {})).toBeNull();
     expect(allowedPoleForNode('consumer', {})).toBeNull();
+  });
+
+  it('isGrayWaterBackflow blockiert Abwasser-Ausgänge auf Nicht-Grauwasser-Ziele', () => {
+    for (const type of [...WATER_GRAY_SOURCE_TYPES, ...WATER_GRAY_TARGET_TYPES]) {
+      expect(WATER_NODE_TYPES).toContain(type);
+    }
+
+    const nonGrayTargets = WATER_NODE_TYPES.filter((type) => !WATER_GRAY_TARGET_TYPES.includes(type));
+    for (const sourceType of WATER_GRAY_SOURCE_TYPES) {
+      for (const targetType of nonGrayTargets) {
+        expect(isGrayWaterBackflow(sourceType, targetType), `${sourceType} -> ${targetType}`).toBe(true);
+      }
+      for (const grayTarget of WATER_GRAY_TARGET_TYPES) {
+        expect(isGrayWaterBackflow(sourceType, grayTarget), `${sourceType} -> ${grayTarget}`).toBe(false);
+      }
+    }
+
+    const nonGraySources = WATER_NODE_TYPES.filter((type) => !WATER_GRAY_SOURCE_TYPES.includes(type));
+    for (const sourceType of nonGraySources) {
+      for (const targetType of WATER_NODE_TYPES) {
+        expect(isGrayWaterBackflow(sourceType, targetType), `${sourceType} -> ${targetType}`).toBe(false);
+      }
+    }
+
+    expect(isGrayWaterBackflow(undefined, 'freshWaterTank')).toBe(false);
+    expect(isGrayWaterBackflow('grayWaterTank', undefined)).toBe(false);
+    expect(isGrayWaterBackflow('', 'sink')).toBe(false);
+    expect(isGrayWaterBackflow('sink', '')).toBe(false);
   });
 });

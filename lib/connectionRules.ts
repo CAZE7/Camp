@@ -46,6 +46,7 @@ import {
   busbarRoleOf,
   handlePolarity,
   isConnectableNodeType,
+  isGrayWaterBackflow,
   type ConnectionMode,
 } from './domain/connectionPolicy';
 import {
@@ -133,7 +134,7 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
   }
 
   if (viewMode === 'water') {
-    if (sourceNode.type === 'grayWaterTank' && targetNode.type === 'sink') {
+    if (isGrayWaterBackflow(sourceNode.type, targetNode.type)) {
       return { allowed: false, reason: 'water-direction' };
     }
   } else {
