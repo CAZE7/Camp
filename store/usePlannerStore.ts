@@ -20,6 +20,7 @@ import {
 } from './storage';
 import { sameValue } from './persistedSnapshot';
 import { removePlannerRecoverySnapshot, type PlannerRecoveryEntry } from './storage';
+import { selectPlannerCapabilities } from './plannerCapabilities';
 import { isReadOnlyPersistenceSuppressed } from './readOnlyPersistenceGuard';
 import { LEGACY_PLANNER_STORAGE_KEY, PLANNER_STORAGE_KEY, withLegacyTakeover } from '../lib/storageKeys';
 
@@ -388,7 +389,7 @@ subscribePlannerStorageReadRecovered(() => {
   void recoverPlannerFromStorage();
 });
 
-export type RestoreOutcome = 'restored' | 'invalid' | 'not-secured';
+export type RestoreOutcome = 'restored' | 'invalid' | 'not-secured' | 'read-only';
 
 /**
  * Übernimmt einen gesicherten Stand aus der Wiederherstellung.
@@ -399,6 +400,9 @@ export type RestoreOutcome = 'restored' | 'invalid' | 'not-secured';
  * üblichen Adapter, also mit Konfliktschutz.
  */
 export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): RestoreOutcome {
+  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) {
+    return 'read-only';
+  }
   let parsed: { state?: unknown; version?: unknown };
   try {
     parsed = JSON.parse(entry.value) as { state?: unknown; version?: unknown };

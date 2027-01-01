@@ -153,7 +153,9 @@ function missingDatum(cable: CableModel): string {
     missing.push(
       cable.dcIslandStatus === 'voltage-conflict'
         ? 'eindeutige Inselspannung (Spannungskonflikt)'
-        : 'eindeutige Inselspannung (Banktopologie)'
+        : cable.dcIslandStatus === 'no-battery'
+          ? 'Ausgangsspannung des DC-DC-Wandlers'
+          : 'eindeutige Inselspannung (Banktopologie)'
     );
   }
   return missing.join(', ');

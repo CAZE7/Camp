@@ -11,6 +11,7 @@ import {
   type BeispieleCardLink,
 } from '@/components/seo/BeispieleGalleryClient';
 import { vorlagenKennwerte, type BeispielVorlageId } from '@/components/seo/beispielAusVorlage';
+import { vorlagenThumbnail } from '@/components/seo/vorlagenThumbnail';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
@@ -19,11 +20,11 @@ import { BEISPIELE_HUB } from '@/lib/seo/content/beispiele/hub';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
 
 /**
- * app/beispiele/page.tsx — Hub der sieben Planer-Vorlagen.
+ * app/beispiele/page.tsx — Hub der Planer-Vorlagen.
  *
- * Die Karten und ihre Kennwerte kommen direkt aus `PLANNER_TEMPLATES`
- * (`lib/planner/templateCatalog.ts`) und den Graphen in `TEMPLATES_DICT`.
- * Detailseiten liegen unter `app/beispiele/[slug]/page.tsx`.
+ * Die Karten, Vergleichswerte und SVG-Vorschauen kommen direkt aus
+ * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`) und den Graphen in
+ * `TEMPLATES_DICT`. Detailseiten liegen unter `app/beispiele/[slug]/page.tsx`.
  */
 export const metadata: Metadata = metadataFor(BEISPIELE_HUB);
 
@@ -56,14 +57,7 @@ function formatNumber(value: number): string {
   return value.toLocaleString('de-DE', { maximumFractionDigits: 0 });
 }
 
-function buildSpecStrip(templateId: BeispielVorlageId): {
-  specStrip: string;
-  systemVoltage: 12 | 24 | 48;
-  has230v: boolean;
-  isEbl: boolean;
-  isPowerstation: boolean;
-} {
-  const k = vorlagenKennwerte(templateId);
+function buildSpecStrip(k: ReturnType<typeof vorlagenKennwerte>): string {
   const parts: string[] = [k.batterySummary];
   if (k.solarWatts !== null) {
     parts.push(`${formatNumber(k.solarWatts)} W Solar`);
@@ -76,13 +70,7 @@ function buildSpecStrip(templateId: BeispielVorlageId): {
     parts.push('EBL-Integration');
   }
   parts.push(`${formatNumber(k.dailyEnergyWh)} Wh/Tag`);
-  return {
-    specStrip: parts.join(' · '),
-    systemVoltage: k.systemVoltage,
-    has230v: k.has230v,
-    isEbl: k.isEbl,
-    isPowerstation: k.isPowerstation,
-  };
+  return parts.join(' · ');
 }
 
 function buildCards(): readonly BeispieleCardItem[] {
@@ -91,7 +79,7 @@ function buildCards(): readonly BeispieleCardItem[] {
     if (!template.detailPath) {
       throw new Error(`Vorlage ${template.id} hat keinen detailPath.`);
     }
-    const specs = buildSpecStrip(id);
+    const k = vorlagenKennwerte(id);
     return {
       id: template.id,
       label: template.label,
@@ -99,11 +87,18 @@ function buildCards(): readonly BeispieleCardItem[] {
       badge: CARD_BADGE[id],
       href: template.href,
       detailPath: template.detailPath,
-      specStrip: specs.specStrip,
-      systemVoltage: specs.systemVoltage,
-      has230v: specs.has230v,
-      isEbl: specs.isEbl,
-      isPowerstation: specs.isPowerstation,
+      specStrip: buildSpecStrip(k),
+      systemVoltage: k.systemVoltage,
+      batterySummary: k.batterySummary,
+      solarWatts: k.solarWatts,
+      inverterWatts: k.inverterWatts,
+      dailyEnergyWh: k.dailyEnergyWh,
+      componentCount: k.componentCount,
+      cableCount: k.cableCount,
+      has230v: k.has230v,
+      isEbl: k.isEbl,
+      isPowerstation: k.isPowerstation,
+      thumbnail: vorlagenThumbnail(id),
       guideLinks: CARD_GUIDES[id] ?? [],
     };
   });
@@ -119,47 +114,48 @@ export default function BeispielePage() {
     <PageShell
       variant="article"
       breadcrumbs={crumbs}
-      mainClassName="container-page w-full px-4 pt-4 pb-12 md:px-5 md:pt-8"
+      mainClassName="container-page w-full px-4 pt-3 pb-10 md:px-5 md:pt-8 md:pb-12"
     >
       <PageStructuredData
         path="/beispiele/"
         breadcrumbItems={crumbs}
         collectionItems={BEISPIELE_HUB.collection}
       />
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
-        <header className="border-b border-rule pb-6">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 md:gap-11">
+        <header className="border-b border-rule pb-3 md:pb-6">
           <p className="kicker">SCHALTPLAN-BEISPIELE</p>
-          <h1 className="h1 mt-4 max-w-3xl">{BEISPIELE_HUB.h1}</h1>
-          <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
+          <h1 className="h1 mt-1 max-w-3xl md:mt-3">{BEISPIELE_HUB.h1}</h1>
+          <p className="prose-measure mt-1.5 text-sm leading-snug text-ink-soft md:mt-4 md:text-lg md:leading-relaxed">
             {BEISPIELE_HUB.lead}
           </p>
         </header>
 
         <SiteSection
           id="karten"
-          kicker="VORLAGEN // SCHALTPLÄNE"
+          kicker="VORLAGEN"
           title={`Alle ${cards.length} Vorlagen`}
           aside={<span className="panel-title">{cards.length} VORLAGEN</span>}
+          bodyClassName="mt-3 md:mt-4"
         >
           <BeispieleGalleryClient items={cards} />
         </SiteSection>
 
         {nutzenSection && (
-          <SiteSection id="nutzen" kicker="ABLAUF // ANPASSEN" title={nutzenSection.heading}>
+          <SiteSection id="nutzen" kicker="ABLAUF" title={nutzenSection.heading} bodyClassName="mt-3 md:mt-4">
             {nutzenSection.list && (
-              <ol className="prose-measure list-decimal space-y-2 pl-5 text-sm leading-relaxed text-ink-soft">
+              <ol className="prose-measure list-decimal space-y-1 pl-5 text-xs leading-relaxed text-ink-soft sm:text-sm">
                 {nutzenSection.list.items.map((item, index) => (
                   <li key={index}>{item}</li>
                 ))}
               </ol>
             )}
             {nutzenSection.links && nutzenSection.links.length > 0 && (
-              <ul className="prose-measure mt-5 space-y-2">
+              <ul className="prose-measure mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-rule pt-2.5">
                 {nutzenSection.links.map((link) => (
-                  <li key={link.href} className="border-t border-rule pt-2">
+                  <li key={link.href}>
                     <Link
                       href={link.href}
-                      className="text-sm font-medium text-ink underline-offset-2 hover:underline"
+                      className="inline-flex min-h-8 items-center text-xs font-medium text-ink underline underline-offset-4 hover:text-copper sm:text-sm"
                     >
                       {link.label}
                     </Link>
@@ -170,17 +166,17 @@ export default function BeispielePage() {
           </SiteSection>
         )}
 
-        <SiteSection id="weiter" kicker="WEITER // THEMEN" title="Weiter im Thema">
-          <ul className="grid gap-3 md:grid-cols-2">
+        <SiteSection id="weiter" kicker="WEITERFÜHREND" title="Weiter im Thema" bodyClassName="mt-3 md:mt-4">
+          <ul className="grid grid-cols-2 gap-1.5 sm:gap-2.5 md:gap-3">
             {BEISPIELE_HUB.related.map((link) => (
               <li key={link.href}>
                 <Link
                   href={link.href}
-                  className="node-card group flex h-full items-center justify-between gap-2 rounded p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                  className="node-card group flex h-full items-center justify-between gap-1.5 rounded px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide sm:gap-2 sm:px-3.5 sm:py-3 md:p-4"
                 >
-                  <span className="text-sm font-semibold text-ink">{link.label}</span>
+                  <span className="text-xs leading-snug font-semibold text-ink sm:text-sm">{link.label}</span>
                   <ArrowRight
-                    className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
+                    className="h-3.5 w-3.5 shrink-0 text-copper transition-transform group-hover:translate-x-0.5 sm:h-4 sm:w-4"
                     aria-hidden="true"
                   />
                 </Link>
@@ -191,11 +187,11 @@ export default function BeispielePage() {
 
         <PinPreviewSection pins={pinCards} />
 
-        <section aria-labelledby="annahmen-titel" className="border-t border-rule pt-6">
+        <section aria-labelledby="annahmen-titel" className="border-t border-rule pt-4">
           <h2 id="annahmen-titel" className="panel-title">
             Annahmen &amp; Grenzen
           </h2>
-          <div className="prose-measure mt-3 space-y-2 text-xs leading-relaxed text-ink-soft">
+          <div className="prose-measure mt-2 space-y-1 text-xs leading-relaxed text-ink-soft">
             {BEISPIELE_HUB.assumptions?.map((text, index) => (
               <p key={`a-${index}`}>{text}</p>
             ))}
@@ -203,7 +199,7 @@ export default function BeispielePage() {
               <p key={`l-${index}`}>{text}</p>
             ))}
           </div>
-          <p className="caption-xs mt-4 text-ink-soft">
+          <p className="caption-xs mt-2.5 text-ink-soft">
             Inhaltlicher Stand:{' '}
             <time dateTime={BEISPIELE_HUB.contentRevision}>{BEISPIELE_HUB.contentRevision}</time>. Keine
             fachliche Prüfung durch Dritte — Rechenwege, Quellen und Grenzen stehen offen, siehe{' '}
