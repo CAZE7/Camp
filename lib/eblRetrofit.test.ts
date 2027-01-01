@@ -302,25 +302,22 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     const nvsToLoad = plan.edges.find((e) => e.id === 'e-nvs-to-load230v');
     const shoreToEbl = plan.edges.find((e) => e.id === 'e-shore-to-ebl-ac');
     expect(shoreToNvs?.data?.acProtection).toEqual({
-      kind: 'rcbo',
+      kind: 'mcb',
       characteristic: 'B',
       breakingCapacityKA: 6,
       poles: 2,
-      residualType: 'A',
     });
     expect(inverterToNvs?.data?.acProtection).toEqual({
-      kind: 'rcbo',
+      kind: 'mcb',
       characteristic: 'B',
       breakingCapacityKA: 6,
       poles: 2,
-      residualType: 'A',
     });
     expect(shoreToEbl?.data?.acProtection).toEqual({
-      kind: 'rcbo',
+      kind: 'mcb',
       characteristic: 'B',
       breakingCapacityKA: 6,
       poles: 2,
-      residualType: 'A',
     });
     expect(nvsToLoad?.data?.fuseSize).toBe(10);
     expect(nvsToLoad?.data?.acProtection).toEqual({
@@ -367,7 +364,7 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       }
     }
 
-    // Insel-Wechselrichter ohne NVS behält 2-poligen 30-mA-FI/LS auf e-inverter-to-load230v
+    // Insel-Wechselrichter ohne NVS (hasRcd: true) schützt Abgang mit 2-poligem LS statt redundantem FI/LS
     const islandPlan = buildEblRetrofitPlan({
       ...DEFAULT_EBL_RETROFIT_CONFIG,
       inverterWatts: 1200,
@@ -376,11 +373,10 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     });
     const islandEdge = islandPlan.edges.find((e) => e.id === 'e-inverter-to-load230v');
     expect(islandEdge?.data?.acProtection).toEqual({
-      kind: 'rcbo',
+      kind: 'mcb',
       characteristic: 'B',
       breakingCapacityKA: 6,
       poles: 2,
-      residualType: 'A',
     });
   });
 

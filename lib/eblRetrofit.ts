@@ -999,7 +999,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
     })
   );
 
-  // ── 230-V-Landstrom → EBL (mit 30 mA FI/LS) ──────────────────────────────
+  // ── 230-V-Landstrom → EBL (2-poliger LS; 30-mA-FI sitzt an `ebl-shore`) ──
   if (config.keepShorePower) {
     edges.push(
       makeAcEdge({
@@ -1009,7 +1009,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         sourceHandle: 'plus',
         targetHandle: 'ac_in',
         length: 2.0,
-        protectionKind: 'rcbo',
+        protectionKind: 'mcb',
       })
     );
   }
@@ -1054,7 +1054,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'plus',
           targetHandle: 'ac_shore_in',
           length: 2.0,
-          protectionKind: 'rcbo',
+          protectionKind: 'mcb',
         }),
         makeAcEdge({
           id: 'e-inverter-to-nvs',
@@ -1063,7 +1063,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'plus',
           targetHandle: 'ac_inv_in',
           length: 1.5,
-          protectionKind: 'rcbo',
+          protectionKind: 'mcb',
         }),
         makeAcEdge({
           id: 'e-nvs-to-load230v',
@@ -1085,7 +1085,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'plus',
           targetHandle: 'plus',
           length: 2.5,
-          protectionKind: 'rcbo',
+          protectionKind: 'mcb',
         })
       );
     }

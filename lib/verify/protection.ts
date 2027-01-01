@@ -1337,21 +1337,69 @@ export function checkRcdSelectivity(context: PassContext): CheckResult {
   const events: AuditEvent[] = [];
   let evaluated = 0;
 
+  const integratedRcdSupplyByNodeId = new Map(
+    acSupplies(context)
+      .filter((supply) => supply.rcdAtSource)
+      .map((supply) => [supply.nodeId, supply] as const)
+  );
+
   for (const cable of sortedCables(context.graph)) {
     if (cable.domain !== 'AC_LV') continue;
     const downstreamRcds = cable.protections.filter(isRcdPlacement);
     if (downstreamRcds.length === 0) continue;
 
     const chain = cachedUpstreamChain(context, cable);
-    const upstreamRcds = chain.devices
+    type UpstreamRcdCandidate = {
+      placement: RcdPlacement;
+      hostId: string;
+      distanceFromStartM: number | null;
+      label: string;
+      isIntegratedSource: boolean;
+    };
+
+    const upstreamRcds: UpstreamRcdCandidate[] = chain.devices
       .filter((entry): entry is typeof entry & { placement: RcdPlacement } => isRcdPlacement(entry.placement))
-      .sort((a, b) => {
-        const byDistance =
-          (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) -
-          (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
-        if (byDistance !== 0) return byDistance;
-        return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
+      .map((entry) => ({
+        placement: entry.placement,
+        hostId: entry.hostId,
+        distanceFromStartM: entry.distanceFromStartM,
+        label: entry.label,
+        isIntegratedSource: false,
+      }));
+
+    for (const reached of chain.reachedSupplies ?? []) {
+      const supply = integratedRcdSupplyByNodeId.get(reached.nodeId);
+      if (!supply) continue;
+      upstreamRcds.push({
+        placement: {
+          device: {
+            type: 'rcd',
+            ratedResidualCurrentA: MAX_RCD_RESIDUAL_CURRENT_A,
+            residualType: null,
+            selective: false,
+          },
+          host: 'node',
+          hostId: supply.nodeId,
+          positionFromSourceM: 0,
+          assumedAtSource: true,
+        },
+        hostId: supply.nodeId,
+        distanceFromStartM: reached.distanceFromStartM,
+        label: supply.label,
+        isIntegratedSource: true,
       });
+    }
+
+    upstreamRcds.sort((a, b) => {
+      const byDistance =
+        (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) -
+        (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
+      if (byDistance !== 0) return byDistance;
+      if (a.isIntegratedSource !== b.isIntegratedSource) {
+        return a.isIntegratedSource ? 1 : -1;
+      }
+      return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
+    });
     const upstream = upstreamRcds[0]?.placement;
     if (!upstream) continue;
 
