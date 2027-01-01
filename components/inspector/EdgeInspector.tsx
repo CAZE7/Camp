@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -51,6 +51,11 @@ import {
   type AcProtectionDescriptor,
 } from '../../lib/acProtection';
 
+export interface EdgeEndpointsOpenRequest {
+  edgeId: string | null;
+  nonce: number;
+}
+
 export interface EdgeInspectorProps {
   edge: Edge<CableEdgeData>;
   /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
@@ -79,6 +84,10 @@ export interface EdgeInspectorProps {
   bundledConductorCount?: number;
   /** Blendet „Verlauf zurücksetzen“ in Ansichten ohne manuelles Routing (z. B. Einlinienplan) aus. */
   allowRouteReset?: boolean;
+  /** Öffnet die Sektion „Anschlüsse“ für die Zielkante (z. B. via Kontextmenü „Verbindung umhängen“). */
+  endpointsOpenRequest?: EdgeEndpointsOpenRequest | null;
+  /** Markiert eine verarbeitete `endpointsOpenRequest`-Anfrage als konsumiert. */
+  onConsumeEndpointsOpenRequest?: (nonce: number) => void;
   readOnly?: boolean;
 }
 
@@ -127,6 +136,12 @@ const nudgeButtonKey = (
   direction: NudgeDirection
 ): string => `${edgeId}:${segmentIndex}-${orientation}-${direction}`;
 
+const requestMatchesEdge = (request: EdgeEndpointsOpenRequest | null | undefined, edgeId: string): boolean =>
+  Boolean(request && (request.edgeId === null || request.edgeId === edgeId));
+
+const compactEndpointLabel = (label: string | undefined): string | undefined =>
+  label?.split(' — ')[0]?.trim() || undefined;
+
 export function EdgeInspector({
   edge,
   systemVoltage,
@@ -144,6 +159,8 @@ export function EdgeInspector({
   edges,
   bundledConductorCount,
   allowRouteReset = true,
+  endpointsOpenRequest,
+  onConsumeEndpointsOpenRequest,
   readOnly,
 }: EdgeInspectorProps) {
   const contextReadOnly = useInspectorReadOnly();
@@ -362,6 +379,58 @@ export function EdgeInspector({
     : [];
   const currentSourceValue = encodeEndpointValue(edge.source, edge.sourceHandle ?? null);
   const currentTargetValue = encodeEndpointValue(edge.target, edge.targetHandle ?? null);
+  const currentSourceOption = sourceEndpointOptions.find((option) => option.value === currentSourceValue);
+  const currentTargetOption = targetEndpointOptions.find((option) => option.value === currentTargetValue);
+  const sourceEndpointSummary = compactEndpointLabel(currentSourceOption?.label);
+  const targetEndpointSummary = compactEndpointLabel(currentTargetOption?.label);
+  const endpointsSummary =
+    sourceEndpointSummary && targetEndpointSummary
+      ? `${sourceEndpointSummary} → ${targetEndpointSummary}`
+      : (sourceEndpointSummary ?? targetEndpointSummary);
+
+  const initialEndpointsOpen = requestMatchesEdge(endpointsOpenRequest, edge.id);
+  const [endpointsOpen, setEndpointsOpen] = useState(initialEndpointsOpen);
+  const [trackedEdgeId, setTrackedEdgeId] = useState(edge.id);
+  const [handledEndpointsOpenNonce, setHandledEndpointsOpenNonce] = useState<number | null>(
+    initialEndpointsOpen && endpointsOpenRequest ? endpointsOpenRequest.nonce : null
+  );
+
+  const hasNewMatchingEndpointsOpenRequest =
+    Boolean(endpointsOpenRequest) &&
+    endpointsOpenRequest!.nonce !== handledEndpointsOpenNonce &&
+    requestMatchesEdge(endpointsOpenRequest, edge.id);
+
+  if (edge.id !== trackedEdgeId || hasNewMatchingEndpointsOpenRequest) {
+    const nextEndpointsOpen = hasNewMatchingEndpointsOpenRequest;
+    if (edge.id !== trackedEdgeId) {
+      setTrackedEdgeId(edge.id);
+    }
+    if (hasNewMatchingEndpointsOpenRequest && endpointsOpenRequest) {
+      setHandledEndpointsOpenNonce(endpointsOpenRequest.nonce);
+    }
+    if (endpointsOpen !== nextEndpointsOpen) {
+      setEndpointsOpen(nextEndpointsOpen);
+    }
+  }
+
+  useEffect(() => {
+    if (!endpointsOpenRequest || !requestMatchesEdge(endpointsOpenRequest, edge.id)) return;
+    onConsumeEndpointsOpenRequest?.(endpointsOpenRequest.nonce);
+  }, [edge.id, endpointsOpenRequest, onConsumeEndpointsOpenRequest]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOpenEndpoints = (event: Event) => {
+      const detail = (event as CustomEvent<{ edgeId?: unknown }>).detail;
+      const requestedEdgeId =
+        typeof detail?.edgeId === 'string' && detail.edgeId.length > 0 ? detail.edgeId : null;
+      if (requestedEdgeId === null || requestedEdgeId === edge.id) {
+        setEndpointsOpen(true);
+      }
+    };
+    window.addEventListener('planner-open-edge-endpoints', handleOpenEndpoints);
+    return () => window.removeEventListener('planner-open-edge-endpoints', handleOpenEndpoints);
+  }, [edge.id]);
 
   const handleEndpointSelect = (end: 'source' | 'target', encodedValue: string) => {
     if (isReadOnly || !onReconnectEdge) return;
@@ -427,51 +496,6 @@ export function EdgeInspector({
                 : 'Länge, Querschnitt und Verlegebedingungen gelten für alle Leiter im Bündel. Sicherungsdaten gelten für den Plusleiter.'}
             </p>
           </div>
-        )}
-        {canEditEndpoints && (
-          <InspectorSection title="Anschlüsse" defaultOpen>
-            <div className="flex flex-col gap-3" data-testid="edge-endpoints-section">
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="edge-source-endpoint">
-                  Start (Ausgang)
-                </label>
-                <select
-                  id="edge-source-endpoint"
-                  data-testid="edge-source-endpoint"
-                  value={currentSourceValue}
-                  onChange={(event) => handleEndpointSelect('source', event.target.value)}
-                  className="insp-field__input"
-                >
-                  {sourceEndpointOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="edge-target-endpoint">
-                  Ziel (Eingang)
-                </label>
-                <select
-                  id="edge-target-endpoint"
-                  data-testid="edge-target-endpoint"
-                  value={currentTargetValue}
-                  onChange={(event) => handleEndpointSelect('target', event.target.value)}
-                  className="insp-field__input"
-                >
-                  {targetEndpointOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Länge, Querschnitt, Sicherung und Verlegebedingungen bleiben beim Umhängen erhalten.
-              </p>
-            </div>
-          </InspectorSection>
         )}
         <InspectorSection title="Basisdaten" defaultOpen>
           <div className="flex flex-col gap-3">
@@ -553,8 +577,61 @@ export function EdgeInspector({
             )}
           </div>
         </InspectorSection>
+        {canEditEndpoints && (
+          <InspectorSection
+            title="Anschlüsse"
+            summary={endpointsSummary}
+            open={endpointsOpen}
+            onOpenChange={setEndpointsOpen}
+          >
+            <div className="flex flex-col gap-3" data-testid="edge-endpoints-section">
+              <div className="flex flex-col">
+                <label className="insp-field__label" htmlFor="edge-source-endpoint">
+                  Start (Ausgang)
+                </label>
+                <select
+                  id="edge-source-endpoint"
+                  data-testid="edge-source-endpoint"
+                  value={currentSourceValue}
+                  onChange={(event) => handleEndpointSelect('source', event.target.value)}
+                  className="insp-field__input"
+                >
+                  {sourceEndpointOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col">
+                <label className="insp-field__label" htmlFor="edge-target-endpoint">
+                  Ziel (Eingang)
+                </label>
+                <select
+                  id="edge-target-endpoint"
+                  data-testid="edge-target-endpoint"
+                  value={currentTargetValue}
+                  onChange={(event) => handleEndpointSelect('target', event.target.value)}
+                  className="insp-field__input"
+                >
+                  {targetEndpointOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Länge, Querschnitt, Sicherung und Verlegebedingungen bleiben beim Umhängen erhalten.
+              </p>
+            </div>
+          </InspectorSection>
+        )}
         {draggableSegments.length > 0 && (
-          <InspectorSection title="Kabelverlauf" summary={`${draggableSegments.length} Segmente`} defaultOpen>
+          <InspectorSection
+            title="Kabelverlauf"
+            summary={draggableSegments.length === 1 ? '1 Segment' : `${draggableSegments.length} Segmente`}
+          >
             <div className="flex flex-col gap-2" data-testid="edge-segment-nudge-section">
               <p className="text-xs text-muted-foreground">
                 Segmente schrittweise um {PLANNER_SNAP_GRID[0]} px auf dem Raster verschieben.
