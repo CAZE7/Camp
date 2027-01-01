@@ -685,4 +685,135 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await expect(secondNode).toHaveClass(/selected/);
     await expect(firstNode).not.toHaveClass(/selected/);
   });
+
+  test('Tablet-Inspector-Overlay (1024x768): Dialog-Semantik, inert-Isolation, keine verdeckten Tab-Stops, Modal-Stapelung und Escape-Fokus-Rückkehr', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'tablet-768',
+      'Tablet-Inspector-Fokus-Regression läuft gezielt im Projekt tablet-768.'
+    );
+
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.addInitScript(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        'elektroplaner-preferences-v1',
+        JSON.stringify({ state: { calculatedSolarWatts: 0, hasOnboarded: true }, version: 2 })
+      );
+    });
+
+    await page.goto('/planer/');
+    const shell = page.getByTestId('planner-shell');
+    await expect(shell).toBeVisible({ timeout: 30_000 });
+    await expect(shell).toHaveAttribute('data-plan-settled', 'true', { timeout: 30_000 });
+
+    const nodes = page.locator(NODE_SELECTOR);
+    await expect.poll(() => nodes.count()).toBeGreaterThan(2);
+
+    // Pick a node whose center is directly hit-testable inside the visible canvas surface.
+    const targetNodeId = await page.evaluate((selector) => {
+      const surface = document.querySelector('[data-testid="planner-canvas-surface"]');
+      if (!surface) return null;
+      const sRect = surface.getBoundingClientRect();
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        if (cx <= sRect.left + 8 || cx >= sRect.right - 8 || cy <= sRect.top + 8 || cy >= sRect.bottom - 8) {
+          continue;
+        }
+        const hit = document.elementFromPoint(cx, cy);
+        if (hit && el.contains(hit)) {
+          return el.getAttribute('data-id');
+        }
+      }
+      return null;
+    }, NODE_SELECTOR);
+    expect(targetNodeId).toBeTruthy();
+    const targetNode = page.locator(`.react-flow__node[data-id="${targetNodeId}"]`);
+
+    // Select a node to open the tablet 320px inspector slide-over.
+    await targetNode.click();
+
+    const inspector = page.locator('#inspector-panel');
+    await expect(inspector).toBeVisible();
+    await expect(inspector).toHaveAttribute('role', 'dialog');
+    await expect(inspector).toHaveAttribute('aria-modal', 'true');
+    await expect(inspector).toHaveAttribute('tabindex', '-1');
+
+    const heading = inspector.getByRole('heading', { level: 2, name: 'Eigenschaften' });
+    await expect(heading).toBeVisible();
+    const headingId = await heading.getAttribute('id');
+    expect(headingId).toBeTruthy();
+    await expect(inspector).toHaveAttribute('aria-labelledby', headingId!);
+
+    // Obscured background regions behind inspector-backdrop must be inert + aria-hidden.
+    await expect(page.getByTestId('planner-sidebar-slot')).toHaveAttribute('inert', '');
+    await expect(page.getByTestId('planner-sidebar-slot')).toHaveAttribute('aria-hidden', 'true');
+    await expect(page.getByTestId('planner-canvas-column')).toHaveAttribute('inert', '');
+    await expect(page.getByTestId('planner-canvas-column')).toHaveAttribute('aria-hidden', 'true');
+    await expect(page.getByTestId('planner-canvas-surface')).toHaveAttribute('inert', '');
+    await expect(page.getByTestId('planner-canvas-surface')).toHaveAttribute('aria-hidden', 'true');
+
+    // Focus must move inside #inspector-panel on open.
+    const focusInsideInspector = await page.evaluate(() => {
+      const panel = document.getElementById('inspector-panel');
+      return Boolean(panel && document.activeElement && panel.contains(document.activeElement));
+    });
+    expect(focusInsideInspector).toBe(true);
+
+    // Tabbing across controls must produce zero obscured Tab stops behind #inspector-panel.
+    let obscuredStops = 0;
+    for (let step = 0; step < 30; step += 1) {
+      await page.keyboard.press('Tab');
+      const isObscured = await page.evaluate(() => {
+        const active = document.activeElement;
+        const panel = document.getElementById('inspector-panel');
+        if (!(active instanceof HTMLElement) || !panel) return false;
+        if (panel.contains(active)) return false;
+        const inBg = Boolean(
+          active.closest('[data-testid="planner-sidebar-slot"], [data-testid="planner-canvas-column"]')
+        );
+        if (inBg) return true;
+        const aRect = active.getBoundingClientRect();
+        const pRect = panel.getBoundingClientRect();
+        if (aRect.width === 0 || aRect.height === 0) return false;
+        const fullyCovered =
+          aRect.left >= pRect.left &&
+          aRect.right <= pRect.right &&
+          aRect.top >= pRect.top &&
+          aRect.bottom <= pRect.bottom;
+        return fullyCovered;
+      });
+      if (isObscured) obscuredStops += 1;
+    }
+    expect(obscuredStops).toBe(0);
+
+    // Modal stacking: opening a higher modal dialog above #inspector-panel must intercept Escape first.
+    await page.getByRole('menuitem', { name: 'Hilfe' }).click();
+    await page.getByRole('menuitem', { name: /Tastaturkürzel/i }).click();
+    const shortcutDialog = page.locator('[role="dialog"][aria-modal="true"]:not(#inspector-panel)');
+    await expect(shortcutDialog).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(shortcutDialog).toBeHidden();
+    await expect(inspector).toBeVisible();
+
+    // Subsequent Escape closes #inspector-panel, clears selection, removes inert, and restores focus.
+    await page.keyboard.press('Escape');
+    await expect(inspector).toBeHidden();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await expect(page.getByTestId('planner-sidebar-slot')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-canvas-column')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+
+    const restoredToTriggerOrMain = await page.evaluate((nodeId) => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement)) return false;
+      if (active.id === 'main') return true;
+      return Boolean(nodeId && active.closest(`.react-flow__node[data-id="${nodeId}"]`));
+    }, targetNodeId);
+    expect(restoredToTriggerOrMain).toBe(true);
+  });
 });

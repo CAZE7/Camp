@@ -180,7 +180,7 @@ vi.mock('./planner/ui/PhoneCanvasTools', () => ({
  * Geräteklasse steuern: `viewportMock.phone` schaltet die MediaQueryList-Antwort.
  * Standard ist „Desktop“ — die Layout-Suiten prüfen die drei Spalten.
  */
-const viewportMock = vi.hoisted(() => ({ phone: false }));
+const viewportMock = vi.hoisted(() => ({ phone: false, tablet: false }));
 
 // Einstiegsmeldung: Der echte Hook würde den Beispielplan laden. Für die
 // Layout-Suite genügt ein steuerbarer Zustand — der Dismiss-Aufruf ist der
@@ -330,12 +330,15 @@ describe('PlannerInner — responsives Layout', () => {
     plannerState.templateStructurePending = false;
     plannerState.isLayoutPending = false;
     viewportMock.phone = false;
+    viewportMock.tablet = false;
     onboardingMock.hasOnboarded = true;
-    // Die Shell fragt `matchMedia(PHONE_CHROME_QUERY)`; der globale Stub in
-    // `vitest.setup.ts` antwortet immer `false`. Hier wird die eine Abfrage
-    // steuerbar, alle anderen bleiben beim Stub.
+    // Die Shell fragt `matchMedia(PHONE_CHROME_QUERY)` und `(max-width: 1279px)`;
+    // der globale Stub in `vitest.setup.ts` antwortet immer `false`. Hier werden
+    // beide Abfragen steuerbar, alle anderen bleiben beim Stub.
     window.matchMedia = ((query: string) => ({
-      matches: viewportMock.phone && query.includes('max-width: 767px'),
+      matches:
+        (viewportMock.phone && query.includes('max-width: 767px')) ||
+        ((viewportMock.phone || viewportMock.tablet) && query.includes('max-width: 1279px')),
       media: query,
       onchange: null,
       addEventListener: vi.fn(),
@@ -2646,5 +2649,187 @@ describe('PlannerInner — Canvas-Shortcuts bei inerter Zeichenfläche und Escap
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     });
     expect(setFocusMode).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('PlannerInner — Tablet-Inspector-Overlay (768–1279 px)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = false;
+    viewportMock.tablet = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.readOnlyShare = false;
+    plannerState.isInspectorOpen = false;
+    plannerState.isSidebarOpen = false;
+    plannerState.selectedNodes = [];
+    plannerState.selectedEdges = [];
+    plannerState.nodes = [{ id: 'bat-1' }];
+    plannerState.edges = [];
+    window.matchMedia = ((query: string) => ({
+      matches:
+        (viewportMock.phone && query.includes('max-width: 767px')) ||
+        ((viewportMock.phone || viewportMock.tablet) && query.includes('max-width: 1279px')),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+  });
+
+  afterEach(() => {
+    viewportMock.phone = false;
+    viewportMock.tablet = false;
+  });
+
+  it('setzt Dialog-Semantik, h2-Überschrift, inert-Isolation, Fokus-Übergabe, Escape-Schließen und Modal-Stapelung auf dem Tablet', () => {
+    const { rerender } = render(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="tablet-node-trigger">
+          Batterie auswählen
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    const trigger = screen.getByTestId('tablet-node-trigger');
+    const sidebarSlot = screen.getByTestId('planner-sidebar-slot');
+    const canvasColumn = screen.getByTestId('planner-canvas-column');
+    const canvasSurface = screen.getByTestId('planner-canvas-surface');
+    const inspector = screen.getByTestId('inspector-panel');
+
+    // Geschlossen: Hintergrund nicht inert, Inspector kein modaler Dialog.
+    expect(sidebarSlot).not.toHaveAttribute('inert');
+    expect(sidebarSlot).not.toHaveAttribute('aria-hidden');
+    expect(canvasColumn).not.toHaveAttribute('inert');
+    expect(canvasColumn).not.toHaveAttribute('aria-hidden');
+    expect(canvasSurface).not.toHaveAttribute('inert');
+    expect(inspector).not.toHaveAttribute('role', 'dialog');
+    expect(inspector).not.toHaveAttribute('aria-modal');
+
+    // Fokus auf Auslöser, dann Tablet-Inspector öffnen.
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.isInspectorOpen = true;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="tablet-node-trigger">
+          Batterie auswählen
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    // Dialog-Semantik + sichtbare h2-Überschrift via aria-labelledby.
+    const heading = screen.getByRole('heading', { level: 2, name: 'Eigenschaften' });
+    expect(heading.id).toBeTruthy();
+    expect(inspector).toHaveAttribute('role', 'dialog');
+    expect(inspector).toHaveAttribute('aria-modal', 'true');
+    expect(inspector).toHaveAttribute('tabindex', '-1');
+    expect(inspector).toHaveAttribute('aria-labelledby', heading.id);
+    expect(inspector).not.toHaveAttribute('aria-label');
+
+    // Fokus landet im Inspector-Dialog, verdeckte Arbeitsbereiche sind inert + aria-hidden.
+    expect(document.activeElement).toBe(inspector);
+    expect(sidebarSlot).toHaveAttribute('inert');
+    expect(sidebarSlot).toHaveAttribute('aria-hidden', 'true');
+    expect(canvasColumn).toHaveAttribute('inert');
+    expect(canvasColumn).toHaveAttribute('aria-hidden', 'true');
+    expect(canvasSurface).toHaveAttribute('inert');
+    expect(canvasSurface).toHaveAttribute('aria-hidden', 'true');
+
+    // Höherer Modaldialog (z. B. ConfirmDialogHost) über dem Tablet-Inspector hat Vorrang bei Escape.
+    clearSelection.mockClear();
+    setInspectorOpen.mockClear();
+    const topModal = document.createElement('div');
+    topModal.setAttribute('role', 'dialog');
+    topModal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(topModal);
+    try {
+      const modalEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => {
+        topModal.dispatchEvent(modalEsc);
+      });
+      expect(modalEsc.defaultPrevented).toBe(false);
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setInspectorOpen).not.toHaveBeenCalled();
+    } finally {
+      topModal.remove();
+    }
+
+    // Ohne höheres Modal hebt Escape die Auswahl auf und schließt den Tablet-Inspector.
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      inspector.dispatchEvent(esc);
+    });
+    expect(esc.defaultPrevented).toBe(true);
+    expect(clearSelection).toHaveBeenCalledTimes(1);
+    expect(setInspectorOpen).toHaveBeenCalledWith(false);
+
+    // Nach dem Schließen: inert entfernt, Fokus kehrt zum Auslöser zurück.
+    plannerState.selectedNodes = [];
+    plannerState.isInspectorOpen = false;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="tablet-node-trigger">
+          Batterie auswählen
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    expect(sidebarSlot).not.toHaveAttribute('inert');
+    expect(canvasColumn).not.toHaveAttribute('inert');
+    expect(canvasSurface).not.toHaveAttribute('inert');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('fällt beim Schließen über Backdrop oder gelöschtem Auslöser sauber auf main#main zurück', async () => {
+    const { rerender } = render(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="ephemeral-node-trigger">
+          Bauteil
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    const ephemeralTrigger = screen.getByTestId('ephemeral-node-trigger');
+    ephemeralTrigger.focus();
+
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.isInspectorOpen = true;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="ephemeral-node-trigger">
+          Bauteil
+        </button>
+        <PlannerInner />
+      </main>
+    );
+    expect(document.activeElement).toBe(screen.getByTestId('inspector-panel'));
+
+    // Auslöser wird entfernt (z. B. Bauteil gelöscht) und Inspector schließt über Backdrop.
+    fireEvent.click(screen.getByTestId('inspector-backdrop'));
+    expect(setInspectorOpen).toHaveBeenCalledWith(false);
+
+    plannerState.selectedNodes = [];
+    plannerState.isInspectorOpen = false;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <PlannerInner />
+      </main>
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+    expect(document.activeElement).toBe(document.getElementById('main'));
   });
 });

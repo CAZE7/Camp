@@ -489,4 +489,66 @@ describe('usePhoneSheetFocus', () => {
       document.removeEventListener('keydown', onBubbleKeyDown);
     }
   });
+
+  it('handles Escape and restores focus when the sheet itself is role="dialog" aria-modal="true", while yielding to a higher modal', () => {
+    function DialogSheetHost() {
+      const [open, setOpen] = useState(false);
+      const triggerRef = useRef<HTMLButtonElement>(null);
+      const sheetRef = useRef<HTMLDivElement>(null);
+
+      usePhoneSheetFocus({
+        open,
+        sheetRef,
+        onClose: () => setOpen(false),
+        returnFocusTo: triggerRef,
+      });
+
+      return (
+        <div>
+          <button ref={triggerRef} type="button" data-testid="dialog-trigger" onClick={() => setOpen(true)}>
+            Öffnen
+          </button>
+          {open && (
+            <div
+              ref={sheetRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Eigenschaften"
+              tabIndex={-1}
+              data-testid="dialog-sheet"
+            >
+              <button type="button" data-testid="dialog-sheet-close" onClick={() => setOpen(false)}>
+                Schließen
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    render(<DialogSheetHost />);
+    const trigger = screen.getByTestId('dialog-trigger');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialogSheet = screen.getByTestId('dialog-sheet');
+    expect(document.activeElement).toBe(dialogSheet);
+
+    // Higher modal dialog above the dialog-role sheet must intercept Escape first.
+    const topModal = document.createElement('div');
+    topModal.setAttribute('role', 'dialog');
+    topModal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(topModal);
+    try {
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByTestId('dialog-sheet')).toBeInTheDocument();
+    } finally {
+      topModal.remove();
+    }
+
+    // Once the higher modal closes, Escape dismisses the dialog-role sheet and restores trigger focus.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('dialog-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
 });

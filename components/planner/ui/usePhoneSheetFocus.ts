@@ -78,7 +78,8 @@ function shouldRestoreSheetFocus(
   lastSheetEl: HTMLElement | null
 ): boolean {
   if (typeof document === 'undefined' || !document.body) return false;
-  if (hasOpenModalDialog()) return false;
+  const excludedModals = [sheetEl, lastSheetEl].filter((el): el is HTMLElement => el !== null);
+  if (hasOpenModalDialog(excludedModals)) return false;
   if (closedViaEscape) return true;
 
   const active = document.activeElement;
@@ -185,6 +186,7 @@ export function usePhoneSheetFocus({
 
   useDismissableLayer({
     open: open && Boolean(onClose),
+    refs: sheetRef ? [sheetRef] : undefined,
     onDismiss: () => {
       closedViaEscapeRef.current = true;
       latestRef.current.onClose?.();
