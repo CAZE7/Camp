@@ -87,11 +87,17 @@ describe('RootLayout', () => {
     // gesucht wird per Typ/Props, nicht per Index.
     const bodyChildren = React.Children.toArray(bodyElement!.props.children);
     const skipLink = bodyChildren.find(
-      (child): child is React.ReactElement<{ href: string }> =>
+      (child): child is React.ReactElement<{ href: string; className?: string }> =>
         React.isValidElement(child) && child.type === 'a'
     );
     expect(skipLink).toBeDefined();
     expect(skipLink?.props.href).toBe('#main');
+    expect(skipLink?.props.className).not.toContain('focus:outline-none');
+    expect(skipLink?.props.className).toContain('focus:ring-2');
+    expect(skipLink?.props.className).toContain('focus:ring-paper');
+    expect(skipLink?.props.className).toContain('focus:outline-2');
+    expect(skipLink?.props.className).toContain('focus:outline-offset-2');
+    expect(skipLink?.props.className).toContain('focus:outline-oxide');
 
     const childElement = bodyChildren.find(
       (child): child is React.ReactElement<{ 'data-testid': string; children: string }> =>

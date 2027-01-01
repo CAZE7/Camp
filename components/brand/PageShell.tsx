@@ -67,24 +67,24 @@ export function PageShell({
       )}
     >
       <SiteHeader />
-      {breadcrumbs && breadcrumbs.length > 0 && (
-        <div className="border-b border-rule bg-surface-panel print:hidden">
-          <div className="mx-auto w-full max-w-5xl px-5">
-            <Breadcrumbs items={breadcrumbs} />
+      <main id="main" tabIndex={-1} className="flex flex-1 flex-col">
+        {breadcrumbs && breadcrumbs.length > 0 && (
+          <div className="border-b border-rule bg-surface-panel print:hidden">
+            <div className="mx-auto w-full max-w-5xl px-5">
+              <Breadcrumbs items={breadcrumbs} />
+            </div>
           </div>
-        </div>
-      )}
-      <main
-        id="main"
-        tabIndex={-1}
-        className={cn(
-          'flex-1',
-          variant === 'tool' ? 'flex flex-col' : undefined,
-          center ? 'flex flex-col justify-center' : undefined,
-          mainClassName
         )}
-      >
-        {children}
+        <div
+          className={cn(
+            'flex-1',
+            variant === 'tool' ? 'flex flex-col' : undefined,
+            center ? 'flex flex-col justify-center' : undefined,
+            mainClassName
+          )}
+        >
+          {children}
+        </div>
       </main>
       <SiteFooter />
       {resolvedBottomNav}
