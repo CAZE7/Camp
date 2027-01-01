@@ -1,6 +1,6 @@
 'use client';
 
-import type * as React from 'react';
+import * as React from 'react';
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 
 import { cn } from '@/lib/utils';
@@ -17,6 +17,7 @@ export function TooltipProvider({
 interface TooltipTriggerChildProps {
   disabled?: boolean;
   className?: string;
+  'aria-describedby'?: string;
 }
 
 interface TooltipProps {
@@ -36,6 +37,21 @@ interface TooltipProps {
   className?: string;
 }
 
+function mergeAriaDescribedBy(
+  existing: string | undefined,
+  tooltipId: string,
+  isOpen: boolean
+): string | undefined {
+  if (!isOpen) {
+    return existing;
+  }
+  const tokens = existing ? existing.trim().split(/\s+/).filter(Boolean) : [];
+  if (tokens.includes(tooltipId)) {
+    return existing;
+  }
+  return [...tokens, tooltipId].join(' ');
+}
+
 export function Tooltip({
   content,
   children,
@@ -52,17 +68,37 @@ export function Tooltip({
   triggerWrapperClassName,
   className,
 }: TooltipProps) {
+  const tooltipId = React.useId();
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(Boolean(defaultOpen));
+  const isControlled = open !== undefined;
+  const isOpen = !disabled && (isControlled ? open : uncontrolledOpen);
+
+  const handleOpenChange = React.useCallback<NonNullable<TooltipPrimitive.Root.Props['onOpenChange']>>(
+    (nextOpen, eventDetails) => {
+      onOpenChange?.(nextOpen, eventDetails);
+      if (!isControlled && !eventDetails.isCanceled) {
+        setUncontrolledOpen(nextOpen);
+      }
+    },
+    [isControlled, onOpenChange]
+  );
+
   if (content === undefined || content === null || content === '') {
     return children;
   }
 
   const isChildDisabled = Boolean(children.props.disabled);
+  const describedBy = mergeAriaDescribedBy(children.props['aria-describedby'], tooltipId, isOpen);
+  const triggerElement =
+    describedBy !== children.props['aria-describedby']
+      ? React.cloneElement(children, { 'aria-describedby': describedBy })
+      : children;
 
   return (
     <TooltipPrimitive.Root
       open={open}
       defaultOpen={defaultOpen}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       disabled={disabled}
       disableHoverablePopup={false}
     >
@@ -71,12 +107,18 @@ export function Tooltip({
           key="disabled"
           delay={delay}
           closeDelay={closeDelay}
+          aria-describedby={isOpen ? tooltipId : undefined}
           render={<span className={cn('inline-flex', triggerWrapperClassName)} />}
         >
           {children}
         </TooltipPrimitive.Trigger>
       ) : (
-        <TooltipPrimitive.Trigger key="enabled" delay={delay} closeDelay={closeDelay} render={children} />
+        <TooltipPrimitive.Trigger
+          key="enabled"
+          delay={delay}
+          closeDelay={closeDelay}
+          render={triggerElement}
+        />
       )}
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Positioner
@@ -87,6 +129,7 @@ export function Tooltip({
           className="z-popover"
         >
           <TooltipPrimitive.Popup
+            id={tooltipId}
             role="tooltip"
             data-slot="tooltip-popup"
             className={cn(

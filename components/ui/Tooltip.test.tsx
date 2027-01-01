@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Tooltip, TooltipProvider } from './Tooltip';
 
 describe('Tooltip', () => {
-  it('rendert das Popup im Portal auf document.body bei Fokus und schließt es mit Escape ohne Fokusverlust', () => {
+  it('rendert das Popup im Portal auf document.body bei Fokus, verknüpft aria-describedby und schließt es mit Escape ohne Fokusverlust', () => {
     render(
       <TooltipProvider delay={0}>
         <div data-testid="clipping-container" style={{ overflow: 'hidden' }}>
@@ -19,10 +19,14 @@ describe('Tooltip', () => {
     const trigger = screen.getByTestId('trigger-btn');
     const container = screen.getByTestId('clipping-container');
 
+    expect(trigger).not.toHaveAttribute('aria-describedby');
+
     fireEvent.focus(trigger);
 
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('Rückgängig (Strg+Z)');
+    expect(tooltip.id).not.toBe('');
+    expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
     expect(container.contains(tooltip)).toBe(false);
     expect(document.body.contains(tooltip)).toBe(true);
 
@@ -30,7 +34,115 @@ describe('Tooltip', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
 
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(trigger).not.toHaveAttribute('aria-describedby');
     expect(trigger).toHaveFocus();
+  });
+
+  it('entfernt aria-describedby beim Blur und behält bestehende aria-describedby-Tokens bei', async () => {
+    render(
+      <TooltipProvider delay={0}>
+        <p id="helper-hint">Hilfetext</p>
+        <Tooltip content="Tastenkürzel Strg+S">
+          <button type="button" data-testid="merged-btn" aria-describedby="helper-hint">
+            Speichern
+          </button>
+        </Tooltip>
+      </TooltipProvider>
+    );
+
+    const trigger = screen.getByTestId('merged-btn');
+    expect(trigger).toHaveAttribute('aria-describedby', 'helper-hint');
+
+    fireEvent.focus(trigger);
+
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip.id).not.toBe('');
+    expect(trigger).toHaveAttribute('aria-describedby', `helper-hint ${tooltip.id}`);
+
+    fireEvent.blur(trigger);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveAttribute('aria-describedby', 'helper-hint');
+  });
+
+  it('synchronisiert aria-describedby im kontrollierten Modus und bei disabled={true}', () => {
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <TooltipProvider delay={0}>
+        <Tooltip content="Kontrollierter Hinweis" open={false} onOpenChange={onOpenChange}>
+          <button type="button" data-testid="controlled-btn">
+            Aktion
+          </button>
+        </Tooltip>
+      </TooltipProvider>
+    );
+
+    const trigger = screen.getByTestId('controlled-btn');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(trigger).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.focus(trigger);
+    expect(onOpenChange).toHaveBeenCalledWith(true, expect.anything());
+    expect(trigger).not.toHaveAttribute('aria-describedby');
+
+    rerender(
+      <TooltipProvider delay={0}>
+        <Tooltip content="Kontrollierter Hinweis" open onOpenChange={onOpenChange}>
+          <button type="button" data-testid="controlled-btn">
+            Aktion
+          </button>
+        </Tooltip>
+      </TooltipProvider>
+    );
+
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip.id).not.toBe('');
+    expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
+
+    rerender(
+      <TooltipProvider delay={0}>
+        <Tooltip content="Kontrollierter Hinweis" open disabled onOpenChange={onOpenChange}>
+          <button type="button" data-testid="controlled-btn">
+            Aktion
+          </button>
+        </Tooltip>
+      </TooltipProvider>
+    );
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(trigger).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('unterstützt defaultOpen und räumt aria-describedby bei Wechsel auf disabled={true} auf', () => {
+    const { rerender } = render(
+      <TooltipProvider delay={0}>
+        <Tooltip content="Standardmäßig offen" defaultOpen>
+          <button type="button" data-testid="default-open-btn">
+            Hinweis
+          </button>
+        </Tooltip>
+      </TooltipProvider>
+    );
+
+    const trigger = screen.getByTestId('default-open-btn');
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip.id).not.toBe('');
+    expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
+
+    rerender(
+      <TooltipProvider delay={0}>
+        <Tooltip content="Standardmäßig offen" defaultOpen disabled>
+          <button type="button" data-testid="default-open-btn">
+            Hinweis
+          </button>
+        </Tooltip>
+      </TooltipProvider>
+    );
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(trigger).not.toHaveAttribute('aria-describedby');
   });
 
   it('bleibt beim Wechsel des Zeigers vom Auslöser auf das Tooltip-Popup geöffnet', () => {
@@ -77,7 +189,10 @@ describe('Tooltip', () => {
       fireEvent.mouseEnter(wrapper);
     }
 
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Nur im Elektrikplan verfügbar');
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Nur im Elektrikplan verfügbar');
+    expect(tooltip.id).not.toBe('');
+    expect(wrapper).toHaveAttribute('aria-describedby', tooltip.id);
   });
 
   it('registriert den Hover-Wrapper neu, wenn ein Knopf dynamisch von aktiv auf deaktiviert wechselt', () => {
