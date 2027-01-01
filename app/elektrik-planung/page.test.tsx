@@ -12,7 +12,19 @@ vi.mock('../../components/Planner', () => ({
 }));
 
 vi.mock('next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
+  default: ({
+    children,
+    href,
+    className,
+  }: {
+    children: React.ReactNode;
+    href: string;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -144,5 +156,73 @@ describe('ElektrikPlanung', () => {
       '/tools/heizung/',
       '/tools/dach/',
     ]);
+  });
+
+  it('verschachtelt keinen zweiten .container-page-Rahmen innerhalb von PageShell', () => {
+    const { container } = render(<ElektrikPlanung />);
+
+    expect(container.querySelectorAll('.container-page')).toHaveLength(1);
+    expect(container.querySelector('.container-page .container-page')).toBeNull();
+  });
+
+  it('nutzt die gemeinsame .h2-Skala mit Trennlinie für alle sechs Abschnittsüberschriften', () => {
+    render(<ElektrikPlanung />);
+
+    const headingIds = [
+      'rechner-titel',
+      'grundlagen-titel',
+      'absicherung-titel',
+      'wissen-vertiefen-titel',
+      'planer-titel',
+      'faq-titel',
+    ];
+    for (const id of headingIds) {
+      const heading = document.getElementById(id);
+      expect(heading, `Überschrift #${id} fehlt`).not.toBeNull();
+      expect(heading!.tagName).toBe('H2');
+      expect(heading).toHaveClass('h2', 'border-b', 'border-rule', 'pb-3');
+    }
+  });
+
+  it('rahmt die Strombelastbarkeitstabelle analog zu SeoPage und hält sie per Tastatur scrollbar', () => {
+    render(<ElektrikPlanung />);
+
+    const tableRegion = screen.getByRole('region', { name: 'Strombelastbarkeit der Normquerschnitte' });
+    expect(tableRegion).toHaveAttribute('tabindex', '0');
+    expect(tableRegion).toHaveClass(
+      'overflow-x-auto',
+      'border',
+      'border-rule',
+      'bg-bone',
+      'focus-visible:ring-inset'
+    );
+  });
+
+  it('nutzt buttonVariants-Klassen für alle vier Einstiegslinks im Abschnitt #planer', () => {
+    render(<ElektrikPlanung />);
+
+    const planerSection = document.getElementById('planer');
+    expect(planerSection).not.toBeNull();
+    const links = within(planerSection!).getAllByRole('link');
+    expect(links).toHaveLength(4);
+
+    const [primary, ...secondary] = links;
+    expect(primary).toHaveAttribute('href', '/planer/');
+    expect(primary).toHaveClass('inline-flex', 'rounded', 'bg-primary', 'text-primary-foreground');
+
+    for (const link of secondary) {
+      expect(link).toHaveClass(
+        'inline-flex',
+        'rounded',
+        'border-control-border',
+        'bg-surface-raised',
+        'h-auto',
+        'min-h-11',
+        'whitespace-normal',
+        'text-left'
+      );
+      expect(link).not.toHaveClass('whitespace-nowrap');
+      expect(link).not.toHaveClass('h-11');
+    }
   });
 });
