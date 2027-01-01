@@ -4333,7 +4333,7 @@ Aus den Startwerten ergeben sich 810 Wh pro Tag. Im 12V-Planer kannst du dein ko
 - **Titel:** Rechner für Camper-Elektrik, Solar und Heizlast
 - **Beschreibung:** 8 kostenlose Camper-Rechner für 12V, 24V & 48V: Kabelquerschnitt (1,5–185 mm²), Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster & Heizlast.
 - **Thema:** Rechner
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Acht Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Ladebooster und Wechselrichter bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.
 
