@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
+import { ROUTING_TOKENS } from '@/lib/routing/tokens';
 
 import { TEMPLATES_DICT } from '../planner/templates';
 import type { BeispielVorlageId } from './beispielAusVorlage';
@@ -97,8 +98,8 @@ const NODE_WIDTH = 180;
 const NODE_HEIGHT = 54;
 const SCALE_X = 1.36;
 const SCALE_Y = 1.0;
-const MIN_GAP_X = 20;
-const MIN_GAP_Y = 22;
+const MIN_GAP_X = ROUTING_TOKENS.laneGrid + ROUTING_TOKENS.labelClearance;
+const MIN_GAP_Y = ROUTING_TOKENS.labelBoxHeight;
 const CANVAS_PADDING = 28;
 const PARALLEL_PORT_STEP = 10;
 
