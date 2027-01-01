@@ -243,7 +243,7 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 
 - **URL:** https://12v-planer.de/planer/
 - **Titel:** Kostenloses Programm: Camper-Schaltplan
-- **Beschreibung:** Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.
+- **Beschreibung:** Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 103 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
