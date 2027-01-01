@@ -810,4 +810,83 @@ describe('SizingHandoffBar (inverter handoff)', () => {
     expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(external);
   });
+
+  it('shows roofSolar and solar side by side when both exist and differ, allowing source selection', () => {
+    const onApply = vi.fn();
+    const handoff = {
+      solar: {
+        recommendedPeakWatts: 600,
+        panelWatts: 200,
+        panelCount: 3,
+        expectedChargeCurrentA: 36,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+      roofSolar: {
+        totalWatts: 400,
+        panelCount: 2,
+        vehicleId: 'vw-t6-kr',
+        updatedAt: 2000,
+      },
+    };
+
+    render(
+      <SizingHandoffBar
+        handoff={handoff}
+        calculatedSolarWatts={400}
+        nodes={[]}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-solar-comparison')).toBeInTheDocument();
+    expect(screen.getByTestId('solar-source-roof')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('solar-source-calculator')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Solar (Dach-Planer):')).toBeInTheDocument();
+    expect(screen.getByText('neu: 400 W')).toBeInTheDocument();
+    expect(screen.getByText('(Solarrechner-Ziel: 600 Wp)')).toBeInTheDocument();
+
+    // Switch to calculator target
+    fireEvent.click(screen.getByTestId('solar-source-calculator'));
+    expect(screen.getByTestId('solar-source-calculator')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Solar (Solarrechner):')).toBeInTheDocument();
+    expect(screen.getByText('neu: 600 W')).toBeInTheDocument();
+    expect(screen.getByText('(Dach-Planer: 400 W)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({
+      targetEdgeId: null,
+      solarSource: 'solar',
+    });
+  });
+
+  it('does not show solar comparison toggle when roofSolar and solar match', () => {
+    render(
+      <SizingHandoffBar
+        handoff={{
+          solar: {
+            recommendedPeakWatts: 400,
+            panelWatts: 200,
+            panelCount: 2,
+            expectedChargeCurrentA: 24,
+            winterDesign: false,
+            updatedAt: 1000,
+          },
+          roofSolar: {
+            totalWatts: 400,
+            panelCount: 2,
+            vehicleId: 'ducato-l2h2',
+            updatedAt: 2000,
+          },
+        }}
+        calculatedSolarWatts={400}
+        nodes={[]}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('sizing-handoff-solar-comparison')).not.toBeInTheDocument();
+  });
 });
