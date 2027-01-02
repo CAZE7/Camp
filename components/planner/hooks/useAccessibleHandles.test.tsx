@@ -1,5 +1,6 @@
 import { render, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   resolveHandleAccessibleName,
   updateHandleHitTargetOffsets,
@@ -28,6 +29,7 @@ function Harness({ zoom }: { zoom: number }) {
 describe('useAccessibleHandles', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    usePlannerStore.setState({ firstTappedHandle: null });
     document.body.innerHTML = '';
   });
 
@@ -178,6 +180,7 @@ describe('useAccessibleHandles', () => {
       anchor.className = 'react-flow__handle react-flow__handle-left target';
       anchor.setAttribute('role', 'button');
       anchor.setAttribute('aria-label', 'stale');
+      anchor.setAttribute('aria-pressed', 'true');
 
       const zoomInBtn = document.createElement('button');
       zoomInBtn.className = 'react-flow__controls-zoomin';
@@ -189,12 +192,14 @@ describe('useAccessibleHandles', () => {
 
       expect(connectable.tabIndex).toBe(0);
       expect(connectable.getAttribute('role')).toBe('button');
+      expect(connectable.getAttribute('aria-pressed')).toBe('false');
       expect(connectable.getAttribute('aria-hidden')).toBeNull();
       expect(connectable.getAttribute('aria-label')).toContain('Ausgang: Plus.');
 
       expect(anchor.tabIndex).toBe(-1);
       expect(anchor.getAttribute('role')).toBeNull();
       expect(anchor.getAttribute('aria-label')).toBeNull();
+      expect(anchor.getAttribute('aria-pressed')).toBeNull();
       expect(anchor.getAttribute('aria-hidden')).toBe('true');
 
       expect(zoomInBtn.getAttribute('aria-label')).toBe('Ansicht vergrößern');
@@ -222,6 +227,133 @@ describe('useAccessibleHandles', () => {
       unmount();
 
       expect(cancelSpy).toHaveBeenCalledWith(42);
+    });
+
+    it('isolates Enter and Space in capture phase on connectable handles without blocking non-connectable handles', () => {
+      const rfRoot = document.createElement('div');
+      rfRoot.className = 'react-flow';
+
+      const node = document.createElement('div');
+      node.className = 'react-flow__node';
+      const nodeKeyDownBubble = vi.fn();
+      const nodeKeyDownCapture = vi.fn();
+      node.addEventListener('keydown', nodeKeyDownBubble);
+      node.addEventListener('keydown', nodeKeyDownCapture, true);
+
+      const connectable = document.createElement('div');
+      connectable.className = 'react-flow__handle react-flow__handle-right connectable source';
+      connectable.dataset.nodeid = 'n1';
+      connectable.dataset.handleid = 'plus';
+      const connectableClick = vi.spyOn(connectable, 'click');
+
+      const nonConnectable = document.createElement('div');
+      nonConnectable.className = 'react-flow__handle react-flow__handle-left target';
+      nonConnectable.dataset.nodeid = 'n1';
+      nonConnectable.dataset.handleid = 'anchor';
+      const nonConnectableClick = vi.spyOn(nonConnectable, 'click');
+
+      node.append(connectable, nonConnectable);
+      rfRoot.appendChild(node);
+      document.body.appendChild(rfRoot);
+
+      const { unmount } = render(<Harness zoom={1} />);
+
+      const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      const spaceEvent = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+      connectable.dispatchEvent(enterEvent);
+      connectable.dispatchEvent(spaceEvent);
+
+      expect(enterEvent.defaultPrevented).toBe(true);
+      expect(spaceEvent.defaultPrevented).toBe(true);
+      expect(connectableClick).toHaveBeenCalledTimes(2);
+      expect(nodeKeyDownBubble).not.toHaveBeenCalled();
+      expect(nodeKeyDownCapture).not.toHaveBeenCalled();
+
+      // Non-connectable geometry handles must not intercept Enter/Space.
+      const nonConnEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      nonConnectable.dispatchEvent(nonConnEnter);
+      expect(nonConnEnter.defaultPrevented).toBe(false);
+      expect(nonConnectableClick).not.toHaveBeenCalled();
+      expect(nodeKeyDownBubble).toHaveBeenCalledTimes(1);
+
+      unmount();
+    });
+
+    it('re-applies aria-pressed="true" from store state when handles remount while armed', async () => {
+      const rfRoot = document.createElement('div');
+      rfRoot.className = 'react-flow';
+      document.body.appendChild(rfRoot);
+
+      const rafCallbacks: FrameRequestCallback[] = [];
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+        rafCallbacks.push(cb);
+        return 7;
+      });
+
+      usePlannerStore.setState({
+        firstTappedHandle: { nodeId: 'bat-1', handleId: 'plus', handleType: 'source' },
+      });
+
+      const { unmount } = render(<Harness zoom={1} />);
+
+      const armed = document.createElement('div');
+      armed.className = 'react-flow__handle react-flow__handle-right connectable source';
+      armed.dataset.nodeid = 'bat-1';
+      armed.dataset.handleid = 'plus';
+
+      const other = document.createElement('div');
+      other.className = 'react-flow__handle react-flow__handle-left connectable target';
+      other.dataset.nodeid = 'cons-1';
+      other.dataset.handleid = 'plus';
+
+      rfRoot.append(armed, other);
+      await Promise.resolve();
+      rafCallbacks.forEach((cb) => cb(16));
+
+      expect(armed.getAttribute('aria-pressed')).toBe('true');
+      expect(other.getAttribute('aria-pressed')).toBe('false');
+
+      unmount();
+    });
+
+    it('isolates Escape in capture phase on an armed connectable handle so parent .react-flow__node is not selected', () => {
+      const rfRoot = document.createElement('div');
+      rfRoot.className = 'react-flow';
+
+      const node = document.createElement('div');
+      node.className = 'react-flow__node';
+      const nodeKeyDown = vi.fn();
+      node.addEventListener('keydown', nodeKeyDown);
+
+      const connectable = document.createElement('div');
+      connectable.className = 'react-flow__handle react-flow__handle-right connectable source';
+      connectable.dataset.nodeid = 'bat-1';
+      connectable.dataset.handleid = 'plus';
+
+      node.appendChild(connectable);
+      rfRoot.appendChild(node);
+      document.body.appendChild(rfRoot);
+
+      usePlannerStore.setState({
+        firstTappedHandle: { nodeId: 'bat-1', handleId: 'plus', handleType: 'source' },
+        plannerMessage: null,
+        focusMode: false,
+      });
+
+      const { unmount } = render(<Harness zoom={1} />);
+
+      const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      connectable.dispatchEvent(escEvent);
+
+      expect(escEvent.defaultPrevented).toBe(true);
+      expect(nodeKeyDown).not.toHaveBeenCalled();
+      expect(usePlannerStore.getState().firstTappedHandle).toBeNull();
+      expect(usePlannerStore.getState().plannerMessage).toEqual({
+        type: 'info',
+        message: 'Verbindung abgebrochen.',
+      });
+
+      unmount();
     });
   });
 });

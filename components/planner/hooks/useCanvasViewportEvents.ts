@@ -616,16 +616,21 @@ export function useCanvasViewportEvents({
   }, []);
 
   React.useEffect(() => {
-    document
-      .querySelectorAll('.react-flow__handle.tap-connect-selected')
-      .forEach((element) => element.classList.remove('tap-connect-selected'));
-    if (!firstTappedHandle) return;
     document.querySelectorAll<HTMLElement>('.react-flow__handle').forEach((handle) => {
-      if (
+      const isConnectable = handle.classList.contains('connectable');
+      const isArmed =
+        isConnectable &&
+        firstTappedHandle != null &&
         handle.dataset.nodeid === firstTappedHandle.nodeId &&
-        handle.dataset.handleid === firstTappedHandle.handleId
-      ) {
-        handle.classList.add('tap-connect-selected');
+        handle.dataset.handleid === firstTappedHandle.handleId;
+      handle.classList.toggle('tap-connect-selected', isArmed);
+      if (isConnectable) {
+        const nextPressed = isArmed ? 'true' : 'false';
+        if (handle.getAttribute('aria-pressed') !== nextPressed) {
+          handle.setAttribute('aria-pressed', nextPressed);
+        }
+      } else if (handle.hasAttribute('aria-pressed')) {
+        handle.removeAttribute('aria-pressed');
       }
     });
   }, [firstTappedHandle]);

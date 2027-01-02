@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { handleDomain, type HandleType } from '../../../lib/domain/handleDomains';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   MULTIPORT_SIDE_HANDLE_THRESHOLD,
   resolveHandleHitTargetSpacing,
@@ -184,6 +185,7 @@ export function useAccessibleHandles(viewportZoom: number) {
     // Canvasse ohne diesen; dann auf das Dokument ausweichen.
     const scope = (): ParentNode => document.querySelector('.react-flow') ?? document;
     const enhanceAttributes = (root: ParentNode) => {
+      const firstTappedHandle = usePlannerStore.getState()?.firstTappedHandle ?? null;
       root.querySelectorAll<HTMLElement>('.react-flow__handle').forEach((handle) => {
         // Invisible, non-connectable geometry handles (e.g. conduit anchors)
         // are implementation details, not buttons or tab stops.
@@ -191,12 +193,18 @@ export function useAccessibleHandles(viewportZoom: number) {
           setTabIndexIfChanged(handle, -1);
           removeAttributeIfPresent(handle, 'role');
           removeAttributeIfPresent(handle, 'aria-label');
+          removeAttributeIfPresent(handle, 'aria-pressed');
           setAttributeIfChanged(handle, 'aria-hidden', 'true');
           return;
         }
         removeAttributeIfPresent(handle, 'aria-hidden');
         setTabIndexIfChanged(handle, 0);
         setAttributeIfChanged(handle, 'role', 'button');
+        const isArmed =
+          firstTappedHandle !== null &&
+          handle.dataset.nodeid === firstTappedHandle.nodeId &&
+          handle.dataset.handleid === firstTappedHandle.handleId;
+        setAttributeIfChanged(handle, 'aria-pressed', isArmed ? 'true' : 'false');
         const direction = handle.classList.contains('source') ? 'Ausgang' : 'Eingang';
         const name = resolveHandleAccessibleName(handle);
         setAttributeIfChanged(
@@ -264,13 +272,32 @@ export function useAccessibleHandles(viewportZoom: number) {
     });
     observer.observe(initialRoot, { childList: true, subtree: true });
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      const handle = (event.target as HTMLElement)?.closest<HTMLElement>('.react-flow__handle');
+      if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Escape') return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const handle = target.closest<HTMLElement>('.react-flow__handle.connectable');
       if (!handle) return;
+      if (event.key === 'Escape') {
+        const state = usePlannerStore.getState();
+        if (
+          state?.firstTappedHandle &&
+          !state.focusMode &&
+          !document.querySelector(
+            '[role="dialog"], [data-testid="canvas-search-bar"], [data-testid="kabelplan-drawer"]'
+          )
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.setFirstTappedHandle(null);
+          state.setPlannerMessage?.({ type: 'info', message: 'Verbindung abgebrochen.' });
+        }
+        return;
+      }
       event.preventDefault();
+      event.stopPropagation();
       handle.click();
     };
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       observer.disconnect();
       if (pendingFrameRef.current !== null) {
@@ -281,7 +308,7 @@ export function useAccessibleHandles(viewportZoom: number) {
       needsEnhanceRef.current = false;
       needsHitTargetUpdateRef.current = false;
       scheduleRef.current = () => {};
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, []);
 

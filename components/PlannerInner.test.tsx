@@ -224,6 +224,8 @@ const plannerState: Record<string, unknown> = {
   setFocusMode,
   selectedNodes: [],
   selectedEdges: [],
+  firstTappedHandle: null,
+  setFirstTappedHandle: vi.fn(),
   // Die Statuszeile liest Umfang und Prüfstand direkt aus dem Store.
   nodes: [],
   edges: [],
@@ -1431,6 +1433,63 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
     expect(setInspectorOpen).not.toHaveBeenCalled();
+  });
+
+  it('bricht mit Escape zuerst eine aktive Anschluss-Auswahl ab, meldet dies höflich und lässt Fokus sowie Auswahl unberührt', () => {
+    const setFirstTappedHandleMock = vi.fn(
+      (next: { nodeId: string; handleId: string; handleType: 'source' | 'target' } | null) => {
+        plannerState.firstTappedHandle = next;
+      }
+    );
+    const setPlannerMessageMock = vi.fn();
+    const prevSetFirstTapped = plannerState.setFirstTappedHandle;
+    const prevSetMessage = plannerState.setPlannerMessage;
+    plannerState.firstTappedHandle = { nodeId: 'bat-1', handleId: 'plus', handleType: 'source' };
+    plannerState.setFirstTappedHandle = setFirstTappedHandleMock;
+    plannerState.setPlannerMessage = setPlannerMessageMock;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.isInspectorOpen = true;
+
+    const handleEl = document.createElement('div');
+    handleEl.tabIndex = 0;
+    document.body.appendChild(handleEl);
+
+    try {
+      render(<PlannerInner />);
+      handleEl.focus();
+      clearSelection.mockClear();
+      setInspectorOpen.mockClear();
+      setPlannerMessageMock.mockClear();
+
+      // Erstes Escape: bricht nur die laufende Verbindung ab und behält Fokus auf dem Anschluss.
+      const firstEsc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      document.dispatchEvent(firstEsc);
+
+      expect(firstEsc.defaultPrevented).toBe(true);
+      expect(setFirstTappedHandleMock).toHaveBeenCalledWith(null);
+      expect(setPlannerMessageMock).toHaveBeenCalledWith({
+        type: 'info',
+        message: 'Verbindung abgebrochen.',
+      });
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setInspectorOpen).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(handleEl);
+
+      // Zweites Escape: hebt die Canvas-Auswahl auf und kündigt keinen Verbindungsabbruch erneut an.
+      setPlannerMessageMock.mockClear();
+      const secondEsc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      document.dispatchEvent(secondEsc);
+
+      expect(clearSelection).toHaveBeenCalledTimes(1);
+      expect(setInspectorOpen).toHaveBeenCalledWith(false);
+      expect(setPlannerMessageMock).not.toHaveBeenCalled();
+    } finally {
+      handleEl.remove();
+      plannerState.firstTappedHandle = null;
+      plannerState.setFirstTappedHandle = prevSetFirstTapped;
+      plannerState.setPlannerMessage = prevSetMessage;
+      plannerState.selectedNodes = [];
+    }
   });
 
   it('verlässt den Fokusmodus mit Escape sauber ohne sichtbaren Kabelplan-Drawer', () => {
