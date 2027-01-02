@@ -296,6 +296,27 @@ function DachPlanerCanvas() {
     if (placementCount > 0) setOnboardingOpen(false);
   }
 
+  // Kompakt-Ansicht (< lg): Warnungs-Übergänge zur Render-Zeit verfolgen, damit
+  // Entwarnung nur nach echten Warnungen angesagt wird (WCAG 4.1.3 / ARIA19 & ARIA22).
+  const [syncedWarningCount, setSyncedWarningCount] = useState(totalWarningCount);
+  const [compactWarningRecoveryText, setCompactWarningRecoveryText] = useState('');
+  if (syncedWarningCount !== totalWarningCount) {
+    const hadWarnings = syncedWarningCount > 0;
+    setSyncedWarningCount(totalWarningCount);
+    if (hadWarnings && totalWarningCount === 0 && placementCount > 0 && activeMobileSheet !== 'warnings') {
+      setCompactWarningRecoveryText('Alle Elemente liegen sicher und ohne Überlappung in der Safe Zone.');
+    } else if (totalWarningCount > 0 || placementCount === 0) {
+      setCompactWarningRecoveryText('');
+    }
+  }
+
+  const compactWarningAlertText =
+    totalWarningCount > 0 && activeMobileSheet !== 'warnings' ? `Dachprüfung: ${mobileWarningSummary}.` : '';
+  const displayedCompactWarningRecoveryText =
+    placementCount > 0 && totalWarningCount === 0 && activeMobileSheet !== 'warnings'
+      ? compactWarningRecoveryText
+      : '';
+
   const announceNodeAdded = useCallback((label: string, nextCount: number) => {
     setStatusAnnouncement(
       `${label} wurde auf das Dach gesetzt. ${nextCount} ${nextCount === 1 ? 'Element' : 'Elemente'} auf dem Dach.`
@@ -752,6 +773,22 @@ function DachPlanerCanvas() {
       >
         {statusAnnouncement}
       </div>
+      {isCompactViewport && (
+        <>
+          <div role="alert" aria-atomic="true" className="sr-only" data-testid="dach-mobile-warning-alert">
+            {compactWarningAlertText}
+          </div>
+          <div
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="sr-only"
+            data-testid="dach-mobile-warning-status"
+          >
+            {displayedCompactWarningRecoveryText}
+          </div>
+        </>
+      )}
       {/* Sub-Header mit Titel + Watt-KPI (einzelner primärer CTA liegt in der Schaltplan-Übergabe) */}
       <div className="border-b border-rule bg-bone px-4 py-2.5 lg:px-5 lg:py-3">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
