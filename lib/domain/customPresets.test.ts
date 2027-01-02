@@ -153,6 +153,26 @@ describe('lib/domain/customPresets', () => {
     expect(
       deriveSpecsSummary('shorePower', { rating: 16, systemForm: 'TN-S', hasRcd: true }, [12, 24, 48])
     ).toBe('16 A · 230 V AC · TN-S · FI/LS · 12/24/48 V');
+
+    expect(
+      deriveSpecsSummary(
+        'shorePower',
+        { rating: 16, systemForm: 'TN-S', hasRcd: true, rcdType: 'A' },
+        [12, 24, 48]
+      )
+    ).toBe('16 A · 230 V AC · TN-S · FI/LS Typ A · 12/24/48 V');
+
+    expect(
+      deriveSpecsSummary(
+        'inverter',
+        { continuousPower: 2000, surgePower: 4000, hasRcd: true, rcdType: 'B' },
+        [12]
+      )
+    ).toBe('2000 W · 4000 W Peak · FI/LS Typ B · 12 V');
+
+    expect(deriveSpecsSummary('inverter', { continuousPower: 1500, hasRcd: true }, [12])).toBe(
+      '1500 W · FI/LS · 12 V'
+    );
   });
 
   it('infers voltage for batteries and inverters, defaults electroblocks to [12], and defaults other electric parts to [12, 24, 48]', () => {
@@ -684,6 +704,19 @@ describe('lib/domain/customPresets', () => {
       rating: 16,
       hasRcd: true,
       systemForm: 'TN-S',
+      rcdType: 'A',
+    });
+    expect(
+      normalizeCustomPresetFormData('shorePower', {
+        rating: 16,
+        hasRcd: false,
+        rcdType: 'B',
+        rcdProofNoSmoothDc: true,
+      })
+    ).toEqual({
+      rating: 16,
+      hasRcd: false,
+      systemForm: 'TN-S',
     });
     expect(normalizeCustomPresetFormData('busbar', { rating: 300 })).toEqual({
       rating: 300,
@@ -714,10 +747,60 @@ describe('lib/domain/customPresets', () => {
       rcdType: 'B',
       chemistry: 'AGM',
     });
+    expect(
+      normalizeCustomPresetFormData('powerstation', {
+        capacityWh: 2048,
+        hasRcd: false,
+        rcdType: 'A',
+        rcdProofNoSmoothDc: true,
+      })
+    ).toEqual({
+      capacityWh: 2048,
+      hasRcd: false,
+      chemistry: 'LiFePO4',
+    });
     expect(normalizeCustomPresetFormData('inverter', { continuousPower: 2000, systemVoltageV: 24 })).toEqual({
       continuousPower: 2000,
       systemVoltageV: 24,
       nominalVoltage: 24,
+    });
+    expect(
+      normalizeCustomPresetFormData('inverter', {
+        continuousPower: 2000,
+        hasRcd: true,
+        neutralEarthBond: 'dynamic',
+      })
+    ).toEqual({
+      continuousPower: 2000,
+      hasRcd: true,
+      neutralEarthBond: 'dynamic',
+      rcdType: 'A',
+    });
+    expect(
+      normalizeCustomPresetFormData('inverter', {
+        continuousPower: 2000,
+        hasRcd: true,
+        rcdType: 'F',
+        rcdProofNoSmoothDc: true,
+      })
+    ).toEqual({
+      continuousPower: 2000,
+      hasRcd: true,
+      rcdType: 'F',
+      rcdProofNoSmoothDc: true,
+    });
+    expect(
+      normalizeCustomPresetFormData('inverter', {
+        continuousPower: 2000,
+        hasRcd: false,
+        rcdType: 'A',
+        rcdProofNoSmoothDc: true,
+        neutralEarthBond: 'dynamic',
+      })
+    ).toEqual({
+      continuousPower: 2000,
+      hasRcd: false,
+      neutralEarthBond: 'dynamic',
     });
   });
 

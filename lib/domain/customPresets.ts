@@ -155,10 +155,15 @@ export function normalizeCustomPresetFormData(
     }
   }
 
-  if (type === 'powerstation' && out.hasRcd === true) {
-    const currentRcdType = out.rcdType;
-    if (typeof currentRcdType !== 'string' || currentRcdType.trim() === '') {
-      out.rcdType = 'A';
+  if (type === 'shorePower' || type === 'inverter' || type === 'powerstation') {
+    if (out.hasRcd === true) {
+      const currentRcdType = out.rcdType;
+      if (typeof currentRcdType !== 'string' || currentRcdType.trim() === '') {
+        out.rcdType = 'A';
+      }
+    } else {
+      delete out.rcdType;
+      delete out.rcdProofNoSmoothDc;
     }
   }
 
@@ -381,6 +386,10 @@ export function deriveSpecsSummary(
       const surge = num('surgePower');
       if (w) parts.push(`${w} W`);
       if (surge) parts.push(`${surge} W Peak`);
+      if (data.hasRcd === true) {
+        const rcdType = str('rcdType');
+        parts.push(rcdType ? `FI/LS Typ ${rcdType}` : 'FI/LS');
+      }
       break;
     }
     case 'fusedBusbar': {
@@ -422,7 +431,10 @@ export function deriveSpecsSummary(
       if (rating) parts.push(`${rating} A`);
       parts.push('230 V AC');
       if (systemForm) parts.push(systemForm);
-      if (data.hasRcd === true) parts.push('FI/LS');
+      if (data.hasRcd === true) {
+        const rcdType = str('rcdType');
+        parts.push(rcdType ? `FI/LS Typ ${rcdType}` : 'FI/LS');
+      }
       break;
     }
     case 'powerstation': {
