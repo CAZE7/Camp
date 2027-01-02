@@ -35,6 +35,7 @@ import {
   calculateStrokeWidth,
   evaluateCableProtection,
   fuseLimitForInstalledCrossSection,
+  getEdgeDomain,
   maxFuseForDisplay,
   voltageDropLimitPercent,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
@@ -624,7 +625,13 @@ const CableEdge = function ({
       const snapshot = getElectricalSnapshot(state);
       const s = snapshot.nodesMap.get(source) || snapshot.waterNodesMap.get(source);
       const t = snapshot.nodesMap.get(target) || snapshot.waterNodesMap.get(target);
-      const cumulativeDrop = getSnapshotCumulativeDrop(snapshot, source);
+      const selectorDomain =
+        data?.edgeDomain ?? getEdgeDomain(s?.type, t?.type, resolvedSourceHandle, resolvedTargetHandle);
+      const cumulativeDrop = getSnapshotCumulativeDrop(
+        snapshot,
+        source,
+        selectorDomain === 'AC_230V' ? 'AC_230V' : 'DC_12V'
+      );
       const currentExplanation = snapshot.currentModel.byEdgeId.get(id);
 
       return {
