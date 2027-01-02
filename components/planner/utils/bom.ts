@@ -14,6 +14,7 @@ import type { Edge, Node } from '@xyflow/react';
 import { relevantCumulativeDrop, type VoltageDropDomain } from '../../../lib/autoWire/sizing';
 import { handlePolarity } from '../../../lib/domain/connectionPolicy';
 import { resolveFusedBusbarPlusSlotForEdge } from '../../../lib/domain/fusedBusbar';
+import type { HandleDomainValue, HandleType } from '../../../lib/domain/handleDomains';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
 import {
   formatHandlePolarityLabel,
@@ -60,6 +61,9 @@ import { getDisplaySystemVoltage, normalizeDisplayVoltage } from './systemVoltag
 
 /** Woher eine Stücklisten-Länge kommt (AUDIT L1). */
 export type LengthSource = 'stored' | 'assumed' | 'routed' | 'fallback';
+
+const DC_CHARGER_NODE_TYPES = new Set(['mpptController', 'dcdcCharger', 'acBatteryCharger']);
+const DC_CHARGER_TARGET_NODE_TYPES = new Set(['battery', 'busbar', 'fusedBusbar', 'mainSwitch', 'fuse']);
 
 /**
  * Ab welcher relativen Abweichung zwei Längenquellen als widersprüchlich
@@ -943,14 +947,21 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   // M10: Prüfen, ob das System eine eigene Minus-Sammelschiene / Shunt-Rückführung
   // besitzt (Kupfer-Rückleiter je einpolig gezeichnetem DC-Zweig) oder über einen
   // Karosserie-Massepunkt ohne Minus-Sammelschiene zurückführt (kein blindes ×2!).
-  const dedicatedReturnNode = nodes.find(
-    (node) =>
-      node.type === 'shunt' ||
-      node.type === 'fusedBusbar' ||
-      (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
-  );
-  const hasDedicatedMinusReturn = dedicatedReturnNode !== undefined;
+  // Ohne Shunt/Sammelschiene und ohne Karosseriemasse fällt ein einfaches
+  // Zweileiter-DC-System auf die Aufbaubatterie (oder erste Batterie) zurück.
   const hasChassisGround = nodes.some((node) => node.type === 'ground');
+  const dedicatedReturnNode =
+    nodes.find(
+      (node) =>
+        node.type === 'shunt' ||
+        node.type === 'fusedBusbar' ||
+        (node.type === 'busbar' && nodesWithDcMinusEdge.has(node.id))
+    ) ??
+    (!hasChassisGround
+      ? (nodes.find((node) => node.type === 'battery' && !isStarterBatteryNode(node)) ??
+        nodes.find((node) => node.type === 'battery'))
+      : undefined);
+  const hasDedicatedMinusReturn = dedicatedReturnNode !== undefined;
 
   const cableLengths: Record<string, number> = {};
   const acCableLengths: Record<string, number> = {};
@@ -974,6 +985,51 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     });
   };
   let chassisGroundReturnCount = 0;
+  const synthesizedChargerReturnIds = new Set<string>();
+  const recordSyntheticDcReturn = (params: {
+    endpointNode: Node;
+    endpointHandleType: HandleType;
+    returnNode: Node | undefined;
+    returnHandleType: HandleType;
+    crossSection: string;
+    crossSectionMm2: number;
+    meters: number;
+    domain: HandleDomainValue;
+  }): boolean => {
+    const {
+      endpointNode,
+      endpointHandleType,
+      returnNode,
+      returnHandleType,
+      crossSection,
+      crossSectionMm2,
+      meters,
+      domain,
+    } = params;
+    if (returnNode?.id === endpointNode.id) return false;
+    dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + meters;
+    if (returnNode) {
+      const endpointMinusTerminal = resolveTerminalSpec({
+        nodeType: endpointNode.type,
+        handleId: 'minus',
+        handleType: endpointHandleType,
+        domain,
+        crossSectionMm2,
+        nodeData: endpointNode.data as Record<string, unknown> | undefined,
+      });
+      const returnBusTerminal = resolveTerminalSpec({
+        nodeType: returnNode.type,
+        handleId: 'minus',
+        handleType: returnHandleType,
+        domain,
+        crossSectionMm2,
+        nodeData: returnNode.data as Record<string, unknown> | undefined,
+      });
+      addLug(endpointMinusTerminal, crossSectionMm2, 1);
+      addLug(returnBusTerminal, crossSectionMm2, 1);
+    }
+    return true;
+  };
 
   const lengthAssumptions: LengthAssumption[] = [];
   const labelOf = (id: string): string => {
@@ -1038,52 +1094,70 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       }
 
       // M10: Einpolig gezeichnete DC- und PV-Zweige (nur Pluskante im Schaltbild,
-      // keine passende Minuskante am Zielknoten — PV- und DC-Seite getrennt prüfen):
+      // keine passende Minuskante am jeweiligen Endknoten — PV- und DC-Seite getrennt prüfen):
       const isPlusEdge =
         handlePolarity(edge.sourceHandle) !== 'minus' && handlePolarity(edge.targetHandle) !== 'minus';
       const pvEdge = isPvEdge(edge);
-      const targetHasMinusReturn = targetNode
-        ? (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).has(targetNode.id)
-        : false;
-      if (
+      const returnDomain: HandleDomainValue = scheduleRow?.domain ?? 'DC_12V';
+      const isChargerDcOutputEdge =
         isPlusEdge &&
-        targetNode &&
-        targetNode.type !== 'fuse' &&
-        targetNode.type !== 'mainSwitch' &&
-        targetNode.type !== 'busbar' &&
-        targetNode.type !== 'fusedBusbar' &&
-        targetNode.type !== 'ground' &&
-        targetNode.type !== 'shunt' &&
-        !targetHasMinusReturn
-      ) {
-        if (pvEdge || hasDedicatedMinusReturn) {
-          const returnSourceNode = pvEdge ? sourceNode : dedicatedReturnNode;
-          if (returnSourceNode?.id !== targetNode.id) {
-            dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + length.meters;
-            const returnDomain = scheduleRow?.domain ?? 'DC_12V';
-            if (returnSourceNode) {
-              const targetMinusTerminal = resolveTerminalSpec({
-                nodeType: targetNode.type,
-                handleId: 'minus',
-                handleType: 'target',
-                domain: returnDomain,
+        !pvEdge &&
+        sourceNode?.type !== undefined &&
+        targetNode?.type !== undefined &&
+        DC_CHARGER_NODE_TYPES.has(sourceNode.type) &&
+        DC_CHARGER_TARGET_NODE_TYPES.has(targetNode.type);
+
+      if (isChargerDcOutputEdge) {
+        if (!nodesWithDcMinusEdge.has(sourceNode.id) && !synthesizedChargerReturnIds.has(sourceNode.id)) {
+          if (hasDedicatedMinusReturn) {
+            if (
+              recordSyntheticDcReturn({
+                endpointNode: sourceNode,
+                endpointHandleType: 'source',
+                returnNode: dedicatedReturnNode,
+                returnHandleType: 'target',
+                crossSection,
                 crossSectionMm2: cs,
-                nodeData: targetNode.data as Record<string, unknown> | undefined,
-              });
-              const returnBusTerminal = resolveTerminalSpec({
-                nodeType: returnSourceNode.type,
-                handleId: 'minus',
-                handleType: 'source',
+                meters: length.meters,
                 domain: returnDomain,
-                crossSectionMm2: cs,
-                nodeData: returnSourceNode.data as Record<string, unknown> | undefined,
-              });
-              addLug(targetMinusTerminal, cs, 1);
-              addLug(returnBusTerminal, cs, 1);
+              })
+            ) {
+              synthesizedChargerReturnIds.add(sourceNode.id);
             }
+          } else if (hasChassisGround) {
+            chassisGroundReturnCount += 1;
+            synthesizedChargerReturnIds.add(sourceNode.id);
           }
-        } else if (hasChassisGround) {
-          chassisGroundReturnCount += 1;
+        }
+      } else {
+        const targetHasMinusReturn = targetNode
+          ? (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).has(targetNode.id)
+          : false;
+        if (
+          isPlusEdge &&
+          targetNode &&
+          targetNode.type !== 'fuse' &&
+          targetNode.type !== 'mainSwitch' &&
+          targetNode.type !== 'busbar' &&
+          targetNode.type !== 'fusedBusbar' &&
+          targetNode.type !== 'ground' &&
+          targetNode.type !== 'shunt' &&
+          !targetHasMinusReturn
+        ) {
+          if (pvEdge || hasDedicatedMinusReturn) {
+            recordSyntheticDcReturn({
+              endpointNode: targetNode,
+              endpointHandleType: 'target',
+              returnNode: pvEdge ? sourceNode : dedicatedReturnNode,
+              returnHandleType: 'source',
+              crossSection,
+              crossSectionMm2: cs,
+              meters: length.meters,
+              domain: returnDomain,
+            });
+          } else if (hasChassisGround) {
+            chassisGroundReturnCount += 1;
+          }
         }
       }
     }

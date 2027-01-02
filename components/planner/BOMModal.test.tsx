@@ -76,9 +76,10 @@ describe('BOMModal — Längen mit Quelle (AUDIT L1)', () => {
     expect(await screen.findByText('Stückliste')).toBeInTheDocument();
     // Nachtest Bug 7: Der Zeichenweg (100 px = 1 m, mit Umwegen) zeigte
     // zwischen Nachbarn 6,4 m und schlug per max() den Nutzereintrag.
-    // Jetzt gewinnt der Eintrag; der Widerspruch bleibt gemeldet.
-    expect(screen.getByText('22,1 m Kabel mit 4 mm²')).toBeInTheDocument();
-    expect(screen.queryByText('38,1 m Kabel mit 4 mm²')).not.toBeInTheDocument();
+    // Jetzt gewinnt der Eintrag (22,1 m + 22,1 m Rückleitung = 44,2 m);
+    // der Widerspruch bleibt gemeldet.
+    expect(screen.getByText('44,2 m Kabel mit 4 mm²')).toBeInTheDocument();
+    expect(screen.queryByText('76,2 m Kabel mit 4 mm²')).not.toBeInTheDocument();
     // Und der Widerspruch wird gesagt, mit beiden Zahlen.
     expect(
       screen.getByText(/widersprechen sich eingetragene Länge und gerouteter Verlegeweg/i)
@@ -95,9 +96,9 @@ describe('BOMModal — Längen mit Quelle (AUDIT L1)', () => {
     openBom();
 
     expect(await screen.findByText('Stückliste')).toBeInTheDocument();
-    // Verwendet wird der Eintrag (22,1 m); innerhalb der Toleranz entsteht
-    // kein Widerspruchshinweis.
-    expect(screen.getByText('22,1 m Kabel mit 4 mm²')).toBeInTheDocument();
+    // Verwendet wird der Eintrag (22,1 m + 22,1 m Rückleitung = 44,2 m);
+    // innerhalb der Toleranz entsteht kein Widerspruchshinweis.
+    expect(screen.getByText('44,2 m Kabel mit 4 mm²')).toBeInTheDocument();
     expect(
       screen.queryByText(/widersprechen sich eingetragene Länge und gerouteter Verlegeweg/i)
     ).not.toBeInTheDocument();
@@ -144,7 +145,7 @@ describe('BOMModal — Längen mit Quelle (AUDIT L1)', () => {
     openBom();
 
     expect(await screen.findByText('Stückliste')).toBeInTheDocument();
-    expect(screen.getByText('30,0 m Kabel mit 4 mm²')).toBeInTheDocument();
+    expect(screen.getByText('60,0 m Kabel mit 4 mm²')).toBeInTheDocument();
     expect(screen.queryByText(/Platzhalter/i)).not.toBeInTheDocument();
   });
 
