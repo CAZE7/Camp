@@ -57,7 +57,7 @@ import {
 } from './inspector/useDcIslandVoltage';
 import { vehicleTemplates } from '../lib/vehicleTemplates';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
-import { EdgeInspector } from './inspector/EdgeInspector';
+import { EdgeInspector, type EdgeEndpointsOpenRequest } from './inspector/EdgeInspector';
 import { InspectorReadOnlyContext } from './inspector/InspectorSection';
 import {
   BatteryInspector,
@@ -142,6 +142,10 @@ interface InspectorProps {
   onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
   /** Blendet „Verlauf zurücksetzen“ im EdgeInspector aus (z. B. im Einlinienplan). */
   allowRouteReset?: boolean;
+  /** Öffnet die Sektion „Anschlüsse“ für die Zielkante (z. B. via Kontextmenü). */
+  edgeEndpointsOpenRequest?: EdgeEndpointsOpenRequest | null;
+  /** Markiert eine verarbeitete `edgeEndpointsOpenRequest`-Anfrage als konsumiert. */
+  onConsumeEdgeEndpointsOpenRequest?: (nonce: number) => void;
 
   // data props
   edges?: Edge[];
@@ -1160,6 +1164,8 @@ export default function Inspector({
   onChangeAcProtection,
   onReconnectEdge,
   allowRouteReset = true,
+  edgeEndpointsOpenRequest,
+  onConsumeEdgeEndpointsOpenRequest,
   edges,
   nodes,
   chargingTimeStr,
@@ -1306,6 +1312,8 @@ export default function Inspector({
                 edges={edges}
                 bundledConductorCount={effectiveBundledCount > 1 ? effectiveBundledCount : undefined}
                 allowRouteReset={allowRouteReset}
+                endpointsOpenRequest={edgeEndpointsOpenRequest}
+                onConsumeEndpointsOpenRequest={onConsumeEdgeEndpointsOpenRequest}
               />
             )}
             {!readOnly && onDelete && (

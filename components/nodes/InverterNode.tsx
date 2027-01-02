@@ -9,10 +9,12 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
 import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
+import { rcdBadgeToneClass } from './rcdBadgeStyle';
 
 function positiveFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
@@ -69,13 +71,12 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     prevShowAcInRef.current = showAcIn;
     updateNodeInternals(id);
   }, [id, showAcIn, updateNodeInternals]);
-  const hasRcd = data.hasRcd === true;
-  const rcdStatus = hasRcd ? 'ok' : 'missing';
-  const rcdLabel = hasRcd
-    ? data.rcdType
-      ? `RCD (30mA): Typ ${data.rcdType}`
-      : 'RCD (30mA): Ja'
-    : 'RCD (30mA): Fehlt';
+  const rcdBadge = evaluateNodeRcdBadgeStatus({
+    hasRcd: data.hasRcd,
+    rcdType: data.rcdType,
+    rcdProofNoSmoothDc: data.rcdProofNoSmoothDc,
+    sourceKind: 'inverter',
+  });
 
   return (
     <div
@@ -131,14 +132,10 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         )}
         <div
           data-testid="inverter-rcd-badge"
-          data-rcd-status={rcdStatus}
-          className={
-            hasRcd
-              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-success'
-              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-xs font-semibold text-warn-critical'
-          }
+          data-rcd-status={rcdBadge.status}
+          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-xs font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
         >
-          {rcdLabel}
+          {rcdBadge.label}
         </div>
       </div>
 

@@ -7,6 +7,7 @@ import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
 import '@xyflow/react/dist/style.css';
 import { PlannerSidebar } from './planner/PlannerSidebar';
 import { PlannerInspector } from './planner/PlannerInspector';
+import type { EdgeEndpointsOpenRequest } from './inspector/EdgeInspector';
 import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
 import { restoreKabelplanTriggerFocus } from './planner/utils/kabelplanFocus';
@@ -880,11 +881,25 @@ function PlannerShell() {
     usePlannerStore.getState().setInspectorOpen(true);
   };
 
+  const [edgeEndpointsOpenRequest, setEdgeEndpointsOpenRequest] = useState<EdgeEndpointsOpenRequest | null>(
+    null
+  );
+  const consumeEdgeEndpointsOpenRequest = useCallback((nonce: number) => {
+    setEdgeEndpointsOpenRequest((prev) => (prev?.nonce === nonce ? null : prev));
+  }, []);
+
   useEffect(() => {
-    const openEdgeEndpoints = () => {
+    const openEdgeEndpoints = (event: Event) => {
+      const detail = (event as CustomEvent<{ edgeId?: unknown }>).detail;
+      const requestedEdgeId =
+        typeof detail?.edgeId === 'string' && detail.edgeId.length > 0 ? detail.edgeId : null;
       inspectorTriggerTestIdRef.current = captureActiveTriggerTestId();
       setExpertOpen(false);
       setActiveTab('inspector');
+      setEdgeEndpointsOpenRequest((prev) => ({
+        edgeId: requestedEdgeId,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
       usePlannerStore.getState().setInspectorOpen(true);
       window.requestAnimationFrame(() => {
         const select =
@@ -924,6 +939,10 @@ function PlannerShell() {
     window.addEventListener('planner-open-catalog', openCatalog);
     return () => window.removeEventListener('planner-open-catalog', openCatalog);
   }, []);
+
+  if (!isInspectorOpen && edgeEndpointsOpenRequest !== null) {
+    setEdgeEndpointsOpenRequest(null);
+  }
 
   // Render-Zeit-Abgleich statt setState im Effect (react-hooks/set-state-in-effect):
   // Wenn die aktive Ansicht `canUseComponentPalette` verliert (z. B. Wechsel in
@@ -1517,7 +1536,11 @@ function PlannerShell() {
               <X size={16} aria-hidden="true" />
             </button>
           </div>
-          <PlannerInspector hideHeader={isOverlayInspector} />
+          <PlannerInspector
+            hideHeader={isOverlayInspector}
+            edgeEndpointsOpenRequest={edgeEndpointsOpenRequest}
+            onConsumeEdgeEndpointsOpenRequest={consumeEdgeEndpointsOpenRequest}
+          />
         </aside>
       </div>
 

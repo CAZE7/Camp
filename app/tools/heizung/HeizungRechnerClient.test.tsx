@@ -416,4 +416,29 @@ describe('HeizungRechnerClient handoff', () => {
     expect(errorAdvanced.open).toBe(true);
     expect(document.getElementById('window-area-fehler')).toHaveAttribute('role', 'alert');
   });
+
+  it('restores focus to #heater when activating Empfehlung übernehmen while focused and does not steal focus on manual select change', () => {
+    render(
+      <main id="main" tabIndex={-1}>
+        <HeizungRechnerClient />
+      </main>
+    );
+
+    const heaterSelect = document.getElementById('heater') as HTMLSelectElement;
+    expect(heaterSelect).toBeInTheDocument();
+
+    // Pick a non-recommended heater so the recommendation button mounts
+    const alternateHeater = HEATER_CATALOG.find((h) => h.id !== heaterSelect.value);
+    expect(alternateHeater).toBeDefined();
+    fireEvent.change(heaterSelect, { target: { value: alternateHeater!.id } });
+
+    const applyButton = screen.getByRole('button', { name: /Empfehlung übernehmen/i });
+    applyButton.focus();
+    expect(document.activeElement).toBe(applyButton);
+
+    fireEvent.click(applyButton);
+
+    expect(screen.queryByRole('button', { name: /Empfehlung übernehmen/i })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(heaterSelect);
+  });
 });

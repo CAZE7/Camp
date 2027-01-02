@@ -7,15 +7,21 @@
  * React, or Node filesystem APIs.
  */
 
-import { DACH_BOARDS, resolveDachBoardForRoute } from './dachCatalog';
+import { PIN_CARDS } from '../seo/pinCards';
+import { SITE_HOST, SITE_ORIGIN } from '../site';
+import { DACH_BOARDS, resolveDachBoardForRoute, type DachBoardDefinition } from './dachCatalog';
+import { buildUtmDestinationUrl, resolvePinTarget } from './pinTarget';
 import type {
   PinterestAccountAnalytics,
+  PinterestBoard,
   PinterestMetricSummary,
+  PinterestPin,
   PinterestPinAnalytics,
   PublishLogEntry,
   PublishLogKind,
 } from './types';
-import { normalizeBoardName } from './validation';
+import { CANONICAL_DESTINATION_PATHS, normalizeBoardName } from './validation';
+import { normalizePinDestinationForDedup } from './workflow';
 
 export type TractionCheckpointDay = 30 | 60 | 90;
 
@@ -149,6 +155,62 @@ const VALID_PUBLISH_LOG_KINDS: ReadonlySet<string> = new Set<PublishLogKind>([
 const DACH_BOARD_BY_NORMALIZED_NAME: ReadonlyMap<string, (typeof DACH_BOARDS)[number]> = new Map(
   DACH_BOARDS.map((board) => [normalizeBoardName(board.name), board])
 );
+
+const MANIFEST_TARGET_BY_NORMALIZED_URL: ReadonlyMap<
+  string,
+  { routePath: string; board: DachBoardDefinition }
+> = new Map(
+  PIN_CARDS.map((card) => {
+    const target = resolvePinTarget(card);
+    const normalizedUrl = normalizePinDestinationForDedup(
+      buildUtmDestinationUrl(target.routePath, target.board.slug, target.templateId)
+    );
+    return [normalizedUrl, { routePath: target.routePath, board: target.board }] as const;
+  })
+);
+
+const MANIFEST_ROUTES: ReadonlySet<string> = new Set(
+  PIN_CARDS.flatMap((card) => {
+    const target = resolvePinTarget(card);
+    return [card.route, target.routePath];
+  })
+);
+
+export interface DiscoverPublishedPinsOptions {
+  /** Optional ISO timestamp stamped onto discovered records (defaults to `''` for determinism). */
+  discoveredAt?: string;
+  /** Optional synthetic `runId` stamped onto discovered records (defaults to `'live-discovery'`). */
+  runId?: string;
+}
+
+const DEFAULT_DISCOVERY_RUN_ID = 'live-discovery';
+
+function isSiteHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === SITE_HOST || lower === `www.${SITE_HOST}`;
+}
+
+function canonicalizeSiteRoutePath(pathname: string): string {
+  if (!pathname) return '/';
+  if (
+    MANIFEST_ROUTES.has(pathname) ||
+    CANONICAL_DESTINATION_PATHS.has(pathname) ||
+    resolveDachBoardForRoute(pathname)
+  ) {
+    return pathname;
+  }
+  if (!pathname.endsWith('/')) {
+    const withSlash = `${pathname}/`;
+    if (
+      MANIFEST_ROUTES.has(withSlash) ||
+      CANONICAL_DESTINATION_PATHS.has(withSlash) ||
+      resolveDachBoardForRoute(withSlash)
+    ) {
+      return withSlash;
+    }
+  }
+  return pathname;
+}
 
 function sanitizeCount(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
@@ -326,6 +388,102 @@ export function extractPublishedPins(entries: readonly PublishLogEntry[]): reado
       timestamp: entry.timestamp,
       runId: entry.runId,
     });
+  }
+
+  return Array.from(byPinId.values());
+}
+
+/**
+ * Converts live Pinterest boards and pins (from `listBoards()` / `listPins()` or an
+ * offline snapshot) into `LoggedPinRecord` items attributed to `12v-planer.de`
+ * routes and DACH boards.
+ *
+ * - Strips `utm_*` query parameters via `normalizePinDestinationForDedup()` while
+ *   preserving non-UTM query parameters such as `?template=` on `/planer/`.
+ * - Filters out pins without a `12v-planer.de` destination link so unrelated pins
+ *   on unrelated boards do not distort board rollups or Day 90 `NO-GO` pin counts.
+ */
+export function discoverPublishedPins(
+  boards: readonly PinterestBoard[],
+  pins: readonly PinterestPin[],
+  options: DiscoverPublishedPinsOptions = {}
+): readonly LoggedPinRecord[] {
+  const boardById = new Map<string, PinterestBoard>();
+  for (const board of boards) {
+    const id = board.id.trim();
+    if (!id) continue;
+    boardById.set(id, board);
+  }
+
+  const timestamp = options.discoveredAt ?? '';
+  const runId = options.runId ?? DEFAULT_DISCOVERY_RUN_ID;
+  const byPinId = new Map<string, LoggedPinRecord>();
+
+  for (const pin of pins) {
+    const pinId = pin.id.trim();
+    if (!pinId || byPinId.has(pinId)) continue;
+
+    const rawLink = pin.link?.trim();
+    if (!rawLink) continue;
+
+    const normalizedDestination = normalizePinDestinationForDedup(rawLink);
+    let parsed: URL;
+    try {
+      parsed = new URL(normalizedDestination);
+    } catch {
+      continue;
+    }
+
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
+    if (!isSiteHost(parsed.hostname)) continue;
+
+    const routePath = canonicalizeSiteRoutePath(parsed.pathname);
+    const canonicalLookupUrl = `${SITE_ORIGIN}${routePath}${parsed.search}`;
+    const manifestMatch = MANIFEST_TARGET_BY_NORMALIZED_URL.get(canonicalLookupUrl);
+    const resolvedRoutePath = manifestMatch?.routePath ?? routePath;
+
+    const boardId = pin.boardId.trim();
+    const liveBoard = boardId ? boardById.get(boardId) : undefined;
+    const dachBoardByRoute = manifestMatch?.board ?? resolveDachBoardForRoute(resolvedRoutePath);
+    const boardName = liveBoard?.name.trim() || dachBoardByRoute?.name || boardId || 'Unknown Board';
+    const boardSlug = resolveBoardSlug(boardName, resolvedRoutePath) ?? manifestMatch?.board.slug;
+
+    byPinId.set(pinId, {
+      pinId,
+      boardName,
+      ...(boardId ? { boardId } : {}),
+      destinationUrl: normalizedDestination,
+      routePath: resolvedRoutePath,
+      ...(boardSlug ? { boardSlug } : {}),
+      timestamp,
+      runId,
+    });
+  }
+
+  return Array.from(byPinId.values());
+}
+
+/**
+ * Merges publish-log pin records with live-discovered pin records, deduplicating
+ * by `pinId` and preserving `--log` metadata whenever both sources contain the
+ * same pin.
+ */
+export function mergePublishedPins(
+  loggedPins: readonly LoggedPinRecord[],
+  discoveredPins: readonly LoggedPinRecord[]
+): readonly LoggedPinRecord[] {
+  const byPinId = new Map<string, LoggedPinRecord>();
+
+  for (const pin of loggedPins) {
+    const pinId = pin.pinId.trim();
+    if (!pinId || byPinId.has(pinId)) continue;
+    byPinId.set(pinId, pin);
+  }
+
+  for (const pin of discoveredPins) {
+    const pinId = pin.pinId.trim();
+    if (!pinId || byPinId.has(pinId)) continue;
+    byPinId.set(pinId, pin);
   }
 
   return Array.from(byPinId.values());
@@ -636,7 +794,7 @@ export function formatTractionReportMarkdown(report: PinterestTractionReport): s
   );
 
   if (report.boards.length === 0) {
-    lines.push('_No published pins found in publish log._');
+    lines.push('_No published pins found in publish log or live pin discovery._');
   } else {
     lines.push(
       '| Board | Pins | Impressions | Saves | Save-Rate | Pin Clicks | Outbound Clicks | Outbound CTR |',

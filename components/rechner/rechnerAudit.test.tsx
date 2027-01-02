@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
@@ -37,6 +37,7 @@ import {
 const status = () => screen.getByRole('status');
 
 afterEach(() => {
+  cleanup();
   window.history.replaceState(null, '', '/');
 });
 

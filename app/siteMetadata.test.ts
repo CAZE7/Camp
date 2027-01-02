@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SITE_NAME, siteUrl } from '@/lib/site';
+import { SITE_AUTHOR_PROFILE_PATH, siteUrl } from '@/lib/site';
 
 import { DEFAULT_PREVIEW_IMAGE, pageMetadata } from './siteMetadata';
 
@@ -146,7 +146,7 @@ describe('pageMetadata', () => {
     });
     expect(article.openGraph).toMatchObject({
       type: 'article',
-      authors: [SITE_NAME],
+      authors: [siteUrl(SITE_AUTHOR_PROFILE_PATH)],
     });
     expect('publishedTime' in (article.openGraph ?? {})).toBe(false);
     expect('modifiedTime' in (article.openGraph ?? {})).toBe(false);

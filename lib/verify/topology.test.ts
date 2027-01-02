@@ -625,6 +625,279 @@ describe('lib/verify/topology — Serien- und Reihe-Parallel-Batteriebänke', ()
     expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
     expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('FAIL');
   });
+
+  it('erkennt einen geerdeten 24V-Reihen-Mittelpunkt (unabgesichert und abgesichert) als CRITICAL_SAFETY', () => {
+    const unfusedPlan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+        fixtureNode('load1', 'consumer', { label: '24V-Verbraucher', watts: 100 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-mid-gnd', 'b2', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-bank-gnd', 'b1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-plus', 'b2', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const unfusedTopo = checkFor(runPlan(unfusedPlan).pass2, 'TOPO-001-short-path');
+    expect(unfusedTopo.status).toBe('FAIL');
+    expect(unfusedTopo.events).toHaveLength(1);
+    expect(unfusedTopo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(unfusedTopo.events[0]?.counterexample?.join(' ')).toContain('Batterie b2');
+    expect(unfusedTopo.events[0]?.counterexample?.join(' ')).toContain('Massepunkt');
+    expect(unfusedTopo.events[0]?.autoFixRemedy).toContain('Gesamt-Minuspol');
+
+    const fusedPlan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-mid-gnd', 'b2', 'minus', 'gnd1', 'minus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+      ],
+    };
+    const fusedTopo = checkFor(runPlan(fusedPlan).pass2, 'TOPO-001-short-path');
+    expect(fusedTopo.status).toBe('FAIL');
+    expect(fusedTopo.events).toHaveLength(1);
+    expect(fusedTopo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+  });
+
+  it('erkennt einen über die Minus-Sammelschiene kurzgeschlossenen 24V-Reihen-Mittelpunkt als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('busNeg', 'busbar', { label: 'Minus-Sammelschiene', role: 'negative' }),
+        fixtureNode('load1', 'consumer', { label: '24V-Verbraucher', watts: 100 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-b1-bus', 'b1', 'minus', 'busNeg', 'minus', { crossSection: 35, length: 0.4 }),
+        fixtureEdge('e-b2-bus', 'b2', 'minus', 'busNeg', 'minus', { crossSection: 16, length: 0.4 }),
+        fixtureEdge('e-plus', 'b2', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'busNeg', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const topo = checkFor(runPlan(plan).pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(topo.events[0]?.counterexample?.join(' ')).toContain('Minus-Sammelschiene');
+  });
+
+  it('erkennt einen geerdeten 48V-4S1P-Reihen-Mittelpunkt als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', { bankId: 'bank-48v' }),
+        seriesBattery('b2', { bankId: 'bank-48v' }),
+        seriesBattery('b3', { bankId: 'bank-48v' }),
+        seriesBattery('b4', { bankId: 'bank-48v' }),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+        fixtureNode('load1', 'consumer', { label: '48V-Last', watts: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-23', 'b2', 'plus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-34', 'b3', 'plus', 'b4', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-mid-gnd', 'b3', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load-plus', 'b4', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const topo = checkFor(runPlan(plan).pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(topo.events[0]?.counterexample?.join(' ')).toContain('Batterie b3');
+    expect(topo.events[0]?.counterexample?.join(' ')).toContain('Massepunkt');
+  });
+
+  it('akzeptiert offene 2S1P-, 4S1P- und 2S2P-Bänke mit Erdung ausschließlich am Gesamt-Minuspol', () => {
+    const plan2s1p: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+        fixtureNode('load1', 'consumer', { label: '24V-Verbraucher', watts: 100 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-bank-gnd', 'b1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-plus', 'b2', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    expect(checkFor(runPlan(plan2s1p).pass2, 'TOPO-001-short-path').events).toEqual([]);
+
+    const plan4s1p: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', { bankId: 'bank-48v' }),
+        seriesBattery('b2', { bankId: 'bank-48v' }),
+        seriesBattery('b3', { bankId: 'bank-48v' }),
+        seriesBattery('b4', { bankId: 'bank-48v' }),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+        fixtureNode('load1', 'consumer', { label: '48V-Last', watts: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-23', 'b2', 'plus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-34', 'b3', 'plus', 'b4', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-bank-gnd', 'b1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load-plus', 'b4', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'classT',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-minus', 'load1', 'minus', 'b1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    expect(checkFor(runPlan(plan4s1p).pass2, 'TOPO-001-short-path').events).toEqual([]);
+
+    const spProps = {
+      bankId: 'bank-2s2p-gnd',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const plan2s2p: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', spProps),
+        seriesBattery('b2', spProps),
+        seriesBattery('b3', spProps),
+        seriesBattery('b4', spProps),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+        fixtureNode('load1', 'consumer', { label: '24V-Last', watts: 120 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-s2', 'b3', 'plus', 'b4', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-p-plus', 'b2', 'plus', 'b4', 'plus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-p-minus', 'b1', 'minus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-bank-gnd', 'b1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load-plus', 'b4', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-minus', 'load1', 'minus', 'b3', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    expect(checkFor(runPlan(plan2s2p).pass2, 'TOPO-001-short-path').events).toEqual([]);
+  });
+
+  it('akzeptiert eine zulässige 2S2P-Mittelpunkt-Ausgleichsbrücke auf gleicher Serienstufe und lehnt deren Erdung ab', () => {
+    const spProps = {
+      bankId: 'bank-2s2p-balance',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const balancedPlan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', spProps),
+        seriesBattery('b2', spProps),
+        seriesBattery('b3', spProps),
+        seriesBattery('b4', spProps),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+        fixtureNode('load1', 'consumer', { label: '24V-Last', watts: 120 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-s2', 'b3', 'plus', 'b4', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-mid-tie', 'b2', 'minus', 'b4', 'minus', { crossSection: 16, length: 0.3 }),
+        fixtureEdge('e-p-plus', 'b2', 'plus', 'b4', 'plus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-p-minus', 'b1', 'minus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-bank-gnd', 'b1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load-plus', 'b4', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-minus', 'load1', 'minus', 'b3', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    expect(checkFor(runPlan(balancedPlan).pass2, 'TOPO-001-short-path').events).toEqual([]);
+
+    const groundedBalancePlan = plusEdge(
+      balancedPlan,
+      fixtureEdge('e-mid-gnd', 'b4', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 })
+    );
+    const topo = checkFor(runPlan(groundedBalancePlan).pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+  });
+
+  it('meldet keinen Kurzschluss, wenn ein Verbraucher oder nicht durchleitender Wandler am Mittelpunkt hängt', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('balancer', 'consumer', { label: 'Batterie-Balancer', watts: 5 }),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-bal-mid', 'b2', 'minus', 'balancer', 'minus', { crossSection: 2.5, length: 0.4 }),
+        fixtureEdge('e-bal-plus', 'b2', 'plus', 'balancer', 'plus', {
+          crossSection: 2.5,
+          length: 0.4,
+          fuseSize: 5,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-bank-gnd', 'b1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    };
+    expect(checkFor(runPlan(plan).pass2, 'TOPO-001-short-path').events).toEqual([]);
+  });
 });
 
 describe('lib/verify/topology — Shunt-Invariante (TOPO-002/003)', () => {
