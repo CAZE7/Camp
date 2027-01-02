@@ -353,23 +353,26 @@ export function LadeboosterRechner() {
               {isStale && <CalculatorStaleBanner />}
 
               <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
+                  <div className="min-w-0">
                     <p className="panel-title">Geräteklasse</p>
                     <p
                       className={cn(
-                        'font-mono text-2xl font-semibold tabular-nums',
+                        'mt-1 font-mono font-semibold tabular-nums',
+                        displayedSnapshot.result.deviceClass === LADEBOOSTER_DEVICE_CLASS_FALLBACK
+                          ? 'text-lg leading-snug'
+                          : 'text-xl whitespace-nowrap',
                         isStale ? 'text-ink-soft' : 'text-ink'
                       )}
                     >
                       {displayedSnapshot.result.deviceClass}
                     </p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="panel-title">Bedarf für deine Fahrzeit</p>
                     <p
                       className={cn(
-                        'font-mono text-2xl font-semibold tabular-nums',
+                        'mt-1 font-mono text-xl font-semibold whitespace-nowrap tabular-nums',
                         isStale ? 'text-ink-soft' : 'text-ink'
                       )}
                     >

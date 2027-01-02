@@ -6,7 +6,7 @@ import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
-import { busbarRoleOf } from '../../lib/domain/connectionPolicy';
+import { busbarRoleOf, isBusbarFused } from '../../lib/domain/connectionPolicy';
 import {
   ElectricTerminal,
   TERMINAL_TOP_CENTER,
@@ -31,7 +31,7 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
   const showMinus = role !== 'positive';
   const plusTop = role === 'dual' || role === 'unknown' ? TERMINAL_TOP_DUAL_PLUS : TERMINAL_TOP_CENTER;
   const minusTop = role === 'dual' || role === 'unknown' ? TERMINAL_TOP_DUAL_MINUS : TERMINAL_TOP_CENTER;
-  const isFused = data.fused === true;
+  const isFused = isBusbarFused(data as Record<string, unknown>);
   const fuseSummary = isFused
     ? [
         typeof data.fuseSlots === 'number' && data.fuseSlots > 0 ? `${data.fuseSlots}×` : '',
