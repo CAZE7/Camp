@@ -106,4 +106,13 @@ describe('Impressum — mit eingetragenen Angaben', () => {
     render(<ImpressumPage />);
     expect(screen.getAllByText(/DIN VDE 0100-721/).length).toBeGreaterThan(0);
   });
+
+  it('weist React Flow (@xyflow/react) transparent unter MIT-Lizenz aus', () => {
+    render(<ImpressumPage />);
+    expect(screen.getByRole('heading', { name: 'Eingesetzte Open-Source-Bibliotheken' })).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'React Flow' });
+    expect(link.getAttribute('href')).toBe('https://reactflow.dev/');
+    expect(document.body.textContent).toContain('@xyflow/react');
+    expect(document.body.textContent).toContain('MIT-Lizenz');
+  });
 });
