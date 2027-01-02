@@ -1,5 +1,6 @@
 import { getNodesBounds, getViewportForBounds, type Edge, type Node } from '@xyflow/react';
 
+import { nodeHeight, nodeWidth } from '@/components/edges/utils/nodeGeometry';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
 import { SITE_HOST } from '@/lib/site';
@@ -346,8 +347,8 @@ function deoverlapExportEdgeLabels(container: HTMLElement, nodes: readonly Node[
     const nodeEl = container.querySelector<HTMLElement>(
       `.react-flow__node[data-id="${CSS.escape(node.id)}"]`
     );
-    const w = nodeEl?.offsetWidth || node.measured?.width || node.width || 192;
-    const h = nodeEl?.offsetHeight || node.measured?.height || node.height || 100;
+    const w = nodeEl?.offsetWidth || nodeWidth(node, 192);
+    const h = nodeEl?.offsetHeight || nodeHeight(node, 100);
     obstacles.push({
       left: node.position.x,
       top: node.position.y,
