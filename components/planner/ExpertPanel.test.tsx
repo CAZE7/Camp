@@ -243,15 +243,23 @@ describe('ExpertPanel', () => {
     const close = screen.getByTestId('expert-panel-close');
     expect(close).toBeVisible();
     expect(close).toHaveAttribute('aria-label', 'Panel schließen');
-    expect(close.className).toContain('text-bone');
+    expect(close.className).toContain('text-muted-foreground');
+    expect(close.className).toContain('hover:bg-surface-hover');
+    expect(close.className).toContain('hover:text-foreground');
+    expect(close.className).toContain('focus-visible:ring-copper');
+    expect(close.className).not.toContain('text-bone');
     expect(close.className).not.toContain('text-paper/70');
     expect(close.className).toMatch(/h-11/);
     expect(close.className).toMatch(/w-11/);
 
     const header = close.parentElement;
     expect(header?.className).toContain('sticky');
-    expect(header?.className).toContain('bg-ink');
-    expect(header?.className).toContain('text-bone');
+    expect(header?.className).toContain('border-b');
+    expect(header?.className).toContain('border-border');
+    expect(header?.className).toContain('bg-surface-panel');
+    expect(header?.className).toContain('text-foreground');
+    expect(header?.className).not.toContain('bg-ink');
+    expect(header?.className).not.toContain('text-bone');
 
     const panel = screen.getByTestId('expert-panel');
     expect(panel).toHaveAttribute('data-open', 'true');
