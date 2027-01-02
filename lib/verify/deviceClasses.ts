@@ -18,7 +18,7 @@
  *   | RCD                    | entfällt (kein Überstromschutz) | —                      |
  *
  * Die Zeile „NICHT BELEGT“ ist der wichtigste Teil dieser Tabelle: Für
- * Bolzen- und Class-T-Sicherungen gibt es in diesem Repo KEINE belegte
+ * Bolzensicherungen (MIDI/MEGA/ANL/MRBF) gibt es in diesem Repo KEINE belegte
  * Produktnorm mit konventionellen Strömen. Die Engine meldet in diesem Fall
  * `UNPROVABLE` und verlangt den Datenblattwert — sie erfindet keinen Faktor.
  *

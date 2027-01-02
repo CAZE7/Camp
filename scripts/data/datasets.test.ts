@@ -943,8 +943,22 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(amp012Rule?.limitation).toBeTruthy();
   });
 
-  it('verification-rules.json spiegelt Live-Semantik für RCD-002, RCD-005, RCD-006, AMP-004 und TOPO-007 wider', () => {
+  it('verification-rules.json spiegelt Live-Semantik für AMP-002, AMP-004, AMP-008, AMP-009, NET-002, RCD-002, RCD-005, RCD-006 und TOPO-007 wider', () => {
     const dataset = buildVerificationRulesDataset('abc1234');
+
+    const amp002 = dataset.rules.find((item) => item.id === 'AMP-002-i2-vs-iz');
+    expect(amp002).toBeDefined();
+    expect(amp002?.clause).toBe('§433.1 Bedingung (2)');
+    expect(amp002?.limitation).toContain('Class T');
+    expect(amp002?.limitation).toContain('UL 248-15');
+    expect(amp002?.limitation).toContain('1,35 × In');
+    expect(amp002?.limitation).toContain('gPV');
+    expect(amp002?.limitation).toContain('IEC 60269-6');
+    expect(amp002?.limitation).toContain('1,45 × In');
+    expect(amp002?.limitation).toContain('VERIFIED_NORM');
+    expect(amp002?.limitation).toContain('MIDI, MEGA, ANL, MRBF');
+    expect(amp002?.limitation).toContain('fuseType');
+    expect(amp002?.limitation).toContain('UNPROVABLE');
 
     const rcd002 = dataset.rules.find((item) => item.id === 'RCD-002-rcd-type');
     expect(rcd002).toBeDefined();
@@ -993,10 +1007,40 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(amp004?.formalTest).toContain('fuseType');
     expect(amp004?.abortCriterion).toContain('isFuseTypeRatedForCurrent');
     expect(amp004?.abortCriterion).toContain('fuseType');
+    expect(amp004?.abortCriterion).toContain('DC-Insel-Spannungskonflikt');
+    expect(amp004?.abortCriterion).toContain('DC-DC-Ausgangsspannungskonflikt');
+    expect(amp004?.abortCriterion).toContain('Banktopologie');
     expect(amp004?.limitation).toContain('fuseType');
     expect(amp004?.limitation).toContain('fuseBreakingCapacity');
     expect(amp004?.limitation).toContain('fuseMaxVoltageV');
     expect(amp004?.limitation).toMatch(/geleert|leeren/i);
+    expect(amp004?.limitation).toContain('MRBF bis 58 V DC (30–300 A)');
+    expect(amp004?.limitation).toContain('Class T bis 160 V DC (100–400 A)');
+    expect(amp004?.limitation).toContain('gPV (10×38 mm, 1–30 A) bis 1 000 V DC / 10 kA');
+
+    const amp008 = dataset.rules.find((item) => item.id === 'AMP-008-transfer-switch-ampacity');
+    expect(amp008).toBeDefined();
+    expect(amp008?.clause).toBeNull();
+    expect(amp008?.title).toContain('Powerstation');
+    expect(amp008?.requirement).toContain('Powerstation');
+    expect(amp008?.standard).toContain('Powerstation');
+    expect(amp008?.abortCriterion).toContain('Powerstation');
+
+    const amp009 = dataset.rules.find((item) => item.id === 'AMP-009-ac-input-limit');
+    expect(amp009).toBeDefined();
+    expect(amp009?.clause).toBeNull();
+    expect(amp009?.title).toContain('Powerstation');
+    expect(amp009?.requirement).toContain('Powerstation');
+    expect(amp009?.standard).toContain('Powerstation');
+    expect(amp009?.abortCriterion).toContain('Powerstation');
+
+    const net002 = dataset.rules.find((item) => item.id === 'NET-002-island-fault-loop');
+    expect(net002).toBeDefined();
+    expect(net002?.clause).toBeNull();
+    expect(net002?.requirement).toContain('I_Δn ≤ 30 mA');
+    expect(net002?.formalTest).toContain('I_Δn ≤ 30 mA');
+    expect(net002?.abortCriterion).toContain('ohne N-PE-Bezug oder ohne RCD ≤ 30 mA');
+    expect(net002?.abortCriterion).not.toContain('ohne N-PE-Bezug und ohne RCD');
 
     const topo007 = dataset.rules.find((item) => item.id === 'TOPO-007-ebl-trennrelais-loop');
     expect(topo007).toBeDefined();
