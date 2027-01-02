@@ -16,7 +16,7 @@ import {
   VDE_SIZES,
   designAmpacity,
 } from '../../electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '../../materials';
 import { VDE_BATTERY_DOD } from '../../vde-standards';
 import { formatHyphenatedVoltageList } from '../../voltageFormat';
 import { pageByPath } from '../inventory';
@@ -68,7 +68,7 @@ export const NORMEN: readonly { norm: string; bereich: string }[] = [
  *
  * Die Werte sind die des Modells: Spannungsfall-Grenze 3 % der Nennspannung
  * (0,36 V bei 12 V, `VOLTAGE_DROP_PCT_PLAN_LIMIT`), Kupfer-Leitfähigkeit
- * κ = 58 m/(Ω·mm²) bei 20 °C (`lib/materials.ts`), Entladetiefen je Chemie
+ * κ ≈ 47,76 m/(Ω·mm²) bei 70 °C (`lib/materials.ts`), Entladetiefen je Chemie
  * (`VDE_BATTERY_DOD`), Schutzorgan innerhalb von 0,2 m ab der Quelle
  * (`FUSE_MAX_UNPROTECTED_LENGTH_M`, planerinterne Vorgabe; historisch ISO 10133:2000 §8.1).
  */
@@ -80,7 +80,7 @@ export const ELEKTRIK_FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Wie berechnet man den Kabelquerschnitt für Kupferleitungen?',
-    answer: `Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: ${CROSS_SECTION_LIST}.`,
+    answer: `Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer einheitlich bei ${COPPER_OPERATING_TEMPERATURE_C} °C Betriebstemperatur mit κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²). Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: ${CROSS_SECTION_LIST}.`,
   },
   {
     question: 'Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?',
@@ -123,7 +123,7 @@ export function elektrikPlanungLlmsContent(): {
       heading: 'Kabelquerschnitt und Absicherung berechnen',
       body: [
         `Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe ${CROSS_SECTION_RANGE}.`,
-        `Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.`,
+        `Gerechnet wird mit 3 % zulässigem Spannungsfall, κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) für Kupfer bei ${COPPER_OPERATING_TEMPERATURE_C} °C Betriebstemperatur und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.`,
       ],
     },
     {
@@ -131,8 +131,8 @@ export function elektrikPlanungLlmsContent(): {
       heading: 'Leitungsquerschnitt über den Spannungsfall',
       body: [
         'Jede Leitung hat einen Widerstand. Bei Hin- und Rückleitung fällt über beiden Leitern Spannung ab — das ist der Spannungsfall ΔU. Der Widerstand sinkt mit größerem Querschnitt, deshalb ergibt sich der kleinste zulässige Querschnitt, indem die Formel nach A aufgelöst wird:',
-        'Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 4,79 mm² (gewählt: 6 mm²), mit 2 % von 7,19 mm² (gewählt: 10 mm²).',
-        'Zur Leitfähigkeit gibt es zwei gebräuchliche Zahlen: κ = 58 m/(Ω·mm²), der Kehrwert des spezifischen Widerstands ρ = 0,0175 Ω·mm²/m, und κ = 56 m/(Ω·mm²) in älteren Tabellen. Beide beschreiben dasselbe Kupfer bei 20 °C; mit 56 statt 58 wächst der gerechnete Querschnitt um rund 3,6 %. Der Planer rechnet mit 58 m/(Ω·mm²) und damit auf der knapperen Seite — wer auf Nummer sicher gehen will, wählt die nächstgrößere Normstufe.',
+        'Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 5,82 mm² (gewählt: 6 mm²), mit 2 % von 8,72 mm² (gewählt: 10 mm²).',
+        'Zur Leitfähigkeit: Bei 20 °C Kaltleiter-Temperatur liegt Kupfer bei κ = 58 m/(Ω·mm²) bzw. ρ = 0,0175 Ω·mm²/m. Unter Last erwärmt sich die Leitung; bei der konservativen PVC-Grenzleitertemperatur von 70 °C steigt der Widerstand um knapp 20 % auf ρ ≈ 0,02094 Ω·mm²/m (κ ≈ 47,76 m/(Ω·mm²)). Der Planer rechnet alle Spannungsfälle einheitlich auf dieser 70-°C-Basis — damit liegen die Empfehlungen auf der sicheren Seite.',
       ],
       formula: {
         expression: 'A = (2 · L · I) / (κ · ΔU)',
@@ -147,7 +147,7 @@ export function elektrikPlanungLlmsContent(): {
         { term: 'I', description: 'Betriebsstrom in Ampere' },
         {
           term: 'κ',
-          description: `Leitfähigkeit des Leiters, für Kupfer ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C`,
+          description: `Leitfähigkeit des Leiters, für Kupfer ca. ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C`,
         },
         { term: 'ΔU', description: 'zulässiger Spannungsfall in Volt' },
       ],

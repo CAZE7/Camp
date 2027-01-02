@@ -55,6 +55,7 @@ import {
   solarPanelEndOf,
 } from '../solar'; // ELE-007
 import {
+  FUSE_SPECS,
   breakingCapacityAOf,
   isFuseType,
   isFuseTypeRatedForCurrent,
@@ -701,18 +702,42 @@ export function applyFuseSizes(
   const topologyEdges = allEdges.length > 0 ? allEdges : dcEdges;
   const solarTopology = solarArrayTopologyOf(nodes, topologyEdges);
   const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
+
+  // Zählt parallele positive Batterie-Zuleitungen, die in einen Hauptschalter
+  // zusammenlaufen (sowohl `parallel` als auch `series-parallel` mit >= 2
+  // parallelen Strängen). Bei >= 2 parallelen Zuleitungen trägt der Abgang
+  // `mainSwitch -> busbar|fusedBusbar` den summierten Gesamtstrom I_total und
+  // behält eine eigene, auf I_total bemessene Hauptstrang-Sicherung.
+  const batteryFeedsIntoMainSwitch = new Map<string, number>();
+  for (const candidate of topologyEdges) {
+    const isPlus =
+      candidate.sourceHandle?.includes('plus') === true || candidate.targetHandle?.includes('plus') === true;
+    if (!isPlus) continue;
+    const src = nodeMap.get(candidate.source);
+    const tgt = nodeMap.get(candidate.target);
+    if (src?.type === 'battery' && tgt?.type === 'mainSwitch') {
+      batteryFeedsIntoMainSwitch.set(tgt.id, (batteryFeedsIntoMainSwitch.get(tgt.id) ?? 0) + 1);
+    } else if (tgt?.type === 'battery' && src?.type === 'mainSwitch') {
+      batteryFeedsIntoMainSwitch.set(src.id, (batteryFeedsIntoMainSwitch.get(src.id) ?? 0) + 1);
+    }
+  }
+
   for (const edge of dcEdges) {
     if (!edge.sourceHandle?.includes('plus')) continue;
     if (!edge.data) edge.data = {};
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    // Der Abgang Batterie-Hauptschalter → Sammelschiene wird durch die
-    // vorgelagerte Hauptsicherung (Batterie → Hauptschalter) geschützt. Eine
-    // zweite identische Sicherung direkt hinter dem Schalter wäre doppelt und
-    // würde eine falsche AMP-005-Selektivitätsverletzung erzeugen.
+    // Bei genau einer vorgelagerten Batterie-Zuleitung wird der Abgang
+    // Batterie-Hauptschalter → Sammelschiene bereits durch die vorgelagerte
+    // Hauptsicherung (Batterie → Hauptschalter) geschützt. Eine zweite
+    // identische Sicherung direkt hinter dem Schalter wäre doppelt und würde
+    // eine falsche AMP-005-Selektivitätsverletzung erzeugen. Bei >= 2 parallelen
+    // Batteriezweigen hingegen summiert sich der Strom hinter dem Hauptschalter
+    // auf I_total — hier bleibt die Hauptstrang-Sicherung erhalten.
     if (
       sourceNode?.type === 'mainSwitch' &&
-      (targetNode?.type === 'busbar' || targetNode?.type === 'fusedBusbar')
+      (targetNode?.type === 'busbar' || targetNode?.type === 'fusedBusbar') &&
+      (batteryFeedsIntoMainSwitch.get(sourceNode.id) ?? 0) < 2
     ) {
       delete edge.data.fuseSize;
       delete edge.data.fuseType;
@@ -873,6 +898,7 @@ export function applyFuseSizes(
         if (
           srcNode?.type !== 'battery' &&
           srcNode?.type !== 'powerstation' &&
+          srcNode?.type !== 'mainSwitch' &&
           srcNode?.type !== 'busbar' &&
           srcNode?.type !== 'fusedBusbar' &&
           srcNode?.type !== 'fuse'
@@ -1289,6 +1315,16 @@ export function applyFuseTypes(
   sysVoltage: number,
   allEdges: readonly CableEdge[] = dcEdges
 ): void {
+  applyFuseTypesPass(dcEdges, nodes, sysVoltage, allEdges, true);
+}
+
+function applyFuseTypesPass(
+  dcEdges: CableEdge[],
+  nodes: Node[],
+  sysVoltage: number,
+  allEdges: readonly CableEdge[],
+  allowReflowPass: boolean
+): void {
   const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
   const dcReturnPairs = resolveDcReturnPairs(nodes, allEdges);
   const shortCircuitSolver = createDcShortCircuitSolver(nodes, allEdges, {
@@ -1316,6 +1352,8 @@ export function applyFuseTypes(
     }
     return compareIds(a.id, b.id);
   });
+
+  let anyCrossSectionUpsized = false;
 
   for (const edge of orderedEdges) {
     const data = edge.data;
@@ -1359,6 +1397,7 @@ export function applyFuseTypes(
     let evalVoltage: number;
     let ik: number | null;
     let hasQualifiedUpstreamBackup = false;
+    let isParallelBatteryBranch = false;
 
     if (isSolar) {
       solarTopology ??= solarArrayTopologyOf(nodes, allEdges);
@@ -1391,6 +1430,12 @@ export function applyFuseTypes(
       evalVoltage = island?.nominalVoltageV ?? sysVoltage;
       const isMultiBankIsland = island?.status === 'resolved' && island.supplyingBank === null;
       const bankId = island?.supplyingBank?.id;
+      const supplyingBank = island?.supplyingBank;
+      isParallelBatteryBranch =
+        supplyingBank !== null &&
+        supplyingBank !== undefined &&
+        supplyingBank.parallelCount >= 2 &&
+        (sourceNode?.type === 'battery' || targetNode?.type === 'battery');
       const location = isMultiBankIsland
         ? null
         : shortCircuitSolver.ikAtEdgeLocation(edge.id, data.fuseOffset, data.crossSection, bankId);
@@ -1464,6 +1509,79 @@ export function applyFuseTypes(
       (hasQualifiedUpstreamBackup ? nominees[0] : undefined);
     if (chosen !== undefined) {
       data.fuseType = chosen;
+      continue;
+    }
+
+    // Auf parallelen Batteriezweigen (`parallelCount >= 2`): reicht das
+    // Abschaltvermögen von `mrbf` nicht für `I_k` aus (sodass z. B. `classT`
+    // ab minCurrentA = 100 A erforderlich ist), hebe Zweigsicherung und bei
+    // Bedarf Zweigquerschnitt (innerhalb MAX_CROSS_SECTION) auf das kleinste
+    // katalogkonforme Minimum an. Einzelbatterie-Pläne bleiben unberührt; ist
+    // kein Katalogtyp für I_k und die Leiterbelastbarkeit tragfähig, bleibt
+    // `fuseType` ehrlich ungesetzt (Regel M).
+    const mrbfCapacityA = breakingCapacityAOf('mrbf', undefined, evalVoltage) ?? 0;
+    if (isParallelBatteryBranch && !hasQualifiedUpstreamBackup && !isSolar && ik > mrbfCapacityA) {
+      const highAicCandidates = candidates
+        .filter(
+          (t) =>
+            isFuseTypeRatedForVoltage(t, evalVoltage) &&
+            (breakingCapacityAOf(t, undefined, evalVoltage) ?? 0) >= ik &&
+            FUSE_SPECS[t].minCurrentA > fuseSizeA
+        )
+        .sort((a, b) => {
+          const byMin = FUSE_SPECS[a].minCurrentA - FUSE_SPECS[b].minCurrentA;
+          if (byMin !== 0) return byMin;
+          return (
+            (breakingCapacityAOf(a, undefined, evalVoltage) ?? 0) -
+            (breakingCapacityAOf(b, undefined, evalVoltage) ?? 0)
+          );
+        });
+
+      for (const candidateType of highAicCandidates) {
+        const requiredFuse = amps(FUSE_SPECS[candidateType].minCurrentA);
+        let sizing = cableSizingFor(data);
+        if (!sizing.valid) break;
+        let cs: Mm2 = edgeCrossSection(edge, MIN_CROSS_SECTION);
+        const priorCs = cs;
+        let lookupCs: Mm2 = cs > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : cs;
+
+        if (cs <= MAX_CROSS_SECTION && !sizing.isFuseFeasible(requiredFuse, cs)) {
+          const candidateSizing = hasDatasheetAmpacity(data) ? sizingForUpsizedCandidate(data, cs) : sizing;
+          const larger = VDE_SIZES.find(
+            (s) => s > cs && s <= MAX_CROSS_SECTION && candidateSizing.isFuseFeasible(requiredFuse, s)
+          );
+          if (larger === undefined) continue;
+          cs = mm2(larger);
+          lookupCs = cs;
+          data.crossSection = cs;
+          if (invalidateDatasheetIfCrossSectionChanged(edge, priorCs)) {
+            sizing = cableSizingFor(data);
+          }
+          anyCrossSectionUpsized = true;
+        }
+
+        if (!sizing.isFuseFeasible(requiredFuse, lookupCs)) continue;
+        const nextFuse = sizing.selectFuse(requiredFuse, lookupCs);
+        if (
+          nextFuse >= requiredFuse &&
+          nextFuse <= sizing.maxFuse(lookupCs) &&
+          isFuseTypeRatedForCurrent(candidateType, nextFuse)
+        ) {
+          data.fuseSize = nextFuse;
+          data.fuseType = candidateType;
+          if (isAutoEdge && data.i2A !== undefined) {
+            delete data.i2A;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  if (anyCrossSectionUpsized) {
+    syncPairedDcBranchConductors(dcEdges, nodes, [...allEdges]);
+    if (allowReflowPass) {
+      applyFuseTypesPass(dcEdges, nodes, sysVoltage, allEdges, false);
     }
   }
 }

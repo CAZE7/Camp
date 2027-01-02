@@ -2559,4 +2559,81 @@ describe('lib/verify/autoFixPlan', () => {
       )
     ).toBe(true);
   });
+
+  it('stuft auf einer parallelen Batteriebank Hauptstrang-Sicherung und Querschnitt bei nachgelagerter Selektivitätslücke hoch und konvergiert', () => {
+    const nodes: Node[] = [
+      fixtureNode('b1', 'battery', {
+        label: 'Batterie 1',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      fixtureNode('b2', 'battery', {
+        label: 'Batterie 2',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      fixtureNode('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+      fixtureNode('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+      fixtureNode('bp', 'busbar', { label: 'Plus-Busbar', role: 'plus', rating: 300 }),
+      fixtureNode('bm', 'busbar', { label: 'Minus-Busbar', role: 'minus', rating: 300 }),
+      fixtureNode('inv', 'inverter', { label: 'WR 1000W', watts: 1000 }),
+      fixtureNode('gnd', 'ground', { label: 'Massepunkt' }),
+    ];
+    // Hauptstrang 125 A auf 70 mm² (I_z = 120,4 A bei 0,7 bzw. 172 A bei 30 °C) speist
+    // 100-A-WR-Zweig → AMP-005 verlangt mindestens 100 A × 1,6 = 160 A auf dem Hauptstrang.
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-b1-ms', 'b1', 'plus', 'ms', 'plus', {
+        crossSection: 70,
+        length: 0.2,
+        fuseSize: 100,
+        fuseType: 'classT',
+        fuseOffset: 0,
+      }),
+      fixtureEdge('e-b2-ms', 'b2', 'plus', 'ms', 'plus', {
+        crossSection: 70,
+        length: 0.2,
+        fuseSize: 100,
+        fuseType: 'classT',
+        fuseOffset: 0,
+      }),
+      fixtureEdge('e-b1-sh', 'b1', 'minus', 'sh', 'minus', { crossSection: 70, length: 0.2 }),
+      fixtureEdge('e-b2-sh', 'b2', 'minus', 'sh', 'minus', { crossSection: 70, length: 0.2 }),
+      fixtureEdge('e-ms-bp', 'ms', 'plus', 'bp', 'plus', {
+        crossSection: 70,
+        length: 0.2,
+        fuseSize: 125,
+        fuseType: 'mrbf',
+        fuseOffset: 0,
+      }),
+      fixtureEdge('e-sh-bm', 'sh', 'minus', 'bm', 'minus', { crossSection: 70, length: 0.5 }),
+      fixtureEdge('e-bp-inv', 'bp', 'plus', 'inv', 'plus', {
+        crossSection: 70,
+        length: 1,
+        fuseSize: 100,
+        fuseType: 'anl',
+        fuseOffset: 0,
+      }),
+      fixtureEdge('e-bm-inv', 'bm', 'minus', 'inv', 'minus', { crossSection: 70, length: 1 }),
+      fixtureEdge('e-bond', 'bm', 'minus', 'gnd', 'minus', { crossSection: 16, length: 0.5 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges);
+    expect(plan.converged).toBe(true);
+    const trunkDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-ms-bp');
+    expect(trunkDiff).toBeDefined();
+    expect(trunkDiff?.proposed.fuseSize).toBeGreaterThanOrEqual(160);
+    expect(
+      plan.simulatedReport.events.filter(
+        (ev) => ev.kind === 'VIOLATION' && ev.ruleId === 'AMP-005-selectivity'
+      )
+    ).toEqual([]);
+  });
 });

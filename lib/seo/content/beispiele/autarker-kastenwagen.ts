@@ -58,7 +58,7 @@ export const AUTARKER_KASTENWAGEN_CONTENT: SeoPageContent = {
           'Jede Ladequelle beidseitig absichern: Der Ladebooster ist auf der Starterseite mit 40 A MRBF (25 mm²) und auf der Bordbatterieseite mit 40 A MIDI (16 mm²) abgesichert. Die Leitung kann von beiden Batterien aus gespeist werden.',
           'Wechselrichter als eigener Abgang: Er hängt mit 25 mm² und 60 A MRBF direkt an der Sammelschiene, nicht am Sicherungskasten. Der Sicherungskasten ist nur mit 40 A angebunden.',
           'Solar-Leerlaufspannung prüfen: Ein Modul mit Voc 22,5 V liegt weit unter der 75-V-Grenze des MPPT. Wenn du Module in Reihe schaltest, steigt die Leerlaufspannung, bei Kälte zusätzlich. Der Planer prüft das gegen die Reglergrenze.',
-          'Spannungsabfall: Der Planer rechnet mit κ = 58 m/(Ω·mm²). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.',
+          'Spannungsabfall: Der Planer rechnet mit κ ≈ 47,76 m/(Ω·mm²) (70 °C Betriebstemperatur). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.',
           '230 V nur vom Fachbetrieb: Die Steckdose hinter dem Wechselrichter ist in der Vorlage über einen FI/LS (B10, Typ B) geschützt. Aufbau und Erstprüfung der 230-V-Seite gehören in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](/camper-elektrik/230v/).',
         ],
       },

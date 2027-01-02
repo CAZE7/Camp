@@ -19,6 +19,17 @@ import * as templates from './templates';
 import * as verificationWarnings from './utils/verificationWarnings';
 import * as verifyModule from '../../lib/verify';
 
+vi.mock('next/dynamic', async () => {
+  const { default: Inspector } = await import('../Inspector');
+  return {
+    default: (loader: () => Promise<unknown>) => {
+      const src = loader.toString();
+      if (src.includes('Inspector')) return Inspector;
+      return () => null;
+    },
+  };
+});
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/elektrik-planung',

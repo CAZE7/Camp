@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { useEdges, useNodes } from '@xyflow/react';
+import { act, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Edge } from '@xyflow/react';
 import InverterNode from './InverterNode';
 import { asDivProps, type MockHandleProps } from '../../test-helpers/reactflowMocks';
+import { usePlannerStore } from '../../store/usePlannerStore';
+import type { PlannerFlowNode } from '../../store/slices/types';
 
 const mockUpdateNodeInternals = vi.fn();
 
@@ -22,17 +24,30 @@ vi.mock('@xyflow/react', async () => {
       Top: 'top',
       Bottom: 'bottom',
     },
-    useNodes: vi.fn(),
-    useEdges: vi.fn(),
     useUpdateNodeInternals: () => mockUpdateNodeInternals,
   };
 });
 
+function setPlannerGraph(nodes: PlannerFlowNode[], edges: Edge[] = []): void {
+  act(() => {
+    usePlannerStore.setState((state) => ({
+      nodes,
+      edges,
+      waterNodes: [],
+      waterEdges: [],
+      electricalRevision: state.electricalRevision + 1,
+    }));
+  });
+}
+
 describe('InverterNode Component', () => {
   beforeEach(() => {
-    vi.mocked(useNodes).mockReturnValue([]);
-    vi.mocked(useEdges).mockReturnValue([]);
+    setPlannerGraph([], []);
     mockUpdateNodeInternals.mockClear();
+  });
+
+  afterEach(() => {
+    setPlannerGraph([], []);
   });
 
   it('renders default label when no label is provided', () => {
@@ -65,17 +80,19 @@ describe('InverterNode Component', () => {
   });
 
   it('does not show overload warning when under continuous power limit', () => {
-    vi.mocked(useNodes).mockReturnValue([
-      { id: 'c1', type: 'consumer230v', data: { watts: 1000 }, position: { x: 0, y: 0 } },
-    ]);
+    setPlannerGraph([{ id: 'c1', type: 'consumer230v', data: { watts: 1000 }, position: { x: 0, y: 0 } }]);
     render(<InverterNode id="1" data={{ continuousPower: 1500, concurrentDevices: ['c1'] }} />);
     expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
   });
 
+  it('does not double-count duplicate IDs in concurrentDevices', () => {
+    setPlannerGraph([{ id: 'c1', type: 'consumer230v', data: { watts: 1000 }, position: { x: 0, y: 0 } }]);
+    render(<InverterNode id="1" data={{ continuousPower: 1500, concurrentDevices: ['c1', 'c1'] }} />);
+    expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
+  });
+
   it('shows overload warning and red styling when over continuous power limit', () => {
-    vi.mocked(useNodes).mockReturnValue([
-      { id: 'c1', type: 'consumer230v', data: { watts: 2000 }, position: { x: 0, y: 0 } },
-    ]);
+    setPlannerGraph([{ id: 'c1', type: 'consumer230v', data: { watts: 2000 }, position: { x: 0, y: 0 } }]);
     const { container } = render(
       <InverterNode id="1" data={{ continuousPower: 1500, concurrentDevices: ['c1'] }} />
     );
@@ -87,9 +104,7 @@ describe('InverterNode Component', () => {
   });
 
   it('uses watts fallback when continuousPower is omitted', () => {
-    vi.mocked(useNodes).mockReturnValue([
-      { id: 'c1', type: 'consumer230v', data: { watts: 1800 }, position: { x: 0, y: 0 } },
-    ]);
+    setPlannerGraph([{ id: 'c1', type: 'consumer230v', data: { watts: 1800 }, position: { x: 0, y: 0 } }]);
     const { container } = render(<InverterNode id="1" data={{ watts: 1200, concurrentDevices: ['c1'] }} />);
     expect(screen.getByText('Leistung: 1.200 W')).toBeInTheDocument();
     expect(screen.getByText(/Überlastung!/)).toBeInTheDocument();
@@ -98,9 +113,7 @@ describe('InverterNode Component', () => {
   });
 
   it('applies selected styling and overload styling together correctly', () => {
-    vi.mocked(useNodes).mockReturnValue([
-      { id: 'c1', type: 'consumer230v', data: { watts: 2000 }, position: { x: 0, y: 0 } },
-    ]);
+    setPlannerGraph([{ id: 'c1', type: 'consumer230v', data: { watts: 2000 }, position: { x: 0, y: 0 } }]);
     const { container } = render(
       <InverterNode id="1" data={{ continuousPower: 1500, concurrentDevices: ['c1'] }} selected={true} />
     );
@@ -114,7 +127,7 @@ describe('InverterNode Component', () => {
   });
 
   it('shows amber warning styling and surge banner when peakSurgeWatts exceeds surgePower within continuousPower', () => {
-    vi.mocked(useNodes).mockReturnValue([
+    setPlannerGraph([
       {
         id: 'fridge',
         type: 'consumer230v',
@@ -149,7 +162,7 @@ describe('InverterNode Component', () => {
   });
 
   it('keeps red continuous overload styling when both continuousPower and surgePower are exceeded', () => {
-    vi.mocked(useNodes).mockReturnValue([
+    setPlannerGraph([
       {
         id: 'fridge',
         type: 'consumer230v',
@@ -180,7 +193,7 @@ describe('InverterNode Component', () => {
   });
 
   it('does not show a surge warning when surgePower is omitted', () => {
-    vi.mocked(useNodes).mockReturnValue([
+    setPlannerGraph([
       {
         id: 'fridge',
         type: 'consumer230v',
@@ -243,15 +256,18 @@ describe('InverterNode Component', () => {
   });
 
   it('keeps ac_in handle mounted on standalone inverters when an existing edge targets ac_in', () => {
-    vi.mocked(useEdges).mockReturnValue([
-      {
-        id: 'e-legacy-ac-in',
-        source: 'shore-1',
-        target: '1',
-        sourceHandle: 'plus',
-        targetHandle: 'ac_in',
-      },
-    ]);
+    setPlannerGraph(
+      [],
+      [
+        {
+          id: 'e-legacy-ac-in',
+          source: 'shore-1',
+          target: '1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_in',
+        },
+      ]
+    );
     render(<InverterNode id="1" data={{ hasTransferSwitch: false }} isConnectable={true} />);
     const handles = screen.getAllByTestId('react-flow-handle');
     expect(handles).toHaveLength(4);
@@ -264,7 +280,7 @@ describe('InverterNode Component', () => {
     const { rerender } = render(<InverterNode id="1" data={{}} />);
     expect(screen.getByText('12 V Eingang / 230 V Ausgang')).toBeInTheDocument();
 
-    vi.mocked(useNodes).mockReturnValue([
+    setPlannerGraph([
       {
         id: 'b1',
         type: 'battery',
@@ -275,7 +291,7 @@ describe('InverterNode Component', () => {
     rerender(<InverterNode id="1" data={{}} />);
     expect(screen.getByText('24 V Eingang / 230 V Ausgang')).toBeInTheDocument();
 
-    vi.mocked(useNodes).mockReturnValue([
+    setPlannerGraph([
       {
         id: 'b1',
         type: 'battery',
@@ -288,7 +304,7 @@ describe('InverterNode Component', () => {
   });
 
   it('zeigt die eigene Nennspannung des Wechselrichters vor einer abweichenden Batteriespannung an', () => {
-    vi.mocked(useNodes).mockReturnValue([
+    setPlannerGraph([
       {
         id: 'b1',
         type: 'battery',
@@ -305,7 +321,7 @@ describe('InverterNode Component', () => {
   });
 
   it('fällt bei fehlender oder ungültiger nominalVoltage auf systemVoltageV und sonst auf die Systemspannung zurück', () => {
-    vi.mocked(useNodes).mockReturnValue([
+    setPlannerGraph([
       {
         id: 'b1',
         type: 'battery',
@@ -447,57 +463,62 @@ describe('InverterNode Component', () => {
     };
 
     it('zeigt die Spannung der angeschlossenen 24-V- oder 48-V-Sekundärinsel statt globaler 12 V an', () => {
-      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary24vBattery, inverterNode]);
-      vi.mocked(useEdges).mockReturnValue([
-        {
-          id: 'e-bat24-inv',
-          source: 'bat-24',
-          sourceHandle: 'plus',
-          target: 'inv-1',
-          targetHandle: 'plus',
-          data: { edgeDomain: 'DC_12V' },
-        },
-      ]);
+      setPlannerGraph(
+        [primary12vBattery, secondary24vBattery, inverterNode],
+        [
+          {
+            id: 'e-bat24-inv',
+            source: 'bat-24',
+            sourceHandle: 'plus',
+            target: 'inv-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ]
+      );
 
       const { rerender } = render(<InverterNode id="inv-1" data={inverterNode.data} />);
       expect(screen.getByText('24 V Eingang / 230 V Ausgang')).toBeInTheDocument();
 
-      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary48vBattery, inverterNode]);
-      vi.mocked(useEdges).mockReturnValue([
-        {
-          id: 'e-bat48-inv',
-          source: 'bat-48',
-          sourceHandle: 'plus',
-          target: 'inv-1',
-          targetHandle: 'plus',
-          data: { edgeDomain: 'DC_12V' },
-        },
-      ]);
+      setPlannerGraph(
+        [primary12vBattery, secondary48vBattery, inverterNode],
+        [
+          {
+            id: 'e-bat48-inv',
+            source: 'bat-48',
+            sourceHandle: 'plus',
+            target: 'inv-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ]
+      );
 
       rerender(<InverterNode id="inv-1" data={{ ...inverterNode.data }} />);
       expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
     });
 
     it('fällt bei unverbundenem Wechselrichter weiterhin auf die globale Systemspannung zurück', () => {
-      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary24vBattery, inverterNode]);
-      vi.mocked(useEdges).mockReturnValue([]);
+      setPlannerGraph([primary12vBattery, secondary24vBattery, inverterNode], []);
 
       render(<InverterNode id="inv-1" data={inverterNode.data} />);
       expect(screen.getByText('12 V Eingang / 230 V Ausgang')).toBeInTheDocument();
     });
 
     it('bevorzugt explizite nominalVoltage oder systemVoltageV vor der verbundenen DC-Insel', () => {
-      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary24vBattery, inverterNode]);
-      vi.mocked(useEdges).mockReturnValue([
-        {
-          id: 'e-bat24-inv',
-          source: 'bat-24',
-          sourceHandle: 'plus',
-          target: 'inv-1',
-          targetHandle: 'plus',
-          data: { edgeDomain: 'DC_12V' },
-        },
-      ]);
+      setPlannerGraph(
+        [primary12vBattery, secondary24vBattery, inverterNode],
+        [
+          {
+            id: 'e-bat24-inv',
+            source: 'bat-24',
+            sourceHandle: 'plus',
+            target: 'inv-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ]
+      );
 
       const { rerender } = render(
         <InverterNode id="inv-1" data={{ ...inverterNode.data, nominalVoltage: 48 }} />
@@ -517,33 +538,35 @@ describe('InverterNode Component', () => {
       };
 
       // Spannungskonflikt: 12-V- und 48-V-Batterie auf derselben DC-Insel
-      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary48vBattery, busbar, inverterNode]);
-      vi.mocked(useEdges).mockReturnValue([
-        {
-          id: 'e-12-bus',
-          source: 'bat-12',
-          sourceHandle: 'plus',
-          target: 'bus-conflict',
-          targetHandle: 'in',
-          data: { edgeDomain: 'DC_12V' },
-        },
-        {
-          id: 'e-48-bus',
-          source: 'bat-48',
-          sourceHandle: 'plus',
-          target: 'bus-conflict',
-          targetHandle: 'in',
-          data: { edgeDomain: 'DC_12V' },
-        },
-        {
-          id: 'e-bus-inv',
-          source: 'bus-conflict',
-          sourceHandle: 'out',
-          target: 'inv-1',
-          targetHandle: 'plus',
-          data: { edgeDomain: 'DC_12V' },
-        },
-      ]);
+      setPlannerGraph(
+        [primary12vBattery, secondary48vBattery, busbar, inverterNode],
+        [
+          {
+            id: 'e-12-bus',
+            source: 'bat-12',
+            sourceHandle: 'plus',
+            target: 'bus-conflict',
+            targetHandle: 'in',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: 'e-48-bus',
+            source: 'bat-48',
+            sourceHandle: 'plus',
+            target: 'bus-conflict',
+            targetHandle: 'in',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: 'e-bus-inv',
+            source: 'bus-conflict',
+            sourceHandle: 'out',
+            target: 'inv-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ]
+      );
 
       const { rerender } = render(<InverterNode id="inv-1" data={inverterNode.data} />);
       expect(screen.getByText('DC-Eingang (ungeklärt) / 230 V Ausgang')).toBeInTheDocument();
@@ -562,33 +585,35 @@ describe('InverterNode Component', () => {
         data: { label: 'Bat B', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
         position: { x: 0, y: 120 },
       };
-      vi.mocked(useNodes).mockReturnValue([batA, batB, busbar, inverterNode]);
-      vi.mocked(useEdges).mockReturnValue([
-        {
-          id: 'e-a-bus',
-          source: 'bat-a',
-          sourceHandle: 'plus',
-          target: 'bus-conflict',
-          targetHandle: 'in',
-          data: { edgeDomain: 'DC_12V' },
-        },
-        {
-          id: 'e-b-bus',
-          source: 'bat-b',
-          sourceHandle: 'plus',
-          target: 'bus-conflict',
-          targetHandle: 'in',
-          data: { edgeDomain: 'DC_12V' },
-        },
-        {
-          id: 'e-bus-inv-unassigned',
-          source: 'bus-conflict',
-          sourceHandle: 'out',
-          target: 'inv-1',
-          targetHandle: 'plus',
-          data: { edgeDomain: 'DC_12V' },
-        },
-      ]);
+      setPlannerGraph(
+        [batA, batB, busbar, inverterNode],
+        [
+          {
+            id: 'e-a-bus',
+            source: 'bat-a',
+            sourceHandle: 'plus',
+            target: 'bus-conflict',
+            targetHandle: 'in',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: 'e-b-bus',
+            source: 'bat-b',
+            sourceHandle: 'plus',
+            target: 'bus-conflict',
+            targetHandle: 'in',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: 'e-bus-inv-unassigned',
+            source: 'bus-conflict',
+            sourceHandle: 'out',
+            target: 'inv-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ]
+      );
 
       rerender(<InverterNode id="inv-1" data={{ ...inverterNode.data }} />);
       expect(screen.getByText('DC-Eingang (ungeklärt) / 230 V Ausgang')).toBeInTheDocument();

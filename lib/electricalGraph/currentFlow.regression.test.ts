@@ -13,7 +13,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
+import { TEMPLATES_DICT } from '../../components/planner/templates';
 import { performAutoWiring } from '../autoWire';
+import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { verifyPlan } from '../verify';
 import {
   computeCableCurrents,
@@ -2289,5 +2291,214 @@ describe('applyFlow Pfadorientierung (pathOrder unabhängig von flowClass)', () 
     expect(loadBranch!.direction).toBe('forward');
     expect(loadBranch!.loadDirection).toBe('forward');
     expect(loadBranch!.loadPath).toEqual(['shore', 'rcbo', 'load230']);
+  });
+});
+
+describe('applyFlow — lazy path allocation & indexed contributions', () => {
+  const buildReferenceLattice = (
+    nodeCount: number,
+    edgesPerNode: number
+  ): { nodes: PlanNode[]; edges: PlanEdge[] } => {
+    const nodes: PlanNode[] = [];
+    for (let i = 0; i < nodeCount; i += 1) {
+      nodes.push({
+        id: `n${i}`,
+        type: i % 4 === 0 ? 'battery' : i % 4 === 1 ? 'shunt' : i % 4 === 2 ? 'fuse' : 'consumer',
+        position: { x: (i % 8) * 220, y: Math.floor(i / 8) * 160 },
+        width: 192,
+        height: 120,
+        data: { label: `Node ${i}`, ...(i % 4 === 3 ? { watts: 120 } : {}) },
+      } as PlanNode);
+    }
+    const edges: PlanEdge[] = [];
+    for (let i = 1; i < nodeCount; i += 1) {
+      for (let j = 0; j < edgesPerNode; j += 1) {
+        const target = i - 1 - j;
+        if (target < 0) break;
+        edges.push({
+          id: `e${edges.length}`,
+          source: `n${target}`,
+          target: `n${i}`,
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {},
+        });
+      }
+    }
+    return { nodes, edges };
+  };
+
+  const fullByEdgeIdProjection = (model: CableCurrentModel) =>
+    [...model.byEdgeId.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([id, entry]) => ({
+        id,
+        operatingCurrent: entry.operatingCurrent,
+        calculationMethod: entry.calculationMethod,
+        voltage: entry.voltage,
+        direction: entry.direction,
+        loadFlow: entry.loadFlow,
+        altLoadFlow: entry.altLoadFlow,
+        chargeFlow: entry.chargeFlow,
+        loadDirection: entry.loadDirection,
+        chargeDirection: entry.chargeDirection,
+        path: entry.path,
+        loadPath: entry.loadPath,
+        chargePath: entry.chargePath,
+        splitMethod: entry.splitMethod,
+        splitConfidence: entry.splitConfidence,
+        contributingLoads: entry.contributingLoads,
+        upstreamSources: entry.upstreamSources,
+        downstreamLoads: entry.downstreamLoads,
+        assumptions: entry.assumptions,
+      }));
+
+  it('deckt load, alt-load und charge über plus, minus und ac sowie Doppelrolle und Parallelpfade ab', () => {
+    const nodes: PlanNode[] = [
+      node('bat1', 'battery', {
+        label: 'Batterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      node('bat2', 'battery', {
+        label: 'Batterie 2',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      node('busP', 'busbar', { label: 'Plus-Schiene' }),
+      node('busM', 'busbar', { label: 'Minus-Schiene' }),
+      node('mppt', 'mpptController', { label: 'MPPT 30A', amps: 30 }),
+      node('solar', 'solar', { label: 'Solar 400W', watts: 400 }),
+      node('dcLoad', 'consumer', { label: 'Kühlbox 12V', watts: 120 }),
+      node('inv', 'inverter', { label: 'Wechselrichter 1000W', continuousPower: 1000, watts: 1000 }),
+      node('shore', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      node('rcbo', 'fuse', { label: 'FI/LS 16A', rating: 16, fuseType: 'RCBO' }),
+      node('acLoad', 'consumer230v', { label: '230V Steckdose', watts: 690 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat1-p', 'bat1', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat2-p', 'bat2', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat1-m', 'bat1', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat2-m', 'bat2', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-solar-mppt', 'solar', 'mppt', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-mppt-p', 'mppt', 'busP', 'dc_out_plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-mppt-m', 'mppt', 'busM', 'dc_out_minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-p', 'busP', 'dcLoad', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-m', 'dcLoad', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-p', 'busP', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-m', 'inv', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-rcbo', 'shore', 'rcbo', 'ac_out', 'in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-rcbo', 'inv', 'rcbo', 'ac_out', 'in', { edgeDomain: 'AC_230V' }),
+      edge('e-rcbo-acload', 'rcbo', 'acLoad', 'out', 'ac_in', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = modelOf(nodes, edges);
+
+    // Parallel battery plus/minus branches carry both load and charge flows with preserved paths & split metadata.
+    for (const edgeId of ['e-bat1-p', 'e-bat2-p', 'e-bat1-m', 'e-bat2-m']) {
+      const entry = model.byEdgeId.get(edgeId);
+      expect(entry, edgeId).toBeDefined();
+      expect(entry!.loadFlow).toBeGreaterThan(0);
+      expect(entry!.chargeFlow).toBeGreaterThan(0);
+      expect(entry!.loadDirection).not.toBeNull();
+      expect(entry!.chargeDirection).not.toBeNull();
+      expect(entry!.loadPath?.length).toBeGreaterThanOrEqual(2);
+      expect(entry!.chargePath?.length).toBeGreaterThanOrEqual(2);
+      expect(entry!.splitMethod).toBe('equal-equivalent-paths');
+      const keys = entry!.contributingLoads.map((c) => `${c.role}:${c.componentId}`);
+      expect(new Set(keys).size).toBe(keys.length);
+      expect(keys).toContain('load:dcLoad');
+      expect(keys).toContain('load:inv');
+      expect(keys).toContain('source:mppt');
+    }
+
+    // Plus net: loadPath starts at battery string, chargePath starts at mppt.
+    expect(model.byEdgeId.get('e-bat1-p')!.loadPath).toEqual(['string:bat1', 'busP']);
+    expect(model.byEdgeId.get('e-bat1-p')!.chargePath).toEqual(['mppt', 'busP', 'string:bat1']);
+
+    // Minus net: mirrored physical orientation (load returns toward battery string, charge flows from battery string to mppt).
+    expect(model.byEdgeId.get('e-bat1-m')!.loadPath?.[0]).toBe('dcLoad');
+    expect(model.byEdgeId.get('e-bat1-m')!.chargePath).toEqual(['string:bat1', 'busM']);
+
+    // Dual-role inverter is classified across DC (load) and AC (source).
+    expect(model.dualRoleTopology.has('inv')).toBe(true);
+
+    // AC net: alt-load writes loadDirection & loadPath on inverter branch while shorePower supplies main AC load.
+    const invAc = model.byEdgeId.get('e-inv-rcbo')!;
+    expect(invAc.altLoadFlow).toBeCloseTo(3, 2);
+    expect(invAc.loadFlow).toBe(0);
+    expect(invAc.loadDirection).toBe('forward');
+    expect(invAc.loadPath).toEqual(['inv', 'rcbo']);
+
+    const acLoadEdge = model.byEdgeId.get('e-rcbo-acload')!;
+    expect(acLoadEdge.loadFlow).toBeCloseTo(3, 2);
+    expect(acLoadEdge.altLoadFlow).toBeCloseTo(3, 2);
+    expect(acLoadEdge.loadDirection).toBe('forward');
+    expect(acLoadEdge.loadPath).toEqual(['shore', 'rcbo', 'acLoad']);
+  });
+
+  it('liefert identische byEdgeId-Ausgaben auf allen 8 Vorlagen und dem 1x/2x/3x-Referenzgitter', () => {
+    expect(PLANNER_TEMPLATES).toHaveLength(8);
+
+    const plans: Array<{ name: string; nodes: PlanNode[]; edges: PlanEdge[] }> = [
+      ...PLANNER_TEMPLATES.map((meta) => {
+        const tpl = TEMPLATES_DICT[meta.id as keyof typeof TEMPLATES_DICT];
+        if (!tpl) throw new Error(`Vorlage ${meta.id} fehlt in TEMPLATES_DICT`);
+        return {
+          name: `template:${meta.id}`,
+          nodes: tpl.nodes as PlanNode[],
+          edges: tpl.edges as PlanEdge[],
+        };
+      }),
+      { name: 'lattice:1x', ...buildReferenceLattice(36, 3) },
+      { name: 'lattice:2x', ...buildReferenceLattice(72, 3) },
+      { name: 'lattice:3x', ...buildReferenceLattice(108, 3) },
+    ];
+
+    for (const plan of plans) {
+      const cloneA = {
+        nodes: plan.nodes.map((n) => ({
+          ...n,
+          position: { ...n.position },
+          data: { ...(n.data as object) },
+        })),
+        edges: plan.edges.map((e) => ({ ...e, data: { ...((e.data ?? {}) as object) } })),
+      };
+      const cloneB = {
+        nodes: plan.nodes.map((n) => ({
+          ...n,
+          position: { ...n.position },
+          data: { ...(n.data as object) },
+        })),
+        edges: plan.edges.map((e) => ({ ...e, data: { ...((e.data ?? {}) as object) } })),
+      };
+
+      const modelA = modelOf(cloneA.nodes, cloneA.edges);
+      const modelB = modelOf(cloneB.nodes, cloneB.edges);
+      expect(fullByEdgeIdProjection(modelA), plan.name).toEqual(fullByEdgeIdProjection(modelB));
+
+      for (const [edgeId, entry] of modelA.byEdgeId) {
+        const contribKeys = entry.contributingLoads.map((c) => `${c.role}:${c.componentId}`);
+        expect(new Set(contribKeys).size, `${plan.name}:${edgeId} duplicate contribution key`).toBe(
+          contribKeys.length
+        );
+        if (entry.calculationMethod === 'flow-model') {
+          if ((entry.loadFlow ?? 0) > 0 || (entry.altLoadFlow ?? 0) > 0) {
+            expect(entry.loadDirection, `${plan.name}:${edgeId} loadDirection`).not.toBeNull();
+            expect(entry.loadPath?.length ?? 0, `${plan.name}:${edgeId} loadPath`).toBeGreaterThanOrEqual(2);
+          }
+          if ((entry.chargeFlow ?? 0) > 0) {
+            expect(entry.chargeDirection, `${plan.name}:${edgeId} chargeDirection`).not.toBeNull();
+            expect(entry.chargePath?.length ?? 0, `${plan.name}:${edgeId} chargePath`).toBeGreaterThanOrEqual(
+              2
+            );
+          }
+        }
+      }
+    }
   });
 });

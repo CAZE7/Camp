@@ -1,10 +1,10 @@
 import type React from 'react';
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Edge } from '@xyflow/react';
 import ConduitNode from './ConduitNode';
 import type { MockHandleProps } from '../../test-helpers/reactflowMocks';
-
-const mockUseEdges = vi.fn((): unknown[] => []); // AUDIT T1: Rückgabe war `any`
+import { usePlannerStore } from '../../store/usePlannerStore';
 
 vi.mock('@xyflow/react', async () => {
   const actual = await vi.importActual('@xyflow/react');
@@ -29,9 +29,25 @@ vi.mock('@xyflow/react', async () => {
       Top: 'top',
       Bottom: 'bottom',
     },
-    useEdges: () => mockUseEdges(),
   };
 });
+
+function setPlannerEdges(edges: Array<Partial<Edge> & { id: string }>): void {
+  const normalized: Edge[] = edges.map((edge) => ({
+    source: 'n1',
+    target: 'n2',
+    ...edge,
+  }));
+  act(() => {
+    usePlannerStore.setState((state) => ({
+      nodes: [],
+      edges: normalized,
+      waterNodes: [],
+      waterEdges: [],
+      electricalRevision: state.electricalRevision + 1,
+    }));
+  });
+}
 
 /**
  * Der Füllgrad ist eine AUSSAGE ÜBER DIE VERLEGUNG — er darf nur erscheinen,
@@ -43,7 +59,11 @@ vi.mock('@xyflow/react', async () => {
 describe('ConduitNode Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseEdges.mockReturnValue([]);
+    setPlannerEdges([]);
+  });
+
+  afterEach(() => {
+    setPlannerEdges([]);
   });
 
   it('renders Leerrohr without declared type as not evaluated', () => {
@@ -66,7 +86,7 @@ describe('ConduitNode Component', () => {
   });
 
   it('calculates fill correctly with assigned cables', () => {
-    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
+    setPlannerEdges([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
 
     render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['edge-1'] }} />);
     expect(screen.getByText('Zugewiesene Kabel: 1')).toBeInTheDocument();
@@ -77,7 +97,7 @@ describe('ConduitNode Component', () => {
   it('shows overfill warning when capacity exceeds 60%', () => {
     // EN 20 area ~224.3, 60% = ~134.5
     // 50mm2 cable outer diam = 13.5 (area ~143.1). 143.1 / 224.3 = 63.8%
-    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 50.0 } }]);
+    setPlannerEdges([{ id: 'edge-1', data: { crossSection: 50.0 } }]);
 
     const { container } = render(
       <ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['edge-1'] }} />
@@ -97,7 +117,7 @@ describe('ConduitNode Component', () => {
   });
 
   it('does not invent a percentage for an unknown conduit type', () => {
-    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
+    setPlannerEdges([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
 
     render(<ConduitNode id="1" data={{ conduitType: 'M20', assignedEdges: ['edge-1'] }} />);
 
@@ -108,7 +128,7 @@ describe('ConduitNode Component', () => {
 
   it('does not fall back to 2,5 mm² when a cable has no cross-section', () => {
     // 2,5 mm² in EN 20 ergäbe ~3,1 % — genau diese (erfundene) Zahl darf nicht erscheinen.
-    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: {} }]);
+    setPlannerEdges([{ id: 'edge-1', data: {} }]);
 
     render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['edge-1'] }} />);
 
@@ -118,7 +138,7 @@ describe('ConduitNode Component', () => {
   });
 
   it('does not count a stale assignment as an empty, passing conduit', () => {
-    mockUseEdges.mockReturnValue([]);
+    setPlannerEdges([]);
 
     render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['deleted-edge'] }} />);
 
@@ -127,7 +147,7 @@ describe('ConduitNode Component', () => {
   });
 
   it('does not calculate fill from a duplicate valid assignment', () => {
-    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
+    setPlannerEdges([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
 
     render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['edge-1', 'edge-1'] }} />);
 
@@ -137,7 +157,7 @@ describe('ConduitNode Component', () => {
   });
 
   it('shows both duplicate and stale references as invalid without partially evaluating', () => {
-    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
+    setPlannerEdges([{ id: 'edge-1', data: { crossSection: 1.5 } }]);
 
     render(
       <ConduitNode
@@ -151,7 +171,7 @@ describe('ConduitNode Component', () => {
   });
 
   it('marks malformed persisted assignment entries invalid', () => {
-    mockUseEdges.mockReturnValue([]);
+    setPlannerEdges([]);
     const corruptData = {
       conduitType: 'EN 20',
       assignedEdges: [null, ''],
@@ -164,7 +184,7 @@ describe('ConduitNode Component', () => {
   });
 
   it('does not estimate an unsupported cable section from the 2.5 mm² fallback', () => {
-    mockUseEdges.mockReturnValue([{ id: 'edge-1', data: { crossSection: 121 } }]);
+    setPlannerEdges([{ id: 'edge-1', data: { crossSection: 121 } }]);
 
     render(<ConduitNode id="1" data={{ conduitType: 'EN 20', assignedEdges: ['edge-1'] }} />);
 

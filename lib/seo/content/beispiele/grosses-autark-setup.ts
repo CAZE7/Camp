@@ -56,7 +56,7 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
       list: {
         items: [
           'Hauptstrang bleibt unter 100 A: Der Planer setzt auf der Batterie-Plusleitung die Entladung aus Wechselrichter (58,8 A) und DC-Lasten (11,7 A) an, zusammen 70,5 A. Das passt zu 70 mm² und 100 A Class T. Der Booster-Eingang von 22,2 A liegt auf der Leitung von der Starterbatterie, nicht zusätzlich auf diesem Strang. Einen größeren Wechselrichter darfst du nicht ohne neue Hauptsicherung einsetzen; der Planer meldet das.',
-          'Standheizung braucht stabile Spannung: 4 mm² auf 4 m mit 15 A ATO. Zu viel Spannungsabfall in der Glühphase kann die Heizung abschalten. Der Planer meldet mehr als 3 % als Verstoß und mehr als 4 % als kritisch (κ = 58 m/(Ω·mm²)).',
+          'Standheizung braucht stabile Spannung: 4 mm² auf 4 m mit 15 A ATO. Zu viel Spannungsabfall in der Glühphase kann die Heizung abschalten. Der Planer meldet mehr als 3 % als Verstoß und mehr als 4 % als kritisch (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C).',
           'Solar und Regler zusammen prüfen: Ein Arbeitspunkt von 31 V und eine Voc von 37 V stehen gegen 75 V maximale PV-Spannung. Wenn du weitere Module in Reihe ergänzt, prüft der Planer die Kälte-Leerlaufspannung gegen diese Grenze.',
           '230 V und Landstrom sind Sache der Elektrofachkraft: In der Vorlage sind beide 230-V-Leitungen über FI/LS mit Typ B geschützt (B16 Landstrom, B10 Verbraucher). Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen. Mehr dazu unter [230 V im Camper](/camper-elektrik/230v/).',
         ],

@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import complexPlan from '../../../knownPlans/complex.json';
 import measuredComplexGeometry from '../../../tests/fixtures/routing/complex-measured-geometry.json';
 import {
+  LABEL_CLEARANCE,
   LABEL_COMPACT_MIN_WIDTH,
+  LABEL_HALF_HEIGHT,
+  createIndexedLabelBox,
+  createLabelSpatialContext,
   estimateCableLabelWidth,
+  labelAnchorClearOfNodes,
   placeLabelClearOfLabels,
   routeAllCables,
   type RouteEdgeRef,
@@ -271,5 +276,123 @@ describe('Label-Platzierung (Befund 2026-09-28)', () => {
     // 11 Labels über Karten durch (nachgemessen am selben Plan).
     expect(LABEL_BOX_WIDTH).toBeGreaterThanOrEqual(140);
     expect(LABEL_BOX_HEIGHT).toBeGreaterThanOrEqual(20);
+  });
+
+  it('indizierte und unindizierte Label-Platzierung sind exakt paritätisch (inkl. Randberührung)', () => {
+    const anchor = { x: 400, y: 300 };
+    const halfWidth = LABEL_BOX_WIDTH / 2 + LABEL_CLEARANCE;
+    // Hindernis berührt exakt die rechte und untere Kante der Label-Box (kein strenger Überlapp).
+    const touchingObstacles = [
+      { x: anchor.x + halfWidth, y: anchor.y - 40, width: 120, height: 80 },
+      { x: anchor.x - 40, y: anchor.y + LABEL_HALF_HEIGHT, width: 80, height: 80 },
+    ];
+    // Bereits gesetztes Label berührt exakt die linke Kante (kein strenger Überlapp).
+    const touchingPlaced = [
+      {
+        x: anchor.x - LABEL_BOX_WIDTH / 2 - LABEL_BOX_WIDTH,
+        y: anchor.y - LABEL_BOX_HEIGHT / 2,
+        width: LABEL_BOX_WIDTH,
+        height: LABEL_BOX_HEIGHT,
+      },
+    ];
+    const waypoints = [
+      { x: 100, y: 300 },
+      { x: 700, y: 300 },
+    ];
+
+    const touchingSpatial = createLabelSpatialContext(touchingObstacles, touchingPlaced);
+    expect(
+      labelAnchorClearOfNodes(anchor, waypoints, touchingObstacles, LABEL_BOX_WIDTH, touchingSpatial)
+    ).toEqual(labelAnchorClearOfNodes(anchor, waypoints, touchingObstacles, LABEL_BOX_WIDTH));
+    expect(
+      labelAnchorClearOfNodes(anchor, waypoints, touchingObstacles, LABEL_BOX_WIDTH, touchingSpatial)
+    ).toEqual(anchor);
+    expect(
+      placeLabelClearOfLabels(
+        anchor,
+        waypoints,
+        touchingObstacles,
+        touchingPlaced,
+        LABEL_BOX_WIDTH,
+        touchingSpatial
+      )
+    ).toEqual(placeLabelClearOfLabels(anchor, waypoints, touchingObstacles, touchingPlaced, LABEL_BOX_WIDTH));
+    expect(
+      placeLabelClearOfLabels(
+        anchor,
+        waypoints,
+        touchingObstacles,
+        touchingPlaced,
+        LABEL_BOX_WIDTH,
+        touchingSpatial
+      )
+    ).toEqual(anchor);
+
+    // Vollständiger Paritäts-Durchlauf über alle Kanten von knownPlans/complex.json:
+    // sowohl Stufe 1/2 in labelAnchorClearOfNodes als auch sequenzielle Label-Einfügung.
+    const unindexedPlaced: ReturnType<typeof labelBoundingBox>[] = [];
+    const indexedSpatial = createLabelSpatialContext(nodeRects, undefined, routes.size);
+    const edgeById = new Map(edges.map((edge) => [edge.id, edge]));
+
+    for (const [id, route] of routes) {
+      const edgeRef = edgeById.get(id);
+      const fullWidth = estimateCableLabelWidth(edgeRef, route.length);
+      const compactWidth = estimateCableLabelWidth(edgeRef, route.length, true);
+      const startAnchor = { x: route.labelX, y: route.labelY };
+
+      const unindexedClear = labelAnchorClearOfNodes(startAnchor, route.waypoints, nodeRects, fullWidth);
+      const indexedClear = labelAnchorClearOfNodes(
+        startAnchor,
+        route.waypoints,
+        nodeRects,
+        fullWidth,
+        indexedSpatial
+      );
+      expect(indexedClear, `labelAnchorClearOfNodes-Abweichung bei ${id}`).toEqual(unindexedClear);
+
+      let unindexedPos = placeLabelClearOfLabels(
+        unindexedClear,
+        route.waypoints,
+        nodeRects,
+        unindexedPlaced,
+        fullWidth
+      );
+      let indexedPos = placeLabelClearOfLabels(
+        indexedClear,
+        route.waypoints,
+        nodeRects,
+        unindexedPlaced,
+        fullWidth,
+        indexedSpatial
+      );
+      expect(indexedPos, `placeLabelClearOfLabels (full) Abweichung bei ${id}`).toEqual(unindexedPos);
+
+      let usedWidth = fullWidth;
+      if (unindexedPos === null) {
+        usedWidth = compactWidth;
+        unindexedPos = placeLabelClearOfLabels(
+          unindexedClear,
+          route.waypoints,
+          nodeRects,
+          unindexedPlaced,
+          compactWidth
+        );
+        indexedPos = placeLabelClearOfLabels(
+          indexedClear,
+          route.waypoints,
+          nodeRects,
+          unindexedPlaced,
+          compactWidth,
+          indexedSpatial
+        );
+        expect(indexedPos, `placeLabelClearOfLabels (compact) Abweichung bei ${id}`).toEqual(unindexedPos);
+      }
+
+      if (unindexedPos !== null) {
+        const box = labelBoundingBox(unindexedPos.x, unindexedPos.y, usedWidth);
+        unindexedPlaced.push(box);
+        indexedSpatial.labelIndex?.insert(createIndexedLabelBox(box));
+      }
+    }
   });
 });

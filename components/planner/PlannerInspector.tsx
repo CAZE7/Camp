@@ -1,7 +1,8 @@
 import React from 'react';
+import dynamic from 'next/dynamic';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
-import Inspector from '../Inspector';
 import type { EdgeEndpointsOpenRequest } from '../inspector/EdgeInspector';
+import { Skeleton } from '../ui/Skeleton';
 import type { PlannerState } from '../../store/slices/types';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities, selectPlannerContentCapabilities } from '../../store/plannerCapabilities';
@@ -16,6 +17,27 @@ const EMPTY_NODES: PlannerState['nodes'] = [];
 const EMPTY_EDGES: PlannerState['edges'] = [];
 const EMPTY_WATER_NODES: PlannerState['waterNodes'] = [];
 const EMPTY_WATER_EDGES: PlannerState['waterEdges'] = [];
+
+export function InspectorLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-label="Eigenschaften werden geladen"
+      data-testid="inspector-loading-fallback"
+      className="flex h-full w-full flex-col gap-3 p-4"
+    >
+      <Skeleton className="h-6 w-36" />
+      <Skeleton className="h-9 w-full" />
+      <Skeleton className="h-20 w-full" />
+      <Skeleton className="h-9 w-4/5" />
+    </div>
+  );
+}
+
+const DynamicInspector = dynamic(() => import('../Inspector'), {
+  ssr: false,
+  loading: InspectorLoadingFallback,
+});
 
 function readInspectorGraph(state: PlannerState) {
   return {
@@ -178,7 +200,7 @@ function PlannerInspectorBody({
        Spalte); hier füllt das Panel nur noch den zugewiesenen Platz. */
     <div className="relative z-chrome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-surface-panel">
       <div className="h-full w-full">
-        <Inspector
+        <DynamicInspector
           selectedEdge={selectedEdge}
           selectedNode={selectedNode}
           selectedNodes={domainSelectedNodes}

@@ -27,7 +27,7 @@ import {
   VDE_SIZES,
   designAmpacity,
 } from '@/lib/electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '@/lib/materials';
 import { pageByPath } from '@/lib/seo/inventory';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { cn } from '@/lib/utils';
@@ -107,9 +107,10 @@ export default function ElektrikPlanung() {
             <KabelquerschnittRechner />
           </div>
           <p className="mt-3 text-base text-ink-soft">
-            Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = {COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²)
-            für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4. Herleitung und
-            Grenzwerte stehen im Abschnitt{' '}
+            Gerechnet wird mit 3 % zulässigem Spannungsfall, κ ≈{' '}
+            {COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) für Kupfer bei{' '}
+            {COPPER_OPERATING_TEMPERATURE_C} °C Betriebstemperatur und einem Derating von 0,7 auf die
+            Tabellenwerte der DIN VDE 0298-4. Herleitung und Grenzwerte stehen im Abschnitt{' '}
             <Link href="#grundlagen" className="underline hover:text-ink">
               physikalische Grundlagen
             </Link>
@@ -155,7 +156,9 @@ export default function ElektrikPlanung() {
               <div className="border-t border-rule pt-2">
                 <dt className="font-mono text-ink">κ</dt>
                 <dd className="text-ink-soft">
-                  Leitfähigkeit des Leiters, für Kupfer {COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C
+                  Leitfähigkeit des Leiters, für Kupfer ca.{' '}
+                  {COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei{' '}
+                  {COPPER_OPERATING_TEMPERATURE_C} °C
                 </dd>
               </div>
               <div className="border-t border-rule pt-2 md:col-span-2">
@@ -167,15 +170,15 @@ export default function ElektrikPlanung() {
               Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche
               Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere
               Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der
-              Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 4,79 mm²
-              (gewählt: 6 mm²), mit 2 % von 7,19 mm² (gewählt: 10 mm²).
+              Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 5,82 mm²
+              (gewählt: 6 mm²), mit 2 % von 8,72 mm² (gewählt: 10 mm²).
             </p>
             <p className="mt-3 text-md leading-relaxed text-ink-soft">
-              Zur Leitfähigkeit gibt es zwei gebräuchliche Zahlen: κ = 58 m/(Ω·mm²), der Kehrwert des
-              spezifischen Widerstands ρ = 0,0175 Ω·mm²/m, und κ = 56 m/(Ω·mm²) in älteren Tabellen. Beide
-              beschreiben dasselbe Kupfer bei 20 °C; mit 56 statt 58 wächst der gerechnete Querschnitt um rund
-              3,6 %. Der Planer rechnet mit 58 m/(Ω·mm²) und damit auf der knapperen Seite — wer auf Nummer
-              sicher gehen will, wählt die nächstgrößere Normstufe.
+              Zur Leitfähigkeit: Bei 20 °C Kaltleiter-Temperatur liegt Kupfer bei κ = 58 m/(Ω·mm²) bzw. ρ =
+              0,0175 Ω·mm²/m. Unter Last erwärmt sich die Leitung; bei der konservativen
+              PVC-Grenzleitertemperatur von 70 °C steigt der Widerstand um knapp 20 % auf ρ ≈ 0,02094 Ω·mm²/m
+              (κ ≈ 47,76 m/(Ω·mm²)). Der Planer rechnet alle Spannungsfälle einheitlich auf dieser 70-°C-Basis
+              — damit liegen die Empfehlungen auf der sicheren Seite.
             </p>
           </article>
 

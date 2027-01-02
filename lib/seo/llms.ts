@@ -37,7 +37,7 @@ import {
   LADEBOOSTER_DEVICE_CLASS_FALLBACK,
   LADEBOOSTER_DEVICE_CLASS_THRESHOLDS,
 } from '../ladeboosterSizing';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteUrl } from '../site';
 import { RULE_MATRIX } from '../verify/rules';
 import type { PassNumber } from '../verify/types';
@@ -432,7 +432,8 @@ export const LLMS_CALCULATION_DISCLAIMER = (() => {
   const deratingPct = Math.round(DERATE_FACTOR * 100);
   const minSection = formatDeNumber(MIN_STANDARD_CROSS_SECTION_MM2);
   const maxSection = formatDeNumber(MAX_STANDARD_CROSS_SECTION_MM2);
-  return `Rechengrundlagen: Systemspannungen ${voltagesLabel}, Kupfer mit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²), Normreihe ${minSection} bis ${maxSection} mm², Zielmarke ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Spannungsfall (> ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Verstoß, > ${VOLTAGE_DROP_PCT_CRITICAL} % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit ${deratingPct} % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).`;
+  const copperConductivity70C = COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',');
+  return `Rechengrundlagen: Systemspannungen ${voltagesLabel}, Kupfer mit κ ≈ ${copperConductivity70C} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C, Normreihe ${minSection} bis ${maxSection} mm², Zielmarke ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Spannungsfall (> ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % Verstoß, > ${VOLTAGE_DROP_PCT_CRITICAL} % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit ${deratingPct} % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).`;
 })();
 
 /** Bildet eine kanonische Seitenroute auf ihren statischen Markdown-Pfad ab (`/` → `/index.md`). */

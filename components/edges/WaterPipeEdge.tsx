@@ -4,7 +4,7 @@ import React, { useMemo } from 'react';
 import { BaseEdge, EdgeLabelRenderer, type Edge, type EdgeProps, useReactFlow } from '@xyflow/react';
 import { PIPE_COLORS } from './utils/edgeColors';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { calculateEdgePath, edgeLabelNudge } from './utils/pathUtils';
+import { calculateEdgePath, getCachedEdgeLabelNudge } from './utils/pathUtils';
 import { findCablePath, nodesToObstacles } from './utils/pathfinding';
 import { fanOutLanesForEdge } from './utils/routeAll';
 import { useCableRoute } from './utils/cableRouteStore';
@@ -34,7 +34,7 @@ const WaterPipeEdge = function ({
   selected,
 }: EdgeProps<WaterPipeEdgeType>) {
   const { getNode, getNodes } = useReactFlow();
-  const siblingEdges = usePlannerStore((state) => state.waterEdges);
+  const labelNudgeY = usePlannerStore((state) => getCachedEdgeLabelNudge(state.waterEdges, id));
   const globalRoute = useCableRoute(id);
 
   const [edgePath, labelX, labelY] = useMemo(() => {
@@ -44,6 +44,7 @@ const WaterPipeEdge = function ({
       // R8: Port-Fan-Out-Lanes wie im globalen Pass — sonst fahren zwei
       // Wasserstrecken an derselben Bauteilseite im Übergangsfenster (bis zur
       // nächsten Veröffentlichung des globalen Passes) exakt übereinander.
+      const siblingEdges = usePlannerStore.getState().waterEdges;
       const lanes = fanOutLanesForEdge(nodes, siblingEdges, id);
       const routed = findCablePath({
         sourceX,
@@ -78,19 +79,7 @@ const WaterPipeEdge = function ({
     getNodes,
     source,
     target,
-    siblingEdges,
   ]);
-
-  const labelNudgeY = useMemo(
-    () =>
-      edgeLabelNudge({
-        edgeId: id,
-        source,
-        target: target || '',
-        siblingEdges,
-      }),
-    [id, source, target, siblingEdges]
-  );
 
   const resolvedPipeType = useMemo<WaterPipeType>(() => {
     if (data?.pipeType === 'gray' || data?.pipeType === 'hot' || data?.pipeType === 'fresh') {
