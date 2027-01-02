@@ -1856,7 +1856,7 @@ interface CableFlowState {
   chargeFlow: number;
   /** Alternativer AC-Betriebsmodus (z. B. Wechselrichter-Betrieb hinter ATS, nie gleichzeitig mit Landstrom). */
   altLoadFlow: number;
-  contributions: CurrentContribution[];
+  contributions: Map<string, CurrentContribution>;
   sources: Set<string>;
   loads: Set<string>;
   /** Richtung der Lastfluss-Beiträge relativ zur Zeichenrichtung. */
@@ -1873,7 +1873,7 @@ const newCableFlowState = (): CableFlowState => ({
   loadFlow: 0,
   chargeFlow: 0,
   altLoadFlow: 0,
-  contributions: [],
+  contributions: new Map(),
   sources: new Set(),
   loads: new Set(),
   loadDirection: null,
@@ -2264,6 +2264,14 @@ function applyFlow(
   if (paths.length === 0 || !(amountA > 0)) return;
   const decision = splitPathsDeterministic(dataFor, paths, batteryInfoFor);
 
+  // Physikalische Stromrichtung (konventionell) auf den Kanten: hängt
+  // ausschließlich an der Pfad-Aufzählungsrichtung (`pathOrder`) und der
+  // Netzart (Plus/AC vs. Minus als Spiegelbild) — nicht an `flowClass`.
+  const reversePath = (pathOrder === 'sink-to-source') !== (net.kind === 'minus');
+  const isLoadLike = flowClass === 'load' || flowClass === 'alt-load';
+  const contributionKey = `${componentRole}:${componentId}`;
+  const roundedAmount = roundCurrent(amountA);
+
   // Pro Kante innerhalb DIESES Beitrags aggregieren und auf `amountA` deckeln,
   // damit gemeinsame Hauptstränge (Trunk / Präfixpfade) auch bei konservativem
   // `full-per-path-unknown` (Faktor 1 je Zweig) niemals doppelt gezählt werden.
@@ -2272,7 +2280,7 @@ function applyFlow(
     {
       shareSum: number;
       direction: 'forward' | 'reverse';
-      trimmedPath: string[];
+      trimmedPath: string[] | null;
     }
   >();
 
@@ -2297,42 +2305,53 @@ function applyFlow(
       }
     }
 
+    // `physicalPath` wird höchstens einmal je Pfad und nur dann angelegt,
+    // wenn mindestens eine Kante dieses Pfads noch keinen abgelegten Pfad hat.
+    let physicalPath: string[] | null = null;
+
     for (let i = 0; i < path.edges.length; i += 1) {
       const edgeId = path.edges[i];
       if (edgeId === undefined) continue;
-      const endpoint = net.endpoints.get(edgeId);
-      if (!endpoint) continue;
 
       // Knoten in Pfadfolge um Kante i: nodes[i] → nodes[i+1].
       const nodeA = path.nodes[i];
       const nodeB = path.nodes[i + 1];
       if (nodeA === undefined || nodeB === undefined) continue;
 
-      // Physikalische Stromrichtung (konventionell) auf der Kante: `currentFrom`
-      // ist der Knoten, von dem der Strom herkommt. Sie hängt ausschließlich an
-      // der Pfad-Aufzählungsrichtung (`pathOrder`) und der Netzart
-      // (Plus/AC vs. Minus als Spiegelbild) — nicht an `flowClass`.
-      const reversePath = (pathOrder === 'sink-to-source') !== (net.kind === 'minus');
-      const currentFrom = reversePath ? nodeB : nodeA;
-      const direction = endpoint.from === currentFrom ? 'forward' : 'reverse';
-
-      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4).
-      const physicalPath = reversePath ? [...path.nodes].reverse() : [...path.nodes];
-      // Der Pfad dieser Kante reicht von der Quelle BIS ZU IHR (nicht weiter):
-      // „Warum fließt dieser Strom über dieses Kabel?" beantwortet die
-      // Strecke, die der Strom bis hierher genommen hat — nicht ein fremder
-      // Zweig, der zufällig zuerst aufgezählt wurde. Die Fortsetzung hinter
-      // dieser Kante steht in der Erklärung der Folgekabel.
-      const farEnd = currentFrom === nodeA ? nodeB : nodeA;
-      const cutIndex = physicalPath.indexOf(farEnd);
-      const trimmedPath = cutIndex >= 0 ? physicalPath.slice(0, cutIndex + 1) : physicalPath;
-
       const acc = perEdge.get(edgeId);
       if (acc) {
         acc.shareSum += share;
-      } else {
-        perEdge.set(edgeId, { shareSum: share, direction, trimmedPath });
+        continue;
       }
+
+      const endpoint = net.endpoints.get(edgeId);
+      if (!endpoint) continue;
+
+      const currentFrom = reversePath ? nodeB : nodeA;
+      const direction = endpoint.from === currentFrom ? 'forward' : 'reverse';
+
+      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4) — aber nur,
+      // wenn für diese Kante noch kein Last- bzw. Ladepfad gespeichert ist.
+      const existingFlow = flows.get(edgeId);
+      const needsPath =
+        existingFlow === undefined ||
+        (isLoadLike ? existingFlow.loadPath === null : existingFlow.chargePath === null);
+      let trimmedPath: string[] | null = null;
+      if (needsPath) {
+        if (physicalPath === null) {
+          physicalPath = reversePath ? [...path.nodes].reverse() : [...path.nodes];
+        }
+        // Der Pfad dieser Kante reicht von der Quelle BIS ZU IHR (nicht weiter):
+        // „Warum fließt dieser Strom über dieses Kabel?" beantwortet die
+        // Strecke, die der Strom bis hierher genommen hat — nicht ein fremder
+        // Zweig, der zufällig zuerst aufgezählt wurde. Die Fortsetzung hinter
+        // dieser Kante steht in der Erklärung der Folgekabel.
+        const farEnd = currentFrom === nodeA ? nodeB : nodeA;
+        const cutIndex = physicalPath.indexOf(farEnd);
+        trimmedPath = cutIndex >= 0 ? physicalPath.slice(0, cutIndex + 1) : physicalPath;
+      }
+
+      perEdge.set(edgeId, { shareSum: share, direction, trimmedPath });
     }
   }
 
@@ -2350,33 +2369,34 @@ function applyFlow(
       });
     }
 
-    const flowState = flows.get(edgeId) ?? newCableFlowState();
-    flows.set(edgeId, flowState);
+    let flowState = flows.get(edgeId);
+    if (!flowState) {
+      flowState = newCableFlowState();
+      flows.set(edgeId, flowState);
+    }
 
     if (flowClass === 'load') {
       flowState.loadFlow += edgeShare;
       if (flowState.loadDirection === null) flowState.loadDirection = direction;
-      if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
+      if (flowState.loadPath === null && trimmedPath !== null) flowState.loadPath = trimmedPath;
     } else if (flowClass === 'alt-load') {
       flowState.altLoadFlow += edgeShare;
       if (flowState.loadDirection === null) flowState.loadDirection = direction;
-      if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
+      if (flowState.loadPath === null && trimmedPath !== null) flowState.loadPath = trimmedPath;
     } else {
       flowState.chargeFlow += edgeShare;
       if (flowState.chargeDirection === null) flowState.chargeDirection = direction;
-      if (flowState.chargePath === null) flowState.chargePath = trimmedPath;
+      if (flowState.chargePath === null && trimmedPath !== null) flowState.chargePath = trimmedPath;
     }
 
-    const existing = flowState.contributions.find(
-      (entry) => entry.componentId === componentId && entry.role === componentRole
-    );
+    const existing = flowState.contributions.get(contributionKey);
     if (existing) existing.contribution = roundCurrent(existing.contribution + edgeShare);
     else
-      flowState.contributions.push({
+      flowState.contributions.set(contributionKey, {
         componentId,
         label: componentLabel,
         role: componentRole,
-        current: roundCurrent(amountA),
+        current: roundedAmount,
         contribution: roundCurrent(edgeShare),
       });
 
@@ -2981,11 +3001,11 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
       const tState = terminusFlowsByNet.get(kind)?.get(string.id);
       if (!tState) continue;
       let loadFlow = 0;
-      const contributions: CurrentContribution[] = [];
+      const contributions = new Map<string, CurrentContribution>();
       for (const [componentId, entry] of tState.dischargeByComponent) {
         const capped = Math.min(entry.sum, entry.cap);
         loadFlow += capped;
-        contributions.push({
+        contributions.set(`load:${componentId}`, {
           componentId,
           label: entry.label,
           role: 'load',
@@ -2997,7 +3017,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
       for (const [componentId, entry] of tState.chargeByComponent) {
         const capped = Math.min(entry.sum, entry.cap);
         chargeFlow += capped;
-        contributions.push({
+        contributions.set(`source:${componentId}`, {
           componentId,
           label: entry.label,
           role: 'source',
@@ -3167,7 +3187,9 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
           edge,
           edgeDcVoltageOf(edge.id),
           operating,
-          state ? [...state.contributions].sort((a, b) => compareIds(a.componentId, b.componentId)) : [],
+          state
+            ? [...state.contributions.values()].sort((a, b) => compareIds(a.componentId, b.componentId))
+            : [],
           state ? [...state.sources].sort() : [],
           state ? [...state.loads].sort() : [],
           'unknown',
@@ -3237,7 +3259,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
         voltageFor(domain, edgeDcVoltageOf(edge.id)),
         operatingCurrent,
         flow
-          ? [...flow.contributions].sort(
+          ? [...flow.contributions.values()].sort(
               (a, b) => compareIds(a.componentId, b.componentId) || a.role.localeCompare(b.role)
             )
           : [],
