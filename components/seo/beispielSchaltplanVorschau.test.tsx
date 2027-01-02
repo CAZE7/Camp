@@ -8,7 +8,11 @@ import {
   vorlagenKennwerte,
   type BeispielVorlageId,
 } from '@/components/seo/beispielAusVorlage';
-import { buildBeispielSchaltplan, SCHALTPLAN_DOMAENEN } from '@/components/seo/beispielSchaltplanGeometrie';
+import {
+  buildBeispielSchaltplan,
+  compactNodeRating,
+  SCHALTPLAN_DOMAENEN,
+} from '@/components/seo/beispielSchaltplanGeometrie';
 import { BeispielSchaltplanVorschau } from '@/components/seo/BeispielSchaltplanVorschau';
 import { AUTARK_24V_CONTENT } from '@/lib/seo/content/beispiele/autark-24v';
 import { AUTARKER_KASTENWAGEN_CONTENT } from '@/lib/seo/content/beispiele/autarker-kastenwagen';
@@ -102,6 +106,26 @@ describe('Schaltplan-Geometrie der Beispielseiten', () => {
     // Unterschiedliche Strichmuster je Domäne für farbenblinde Lesbarkeit
     const dashes = Object.values(SCHALTPLAN_DOMAENEN).map((entry) => entry.dashArray ?? 'solid');
     expect(new Set(dashes).size).toBe(4);
+  });
+
+  it('formatiert gpv-Sicherungen und abgesicherte Busbars in der Vorschau als gPV statt rohem gpv', () => {
+    expect(
+      compactNodeRating({
+        id: 'fuse-pv-1',
+        type: 'fuse',
+        position: { x: 0, y: 0 },
+        data: { rating: 15, fuseType: 'gpv' },
+      })
+    ).toBe('15 A gPV');
+
+    expect(
+      compactNodeRating({
+        id: 'busbar-pv-1',
+        type: 'busbar',
+        position: { x: 0, y: 0 },
+        data: { fused: true, rating: 30, fuseType: 'gpv' },
+      })
+    ).toBe('30 A gPV');
   });
 });
 

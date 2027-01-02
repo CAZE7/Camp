@@ -1311,6 +1311,21 @@ describe('FuseInspector — fuseType, i2A und fuseBreakingCapacity', () => {
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('dokumentiert gPV (10×38 mm, 1 000 V DC, 10 kA) und gPV-I₂-Normdeckung in den Hilfetexten', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <FuseInspector node={fuseNode({ rating: 15, fuseType: 'gpv' })} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    expect(
+      screen.getByText(/gPV 10×38 mm bis 1 000 V DC \/ 10 kA für PV-Stränge 1–30 A/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/ATO, gPV und Class T belegt/i)).toBeInTheDocument();
+
+    const select = screen.getByLabelText(/Sicherungs-Bauform/i) as HTMLSelectElement;
+    expect(select.value).toBe('gpv');
+  });
 });
 
 describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSolar', () => {
