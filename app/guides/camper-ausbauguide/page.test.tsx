@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { buildPinterestSaveUrl, pinCardsForPath } from '@/lib/seo/pinCards';
+import { CAMPER_AUSBAUGUIDE_CTA } from '@/lib/seo/staticContent/camperAusbauguide';
 
 import CamperAusbauguide from './page';
 
@@ -63,5 +64,21 @@ describe('CamperAusbauguide', () => {
       })
     ).toBe(true);
     expect(container.querySelector('.road-trip-animation')).toBeNull();
+  });
+
+  it('rendert das Abschluss-CTA als flaches bg-bone-Callout ohne bg-surface-inverted und ohne runde Warn-Badges', () => {
+    const { container } = render(<CamperAusbauguide />);
+
+    const ctaHeading = screen.getByRole('heading', {
+      level: 3,
+      name: CAMPER_AUSBAUGUIDE_CTA.heading,
+    });
+    const ctaSection = ctaHeading.closest('section');
+    expect(ctaSection).not.toBeNull();
+    expect(ctaSection).toHaveClass('border', 'border-rule', 'bg-bone', 'text-ink');
+    expect(ctaSection).not.toHaveClass('bg-surface-inverted');
+
+    expect(container.querySelectorAll('.bg-surface-inverted')).toHaveLength(0);
+    expect(container.querySelectorAll('.warn-card-critical .rounded-full')).toHaveLength(0);
   });
 });

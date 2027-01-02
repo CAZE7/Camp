@@ -2552,3 +2552,160 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
     ).toEqual([]);
   });
 });
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Redaktionelle Seiten & Einstiegs-Komponenten — Werkstatt-Hygiene
+ *
+ * Öffentliche Editorial-, Guide- und Vergleichsseiten sowie `ToolCard.tsx`
+ * folgen der flachen Werkstatt-Ästhetik ohne SaaS-/Faux-Terminal-Chrome:
+ * keine `//`-Kicker, kein `rounded-r-lg`, keine `rounded-full`-Callout-Badges,
+ * keine dunklen `bg-surface-inverted`-Abschlussbanner und keine `h-9 w-9`
+ * Icon-Kacheln.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Redaktionelle Seiten — Werkstatt-Hygiene (keine SaaS-Chrome-Rückfälle)', () => {
+  const EDITORIAL_ROOTS = [
+    'app/guides',
+    'app/ki-assistent',
+    'app/camper-ausbau',
+    'app/camper-elektrik',
+    'app/heizung-daemmung',
+    'app/wohnmobilzulassung',
+    'app/beispiele',
+    'app/elektrik-planung',
+    'app/ueber-12v-planer',
+    'app/ueber-elektroplaner',
+    'app/ueber-werft',
+    'app/impressum',
+    'app/datenschutz',
+  ] as const;
+
+  const EDITORIAL_EXPLICIT_FILES = [
+    'app/page.tsx',
+    'components/brand/ToolCard.tsx',
+    'components/seo/LadeboosterVergleich.tsx',
+    'lib/seo/ladeboosterGeraete.ts',
+  ] as const;
+
+  function collectEditorialFiles(): string[] {
+    const IGNORED = /\.(test|spec|stories|dev)\.[jt]sx?$/;
+    const files = new Set<string>(EDITORIAL_EXPLICIT_FILES);
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry) && !IGNORED.test(entry)) {
+          files.add(full.replace(/\\/g, '/'));
+        }
+      }
+    };
+    for (const root of EDITORIAL_ROOTS) walk(root);
+    return [...files].sort();
+  }
+
+  function visitEditorialStringNodes(
+    file: string,
+    callback: (text: string, node: ts.Node, sf: ts.SourceFile) => void
+  ): void {
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(
+      file,
+      src,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    );
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        callback(node.text, node, sf);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+
+  it('verbietet Faux-Terminal-„//“-Kicker und -Labels auf öffentlichen Editorial-Seiten und im Ladebooster-Vergleich', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        // URLs (http://, https://) ignorieren; nur sichtbare `//`-Kicker/Trenner melden.
+        const withoutUrls = text.replace(/https?:\/\//gi, '');
+        if (/(?:^|\s)\/\/(?:\s|$)/.test(withoutUrls)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} enthält "//"-Kicker/Label: "${text.trim()}"`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Faux-Terminal-"//"-Strings in redaktionellen Dateien:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('verbietet asymmetrisches rounded-r-lg in öffentlichen Editorial- und Guide-Dateien', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\brounded-r-lg\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rounded-r-lg`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Asymmetrisches rounded-r-lg in redaktionellen Dateien:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('verbietet runde rounded-full Callout-Badges in öffentlichen Editorial- und Guide-Dateien', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\brounded-full\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rounded-full in "${text.trim()}"`);
+        }
+      });
+    }
+    expect(offenders, `rounded-full in redaktionellen Dateien:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('verbietet dunkle bg-surface-inverted Abschlussbanner auf öffentlichen Editorial- und Guide-Seiten', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\bbg-surface-inverted\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt bg-surface-inverted`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Dunkle bg-surface-inverted Banner in redaktionellen Dateien (nutze border border-rule bg-bone text-ink):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('verbietet 36×36-px Icon-Kacheln (h-9 w-9) in öffentlichen Editorial-Seiten und ToolCard', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\bh-9\b/.test(text) && /\bw-9\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt h-9 w-9 Icon-Kachel`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Icon-in-a-Box Kacheln (h-9 w-9) in redaktionellen Dateien / ToolCard:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+});
