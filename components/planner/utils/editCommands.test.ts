@@ -7,13 +7,14 @@ import {
   formatLiveRegionMessage,
 } from './editCommands';
 import type { PlannerFlowNode } from '../../../store/slices/types';
+import type { ConfirmDialogOptions } from '../../ui/ConfirmDialog';
 
 const { requestConfirmMock } = vi.hoisted(() => ({
-  requestConfirmMock: vi.fn((_message: string) => Promise.resolve(false)),
+  requestConfirmMock: vi.fn((_message: string, _options?: ConfirmDialogOptions) => Promise.resolve(false)),
 }));
 
 vi.mock('../../ui/ConfirmDialog', () => ({
-  requestConfirm: (message: string) => requestConfirmMock(message),
+  requestConfirm: (message: string, options?: ConfirmDialogOptions) => requestConfirmMock(message, options),
 }));
 
 function makeBattery(id: string, x = 0): PlannerFlowNode {
@@ -226,10 +227,13 @@ describe('editCommands', () => {
     // Cancelled confirmation
     requestConfirmMock.mockResolvedValueOnce(false);
     expect(await confirmDeleteSelection()).toBe(false);
-    expect(requestConfirmMock).toHaveBeenLastCalledWith(
+    expect(requestConfirmMock).toHaveBeenCalledTimes(1);
+    expect(requestConfirmMock.mock.calls[0]?.[0]).toBe(
       '2 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
     );
+    expect(typeof requestConfirmMock.mock.calls[0]?.[1]?.returnFocusOnConfirm).toBe('function');
     expect(usePlannerStore.getState().nodes).toHaveLength(2);
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
 
     // Selection cleared while confirmation dialog is open -> no-op
     requestConfirmMock.mockImplementationOnce(() => {
@@ -238,12 +242,91 @@ describe('editCommands', () => {
     });
     expect(await confirmDeleteSelection()).toBe(false);
     expect(usePlannerStore.getState().nodes).toHaveLength(2);
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
 
-    // Confirmed with active selection -> deletes
+    // Confirmed with active selection -> deletes and emits plural status announcement
     usePlannerStore.setState({ selectedNodes: [b1, b2] });
     requestConfirmMock.mockResolvedValueOnce(true);
     expect(await confirmDeleteSelection()).toBe(true);
     expect(usePlannerStore.getState().nodes).toHaveLength(0);
+    expect(usePlannerStore.getState().plannerMessage).toEqual({
+      type: 'info',
+      message: '2 Elemente gelöscht.',
+    });
+  });
+
+  it('confirmDeleteSelection passes canvas returnFocusOnConfirm resolver and toggles repeat marker on repeated singular deletes', async () => {
+    const canvas = document.createElement('div');
+    canvas.className = 'de-canvas';
+    canvas.tabIndex = -1;
+    document.body.appendChild(canvas);
+
+    try {
+      const b1 = makeBattery('b1', 0);
+      const b2 = makeBattery('b2', 200);
+      usePlannerStore.setState({
+        nodes: [b1, b2],
+        selectedNodes: [b1],
+      });
+
+      requestConfirmMock.mockResolvedValueOnce(true);
+      expect(await confirmDeleteSelection()).toBe(true);
+
+      const firstOptions = requestConfirmMock.mock.calls[0]?.[1];
+      expect(firstOptions?.returnFocusOnConfirm?.()).toBe(canvas);
+      const firstMessage = usePlannerStore.getState().plannerMessage?.message;
+      expect(firstMessage).toBe('1 Element gelöscht.');
+
+      usePlannerStore.setState({ selectedNodes: [b2] });
+      requestConfirmMock.mockResolvedValueOnce(true);
+      expect(await confirmDeleteSelection()).toBe(true);
+
+      const secondMessage = usePlannerStore.getState().plannerMessage?.message;
+      expect(secondMessage).toBe('1 Element gelöscht.\u00A0');
+      expect(secondMessage).not.toBe(firstMessage);
+    } finally {
+      canvas.remove();
+    }
+  });
+
+  it('confirmDeleteSelection stays silent when locked edges block deletion', async () => {
+    const b1 = makeBattery('b1', 0);
+    const c1: PlannerFlowNode = {
+      id: 'c1',
+      type: 'consumer',
+      position: { x: 240, y: 0 },
+      data: { label: 'Kühlbox', watts: 45, hours: 8 },
+    };
+    usePlannerStore.setState({
+      nodes: [b1, c1],
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'DC_12V',
+            crossSection: 4,
+            length: 2,
+            intent: 'locked',
+            lockedWaypoints: [
+              { x: 0, y: 0 },
+              { x: 240, y: 0 },
+            ],
+          },
+        },
+      ],
+      selectedNodes: [b1],
+      plannerMessage: null,
+    });
+
+    requestConfirmMock.mockResolvedValueOnce(true);
+    expect(await confirmDeleteSelection()).toBe(true);
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
+    expect(usePlannerStore.getState().lockedMutationErrors).toHaveLength(1);
   });
 
   it('blocks confirmDeleteSelection and element edit commands in single-line and circuits views while keeping undo/redo active', async () => {

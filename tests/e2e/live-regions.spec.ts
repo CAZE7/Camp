@@ -469,6 +469,133 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     await expect(slot).toHaveAttribute('data-empty', 'true');
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
   });
+
+  test('Tastatur-Löschung stellt Fokus auf .de-canvas wieder her und meldet Status beim Löschen und Ausrichten', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Lösch-Fokus und Ausricht-Live-Region werden einmal im Desktop-Projekt (1440x900) geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        'elektroplaner-planner-v1',
+        JSON.stringify({
+          state: {
+            nodes: [
+              {
+                id: 'bat-e2e-1',
+                type: 'battery',
+                position: { x: 128, y: 128 },
+                data: { label: 'Aufbaubatterie', capacity: 200 },
+              },
+              {
+                id: 'cons-e2e-1',
+                type: 'consumer',
+                position: { x: 320, y: 272 },
+                data: { label: 'Kühlbox', watts: 45, hours: 8 },
+              },
+              {
+                id: 'cons-e2e-2',
+                type: 'consumer',
+                position: { x: 704, y: 176 },
+                data: { label: 'LED-Licht', watts: 20, hours: 6 },
+              },
+            ],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+            viewMode: 'electric',
+            season: 'summer',
+            isSidebarOpen: true,
+          },
+          version: 1,
+        })
+      );
+      localStorage.setItem(
+        'elektroplaner-preferences-v1',
+        JSON.stringify({ state: { calculatedSolarWatts: 0, hasOnboarded: true }, version: 2 })
+      );
+    });
+
+    await page.goto('/planer/', { waitUntil: 'load' });
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+      timeout: 30_000,
+    });
+    await expect(page.locator(NODE_SELECTOR)).toHaveCount(3);
+
+    const slot = page.getByTestId('planner-message-slot');
+    await expect(slot).toHaveAttribute('role', 'status');
+    await expect(slot).toHaveAttribute('aria-live', 'polite');
+
+    // 1. Drei Bauteile auswählen und über SelectionArrangeBar ausrichten + verteilen
+    const batNode = page.locator('.react-flow__node[data-id="bat-e2e-1"]');
+    const cons1Node = page.locator('.react-flow__node[data-id="cons-e2e-1"]');
+    const cons2Node = page.locator('.react-flow__node[data-id="cons-e2e-2"]');
+
+    await batNode.click();
+    await cons1Node.click({ modifiers: ['Control'] });
+    await cons2Node.click({ modifiers: ['Control'] });
+
+    const alignTopBtn = page.getByTestId('arrange-align-top');
+    await expect(alignTopBtn).toBeVisible();
+    await alignTopBtn.click();
+    await expect(slot).toHaveAttribute('data-empty', 'false');
+    await expect(slot).toContainText('3 Bauteile oben ausgerichtet.');
+
+    const distributeHorizontalBtn = page.getByTestId('arrange-distribute-horizontal');
+    await distributeHorizontalBtn.click();
+    await expect(slot).toContainText('3 Bauteile horizontal verteilt.');
+
+    // Erneutes Ausrichten oben bei bereits ausgerichteten Bauteilen bleibt stumm (No-Op)
+    await alignTopBtn.click();
+    await expect(slot).toContainText('3 Bauteile horizontal verteilt.');
+
+    // 2. Mehrfachauswahl aufheben, dann einzelnes Bauteil per Tastatur löschen -> Fokus landet auf .de-canvas[tabindex="-1"], nicht main#main
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await cons2Node.click();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(cons2Node).toHaveClass(/selected/);
+    await cons2Node.focus();
+    await expect(cons2Node).toBeFocused();
+
+    await page.keyboard.press('Delete');
+    const confirmation = page.getByRole('dialog', { name: 'Bitte bestätigen' });
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation.getByRole('button', { name: 'Abbrechen' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirmation.getByRole('button', { name: 'Fortfahren' })).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(confirmation).toBeHidden();
+    await expect(page.locator(NODE_SELECTOR)).toHaveCount(2);
+    await expect(slot).toHaveAttribute('data-empty', 'false');
+    const firstDeleteText = await slot.textContent();
+    expect(firstDeleteText).toContain('1 Element gelöscht.');
+
+    const canvas = page.locator('.de-canvas[tabindex="-1"]');
+    await expect(canvas).toBeFocused();
+
+    // 3. Zweite aufeinanderfolgende Löschung wechselt DOM-Text (NBSP) und hält Fokus auf .de-canvas
+    await cons1Node.click();
+    await expect(cons1Node).toHaveClass(/selected/);
+    await cons1Node.focus();
+    await page.keyboard.press('Delete');
+    await expect(confirmation).toBeVisible();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+
+    await expect(confirmation).toBeHidden();
+    await expect(page.locator(NODE_SELECTOR)).toHaveCount(1);
+    const secondDeleteText = await slot.textContent();
+    expect(secondDeleteText).toContain('1 Element gelöscht.');
+    expect(secondDeleteText).not.toBe(firstDeleteText);
+    await expect(canvas).toBeFocused();
+  });
 });
 
 test.describe('WCAG 2.4.3 & 4.1.3: Dach-Planer Tastatur-Löschung und Live-Region (/tools/dach/)', () => {

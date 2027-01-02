@@ -78,6 +78,7 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
       canUndo: false,
       canRedo: false,
       plannerErrors: [],
+      plannerMessage: null,
       lockedMutationErrors: [],
       electricalRevision: 0,
     });
@@ -94,6 +95,10 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
     expect(after.historyPast).toHaveLength(1);
     expect(after.canUndo).toBe(true);
     expect(after.electricalRevision).toBe(0);
+    expect(after.plannerMessage).toEqual({
+      type: 'info',
+      message: '3 Bauteile oben ausgerichtet.',
+    });
 
     after.undo();
     const undone = usePlannerStore.getState();
@@ -111,6 +116,10 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
     expect(after.nodes.find((n) => n.id === 'cons-2')?.position).toEqual({ x: 336, y: 112 });
     expect(after.nodes.find((n) => n.id === 'cons-3')?.position).toEqual({ x: 640, y: 16 });
     expect(after.historyPast).toHaveLength(1);
+    expect(after.plannerMessage).toEqual({
+      type: 'info',
+      message: '3 Bauteile horizontal verteilt.',
+    });
   });
 
   it('supports water viewMode for both align and distribute', () => {
@@ -124,12 +133,20 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
     let after = usePlannerStore.getState();
     expect(after.waterNodes.map((n) => n.position.x)).toEqual([32, 32, 32]);
     expect(after.historyPast).toHaveLength(1);
+    expect(after.plannerMessage).toEqual({
+      type: 'info',
+      message: '3 Bauteile links ausgerichtet.',
+    });
 
     usePlannerStore.getState().distributeSelectedNodes('vertical');
     after = usePlannerStore.getState();
     // 16..256 span = 240, heights = 192, gap = 24 -> 16, 104 -> 112, 192
     expect(after.waterNodes.map((n) => n.position.y)).toEqual([16, 112, 192]);
     expect(after.historyPast).toHaveLength(2);
+    expect(after.plannerMessage).toEqual({
+      type: 'info',
+      message: '3 Bauteile vertikal verteilt.',
+    });
   });
 
   it('excludes presentation-only nodes from alignment and distribution', () => {
@@ -182,20 +199,77 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
     expect(after.lockedMutationErrors[0]?.code).toBe('ROUTING_LOCKED_MUTATION');
     expect(after.lockedMutationErrors[0]?.edgeIds).toEqual(['edge-locked-1']);
     expect(after.lockedMutationErrors[0]?.nodeIds).toEqual(['cons-2']);
+    expect(after.plannerMessage).toEqual({
+      type: 'info',
+      message: '2 Bauteile links ausgerichtet.',
+    });
+  });
+
+  it('stays silent when all movable nodes are blocked by locked routes', () => {
+    const lockedEdge: Edge<CableEdgeData> = {
+      id: 'edge-locked-only-movable',
+      source: 'unselected-bat',
+      target: 'cons-2',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        intent: 'locked',
+        lockedWaypoints: [
+          { x: 800, y: 300 },
+          { x: 160, y: 112 },
+        ],
+      },
+    };
+    const [cons1, cons2] = usePlannerStore.getState().nodes;
+    usePlannerStore.setState({
+      edges: [lockedEdge],
+      selectedNodes: [cons1!, cons2!],
+      plannerMessage: null,
+    });
+
+    // cons-1 is already at minX=16, cons-2 is locked -> 0 moved nodes
+    usePlannerStore.getState().alignSelectedNodes('left');
+
+    const after = usePlannerStore.getState();
+    expect(after.historyPast).toHaveLength(0);
+    expect(after.lockedMutationErrors).toHaveLength(1);
+    expect(after.plannerMessage).toBeNull();
+  });
+
+  it('toggles trailing NBSP when the same arrange action repeats consecutively', () => {
+    usePlannerStore.getState().alignSelectedNodes('left');
+    const firstMessage = usePlannerStore.getState().plannerMessage?.message;
+    expect(firstMessage).toBe('3 Bauteile links ausgerichtet.');
+
+    // Undo restores positions while leaving plannerMessage intact; re-select nodes and align left again
+    usePlannerStore.getState().undo();
+    const restoredNodes = usePlannerStore.getState().nodes.slice(0, 3);
+    usePlannerStore.setState({ selectedNodes: restoredNodes });
+    usePlannerStore.getState().alignSelectedNodes('left');
+    const secondMessage = usePlannerStore.getState().plannerMessage?.message;
+    expect(secondMessage).toBe('3 Bauteile links ausgerichtet.\u00A0');
+    expect(secondMessage).not.toBe(firstMessage);
   });
 
   it('is a no-op in readOnlyShare mode and when positions are already aligned', () => {
     usePlannerStore.setState({ readOnlyShare: true });
     usePlannerStore.getState().alignSelectedNodes('left');
     expect(usePlannerStore.getState().historyPast).toHaveLength(0);
+    expect(usePlannerStore.getState().plannerMessage).toBeNull();
 
     usePlannerStore.setState({ readOnlyShare: false });
     usePlannerStore.getState().alignSelectedNodes('left');
     expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+    const firstAlignMessage = usePlannerStore.getState().plannerMessage;
+    expect(firstAlignMessage).toEqual({
+      type: 'info',
+      message: '3 Bauteile links ausgerichtet.',
+    });
 
-    // Calling align left again when already aligned creates no extra history step (Rule Q)
+    // Calling align left again when already aligned creates no extra history step or message change (Rule Q)
     usePlannerStore.getState().alignSelectedNodes('left');
     expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+    expect(usePlannerStore.getState().plannerMessage).toBe(firstAlignMessage);
   });
 
   it('is a no-op in electric circuits view for both align and distribute', () => {
@@ -209,6 +283,7 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
     expect(after.nodes.map((n) => ({ id: n.id, position: n.position }))).toEqual(beforePositions);
     expect(after.historyPast).toHaveLength(0);
     expect(after.canUndo).toBe(false);
+    expect(after.plannerMessage).toBeNull();
   });
 
   it('keeps align and distribute active in water view even when planView is circuits', () => {

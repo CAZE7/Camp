@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import { PLANNER_DISABLED_COPY } from '../../../store/plannerCapabilities';
+import type { ConfirmDialogOptions } from '../../ui/ConfirmDialog';
 import { CanvasContextMenu } from './CanvasContextMenu';
 
 const store = vi.hoisted(() => {
@@ -45,7 +46,9 @@ const store = vi.hoisted(() => {
   return state;
 });
 
-const requestConfirmMock = vi.hoisted(() => vi.fn<(message?: string) => Promise<boolean>>());
+const requestConfirmMock = vi.hoisted(() =>
+  vi.fn<(message?: string, options?: ConfirmDialogOptions) => Promise<boolean>>()
+);
 
 vi.mock('../../../store/usePlannerStore', () => {
   const usePlannerStore = Object.assign(
@@ -584,9 +587,11 @@ describe('CanvasContextMenu', () => {
       expect(store.deleteSelected).toHaveBeenCalledTimes(1);
     });
     expect(store.setSelectedNodes).not.toHaveBeenCalled();
-    expect(requestConfirmMock).toHaveBeenCalledWith(
+    expect(requestConfirmMock).toHaveBeenCalledTimes(1);
+    expect(requestConfirmMock.mock.calls[0]?.[0]).toBe(
       '2 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
     );
+    expect(typeof requestConfirmMock.mock.calls[0]?.[1]?.returnFocusOnConfirm).toBe('function');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -753,10 +758,12 @@ describe('CanvasContextMenu', () => {
     requestConfirmMock.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Löschen' }));
     await waitFor(() => {
-      expect(requestConfirmMock).toHaveBeenCalledWith(
-        '1 ausgewähltes Element wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
-      );
+      expect(requestConfirmMock).toHaveBeenCalledTimes(1);
     });
+    expect(requestConfirmMock.mock.calls[0]?.[0]).toBe(
+      '1 ausgewähltes Element wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
+    );
+    expect(typeof requestConfirmMock.mock.calls[0]?.[1]?.returnFocusOnConfirm).toBe('function');
     expect(store.deleteSelected).not.toHaveBeenCalled();
     expect(store.selectedNodes).toEqual([nodeA, nodeB]);
   });
