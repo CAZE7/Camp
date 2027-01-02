@@ -130,6 +130,8 @@ export function countWaterBoilers(nodes: readonly Node[]): number {
   return count;
 }
 
+// Rückwärtskompatibilität für gespeicherte Legacy-Pläne, in denen der abgelöste
+// Preset `blue-sea-st-blade-12` noch als `fuse`-Knoten gespeichert ist (Nachfolger: `bluesea-st-blade-12-dual`).
 const DISTRIBUTOR_FUSE_PRESET_IDS: ReadonlySet<string> = new Set(['blue-sea-st-blade-12']);
 const MULTI_CIRCUIT_FUSE_PATTERN = /\b\d+-fach\b|\b\d+\s+circuits?\b/;
 
