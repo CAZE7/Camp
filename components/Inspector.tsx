@@ -935,7 +935,7 @@ const NodeInspector = ({
               <p className="leading-snug font-medium">
                 Modelltyp passt nicht zu diesem Bauteil
                 {presetMetaText || presetComparison.mismatchedPreset?.label ? (
-                  <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                  <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
                     {presetMetaText || presetComparison.mismatchedPreset?.label}
                   </span>
                 ) : null}
