@@ -221,6 +221,22 @@ describe('LadeboosterVergleich — kein globales CSS', () => {
     expect(layout).not.toContain('ladebooster-vergleich.css');
   });
 
+  it('erlaubt Zeilenumbruch in .lb-device__head/.lb-pill und vermeidet nackte 1fr-Spalten (WCAG 1.4.10)', () => {
+    const css = readFileSync('app/ladebooster-vergleich.css', 'utf8');
+
+    const headRule = css.match(/\.lb-device__head\s*\{[^}]*\}/);
+    expect(headRule?.[0]).toContain('flex-wrap: wrap;');
+    expect(headRule?.[0]).toContain('min-width: 0;');
+
+    const pillRule = css.match(/\.lb-pill\s*\{[^}]*\}/);
+    expect(pillRule?.[0]).toContain('max-width: 100%;');
+    expect(pillRule?.[0]).toContain('white-space: normal;');
+    expect(pillRule?.[0]).not.toContain('white-space: nowrap');
+
+    expect(css).not.toMatch(/grid-template-columns:\s*1fr\s*;/);
+    expect(css).toMatch(/\.lb-table-wrap\s*\{[^}]*overflow-x:\s*auto;/);
+  });
+
   it('alle externen Belege bleiben in einem neuen Tab', () => {
     const { container } = render(<LadeboosterVergleich />);
     const external = Array.from(container.querySelectorAll<HTMLAnchorElement>('a[href^="https://"]'));
