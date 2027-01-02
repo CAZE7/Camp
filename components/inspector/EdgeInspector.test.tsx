@@ -597,6 +597,12 @@ describe('UX-009: Anschlüsse im EdgeInspector umhängen', () => {
       />
     );
 
+    const endpointsToggle = screen.getByRole('button', { name: /Anschlüsse/i });
+    expect(endpointsToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(endpointsToggle).toHaveTextContent('Schiene A → Kühlschrank');
+    fireEvent.click(endpointsToggle);
+    expect(endpointsToggle).toHaveAttribute('aria-expanded', 'true');
+
     const sourceSelect = screen.getByTestId('edge-source-endpoint') as HTMLSelectElement;
     const targetSelect = screen.getByTestId('edge-target-endpoint') as HTMLSelectElement;
 
@@ -645,6 +651,8 @@ describe('UX-009: Anschlüsse im EdgeInspector umhängen', () => {
         />
       );
 
+      fireEvent.click(screen.getByRole('button', { name: /Anschlüsse/i }));
+
       const sourceSelect = screen.getByTestId('edge-source-endpoint') as HTMLSelectElement;
       const busBOption = Array.from(sourceSelect.options).find((o) => o.textContent?.includes('Schiene B'));
       fireEvent.change(sourceSelect, { target: { value: busBOption!.value } });
@@ -655,6 +663,193 @@ describe('UX-009: Anschlüsse im EdgeInspector umhängen', () => {
     } finally {
       window.removeEventListener('planner-action-feedback', feedbackSpy);
     }
+  });
+
+  it('rendert Basisdaten zuerst offen und klappt Anschlüsse sowie Kabelverlauf standardmäßig mit Zusammenfassung ein', () => {
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'e-order',
+            {
+              path: 'M 176 320 L 176 368 L 496 368',
+              waypoints: [
+                { x: 176, y: 320 },
+                { x: 176, y: 368 },
+                { x: 496, y: 368 },
+              ],
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 368,
+              bends: 1,
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-order',
+      source: 'bus-a',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 3.5, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+    };
+
+    try {
+      const { container } = render(
+        <EdgeInspector
+          edge={edge}
+          nodes={dcNodes}
+          edges={[edge]}
+          onChangeLength={vi.fn()}
+          onChangeFuseSize={vi.fn()}
+          onChangeFuseOffset={vi.fn()}
+          onChangeIntent={vi.fn()}
+          onChangeLockedWaypoints={vi.fn()}
+          onChangeCableConditions={vi.fn()}
+          onReconnectEdge={vi.fn()}
+        />
+      );
+
+      const sections = Array.from(container.querySelectorAll('section.de-inspector__group'));
+      const titles = sections.map((section) => section.getAttribute('data-testid'));
+      expect(titles.slice(0, 3)).toEqual([
+        'inspector-section-basisdaten',
+        'inspector-section-anschl-sse',
+        'inspector-section-kabelverlauf',
+      ]);
+
+      const openSections = sections.filter((section) => section.getAttribute('data-open') === 'true');
+      expect(openSections).toHaveLength(1);
+      expect(openSections[0]?.getAttribute('data-testid')).toBe('inspector-section-basisdaten');
+
+      const endpointsToggle = screen.getByRole('button', { name: /Anschlüsse/i });
+      expect(endpointsToggle).toHaveAttribute('aria-expanded', 'false');
+      expect(endpointsToggle).toHaveTextContent('Schiene A → Kühlschrank');
+      expect(screen.getByTestId('edge-target-endpoint')).not.toBeVisible();
+
+      const routeToggle = screen.getByRole('button', { name: /Kabelverlauf/i });
+      expect(routeToggle).toHaveAttribute('aria-expanded', 'false');
+      expect(routeToggle).toHaveTextContent('2 Segmente');
+    } finally {
+      act(() => {
+        clearCableRoutes();
+      });
+    }
+  });
+
+  it('öffnet Anschlüsse automatisch bei endpointsOpenRequest und setzt den Zustand bei Kantenwechsel zurück', () => {
+    const edgeA: Edge<CableEdgeData> = {
+      id: 'e-a',
+      source: 'bus-a',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 2, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+    };
+    const edgeB: Edge<CableEdgeData> = {
+      id: 'e-b',
+      source: 'bus-b',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 3, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+    };
+    const onConsume = vi.fn();
+
+    const { rerender } = render(
+      <EdgeInspector
+        edge={edgeA}
+        nodes={dcNodes}
+        edges={[edgeA, edgeB]}
+        onChangeLength={vi.fn()}
+        onReconnectEdge={vi.fn()}
+        endpointsOpenRequest={{ edgeId: 'e-a', nonce: 1 }}
+        onConsumeEndpointsOpenRequest={onConsume}
+      />
+    );
+
+    const endpointsToggle = screen.getByRole('button', { name: /Anschlüsse/i });
+    expect(endpointsToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('edge-target-endpoint')).toBeVisible();
+    expect(onConsume).toHaveBeenCalledWith(1);
+
+    // Nach dem Wechsel auf eine andere Kante ohne aktive Anfrage klappt Anschlüsse wieder ein.
+    rerender(
+      <EdgeInspector
+        edge={edgeB}
+        nodes={dcNodes}
+        edges={[edgeA, edgeB]}
+        onChangeLength={vi.fn()}
+        onReconnectEdge={vi.fn()}
+        endpointsOpenRequest={null}
+        onConsumeEndpointsOpenRequest={onConsume}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Anschlüsse/i })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('edge-target-endpoint')).not.toBeVisible();
+
+    // Ein erneutes Event mit neuer Nonce öffnet Anschlüsse für edgeB wieder.
+    rerender(
+      <EdgeInspector
+        edge={edgeB}
+        nodes={dcNodes}
+        edges={[edgeA, edgeB]}
+        onChangeLength={vi.fn()}
+        onReconnectEdge={vi.fn()}
+        endpointsOpenRequest={{ edgeId: 'e-b', nonce: 2 }}
+        onConsumeEndpointsOpenRequest={onConsume}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Anschlüsse/i })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('edge-target-endpoint')).toBeVisible();
+  });
+
+  it('öffnet Anschlüsse im Standalone-Betrieb bei direktem planner-open-edge-endpoints Window-Event', () => {
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-standalone',
+      source: 'bus-a',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 2, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+    };
+
+    render(
+      <EdgeInspector
+        edge={edge}
+        nodes={dcNodes}
+        edges={[edge]}
+        onChangeLength={vi.fn()}
+        onReconnectEdge={vi.fn()}
+      />
+    );
+
+    const endpointsToggle = screen.getByRole('button', { name: /Anschlüsse/i });
+    expect(endpointsToggle).toHaveAttribute('aria-expanded', 'false');
+
+    // Event für eine andere Kante bleibt ohne Wirkung.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('planner-open-edge-endpoints', { detail: { edgeId: 'other-edge' } })
+      );
+    });
+    expect(endpointsToggle).toHaveAttribute('aria-expanded', 'false');
+
+    // Event für die aktive Kante öffnet Anschlüsse.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('planner-open-edge-endpoints', { detail: { edgeId: 'e-standalone' } })
+      );
+    });
+    expect(endpointsToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('edge-target-endpoint')).toBeVisible();
   });
 });
 
@@ -1182,7 +1377,13 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
       />
     );
 
-    expect(screen.getByTestId('edge-segment-nudge-section')).toBeInTheDocument();
+    const routeToggle = screen.getByRole('button', { name: /Kabelverlauf/i });
+    expect(routeToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(routeToggle).toHaveTextContent('3 Segmente');
+    fireEvent.click(routeToggle);
+    expect(routeToggle).toHaveAttribute('aria-expanded', 'true');
+
+    expect(screen.getByTestId('edge-segment-nudge-section')).toBeVisible();
 
     const seg1Left = screen.getByRole('button', { name: 'Segment 1 nach links verschieben' });
     const seg1Right = screen.getByRole('button', { name: 'Segment 1 nach rechts verschieben' });
@@ -1244,6 +1445,7 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Kabelverlauf/i }));
     fireEvent.click(screen.getByTestId('edge-segment-nudge-1-up'));
     expect(onChangeLockedWaypoints).toHaveBeenCalledWith('edge-nudge', [
       { x: 176, y: 320 },
@@ -1305,6 +1507,7 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Kabelverlauf/i }));
     const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
     seg0Left.focus();
     expect(document.activeElement).toBe(seg0Left);
@@ -1347,6 +1550,7 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Kabelverlauf/i }));
     const seg0Up = screen.getByTestId('edge-segment-nudge-0-up');
     seg0Up.focus();
     expect(document.activeElement).toBe(seg0Up);
@@ -1373,6 +1577,7 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Kabelverlauf/i }));
     const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
     seg0Left.focus();
     fireEvent.click(seg0Left);
@@ -1410,6 +1615,7 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Kabelverlauf/i }));
     const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
     seg0Left.focus();
     fireEvent.click(seg0Left);
@@ -1431,6 +1637,33 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
     );
 
     expect(document.activeElement).not.toBe(screen.getByTestId('edge-segment-nudge-1-left'));
+  });
+
+  it('blendet Anschlüsse und Kabelverlauf im readOnly- und Einlinien-Modus aus, während Basisdaten zuerst offen bleibt', () => {
+    publishURoute();
+
+    const { container, rerender } = render(
+      <EdgeInspector edge={baseEdge} readOnly onChangeLength={vi.fn()} onChangeLockedWaypoints={vi.fn()} />
+    );
+
+    const readOnlySections = Array.from(container.querySelectorAll('section.de-inspector__group'));
+    expect(readOnlySections[0]?.getAttribute('data-testid')).toBe('inspector-section-basisdaten');
+    expect(readOnlySections[0]?.getAttribute('data-open')).toBe('true');
+    expect(screen.queryByRole('button', { name: /Anschlüsse/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Kabelverlauf/i })).toBeNull();
+
+    rerender(
+      <EdgeInspector
+        edge={baseEdge}
+        allowRouteReset={false}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={vi.fn()}
+      />
+    );
+    const singleLineSections = Array.from(container.querySelectorAll('section.de-inspector__group'));
+    expect(singleLineSections[0]?.getAttribute('data-testid')).toBe('inspector-section-basisdaten');
+    expect(singleLineSections[0]?.getAttribute('data-open')).toBe('true');
+    expect(screen.queryByRole('button', { name: /Kabelverlauf/i })).toBeNull();
   });
 });
 
@@ -1570,5 +1803,32 @@ describe('EdgeInspector — Schema-Grenzen (EDGE_DATA_SCHEMA)', () => {
     fireEvent.change(ambientInput, { target: { value: '121' } });
     expect(onChangeCableConditions).not.toHaveBeenCalled();
     expect(document.getElementById('cable-ambient-input-error')).toHaveAttribute('role', 'alert');
+  });
+
+  it('formatiert 230-V-Querschnitte, Impedanzen und Begründungen konsistent mit deutschem Komma', () => {
+    const acEdge: Edge<CableEdgeData> = {
+      id: 'e-ac-de-format',
+      source: 'shore-1',
+      target: 'sock-1',
+      data: {
+        edgeDomain: 'AC_230V',
+        length: 5,
+        crossSection: 2.5,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+      },
+    };
+    const { container } = render(
+      <EdgeInspector edge={acEdge} onChangeLength={vi.fn()} onChangeAcProtection={vi.fn()} />
+    );
+
+    const text = container.textContent ?? '';
+    expect(text).toContain('L/N je 2,5 mm², PE = 2,5 mm² (IEC 60364-5-54, Tabelle 54.2)');
+    expect(text).toContain('vorgelagert ≈ 0,8 Ω');
+    expect(text).toContain('≈ 0,87 Ω ≤ 1,92 Ω');
+    expect(text).not.toMatch(/\d+\.\d+\s*(mm²|Ω|kA)/);
+    expect(text).not.toContain('(fuseSize)');
+    expect(text).not.toContain('AC-Kante');
+    expect(text).not.toContain('(UNKNOWN)');
   });
 });

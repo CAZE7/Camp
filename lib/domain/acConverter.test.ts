@@ -53,6 +53,12 @@ describe('lib/domain/acConverter', () => {
     expect(hasAcConverterTransferSwitchScope({ transferSwitchAmps: 16 })).toBe(true);
     expect(hasAcConverterTransferSwitchScope({ transferSwitchAmps: 0 })).toBe(true);
     expect(hasAcConverterTransferSwitchScope({ hasTransferSwitch: false })).toBe(false);
+    expect(hasAcConverterTransferSwitchScope({ hasTransferSwitch: false, transferSwitchAmps: 16 })).toBe(
+      false
+    );
+    expect(hasAcConverterTransferSwitchScope({ hasTransferSwitch: false, transferSwitchAmps: 0 })).toBe(
+      false
+    );
     expect(hasAcConverterTransferSwitchScope(undefined)).toBe(false);
   });
 

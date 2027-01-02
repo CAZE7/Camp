@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AlertTriangle } from 'lucide-react';
 
 import { metadataForPage } from '@/app/seoMetadata';
 import Link from 'next/link';
@@ -66,10 +67,16 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
     {step.comparison && (
       <div className="mb-8 print:break-inside-avoid">
         <h3 className="kicker mb-4 text-ink">{step.comparison.title}</h3>
-        <div className="grid grid-cols-1 gap-px border border-rule bg-rule sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={`grid grid-cols-1 gap-px border border-rule bg-rule ${
+            step.comparison.items.length === 2 ? 'sm:grid-cols-2 lg:grid-cols-2' : 'lg:grid-cols-3'
+          }`}
+        >
           {step.comparison.items.map((item, index) => (
             <div key={index} className="bg-paper p-5 print:break-inside-avoid">
-              <h4 className="mb-2 font-display text-lg tracking-[-0.02em] text-ink">{item.name}</h4>
+              <h4 className="mb-2 font-display text-base font-semibold tracking-[-0.02em] text-ink">
+                {item.name}
+              </h4>
               <p className="text-sm leading-relaxed text-ink-soft">{item.description}</p>
             </div>
           ))}
@@ -77,21 +84,9 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
       </div>
     )}
 
-    <div className="mb-8 rounded-r-lg border-l-2 border-signal bg-copper/10 p-5 print:break-inside-avoid">
-      <h3 className="mb-2 flex items-center text-sm font-medium text-signal">
-        <svg
-          className="mr-2 h-4 w-4"
-          fill="currentColor"
-          viewBox="0 0 20 20"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            fillRule="evenodd"
-            d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-            clipRule="evenodd"
-          />
-        </svg>
+    <div className="warn-card warn-card-warning mb-8 flex-col gap-2 p-5 print:break-inside-avoid">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-warn-warning">
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" focusable="false" />
         Typische Fehler
       </h3>
       <p className="text-ink-soft">{step.typischeFehler}</p>
@@ -176,7 +171,7 @@ export default function AusbauFahrplanPage() {
 
         <div className="min-w-0 flex-1 md:pl-5 print:pl-0">
           <header className="border-b border-rule pb-6">
-            <p className="kicker">LEITFADEN // REIHENFOLGE</p>
+            <p className="kicker">Leitfaden Reihenfolge</p>
             <h1 className="h1 mt-4">{PAGE.h1}</h1>
             <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
               {AUSBAU_FAHRPLAN_LEAD}

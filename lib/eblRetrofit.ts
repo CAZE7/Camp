@@ -302,6 +302,7 @@ const INVERTER_EFFICIENCY = 0.9;
 const MIN_MAIN_FUSE_A = 100;
 const SELECTIVITY_RATIO = 1.6;
 const CATALOG_FUSE_TYPES = Object.keys(FUSE_SPECS) as readonly FuseType[];
+const BATTERY_CATALOG_FUSE_TYPES = CATALOG_FUSE_TYPES.filter((type) => type !== 'gpv');
 
 function boosterCableSpec(amps: EblBoosterAmps): { crossSection: number; fuseSize: number } {
   // 70 A Booster (I_in ≈ 77,29 A): 70 mm² (I_z = 120,4 A) mit 100-A-Sicherung (I_b ≤ I_n ≤ I_z).
@@ -366,17 +367,20 @@ function selectCatalogFuseType(params: {
   fuseSizeA: number;
   voltageV: number;
   prospectiveIkA: number | null;
+  isSolar?: boolean;
 }): FuseType | undefined {
-  const { fuseSizeA, voltageV, prospectiveIkA } = params;
+  const { fuseSizeA, voltageV, prospectiveIkA, isSolar = false } = params;
   if (prospectiveIkA === null || !Number.isFinite(prospectiveIkA) || prospectiveIkA <= 0) {
     return undefined;
   }
-  const nominees = CATALOG_FUSE_TYPES.filter(
-    (type) => isFuseTypeRatedForVoltage(type, voltageV) && isFuseTypeRatedForCurrent(type, fuseSizeA)
-  ).sort(
-    (a, b) =>
-      (breakingCapacityAOf(a, undefined, voltageV) ?? 0) - (breakingCapacityAOf(b, undefined, voltageV) ?? 0)
-  );
+  const candidates = isSolar ? CATALOG_FUSE_TYPES : BATTERY_CATALOG_FUSE_TYPES;
+  const nominees = candidates
+    .filter((type) => isFuseTypeRatedForVoltage(type, voltageV) && isFuseTypeRatedForCurrent(type, fuseSizeA))
+    .sort(
+      (a, b) =>
+        (breakingCapacityAOf(a, undefined, voltageV) ?? 0) -
+        (breakingCapacityAOf(b, undefined, voltageV) ?? 0)
+    );
   return nominees.find((type) => (breakingCapacityAOf(type, undefined, voltageV) ?? 0) >= prospectiveIkA);
 }
 
@@ -904,6 +908,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       fuseSizeA: solarFuse,
       voltageV: solarVoc,
       prospectiveIkA: solarIsc,
+      isSolar: true,
     });
     edges.push(
       makeDcEdge({

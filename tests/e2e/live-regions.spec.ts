@@ -147,27 +147,133 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     // PlannerMessageSlot ist während des offenen Dialogs ausgeblendet
     await expect(page.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
 
-    // Lokale persistente Status-Region im Dialog existiert vor dem Klick
+    // Lokale persistente Status-Region im Dialog existiert vor dem Klick (zunächst sr-only)
     const bomStatus = dialog.getByTestId('bom-copy-status');
     await expect(bomStatus).toHaveAttribute('role', 'status');
     await expect(bomStatus).toHaveAttribute('aria-live', 'polite');
     await expect(bomStatus).toHaveAttribute('aria-atomic', 'true');
     await expect(bomStatus).toHaveText('');
+    await expect(bomStatus).toHaveClass(/\bsr-only\b/);
 
-    // Forum-Zusammenfassung kopieren
+    // Forum-Zusammenfassung kopieren -> sichtbare Bestätigungspille ohne Fokusverlust
     const exportTrigger = dialog.getByTestId('bom-export-menu-trigger');
     await exportTrigger.click();
     const copyMdBtn = dialog.getByTestId('bom-copy-markdown');
     await copyMdBtn.click();
     await expect(bomStatus).toHaveText('Forum-Zusammenfassung in die Zwischenablage kopiert.');
+    await expect(bomStatus).not.toHaveClass(/\bsr-only\b/);
+    const mdStatusBox = await bomStatus.boundingBox();
+    expect(mdStatusBox).not.toBeNull();
+    expect(mdStatusBox!.height).toBeGreaterThan(16);
     await expect(exportTrigger).toBeFocused();
 
-    // JSON kopieren
+    // JSON kopieren -> aktualisiert sichtbare Bestätigungspille
     await exportTrigger.click();
     const copyJsonBtn = dialog.getByTestId('bom-copy-json');
     await copyJsonBtn.click();
     await expect(bomStatus).toHaveText('Stückliste als JSON in die Zwischenablage kopiert.');
+    await expect(bomStatus).not.toHaveClass(/\bsr-only\b/);
     await expect(exportTrigger).toBeFocused();
+
+    // Nach 2,5 s kehrt bom-copy-status automatisch in sr-only zurück
+    await expect(bomStatus).toHaveClass(/\bsr-only\b/, { timeout: 6_000 });
+  });
+
+  test('BOMModal: „Prüfung öffnen“ erscheint im gesperrten Zustand und öffnet Prüfung auf Desktop und Mobil', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440' && testInfo.project.name !== 'mobile-375',
+      'BOM-Prüfungs-CTA wird auf Desktop (1440px) und Mobil (375px) geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        'elektroplaner-planner-v1',
+        JSON.stringify({
+          state: {
+            nodes: [
+              {
+                id: 'bat-crit-1',
+                type: 'battery',
+                position: { x: 160, y: 160 },
+                data: { label: 'Aufbaubatterie', capacity: 200 },
+              },
+              {
+                id: 'inv-crit-1',
+                type: 'inverter',
+                position: { x: 460, y: 160 },
+                data: { label: 'Wechselrichter', watts: 2000 },
+              },
+            ],
+            edges: [
+              {
+                id: 'edge-crit-1',
+                source: 'bat-crit-1',
+                target: 'inv-crit-1',
+                sourceHandle: 'plus',
+                targetHandle: 'plus',
+                type: 'cable',
+                data: { length: 2, crossSection: 1.5, edgeDomain: 'DC_12V' },
+              },
+            ],
+            waterNodes: [],
+            waterEdges: [],
+            viewMode: 'electric',
+            season: 'summer',
+            isSidebarOpen: true,
+          },
+          version: 1,
+        })
+      );
+      localStorage.setItem(
+        'elektroplaner-preferences-v1',
+        JSON.stringify({ state: { calculatedSolarWatts: 0, hasOnboarded: true }, version: 2 })
+      );
+    });
+
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+      timeout: 30_000,
+    });
+
+    if (testInfo.project.name === 'mobile-375') {
+      await page.getByTestId('nav-tab-mehr').click();
+      await page.getByTestId('action-bom').click();
+    } else {
+      await page.getByRole('button', { name: 'Stückliste' }).click();
+    }
+
+    const dialog = page.getByRole('dialog', { name: 'Stückliste' });
+    await expect(dialog).toBeVisible();
+
+    const releaseStatus = dialog.getByTestId('bom-release-status');
+    await expect(releaseStatus).toHaveAttribute('data-status', 'gesperrt');
+
+    const openWarningsBtn = releaseStatus.getByTestId('bom-open-warnings');
+    await expect(openWarningsBtn).toBeVisible();
+    await expect(openWarningsBtn).toHaveText('Prüfung öffnen');
+    const btnBox = await openWarningsBtn.boundingBox();
+    expect(btnBox).not.toBeNull();
+    expect(btnBox!.height).toBeGreaterThanOrEqual(44);
+
+    // Kein horizontaler Überlauf im Dialog-Scrollbereich
+    const hasOverflow = await dialog
+      .getByTestId('bom-scroll-body')
+      .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    expect(hasOverflow).toBe(false);
+
+    await openWarningsBtn.click();
+    await expect(dialog).not.toBeVisible();
+
+    if (testInfo.project.name === 'mobile-375') {
+      await expect(page.getByTestId('phone-check-verdict')).toBeVisible();
+      await expect(page.getByTestId('nav-tab-pruefung')).toHaveAttribute('aria-current', 'page');
+    } else {
+      await expect(page.getByRole('dialog', { name: 'Planungsprüfung' })).toBeVisible();
+    }
   });
 
   test('Sidebar-Markenfilter und Suche aktualisieren lokale role="status"-Region ohne Fokusverlust oder PlannerMessageSlot', async ({
@@ -361,6 +467,57 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     await page.keyboard.press('Enter');
 
     await expect(slot).toHaveAttribute('data-empty', 'true');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
+  });
+});
+
+test.describe('WCAG 2.4.3 & 4.1.3: Dach-Planer Tastatur-Löschung und Live-Region (/tools/dach/)', () => {
+  test('Hinzufügen und Backspace-Löschung aktualisieren Status-Live-Region und halten Fokus außerhalb von BODY', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Dach-Planer Tastatur-Löschung wird im Desktop-Projekt (1440x900) geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+
+    await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+    const placedNodes = page.locator('.react-flow-wrapper .react-flow__node.selectable');
+    await expect(placedNodes).toHaveCount(1, { timeout: 30_000 });
+
+    const status = page.getByTestId('dach-status-announcement');
+    await expect(status).toHaveAttribute('role', 'status');
+    await expect(status).toHaveAttribute('aria-live', 'polite');
+    await expect(status).toHaveAttribute('aria-atomic', 'true');
+
+    // Dachfenster per Button hinzufügen -> Live-Region meldet Label und neue Gesamtanzahl
+    await page.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }).click();
+    await expect(placedNodes).toHaveCount(2);
+    await expect(status).toHaveText('Dachfenster wurde auf das Dach gesetzt. 2 Elemente auf dem Dach.');
+
+    // Erstes platziertes Element auswählen und per Backspace löschen -> Fokus wechselt auf verbleibendes Element
+    const firstNode = placedNodes.first();
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+    await page.keyboard.press('Backspace');
+
+    await expect(placedNodes).toHaveCount(1);
+    await expect(status).toHaveText(/wurde entfernt\. Noch 1 Element auf dem Dach\.$/);
+    await expect(placedNodes.first()).toBeFocused();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
+
+    // Verbleibendes Element auswählen und per Backspace löschen -> Fokus wechselt auf Desktop-Sidebar, nicht BODY
+    await placedNodes.first().click();
+    await expect(placedNodes.first()).toHaveClass(/selected/);
+    await page.keyboard.press('Backspace');
+
+    await expect(placedNodes).toHaveCount(0);
+    await expect(status).toHaveText(/wurde entfernt\. Keine Elemente mehr auf dem Dach\.$/);
+    await expect(page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' })).toBeFocused();
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
   });
 });

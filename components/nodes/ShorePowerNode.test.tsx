@@ -31,9 +31,14 @@ describe('ShorePowerNode Component', () => {
     expect(screen.getByText('Custom Shore Power')).toBeInTheDocument();
   });
 
-  it('renders RCD status correctly when hasRcd is true', () => {
+  it('renders unverified warning badge when hasRcd is true without rcdType', () => {
     render(<ShorePowerNode id="1" data={{ hasRcd: true }} />);
-    expect(screen.getByText('RCD (30mA): Ja')).toBeInTheDocument();
+    const badge = screen.getByTestId('shore-rcd-badge');
+    expect(badge).toHaveTextContent('RCD (30mA): Typ ungeklärt');
+    expect(badge).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(badge.className).toContain('text-warn-warning');
+    expect(badge.className).toContain('bg-warn-warning-bg');
+    expect(badge.className).toContain('border-warn-warning-border');
   });
 
   it('renders RCD status correctly when hasRcd is false', () => {
@@ -75,16 +80,36 @@ describe('ShorePowerNode Component', () => {
     expect(rcdBadge.className).toContain('bg-warn-critical-bg');
   });
 
-  it('renders RCD type label when hasRcd is true and rcdType is configured', () => {
-    const { rerender } = render(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'A' }} />);
-    const badge = screen.getByTestId('shore-rcd-badge');
-    expect(badge).toHaveTextContent('RCD (30mA): Typ A');
-    expect(badge).toHaveAttribute('data-rcd-status', 'ok');
+  it('renders RCD type label and status accurately for Type AC, A, F, B, and stale rcdType when disabled', () => {
+    const { rerender } = render(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'AC' }} />);
+    const invalidBadge = screen.getByTestId('shore-rcd-badge');
+    expect(invalidBadge).toHaveTextContent('RCD (30mA): Typ AC (unzulässig)');
+    expect(invalidBadge).toHaveAttribute('data-rcd-status', 'invalid');
+    expect(invalidBadge.className).toContain('text-warn-critical');
+    expect(invalidBadge.className).toContain('bg-warn-critical-bg');
+
+    rerender(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'A' }} />);
+    const badgeA = screen.getByTestId('shore-rcd-badge');
+    expect(badgeA).toHaveTextContent('RCD (30mA): Typ A');
+    expect(badgeA).toHaveAttribute('data-rcd-status', 'ok');
+    expect(badgeA.className).toContain('text-success');
+
+    rerender(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'F' }} />);
+    const badgeF = screen.getByTestId('shore-rcd-badge');
+    expect(badgeF).toHaveTextContent('RCD (30mA): Typ F');
+    expect(badgeF).toHaveAttribute('data-rcd-status', 'ok');
+    expect(badgeF.className).toContain('text-success');
 
     rerender(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'B' }} />);
-    expect(screen.getByTestId('shore-rcd-badge')).toHaveTextContent('RCD (30mA): Typ B');
+    const badgeB = screen.getByTestId('shore-rcd-badge');
+    expect(badgeB).toHaveTextContent('RCD (30mA): Typ B');
+    expect(badgeB).toHaveAttribute('data-rcd-status', 'ok');
+    expect(badgeB.className).toContain('text-success');
 
     rerender(<ShorePowerNode id="1" data={{ hasRcd: false, rcdType: 'B' }} />);
-    expect(screen.getByTestId('shore-rcd-badge')).toHaveTextContent('RCD (30mA): Nein');
+    const missingBadge = screen.getByTestId('shore-rcd-badge');
+    expect(missingBadge).toHaveTextContent('RCD (30mA): Nein');
+    expect(missingBadge).toHaveAttribute('data-rcd-status', 'missing');
+    expect(missingBadge.className).toContain('text-warn-critical');
   });
 });

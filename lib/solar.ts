@@ -692,30 +692,72 @@ function matchesTargetEdge(
 type SolarEdgeQuery = Pick<Edge, 'source' | 'target'> &
   Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>;
 
-function solarEdgeTotalIscOf(
+const isNonSolarPvPassthroughType = (type: string | undefined): boolean =>
+  isPvPassthroughType(type) && !isSolarType(type);
+
+function inferPassthroughEdgePolarity(
+  edge: SolarEdgeQuery,
+  byId: ReadonlyMap<string, Node>,
+  edges: readonly Edge[]
+): 'plus' | 'minus' | null {
+  const visited = new Set<string>();
+  const queue: string[] = [];
+  for (const endpointId of [edge.source, edge.target]) {
+    const endpoint = byId.get(endpointId);
+    if (endpoint && isNonSolarPvPassthroughType(endpoint.type) && !visited.has(endpointId)) {
+      visited.add(endpointId);
+      queue.push(endpointId);
+    }
+  }
+  if (queue.length === 0) return null;
+
+  let sawPlus = false;
+  let sawMinus = false;
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    for (const candidate of edges) {
+      if (candidate.source !== id && candidate.target !== id) continue;
+      const polarity = edgePolarityOf(candidate);
+      if (polarity === 'plus') sawPlus = true;
+      else if (polarity === 'minus') sawMinus = true;
+
+      const other = candidate.source === id ? candidate.target : candidate.source;
+      if (visited.has(other)) continue;
+      const otherNode = byId.get(other);
+      if (otherNode && isNonSolarPvPassthroughType(otherNode.type)) {
+        visited.add(other);
+        queue.push(other);
+      }
+    }
+  }
+  if (sawPlus && !sawMinus) return 'plus';
+  if (sawMinus && !sawPlus) return 'minus';
+  return null;
+}
+
+interface SolarEdgeFeedingStringsResult {
+  hasGraphResolution: boolean;
+  strings: SolarStringTopology[];
+}
+
+function solarEdgeFeedingStringsOf(
   nodes: readonly Node[],
   edge: SolarEdgeQuery,
   edges?: readonly Edge[],
   precomputedTopology?: SolarArrayTopology
-): Amps {
+): SolarEdgeFeedingStringsResult {
   if (precomputedTopology && precomputedTopology.strings.length === 0) {
-    return amps(0);
+    return { hasGraphResolution: true, strings: [] };
   }
   const panels = solarPanelsOf(nodes);
   if (panels.length === 0) {
-    return amps(0);
+    return { hasGraphResolution: true, strings: [] };
+  }
+  if (!edges || edges.length === 0) {
+    return { hasGraphResolution: false, strings: [] };
   }
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const fallback = (): Amps => {
-    const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
-    return panel ? solarIscOf(panel) : amps(0);
-  };
-
-  if (!edges || edges.length === 0) {
-    return fallback();
-  }
-
   const topology = precomputedTopology ?? solarArrayTopologyOf(nodes, edges);
   const sourceNode = byId.get(edge.source);
   const targetNode = byId.get(edge.target);
@@ -725,7 +767,7 @@ function solarEdgeTotalIscOf(
   if (queriedPolarity === 'series' && isSolarType(sourceNode?.type) && isSolarType(targetNode?.type)) {
     const str = topology.stringByPanelId.get(edge.source);
     if (str && str.panels.some((p) => p.id === edge.target)) {
-      return str.isc;
+      return { hasGraphResolution: true, strings: [str] };
     }
   }
 
@@ -736,12 +778,14 @@ function solarEdgeTotalIscOf(
     }
   }
   if (excludedEdgeIds.size === 0) {
-    return fallback();
+    return { hasGraphResolution: false, strings: [] };
   }
 
   // Bei Zweileiter-Plänen (plus + minus) Kanten der Gegenpolarität ausblenden,
   // damit der Rückleiter keinen Umweg am getesteten Kabel vorbei bildet.
-  const oppositePolarity = queriedPolarity === 'plus' ? 'minus' : queriedPolarity === 'minus' ? 'plus' : null;
+  const effectivePolarity = queriedPolarity ?? inferPassthroughEdgePolarity(edge, byId, edges);
+  const oppositePolarity =
+    effectivePolarity === 'plus' ? 'minus' : effectivePolarity === 'minus' ? 'plus' : null;
 
   const adj = new Map<string, Array<{ edgeId: string; other: string }>>();
   for (const e of edges) {
@@ -787,11 +831,27 @@ function solarEdgeTotalIscOf(
   }
 
   if (!anyPanelReachesSink) {
-    return fallback();
+    return { hasGraphResolution: false, strings: [] };
+  }
+
+  return { hasGraphResolution: true, strings: [...feedingStrings.values()] };
+}
+
+function solarEdgeTotalIscOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  precomputedTopology?: SolarArrayTopology
+): Amps {
+  const result = solarEdgeFeedingStringsOf(nodes, edge, edges, precomputedTopology);
+  if (!result.hasGraphResolution) {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
+    return panel ? solarIscOf(panel) : amps(0);
   }
 
   let totalIsc = 0;
-  for (const str of feedingStrings.values()) {
+  for (const str of result.strings) {
     totalIsc += str.isc;
   }
   return amps(totalIsc);
@@ -864,42 +924,78 @@ export type SolarEdgeFuseContext =
       scope: 'string' | 'mppt' | 'array' | 'none';
     };
 
+function fuseContextFromStrings(
+  strings: readonly SolarStringTopology[],
+  scope: 'string' | 'mppt' | 'array'
+): SolarEdgeFuseContext {
+  if (strings.length === 0) {
+    return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
+  }
+  const missingVoc = strings.some((s) => s.missingVoc);
+  const uncomputableVoc = strings.some((s) => s.uncomputableVoc);
+  const maxColdVoc = volts(Math.max(...strings.map((s) => s.coldVoc)));
+  const combinedIsc = amps(strings.reduce((sum, s) => sum + s.isc, 0));
+
+  if (missingVoc) {
+    return {
+      status: 'missing-voc',
+      coldVocV: null,
+      faultCurrentA: combinedIsc > 0 ? combinedIsc : null,
+      scope,
+    };
+  }
+  if (uncomputableVoc || !(maxColdVoc > 0)) {
+    return {
+      status: 'uncomputable-voc',
+      coldVocV: null,
+      faultCurrentA: combinedIsc > 0 ? combinedIsc : null,
+      scope,
+    };
+  }
+  if (!(combinedIsc > 0)) {
+    return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope };
+  }
+  return { status: 'resolved', coldVocV: maxColdVoc, faultCurrentA: combinedIsc, scope };
+}
+
 /**
  * Löst die prüfrelevante PV-Spannung (Kalt-Voc) und den Fehlerstrom (I_sc)
  * für eine Solar-Kante aus der bereits berechneten `SolarArrayTopology` auf.
+ *
+ * Mit `nodes`- und `edges`-Kontext werden `coldVocV` und `faultCurrentA` exakt
+ * über die speisenden Strings dieser Kante (PV-Teilgraph-Schnitt) aggregiert,
+ * sodass parallele Sammelleitungen (z. B. `pv1 -> pv2 -> mppt`) und
+ * Zwischenkanten in Multi-MPPT-Plänen weder Fehlerströme unterschätzen noch
+ * fremde Arrays vermischen.
  */
 export function resolveSolarEdgeFuseContext(
-  edge: Pick<Edge, 'source' | 'target'>,
+  edge: SolarEdgeQuery,
   sourceNode: Node | undefined,
   targetNode: Node | undefined,
-  solarTopology: SolarArrayTopology
+  solarTopology: SolarArrayTopology,
+  nodes?: readonly Node[],
+  edges?: readonly Edge[]
 ): SolarEdgeFuseContext {
+  if (nodes && edges && edges.length > 0) {
+    const feeding = solarEdgeFeedingStringsOf(nodes, edge, edges, solarTopology);
+    if (feeding.hasGraphResolution && feeding.strings.length > 0) {
+      const scope: 'string' | 'mppt' | 'array' =
+        feeding.strings.length === 1
+          ? 'string'
+          : solarTopology.byMpptId.has(edge.target) || solarTopology.byMpptId.has(edge.source)
+            ? 'mppt'
+            : 'array';
+      return fuseContextFromStrings(feeding.strings, scope);
+    }
+  }
+
   const panel = solarPanelEndOf(sourceNode, targetNode);
   if (panel) {
     const str = solarTopology.stringByPanelId.get(panel.id);
     if (!str) {
       return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
     }
-    if (str.missingVoc) {
-      return {
-        status: 'missing-voc',
-        coldVocV: null,
-        faultCurrentA: str.isc > 0 ? str.isc : null,
-        scope: 'string',
-      };
-    }
-    if (str.uncomputableVoc || !(str.coldVoc > 0)) {
-      return {
-        status: 'uncomputable-voc',
-        coldVocV: null,
-        faultCurrentA: str.isc > 0 ? str.isc : null,
-        scope: 'string',
-      };
-    }
-    if (!(str.isc > 0)) {
-      return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope: 'string' };
-    }
-    return { status: 'resolved', coldVocV: str.coldVoc, faultCurrentA: str.isc, scope: 'string' };
+    return fuseContextFromStrings([str], 'string');
   }
 
   const mppt = solarTopology.byMpptId.get(edge.target) ?? solarTopology.byMpptId.get(edge.source);
@@ -907,54 +1003,11 @@ export function resolveSolarEdgeFuseContext(
     if (mppt.strings.length === 0) {
       return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
     }
-    if (mppt.missingVoc) {
-      return {
-        status: 'missing-voc',
-        coldVocV: null,
-        faultCurrentA: mppt.combinedIsc > 0 ? mppt.combinedIsc : null,
-        scope: 'mppt',
-      };
-    }
-    if (mppt.uncomputableVoc || !(mppt.maxColdVoc > 0)) {
-      return {
-        status: 'uncomputable-voc',
-        coldVocV: null,
-        faultCurrentA: mppt.combinedIsc > 0 ? mppt.combinedIsc : null,
-        scope: 'mppt',
-      };
-    }
-    if (!(mppt.combinedIsc > 0)) {
-      return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope: 'mppt' };
-    }
-    return { status: 'resolved', coldVocV: mppt.maxColdVoc, faultCurrentA: mppt.combinedIsc, scope: 'mppt' };
+    return fuseContextFromStrings(mppt.strings, 'mppt');
   }
 
-  if (solarTopology.strings.length > 0) {
-    if (solarTopology.missingVoc) {
-      return {
-        status: 'missing-voc',
-        coldVocV: null,
-        faultCurrentA: solarTopology.arrayIsc > 0 ? solarTopology.arrayIsc : null,
-        scope: 'array',
-      };
-    }
-    if (solarTopology.uncomputableVoc || !(solarTopology.maxColdVoc > 0)) {
-      return {
-        status: 'uncomputable-voc',
-        coldVocV: null,
-        faultCurrentA: solarTopology.arrayIsc > 0 ? solarTopology.arrayIsc : null,
-        scope: 'array',
-      };
-    }
-    if (!(solarTopology.arrayIsc > 0)) {
-      return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope: 'array' };
-    }
-    return {
-      status: 'resolved',
-      coldVocV: solarTopology.maxColdVoc,
-      faultCurrentA: solarTopology.arrayIsc,
-      scope: 'array',
-    };
+  if (solarTopology.strings.length > 0 && solarTopology.byMpptId.size <= 1) {
+    return fuseContextFromStrings(solarTopology.strings, 'array');
   }
 
   return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };

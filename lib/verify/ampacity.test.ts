@@ -704,7 +704,7 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
         expect(event.allowedLimit).toBe(32);
         expect(event.unit).toBe('V');
         expect(event.message).toContain('32 V DC');
-        expect(event.message).toContain('51.2 V');
+        expect(event.message).toContain('51,2 V');
         expect(event.message).toMatch(/MRBF|Class T/);
       }
     );
@@ -835,7 +835,8 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     });
     expect(classT20.events[0]!.message).toContain('20 A');
     expect(classT20.events[0]!.message).toContain('100–400 A');
-    expect(classT20.events[0]!.autoFixRemedy).toContain('fuseType');
+    expect(classT20.events[0]!.autoFixRemedy).toContain('Sicherungsbauform');
+    expect(classT20.events[0]!.autoFixRemedy).not.toMatch(/fuseType|fuseBreakingCapacity|fuseMaxVoltageV/);
 
     const ato80 = checkBreakingCapacity(contextOf(lowIkPlan('ato', 80)));
     expect(ato80.status).toBe('FAIL');
@@ -849,7 +850,8 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     });
     expect(ato80.events[0]!.message).toContain('80 A');
     expect(ato80.events[0]!.message).toContain('1–40 A');
-    expect(ato80.events[0]!.autoFixRemedy).toContain('fuseBreakingCapacity');
+    expect(ato80.events[0]!.autoFixRemedy).toContain('Abschaltvermögen');
+    expect(ato80.events[0]!.autoFixRemedy).not.toMatch(/fuseType|fuseBreakingCapacity|fuseMaxVoltageV/);
   });
 
   it('akzeptiert alle Standard-Bauformen innerhalb ihres Katalogbereichs sowie Spezial-Sicherungen ohne fuseType mit Datenblattwerten', () => {
@@ -995,10 +997,11 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
         unit: 'V',
       });
       expect(amp004Events[0]?.calculatedValue).toBeCloseTo(76.395, 3);
-      expect(amp004Events[0]?.message).toContain('76.39 V');
+      expect(amp004Events[0]?.message).toContain('76,39 V');
       expect(amp004Events[0]?.message).toContain('32 V DC');
-      expect(amp004Events[0]?.autoFixRemedy).toContain('fuseMaxVoltageV');
-      expect(amp004Events[0]?.autoFixRemedy).toContain('fuseBreakingCapacity');
+      expect(amp004Events[0]?.autoFixRemedy).toContain('max. Sicherungsspannung');
+      expect(amp004Events[0]?.autoFixRemedy).toContain('Abschaltvermögen');
+      expect(amp004Events[0]?.autoFixRemedy).not.toMatch(/fuseType|fuseMaxVoltageV|fuseBreakingCapacity/);
     });
 
     it('meldet AMP-004 VIOLATION bei 3S-String (76,39 V Kalt-Voc) mit 58-V-20-A-MRBF-Sicherung statt PASS', () => {
@@ -1016,7 +1019,7 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
         allowedLimit: 58,
         unit: 'V',
       });
-      expect(amp004Events[0]?.message).toContain('76.39 V');
+      expect(amp004Events[0]?.message).toContain('76,39 V');
       expect(amp004Events[0]?.message).toContain('58 V DC');
     });
 
@@ -1102,6 +1105,127 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
       expect(amp004Events).toHaveLength(1);
       expect(amp004Events[0]?.kind).toBe('UNVERIFIABLE');
       expect(amp004Events[0]?.message).toContain('Voc');
+    });
+
+    it('meldet keine falsche AMP-004 VIOLATION auf 1S-22-V-Zwischenkante mit 32-V-ATO-Sicherung neben unabhängigem 4S-Array', () => {
+      const multiMpptPlan: FixturePlan = {
+        nodes: [
+          // Array A: 1S 22 V (Kalt-Voc ≈ 25,47 V) über Fuse + Conduit an MPPT A
+          fixtureNode('pvA', 'solar', { label: '1S Panel', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+          fixtureNode('fuseA', 'fuse', { label: 'PV-Sicherung A', rating: 20, fuseType: 'ato' }),
+          fixtureNode('conduitA', 'conduit', { label: 'Dachdurchführung A' }),
+          fixtureNode('mpptA', 'mpptController', { label: 'MPPT A', amps: 30, maxPvVoltage: 75 }),
+          // Array B: 4S 24 V (Kalt-Voc ≈ 111,12 V) an MPPT B
+          fixtureNode('pvB1', 'solar', { label: '4S Panel 1', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('pvB2', 'solar', { label: '4S Panel 2', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('pvB3', 'solar', { label: '4S Panel 3', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('pvB4', 'solar', { label: '4S Panel 4', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('mpptB', 'mpptController', { label: 'MPPT B', amps: 30, maxPvVoltage: 150 }),
+        ],
+        edges: [
+          fixtureEdge('e-a-1', 'pvA', 'plus', 'fuseA', 'in', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-a-mid', 'fuseA', 'out', 'conduitA', 'in', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 2,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+          fixtureEdge('e-a-3', 'conduitA', 'out', 'mpptA', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-a-neg', 'pvA', 'minus', 'mpptA', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+          fixtureEdge('e-b-s1', 'pvB1', 'plus', 'pvB2', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-b-s2', 'pvB2', 'plus', 'pvB3', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-b-s3', 'pvB3', 'plus', 'pvB4', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-b-pos', 'pvB4', 'plus', 'mpptB', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+          fixtureEdge('e-b-neg', 'pvB1', 'minus', 'mpptB', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+        ],
+      };
+
+      const report = verifyPlan({ nodes: multiMpptPlan.nodes, edges: multiMpptPlan.edges });
+      const midEvents = report.events.filter(
+        (event) => event.ruleId === 'AMP-004-breaking-capacity' && event.entity.id === 'e-a-mid'
+      );
+      expect(midEvents).toEqual([]);
+    });
+
+    it('erkennt AMP-004 Abschaltvermögen-Verstoß mit 2×Isc auf paralleler Panel-Sammelleitung (pv1 -> pv2 -> mppt)', () => {
+      const parallelFeederPlan: FixturePlan = {
+        nodes: [
+          fixtureNode('pv1', 'solar', { label: 'Panel 1', watts: 200, vmp: 18, voc: 22, isc: 13.89 }),
+          fixtureNode('pv2', 'solar', { label: 'Panel 2', watts: 200, vmp: 18, voc: 22, isc: 13.89 }),
+          fixtureNode('mppt1', 'mpptController', { label: 'MPPT', amps: 40, maxPvVoltage: 100 }),
+        ],
+        edges: [
+          fixtureEdge('e-par', 'pv1', 'plus', 'pv2', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-feed', 'pv2', 'plus', 'mppt1', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 6,
+            length: 2,
+            fuseSize: 45,
+            fuseMaxVoltageV: 100,
+            fuseBreakingCapacity: 20, // > 13,89 A (Einzelstring), aber < 27,78 A (2 parallele Strings)
+          }),
+          fixtureEdge('e-par-m', 'pv1', 'minus', 'pv2', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-feed-m', 'pv2', 'minus', 'mppt1', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 6,
+            length: 2,
+          }),
+        ],
+      };
+
+      const report = verifyPlan({ nodes: parallelFeederPlan.nodes, edges: parallelFeederPlan.edges });
+      const feedEvents = report.events.filter(
+        (event) => event.ruleId === 'AMP-004-breaking-capacity' && event.entity.id === 'e-feed'
+      );
+      expect(feedEvents).toHaveLength(1);
+      expect(feedEvents[0]).toMatchObject({
+        ruleId: 'AMP-004-breaking-capacity',
+        kind: 'VIOLATION',
+        calculatedValue: 20,
+        unit: 'A',
+      });
+      expect(feedEvents[0]?.allowedLimit).toBeCloseTo(27.78, 2);
     });
 
     it('meldet AMP-004 VIOLATION bei PV-Sicherung mit Abschaltvermögen unter Strang-I_sc und UNVERIFIABLE ohne Bauform/I_cn', () => {
@@ -1997,7 +2121,7 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
     const message = checkIbInIz(contextOf(saturatedPlan())).events.find((entry) =>
       entry.message.includes('überschreitet die korrigierte Belastbarkeit')
     )?.message;
-    expect(message).toContain('f₁ = 1.000');
+    expect(message).toContain('f₁ = 1,000');
     expect(message).toContain('pauschale Planer-Abminderung');
     expect(message).not.toContain('DERATE_FACTOR');
     expect(message).not.toContain('AUDIT ELE-001');
@@ -2012,7 +2136,7 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
     const hotMessage = checkIbInIz(hot).events.find((entry) =>
       entry.message.includes('überschreitet die korrigierte Belastbarkeit')
     )?.message;
-    expect(hotMessage).toContain('× 0.612');
+    expect(hotMessage).toContain('× 0,612');
     expect(hotMessage).not.toContain('pauschale Planer-Abminderung');
   });
 });
@@ -2139,6 +2263,295 @@ describe('lib/verify/ampacity — AMP-007 (Dauerstrom Batterie-Hauptschalter)', 
     expect(check.status).toBe('UNPROVABLE');
     expect(check.events).toHaveLength(1);
     expect(check.events[0]!.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('bleibt bei umgekehrter Kantenrichtung am Hauptschalter ergebnisgleich (PASS & FAIL)', () => {
+    const reversedSwitchPlan = (switchRating: number, switchedWatts: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: switchRating }),
+        fixtureNode('plus', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-sw', 'consumer', { label: 'Geschaltete Last', watts: switchedWatts }),
+      ],
+      edges: [
+        // Beide Kanten am Schalter entgegen der Flussrichtung gezeichnet
+        fixtureEdge('e-sw-bat-rev', 'sw', 'plus', 'bat', 'plus', {
+          crossSection: 50,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-plus-sw-rev', 'plus', 'plus', 'sw', 'plus', { crossSection: 50, length: 0.2 }),
+        fixtureEdge('e-plus-load', 'plus', 'plus', 'load-sw', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-minus-load', 'minus', 'minus', 'load-sw', 'minus', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 50, length: 0.2 }),
+      ],
+    });
+
+    const passCheck = checkMainSwitchAmpacity(contextOf(reversedSwitchPlan(250, 600)));
+    expect(passCheck.status).toBe('PASS');
+    expect(passCheck.events).toEqual([]);
+
+    const canonicalFail = checkMainSwitchAmpacity(contextOf(planWithSwitch(50, 1200)));
+    const failCheck = checkMainSwitchAmpacity(contextOf(reversedSwitchPlan(50, 1200)));
+    expect(failCheck.status).toBe('FAIL');
+    expect(failCheck.events).toHaveLength(1);
+    expect(failCheck.events[0]!.ruleId).toBe('AMP-007-main-switch-ampacity');
+    expect(failCheck.events[0]!.calculatedValue).toBeCloseTo(canonicalFail.events[0]!.calculatedValue!, 6);
+    expect(failCheck.events[0]!.allowedLimit).toBe(50);
+  });
+
+  it('erkennt 120 A Überlast an einem 100-A-Hauptschalter auch bei gemischten Kantenrichtungen der Lastabgänge', () => {
+    // 720 W (60 A) ausgehend + 720 W (60 A) rückwärts eingehend gezeichnet = 120 A > 100 A
+    const mixedLoadPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: 100 }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-a', 'consumer', { label: 'Last A', watts: 720 }),
+        fixtureNode('load-b', 'consumer', { label: 'Last B', watts: 720 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat', 'plus', 'sw', 'plus', {
+          crossSection: 50,
+          length: 0.2,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-load-a', 'sw', 'plus', 'load-a', 'plus', {
+          crossSection: 25,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        // Umgekehrt gezeichnete Lastkante: load-b -> sw
+        fixtureEdge('e-load-b-sw-rev', 'load-b', 'plus', 'sw', 'plus', {
+          crossSection: 25,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-minus-a', 'minus', 'minus', 'load-a', 'minus', { crossSection: 25, length: 1 }),
+        fixtureEdge('e-minus-b', 'minus', 'minus', 'load-b', 'minus', { crossSection: 25, length: 1 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 50, length: 0.2 }),
+      ],
+    };
+
+    const check = checkMainSwitchAmpacity(contextOf(mixedLoadPlan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.ruleId).toBe('AMP-007-main-switch-ampacity');
+    expect(check.events[0]!.entity).toEqual({ kind: 'node', id: 'sw' });
+    expect(check.events[0]!.allowedLimit).toBe(100);
+    expect(check.events[0]!.calculatedValue).toBeCloseTo(120, 1);
+  });
+
+  it('zählt 64 A an einem 100-A-Hauptschalter bei zwei vom Schalter ausgehenden Kanten nicht doppelt auf 128 A', () => {
+    const bothOutgoingPlan = (switchRating: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: switchRating }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-sw', 'consumer', { label: 'Verbraucher 64A', watts: 768 }),
+      ],
+      edges: [
+        // Beide Kanten starten am Schalter (sw -> bat und sw -> load-sw)
+        fixtureEdge('e-sw-bat-out', 'sw', 'plus', 'bat', 'plus', {
+          crossSection: 35,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-load-out', 'sw', 'plus', 'load-sw', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-minus-load', 'minus', 'minus', 'load-sw', 'minus', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 35, length: 0.2 }),
+      ],
+    });
+
+    const passCheck = checkMainSwitchAmpacity(contextOf(bothOutgoingPlan(100)));
+    expect(passCheck.status).toBe('PASS');
+    expect(passCheck.events).toEqual([]);
+
+    const failCheck = checkMainSwitchAmpacity(contextOf(bothOutgoingPlan(50)));
+    expect(failCheck.status).toBe('FAIL');
+    expect(failCheck.events).toHaveLength(1);
+    expect(failCheck.events[0]!.calculatedValue).toBeCloseTo(64, 1);
+    expect(failCheck.events[0]!.allowedLimit).toBe(50);
+  });
+
+  it('wertet Lade- und Entladebetrieb am Hauptschalter getrennt aus, ohne sich ausschließende Regime zu addieren', () => {
+    const bidirectionalSwitchPlan = (opts: {
+      switchRating: number;
+      loadWatts: number;
+      boosterAmps: number;
+    }): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 80,
+          nominalVoltage: 12.8,
+          chemistry: 'AGM',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: opts.switchRating }),
+        fixtureNode('plus', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('booster', 'dcdcCharger', { label: 'Ladebooster', amps: opts.boosterAmps }),
+        fixtureNode('load1', 'consumer', { label: 'Hauptlast', watts: opts.loadWatts }),
+      ],
+      edges: [
+        // Umgekehrt gezeichnete Batteriekante sw -> bat
+        fixtureEdge('e-sw-bat-rev', 'sw', 'plus', 'bat', 'plus', {
+          crossSection: 50,
+          length: 0.3,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-plus', 'sw', 'plus', 'plus', 'plus', { crossSection: 50, length: 0.3 }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 50, length: 0.3 }),
+        fixtureEdge('e-load-plus', 'plus', 'plus', 'load1', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 125,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-load-minus', 'minus', 'minus', 'load1', 'minus', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-starter-booster-p', 'starter', 'plus', 'booster', 'plus', {
+          crossSection: 25,
+          length: 1.5,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-starter-booster-m', 'starter', 'minus', 'booster', 'minus', {
+          crossSection: 25,
+          length: 1.5,
+        }),
+        fixtureEdge('e-booster-plus', 'booster', 'out_plus', 'plus', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-booster-minus', 'booster', 'out_minus', 'minus', 'minus', {
+          crossSection: 16,
+          length: 1,
+        }),
+      ],
+    });
+
+    // Entladedominant: 80 A Last (960 W / 12 V) + 60 A Booster -> max(80, 60) = 80 A (nicht 140 A)
+    expect(
+      checkMainSwitchAmpacity(
+        contextOf(bidirectionalSwitchPlan({ switchRating: 100, loadWatts: 960, boosterAmps: 60 }))
+      ).status
+    ).toBe('PASS');
+
+    const dischargeFail = checkMainSwitchAmpacity(
+      contextOf(bidirectionalSwitchPlan({ switchRating: 70, loadWatts: 960, boosterAmps: 60 }))
+    );
+    expect(dischargeFail.status).toBe('FAIL');
+    expect(dischargeFail.events).toHaveLength(1);
+    expect(dischargeFail.events[0]!.calculatedValue).toBeCloseTo(80, 1);
+
+    // Ladedominant: 60 A Booster + 40 A Last (480 W / 12 V) -> max(40, 60) = 60 A (nicht 100 A)
+    expect(
+      checkMainSwitchAmpacity(
+        contextOf(bidirectionalSwitchPlan({ switchRating: 70, loadWatts: 480, boosterAmps: 60 }))
+      ).status
+    ).toBe('PASS');
+
+    const chargeFail = checkMainSwitchAmpacity(
+      contextOf(bidirectionalSwitchPlan({ switchRating: 50, loadWatts: 480, boosterAmps: 60 }))
+    );
+    expect(chargeFail.status).toBe('FAIL');
+    expect(chargeFail.events).toHaveLength(1);
+    expect(chargeFail.events[0]!.calculatedValue).toBeCloseTo(60, 1);
+  });
+
+  it('meldet UNPROVABLE, wenn ein umgekehrt gezeichneter Lastabgang am Hauptschalter keinen bekannten Strom hat', () => {
+    const unknownReversedBranchPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: 100 }),
+        fixtureNode('minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+        fixtureNode('load-known', 'consumer', { label: 'Bekannte Last', watts: 240 }),
+        fixtureNode('load-unknown', 'consumer', { label: 'Unbekannte Last' }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat', 'plus', 'sw', 'plus', {
+          crossSection: 35,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-known', 'sw', 'plus', 'load-known', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 40,
+          fuseType: 'midi',
+        }),
+        // Umgekehrt gezeichneter Abgang mit fehlender Leistungsangabe (currentA === null)
+        fixtureEdge('e-unknown-sw-rev', 'load-unknown', 'plus', 'sw', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 40,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-minus-known', 'minus', 'minus', 'load-known', 'minus', {
+          crossSection: 10,
+          length: 1,
+        }),
+        fixtureEdge('e-minus-unknown', 'minus', 'minus', 'load-unknown', 'minus', {
+          crossSection: 10,
+          length: 1,
+        }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'minus', 'minus', { crossSection: 35, length: 0.2 }),
+      ],
+    };
+
+    const check = checkMainSwitchAmpacity(contextOf(unknownReversedBranchPlan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]!.ruleId).toBe('AMP-007-main-switch-ampacity');
   });
 });
 
@@ -2342,6 +2755,48 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     );
     expect(checkTransferSwitchAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
     expect(checkAcInputLimitAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
+
+    // 6. Powerstation mit deaktiviertem ATS trotz Alt-Wert transferSwitchAmps -> AMP-008 überspringen
+    const disabledPsWithStaleRating = contextOf(
+      powerstationPlan(
+        {
+          hasTransferSwitch: false,
+          transferSwitchAmps: 10,
+        },
+        1200
+      )
+    );
+    const disabledPsCheck = checkTransferSwitchAmpacity(disabledPsWithStaleRating);
+    expect(disabledPsCheck.status).toBe('PASS');
+    expect(disabledPsCheck.evaluatedEntities).toBe(0);
+    expect(disabledPsCheck.events).toEqual([]);
+
+    // 7. Legacy-Powerstation ohne hasTransferSwitch-Flag, aber mit transferSwitchAmps -> weiterhin geprüft
+    const legacyPsWithRating = contextOf(
+      powerstationPlan(
+        {
+          hasTransferSwitch: undefined,
+          transferSwitchAmps: 10,
+        },
+        1200
+      )
+    );
+    expect(checkTransferSwitchAmpacity(legacyPsWithRating).status).toBe('FAIL');
+  });
+
+  it('AMP-008: überspringt Kombi-Wechselrichter mit hasTransferSwitch=false trotz Alt-Wert und meldet UNPROVABLE bei 0 A am separaten ATS', () => {
+    const disabledInvCtx = contextOf(combiPlan({ hasTransferSwitch: false, transferSwitchAmps: 16 }, 3000));
+    const disabledInvCheck = checkTransferSwitchAmpacity(disabledInvCtx);
+    expect(disabledInvCheck.status).toBe('PASS');
+    expect(disabledInvCheck.evaluatedEntities).toBe(0);
+    expect(disabledInvCheck.events).toEqual([]);
+
+    const legacyInvCtx = contextOf(combiPlan({ hasTransferSwitch: undefined, transferSwitchAmps: 16 }, 3000));
+    expect(checkTransferSwitchAmpacity(legacyInvCtx).status).toBe('FAIL');
+
+    const zeroAtsCheck = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(0, 2000)));
+    expect(zeroAtsCheck.status).toBe('UNPROVABLE');
+    expect(zeroAtsCheck.events[0]!.kind).toBe('UNVERIFIABLE');
   });
 
   it('AMP-001: meldet UNPROVABLE bei ungültigen Verlegebedingungen und nutzt Hersteller-I_z sowie erhöhte Temperatur', () => {
@@ -4681,5 +5136,206 @@ describe('AMP-001 auf Serien-Brücken in 3S-, 4S- und 4S2P-Batteriebänken', () 
         jumperId
       ).toBe(false);
     }
+  });
+
+  it('empfiehlt gPV (10×38 mm, bis 1 000 V DC, 1–30 A) bei unterdimensionierter 32-V-Sicherung auf einem >32-V-PV-Strang', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('batt', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('s1', 'solar', { label: 'Solar 1', watts: 150, vmp: 18, voc: 22, isc: 9 }),
+        fixtureNode('s2', 'solar', { label: 'Solar 2', watts: 150, vmp: 18, voc: 22, isc: 9 }),
+        fixtureNode('mppt', 'mpptController', { label: 'MPPT', amps: 30, maxPvVoltage: 100, maxPvIsc: 30 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1-s2', 's1', 'plus', 's2', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 1,
+        }),
+        fixtureEdge('e-pv-plus', 's2', 'plus', 'mppt', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 4,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-pv-minus', 's1', 'minus', 'mppt', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 4,
+        }),
+      ],
+    };
+
+    const check = checkBreakingCapacity(contextOf(plan));
+    const violation = check.events.find((ev) => ev.entity.id === 'e-pv-plus' && ev.kind === 'VIOLATION');
+    expect(violation).toBeDefined();
+    expect(violation?.autoFixRemedy).toContain('gPV');
+    expect(violation?.autoFixRemedy).toContain('10×38 mm');
+    expect(violation?.autoFixRemedy).toContain('1–30 A');
+  });
+
+  describe('Standortbezogene Schleifenimpedanz & Back-up-Schutz nach IEC 60364-4-43 §434.5.1', () => {
+    const buildRealistic200AhPlan = (mainFuse: { fuseType: string; fuseSize: number }): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: '200Ah LiFePO4',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        fixtureNode('busP', 'busbar', { label: 'Plus-Schiene', rating: 250 }),
+        fixtureNode('busM', 'busbar', { label: 'Minus-Schiene', rating: 250 }),
+        fixtureNode('shunt1', 'shunt', { label: 'SmartShunt', rating: 500 }),
+        fixtureNode('fusebox', 'fuse', { label: '12V-Verteiler', rating: 60, fuseType: 'midi' }),
+        fixtureNode('load-light', 'consumer', { label: 'LED-Licht', watts: 36, hours: 4 }),
+        fixtureNode('load-fridge', 'consumer', { label: 'Kompressor-Kühlbox', watts: 60, hours: 8 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat1', 'plus', 'sw1', 'plus', {
+          crossSection: 50,
+          length: 0.2,
+          fuseSize: mainFuse.fuseSize,
+          fuseType: mainFuse.fuseType,
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-sw-busP', 'sw1', 'plus', 'busP', 'plus', {
+          crossSection: 50,
+          length: 0.3,
+        }),
+        fixtureEdge('e-busP-fb', 'busP', 'plus', 'fusebox', 'plus', {
+          crossSection: 16,
+          length: 0.8,
+          fuseSize: 60,
+          fuseType: 'midi',
+          fuseOffset: 0,
+        }),
+        fixtureEdge('e-fb-light', 'fusebox', 'plus', 'load-light', 'plus', {
+          crossSection: 2.5,
+          length: 3,
+          fuseSize: 10,
+          fuseType: 'ato',
+          fuseOffset: 0,
+        }),
+        fixtureEdge('e-fb-fridge', 'fusebox', 'plus', 'load-fridge', 'plus', {
+          crossSection: 4,
+          length: 3,
+          fuseSize: 15,
+          fuseType: 'ato',
+          fuseOffset: 0,
+        }),
+        fixtureEdge('e-bat-shunt', 'shunt1', 'minus', 'bat1', 'minus', {
+          crossSection: 50,
+          length: 0.2,
+        }),
+        fixtureEdge('e-shunt-busM', 'busM', 'minus', 'shunt1', 'minus', {
+          crossSection: 50,
+          length: 0.3,
+        }),
+        fixtureEdge('e-light-busM', 'load-light', 'minus', 'busM', 'minus', {
+          crossSection: 2.5,
+          length: 3,
+        }),
+        fixtureEdge('e-fridge-busM', 'load-fridge', 'minus', 'busM', 'minus', {
+          crossSection: 4,
+          length: 3,
+        }),
+      ],
+    });
+
+    it.each([
+      ['Class T 200 A', { fuseType: 'classT', fuseSize: 200 }],
+      ['MRBF 200 A', { fuseType: 'mrbf', fuseSize: 200 }],
+    ] as const)(
+      'meldet 0 CRITICAL_SAFETY AMP-004 VIOLATIONs auf realistischer 200-Ah-LiFePO4-Verteilung mit %s und stuft nachgelagerte MIDI/ATO-Sicherungen als UNVERIFIABLE (info) ein',
+      (_label, mainFuse) => {
+        const plan = buildRealistic200AhPlan(mainFuse);
+        const report = verifyPlan({
+          nodes: plan.nodes,
+          edges: plan.edges,
+          options: { profile: 'PRACTICE', context: 'VEHICLE' },
+        });
+        const amp004Events = report.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity');
+        const violations = amp004Events.filter((ev) => ev.kind === 'VIOLATION');
+        const backupNotes = amp004Events.filter(
+          (ev) => ev.kind === 'UNVERIFIABLE' && ev.message.includes('IEC 60364-4-43')
+        );
+
+        expect(violations).toEqual([]);
+        expect(backupNotes.length).toBeGreaterThanOrEqual(2);
+        // Jeder Back-up-Hinweis projiziert auf Nutzerstufe `info` und enthält keine internen Feldnamen
+        for (const ev of backupNotes) {
+          expect(ev.kind).toBe('UNVERIFIABLE');
+          expect(ev.message).toContain('434.5.1');
+          expect(ev.message).not.toMatch(/\bfuseType\b|\bfuseBreakingCapacity\b|\bfuseMaxVoltageV\b/);
+          expect(ev.autoFixRemedy).not.toMatch(/\bfuseType\b|\bfuseBreakingCapacity\b|\bfuseMaxVoltageV\b/);
+        }
+        // Der Sicherungsknoten `fusebox` wird einmalig an seinem eigenen Knoten geprüft (nicht je Abzweigkante)
+        const fuseboxNodeEvents = amp004Events.filter(
+          (ev) => ev.entity.kind === 'node' && ev.entity.id === 'fusebox'
+        );
+        expect(fuseboxNodeEvents.length).toBeLessThanOrEqual(1);
+      }
+    );
+
+    it('Negativkontrolle 1: direkte Batterie-zu-ATO-Leitung ohne Hauptsicherung meldet CRITICAL_SAFETY AMP-004 VIOLATION', () => {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('bat1', 'battery', {
+            label: '200Ah LiFePO4',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+          }),
+          fixtureNode('load1', 'consumer', { label: 'LED', watts: 36, hours: 4 }),
+        ],
+        edges: [
+          fixtureEdge('e-direct-p', 'bat1', 'plus', 'load1', 'plus', {
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 10,
+            fuseType: 'ato',
+            fuseOffset: 0.1,
+          }),
+          fixtureEdge('e-direct-m', 'load1', 'minus', 'bat1', 'minus', {
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      };
+      const report = verifyPlan({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const violations = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-004-breaking-capacity' &&
+          ev.kind === 'VIOLATION' &&
+          ev.severity === 'CRITICAL_SAFETY'
+      );
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.entity.id).toBe('e-direct-p');
+    });
+
+    it('Negativkontrolle 2: 150-A-MIDI (2 kA) als Hauptsicherung auf 200-Ah-LiFePO4 meldet CRITICAL_SAFETY AMP-004 VIOLATION', () => {
+      const plan = buildRealistic200AhPlan({ fuseType: 'midi', fuseSize: 150 });
+      const report = verifyPlan({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const violations = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-004-breaking-capacity' &&
+          ev.kind === 'VIOLATION' &&
+          ev.severity === 'CRITICAL_SAFETY'
+      );
+      expect(violations.length).toBeGreaterThanOrEqual(2);
+      expect(violations.some((ev) => ev.entity.id === 'e-bat-sw')).toBe(true);
+    });
   });
 });

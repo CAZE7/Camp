@@ -76,8 +76,8 @@ const RoofSolarNode = function ({
         {(isInvalid || isOverlapping) && (
           <div
             className={cn(
-              'caption-xs absolute top-1 left-1 z-10 rounded-full px-2 py-0.5 font-bold text-on-signal',
-              isInvalid ? 'bg-warn-critical' : 'bg-warn-warning'
+              'caption-xs absolute top-1 left-1 z-10 rounded-[2px] border px-2 py-0.5 font-bold text-on-signal',
+              isInvalid ? 'border-warn-critical bg-warn-critical' : 'border-warn-warning bg-warn-warning'
             )}
             aria-hidden="true"
           >

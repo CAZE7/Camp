@@ -1089,6 +1089,36 @@ describe('lib/verify/protection — RCD-005 (Abschaltbedingung)', () => {
     expect(dualEvent?.kind).toBe('UNVERIFIABLE');
     expect(dualEvent?.message).toContain('inverter-limited');
   });
+
+  it('meldet UNPROVABLE (not-modeled) bei unbekannter 230-V-AC-Quelle mit vollständiger und unvollständiger Leitungsgeometrie', () => {
+    const withUnknownAcSource = (plan: FixturePlan): PassContext => {
+      const ctx = contextOf(plan);
+      const unknownNodes = ctx.nodes.map((node) =>
+        node.id === 'shore1' ? { ...node, type: 'customAcSource' } : node
+      );
+      return { ...ctx, nodes: unknownNodes };
+    };
+
+    // 1) Vollständige Leitungsgeometrie (Länge + Querschnitt positiv und endlich)
+    const completeCtx = withUnknownAcSource(shorePlan());
+    const completeCheck = checkLoopImpedance(completeCtx);
+    expect(completeCheck.status).toBe('UNPROVABLE');
+    expect(completeCheck.evaluatedEntities).toBe(1);
+    const completeEvent = completeCheck.events[0];
+    expect(completeEvent?.kind).toBe('UNVERIFIABLE');
+    expect(completeEvent?.message).toContain('not-modeled');
+    expect(completeEvent?.message).toContain('Art der 230-V-AC-Quelle');
+
+    // 2) Unvollständige Leitungsgeometrie (fehlende Länge)
+    const incompleteCtx = withUnknownAcSource(shoreWith({}, { length: undefined }));
+    const incompleteCheck = checkLoopImpedance(incompleteCtx);
+    expect(incompleteCheck.status).toBe('UNPROVABLE');
+    expect(incompleteCheck.evaluatedEntities).toBe(1);
+    const incompleteEvent = incompleteCheck.events[0];
+    expect(incompleteEvent?.kind).toBe('UNVERIFIABLE');
+    expect(incompleteEvent?.message).toContain('not-modeled');
+    expect(incompleteEvent?.message).toContain('Art der 230-V-AC-Quelle');
+  });
 });
 
 describe('lib/verify/protection — RCD-006 (FI-Selektivität)', () => {
@@ -1612,6 +1642,54 @@ describe('lib/verify/protection — NET-002 (Fehlerstromkreis der Insel)', () =>
     const check = checkIslandFaultLoop(contextOf(withoutEdge(islandPlan(), 'e-bat-inv')));
     expect(check.status).toBe('UNPROVABLE');
     expect(check.evaluatedEntities).toBe(1);
+  });
+
+  it('lehnt 100-mA- und 300-mA-FIs bei dynamic- und always-Bezug ab und akzeptiert nur FI ≤ 30 mA', () => {
+    for (const bond of ['dynamic', 'always'] as const) {
+      for (const ratingA of [0.1, 0.3]) {
+        const ctx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: bond }));
+        addRcd(ctx, 'e-inv-load-a', ratingA, 'B');
+        const check = checkIslandFaultLoop(ctx);
+        expect(check.status, `${bond}/${ratingA}`).toBe('FAIL');
+        expect(check.evaluatedEntities).toBe(1);
+        expect(check.events[0]?.severity).toBe('CRITICAL_SAFETY');
+        expect(check.events[0]?.message).toContain('FI ≤ 30 mA');
+      }
+
+      const validCtx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: bond }));
+      addRcd(validCtx, 'e-inv-load-a', 0.03, 'B');
+      const validCheck = checkIslandFaultLoop(validCtx);
+      expect(validCheck.status, `${bond}/0.03`).toBe('PASS');
+      expect(validCheck.evaluatedEntities).toBe(1);
+      expect(validCheck.events).toEqual([]);
+    }
+  });
+
+  it('behandelt fehlende oder ungültige FI-Bemessungsdifferenzströme als ungültig (Regel M)', () => {
+    const invalidRatings: unknown[] = [0, -0.03, Number.NaN, Number.POSITIVE_INFINITY, null, undefined];
+    for (const invalidRating of invalidRatings) {
+      const ctx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: 'dynamic' }));
+      addRcd(ctx, 'e-inv-load-a', invalidRating as number, 'B');
+      const check = checkIslandFaultLoop(ctx);
+      expect(check.status, String(invalidRating)).toBe('FAIL');
+      expect(check.events[0]?.severity).toBe('CRITICAL_SAFETY');
+      expect(check.events[0]?.message).toContain('FI ≤ 30 mA');
+    }
+  });
+
+  it('behält bei never-Bezug mit 300-mA-FI den Hinweis auf FI ≤ 30 mA in autoFixRemedy', () => {
+    const coarseCtx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: 'never' }));
+    addRcd(coarseCtx, 'e-inv-load-a', 0.3, 'B');
+    const coarseCheck = checkIslandFaultLoop(coarseCtx);
+    expect(coarseCheck.status).toBe('FAIL');
+    expect(coarseCheck.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(coarseCheck.events[0]?.autoFixRemedy).toContain('FI ≤ 30 mA');
+
+    const validCtx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: 'never' }));
+    addRcd(validCtx, 'e-inv-load-a', 0.03, 'B');
+    const validCheck = checkIslandFaultLoop(validCtx);
+    expect(validCheck.status).toBe('FAIL');
+    expect(validCheck.events[0]?.autoFixRemedy).not.toContain('FI ≤ 30 mA');
   });
 });
 

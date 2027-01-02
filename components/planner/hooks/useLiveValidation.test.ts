@@ -490,7 +490,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('19.8 A');
+      expect(iscWarning?.measuredValue).toContain('19,8 A');
       // 2s2p bleibt bei ~54,9 V Kalt-Voc (< 75 V) -> keine fälschliche 4s1p-Überspannungswarnung
       expect(result.current.some((w) => w.ruleId === 'ELE-007-voc-window')).toBe(false);
     });
@@ -684,7 +684,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('39.6 A');
+      expect(iscWarning?.measuredValue).toContain('39,6 A');
     });
 
     it('meldet MPPT-Isc-Überschreitung kritisch nach 400-W-Upgrade und warnt bei Altplan mit Isc < Imp', () => {
@@ -1823,6 +1823,189 @@ describe('useLiveValidation', () => {
       ];
       const { result } = renderHook(() => useLiveValidation(nodes, edges));
       expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
+    });
+
+    it('erzeugt keine falschen ELE-005-BMS-Warnungen bei balancierter 2P-Daisy-Chain- und Diagonal-Bank (125 A Last, 60 A Ladung)', () => {
+      const makeNodes = (): Node[] => [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Batterie 1',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bankId: 'house-bank',
+            bankTopology: 'parallel',
+            bmsContinuousDischarge: 100,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Batterie 2',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bankId: 'house-bank',
+            bankTopology: 'parallel',
+            bmsContinuousDischarge: 100,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 140 },
+        },
+        {
+          id: 'load',
+          type: 'consumer',
+          data: { label: '1500W Last', watts: 1500 }, // 125 A
+          position: { x: 300, y: 0 },
+        },
+        {
+          id: 'chg',
+          type: 'acBatteryCharger',
+          data: { label: '60A Ladegerät', amps: 60 },
+          position: { x: 300, y: 140 },
+        },
+      ];
+
+      const daisyEdges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-jp',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-jn',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-lp',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-ln',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-cp',
+          source: 'chg',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 25, length: 1 },
+        },
+        {
+          id: 'e-cn',
+          source: 'chg',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 25, length: 1 },
+        },
+      ];
+
+      const diagonalEdges: Edge<CableEdgeData>[] = daisyEdges.map((edge) =>
+        edge.id === 'e-ln' ? { ...edge, source: 'b1' } : edge.id === 'e-cn' ? { ...edge, target: 'b1' } : edge
+      );
+
+      for (const edges of [daisyEdges, diagonalEdges]) {
+        const { result } = renderHook(() => useLiveValidation(makeNodes(), edges));
+        expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
+        expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-charge')).toHaveLength(0);
+      }
+    });
+
+    it('meldet ELE-005-bms-discharge gezielt auf der überlasteten Batterie einer gemischten Parallelbank', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Kleine Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bmsContinuousDischarge: 50, // 62.5 A > 50 A → Überlast!
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Große Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bmsContinuousDischarge: 100, // 62.5 A <= 100 A → OK
+          },
+          position: { x: 0, y: 140 },
+        },
+        {
+          id: 'load',
+          type: 'consumer',
+          data: { label: '1500W Last', watts: 1500 }, // 125 A
+          position: { x: 300, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-jp',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-jn',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-lp',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-ln',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 70, length: 1 },
+        },
+      ];
+
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]?.id).toBe('bms-discharge-b1');
+      expect(bmsWarnings[0]?.measuredValue).toBe('63 A');
     });
 
     // V2-LIMIT-001: Vorher wurde AUSSCHLIESSLICH das BMS geprüft. Jede andere

@@ -109,7 +109,7 @@ export const EINSATZFAELLE: readonly {
 }[] = [
   {
     id: 'einstieg',
-    index: '01 // Einstieg',
+    index: 'Einstieg',
     amp: '30 A',
     titel: 'Für 100–200 Ah, kurze Fahrten, Solar als Stütze.',
     situation: 'Zuverlässig, günstig und für viele Ausbauten völlig ausreichend.',
@@ -118,7 +118,7 @@ export const EINSATZFAELLE: readonly {
   },
   {
     id: 'alltag',
-    index: '02 // Sweet Spot',
+    index: 'Sweet Spot',
     amp: '60–70 A',
     titel: 'Für 200–400 Ah ohne großen Wechselrichter.',
     situation: 'Kühlschrank, Licht, Laptop, Kaffeemaschine — dafür ist diese Klasse gebaut.',
@@ -127,7 +127,7 @@ export const EINSATZFAELLE: readonly {
   },
   {
     id: 'reserve',
-    index: '03 // Mein Setup',
+    index: 'Mein Setup',
     amp: '90 A',
     titel: 'Für 300–600 Ah und hohe Verbraucher.',
     situation: 'Ein Gerät, ein Kabelweg, 0–75 A drosselbar. Genau die Reserve, die ich wollte.',
@@ -136,7 +136,7 @@ export const EINSATZFAELLE: readonly {
   },
   {
     id: 'gross',
-    index: '04 // Große Bänke',
+    index: 'Große Bänke',
     amp: '100–120 A',
     titel: 'Für Expeditionsmobile, 24-V-Systeme und große Lithium-Bänke.',
     situation: 'Sterling BB12120 oder Victron Buck-Boost 100 A.',

@@ -22,14 +22,6 @@ const DEFAULT_EBL_MODEL =
 const MIDI_ISO_40A_I2 = 54;
 
 /**
- * Konventioneller Auslösestrom nach IEC 60269-6 (gPV-Zylindersicherungen
- * 10×38 mm, I_f = 1,45 × I_n innerhalb 1 h für I_n ≤ 63 A) für PV-Strings
- * oberhalb der 32-V-DC-Grenze von ATO-Flachsicherungen.
- */
-const GPV_25A_I2 = 36.25;
-const GPV_15A_I2 = 21.75;
-
-/**
  * Vorlagen-Pläne (Wizard + Vorlagen-Seiten).
  *
  * Nachtest 2026-10-16: Die Vorlagen starteten mit 0 h/Tag an allen
@@ -235,7 +227,7 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 980, y: 540 },
       data: { label: '230V Steckdose', watts: 300, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 816 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -481,7 +473,7 @@ export const TEMPLATE_AUTARK = {
       position: { x: 980, y: 540 },
       data: { label: 'E-Bike-Lader / Reisekocher (230 V)', watts: 500, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -513,9 +505,7 @@ export const TEMPLATE_AUTARK = {
         length: 4,
         crossSection: 10,
         fuseSize: 25,
-        fuseBreakingCapacity: 10_000,
-        fuseMaxVoltageV: 80,
-        i2A: GPV_25A_I2,
+        fuseType: 'gpv',
         edgeDomain: 'Solar',
       },
     },
@@ -848,7 +838,7 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1000, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1177,7 +1167,7 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1800, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1427,7 +1417,7 @@ export const TEMPLATE_NVS_230V = {
     {
       id: 'ac-charger-1',
       type: 'acBatteryCharger',
-      position: { x: 380, y: 60 },
+      position: { x: 380, y: 160 },
       data: { label: '230-V-Ladegerät 20 A', amps: 20 },
     },
     {
@@ -1460,7 +1450,7 @@ export const TEMPLATE_NVS_230V = {
       position: { x: 980, y: 120 },
       data: { label: '230-V-Steckdosenkreis', watts: 500, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 660 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 720 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1710,7 +1700,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       position: { x: 1180, y: 400 },
       data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 640, y: 660 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 640, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1978,9 +1968,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         length: 4,
         crossSection: 6,
         fuseSize: 15,
-        fuseBreakingCapacity: 10_000,
-        fuseMaxVoltageV: 80,
-        i2A: GPV_15A_I2,
+        fuseType: 'gpv',
         edgeDomain: 'Solar',
       },
     },

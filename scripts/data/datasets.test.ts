@@ -681,16 +681,14 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(batteryWithNominalVoltage).toBe(batteryCount);
     expect(consumerCount).toBeGreaterThanOrEqual(11);
     expect(consumerWithHours).toBe(consumerCount);
-    expect(edgesWithFuseType).toBeGreaterThanOrEqual(24);
-    expect(edgesWithFuseBreakingCapacity).toBe(19);
-    expect(edgesWithFuseMaxVoltageV).toBe(19);
+    expect(edgesWithFuseType).toBeGreaterThanOrEqual(26);
+    expect(edgesWithFuseBreakingCapacity).toBe(17);
+    expect(edgesWithFuseMaxVoltageV).toBe(17);
     expect([...templatesWithExplicitEdgeFuseRatings].sort()).toEqual([
-      'autark',
       'autark-24v',
       'autark-48v',
       'ebl-retrofit',
       'minimalist',
-      'powerstation-hybrid',
     ]);
     expect(edgesWithI2A).toBeGreaterThanOrEqual(6);
     expect(edgesWithDomain).toBeGreaterThanOrEqual(5);
@@ -705,8 +703,16 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const autarkSolarEdge = dataset.templates
       .find((t) => t.id === 'autark')
       ?.edges.find((e) => e.id === 'e-solar-charger');
-    expect(autarkSolarEdge?.fuseBreakingCapacity).toBe(10000);
-    expect(autarkSolarEdge?.fuseMaxVoltageV).toBe(80);
+    expect(autarkSolarEdge?.fuseType).toBe('gpv');
+    expect(autarkSolarEdge?.fuseBreakingCapacity).toBeUndefined();
+    expect(autarkSolarEdge?.fuseMaxVoltageV).toBeUndefined();
+
+    const powerstationSolarEdge = dataset.templates
+      .find((t) => t.id === 'powerstation-hybrid')
+      ?.edges.find((e) => e.id === 'e-solar-ps-plus');
+    expect(powerstationSolarEdge?.fuseType).toBe('gpv');
+    expect(powerstationSolarEdge?.fuseBreakingCapacity).toBeUndefined();
+    expect(powerstationSolarEdge?.fuseMaxVoltageV).toBeUndefined();
 
     const autark48vSolarEdge = dataset.templates
       .find((t) => t.id === 'autark-48v')
@@ -1015,7 +1021,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBe(103);
+    expect(dataset.summary.totalCount).toBe(105);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
     expect(Object.keys(dataset.summary.byManufacturer).sort()).toEqual(

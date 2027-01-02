@@ -11,7 +11,7 @@
  *    zuordnen, aus dem sie stammt.
  */
 import type { Edge, Node } from '@xyflow/react';
-import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
+import { relevantCumulativeDrop, type VoltageDropDomain } from '../../../lib/autoWire/sizing';
 import { handlePolarity } from '../../../lib/domain/connectionPolicy';
 import { resolveFusedBusbarPlusSlotForEdge } from '../../../lib/domain/fusedBusbar';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
@@ -275,18 +275,21 @@ const FUSE_TYPE_LABELS: Readonly<Record<string, { label: string; order: number }
   anl: { label: 'ANL-Streifensicherung', order: 3 },
   mrbf: { label: 'MRBF-Polsicherung', order: 4 },
   midi: { label: 'MIDI-Streifensicherung', order: 5 },
-  ato: { label: 'ATO-Flachsicherung', order: 6 },
-  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 7 },
-  mcb: { label: 'LS-Schalter (2-polig)', order: 8 },
+  'iec60269-gpv': { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
+  gpv: { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
+  ato: { label: 'ATO-Flachsicherung', order: 7 },
+  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 8 },
+  mcb: { label: 'LS-Schalter (2-polig)', order: 9 },
 };
 
 function fuseTypeMeta(fuseType: string): { label: string; order: number } {
-  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 9 };
+  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 10 };
 }
 
 /**
  * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
  * oder an der Kante keine explizite `fuseType` gepflegt ist:
+ * - Solar-Zweig mit 1–30 A: gPV (`gpv`, 10×38 mm PV-Zylindersicherung bis 1 000 V DC)
  * - ≥ 125 A: Class T (`ul248-classT`)
  * - Systemspannung > 32 V: MRBF (`mrbf`, bis 58 V) bzw. Class T (`ul248-classT`, > 58 V)
  * - ≤ 32 V und > 40 A: MIDI (`midi`)
@@ -295,10 +298,14 @@ function fuseTypeMeta(fuseType: string): { label: string; order: number } {
 export function resolveDefaultDcFuseType(
   explicitFuseType: unknown,
   ratingA: number,
-  systemVoltageV?: number
+  systemVoltageV?: number,
+  isSolar = false
 ): string {
   if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
     return explicitFuseType;
+  }
+  if (isSolar && ratingA >= 1 && ratingA <= 30) {
+    return 'gpv';
   }
   if (ratingA >= 125) return 'ul248-classT';
   if (typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 32) {
@@ -389,6 +396,8 @@ const FUSE_SHORT_LABELS: Readonly<Record<string, string>> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   midi: 'MIDI',
+  'iec60269-gpv': 'gPV',
+  gpv: 'gPV',
   ato: 'ATO',
   mini: 'Mini',
   rcbo: 'FI/LS',
@@ -468,7 +477,7 @@ function formatScheduleFuseLabel(
 export interface BuildCableScheduleOptions {
   routeOf?: RouteLookup;
   plannerErrors?: readonly PlannerError[];
-  pathDropVoltsOf?: (nodeId: string) => number;
+  pathDropVoltsOf?: (nodeId: string, domain?: VoltageDropDomain) => number;
   dcVoltageIslands?: DcVoltageIslandModel;
   currentModel?: CableCurrentModel;
 }
@@ -526,13 +535,19 @@ export function buildCableSchedule(
   const dcVoltageIslands = options.dcVoltageIslands ?? currentModel.dcVoltageIslands;
   const currentsByEdgeId = currentModel.byEdgeId;
   const dropCache = new Map<string, number>();
-  const resolveCumulativeDropVolts = (sourceNodeId: string, islandVoltageV: number): number => {
-    if (pathDropVoltsOf) return pathDropVoltsOf(sourceNodeId);
-    const cacheKey = `${sourceNodeId}:${islandVoltageV}`;
+  const resolveCumulativeDropVolts = (
+    sourceNodeId: string,
+    voltageV: number,
+    domain: VoltageDropDomain
+  ): number => {
+    if (pathDropVoltsOf && (domain === 'DC_12V' || pathDropVoltsOf.length >= 2)) {
+      return pathDropVoltsOf(sourceNodeId, domain);
+    }
+    const cacheKey = `${domain}:${sourceNodeId}:${voltageV}`;
     const cached = dropCache.get(cacheKey);
     if (cached !== undefined) return cached;
     const computed = Number(
-      relevantCumulativeDrop(sourceNodeId, nodesMap, edgesList, nodesList, volts(islandVoltageV))
+      relevantCumulativeDrop(sourceNodeId, nodesMap, edgesList, nodesList, volts(voltageV), domain)
     );
     dropCache.set(cacheKey, computed);
     return computed;
@@ -602,8 +617,10 @@ export function buildCableSchedule(
     } else {
       const cumulativeDropVolts =
         domain === 'DC_12V' && edgeDcVoltage.voltageV !== null
-          ? resolveCumulativeDropVolts(edge.source, edgeDcVoltage.voltageV)
-          : 0;
+          ? resolveCumulativeDropVolts(edge.source, edgeDcVoltage.voltageV, 'DC_12V')
+          : domain === 'AC_230V'
+            ? resolveCumulativeDropVolts(edge.source, evaluation.sysVoltage, 'AC_230V')
+            : 0;
       const dropResult = hasVoltageDropError({
         isAC: evaluation.isAC,
         I: evaluation.I,
@@ -842,7 +859,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const manufacturer = trimmedString(data?.manufacturer);
     const model = trimmedString(data?.model);
     const presetComparison = compareNodeToPreset(node, customPresets);
-    const isModifiedPreset = presetComparison.isModified;
+    const isModifiedPreset = presetComparison.isModified || presetComparison.isTypeMismatch;
     const driftSignature = isModifiedPreset
       ? presetComparison.changedFields
           .map((drift) => `${drift.field}=${String(drift.actualValue)}`)
@@ -1008,7 +1025,8 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         const edgeFuseType = resolveDefaultDcFuseType(
           fusedDcEdge.fuseType,
           fusedDcEdge.ratingA,
-          systemVoltageV
+          systemVoltageV,
+          isPvEdge(edge)
         );
         addFuse(edgeFuseType, fusedDcEdge.ratingA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb

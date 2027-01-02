@@ -4,6 +4,7 @@ import { CustomPresetManagerModal } from './CustomPresetManagerModal';
 import { ConfirmDialogHost } from '../ui/ConfirmDialog';
 import { resetCustomPresetsCacheForTests } from './useCustomPresets';
 import { CUSTOM_PRESETS_STORAGE_KEY } from '../../lib/storageKeys';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 
 describe('CustomPresetManagerModal', () => {
   beforeEach(() => {
@@ -425,6 +426,45 @@ describe('CustomPresetManagerModal', () => {
     expect(stored.find((p) => p.type === 'powerstation')?.data.rcdType).toBe('A');
   });
 
+  it('saves, reloads, and clears optional outputVoltageV on custom dcdcCharger presets', () => {
+    const { unmount } = render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'dcdcCharger' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Orion 48/24-20' } });
+    fireEvent.change(screen.getByLabelText('Ladestrom (A)'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Ausgangsspannung (V)'), { target: { value: '24' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const saved = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.data.outputVoltageV).toBe(24);
+    expect(saved[0]?.specsSummary).toContain('24 V');
+
+    // Reload modal from storage and verify field value & clearing back to undefined
+    unmount();
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('option', { name: /Orion 48\/24-20/i }));
+
+    const outputVoltageInput = screen.getByLabelText('Ausgangsspannung (V)') as HTMLInputElement;
+    expect(outputVoltageInput.value).toBe('24');
+
+    fireEvent.change(outputVoltageInput, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const cleared = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]?.data.outputVoltageV).toBeUndefined();
+    expect(cleared[0]?.specsSummary).not.toContain('24 V');
+  });
+
   it('persists inverter nominalVoltage (synced to systemVoltageV) and busbar polarity role', () => {
     render(<CustomPresetManagerModal open onClose={() => {}} />);
 
@@ -510,6 +550,41 @@ describe('CustomPresetManagerModal', () => {
     }>;
     expect(stored).toHaveLength(1);
     expect(stored[0]?.label).toBe('Test Wechselrichter');
+  });
+
+  it('locks cpm-type with a German helper note when editing an existing preset and re-enables it on Neues Modell', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const typeSelect = screen.getByTestId('custom-preset-type') as HTMLSelectElement;
+    expect(typeSelect).toBeEnabled();
+    expect(screen.queryByTestId('custom-preset-type-locked-hint')).not.toBeInTheDocument();
+
+    // Save a new battery preset -> becomes selectedRecord
+    fireEvent.change(screen.getByTestId('custom-preset-label'), {
+      target: { value: 'Meine 200Ah Batterie' },
+    });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(typeSelect).toBeDisabled();
+    expect(typeSelect).toHaveValue('battery');
+    expect(typeSelect).toHaveAttribute('aria-describedby', 'cpm-type-locked-hint');
+    expect(screen.getByTestId('custom-preset-type-locked-hint')).toHaveTextContent(
+      /Komponententyp ist für gespeicherte Modelle gesperrt.*Neues Modell/
+    );
+
+    // Click "Neues Modell" -> re-enables cpm-type and hides helper note
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    expect(typeSelect).toBeEnabled();
+    expect(typeSelect).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByTestId('custom-preset-type-locked-hint')).not.toBeInTheDocument();
+
+    // Re-selecting the saved preset from the list disables cpm-type again
+    const savedOption = within(
+      screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' })
+    ).getByRole('option');
+    fireEvent.click(savedOption);
+    expect(typeSelect).toBeDisabled();
+    expect(screen.getByTestId('custom-preset-type-locked-hint')).toBeInTheDocument();
   });
 
   it('accepts German decimal commas and preserves pending decimal text in NumberField and fusedBusbar slots', () => {
@@ -656,5 +731,222 @@ describe('CustomPresetManagerModal', () => {
       .closest('label');
     expect(rcdProofLabel).toHaveClass('sm:mt-5');
     expect(rcdProofLabel).not.toHaveClass('mt-5');
+  });
+
+  it('configures shorePower RCD protection with live preview and verified saved data', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'shorePower' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'CEE 16A FI Typ A' } });
+    fireEvent.change(screen.getByLabelText('Nennstrom (A)'), { target: { value: '16' } });
+
+    const preview = screen.getByTestId('custom-preset-rcd-preview');
+    expect(preview).toHaveAttribute('data-rcd-status', 'missing');
+    expect(preview).toHaveTextContent('RCD (30mA): Nein');
+    expect(screen.queryByLabelText('FI-Typ')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Netzform / N-PE')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Mit FI/LS (RCD)'));
+    const rcdTypeSelect = screen.getByLabelText('FI-Typ') as HTMLSelectElement;
+    expect(rcdTypeSelect).toHaveValue('A');
+    expect(preview).toHaveAttribute('data-rcd-status', 'ok');
+    expect(preview).toHaveTextContent('RCD (30mA): Typ A');
+    expect(
+      screen.queryByLabelText('Herstellernachweis: keine glatten Gleichfehlerströme')
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(rcdTypeSelect, { target: { value: 'AC' } });
+    expect(preview).toHaveAttribute('data-rcd-status', 'invalid');
+    expect(preview).toHaveTextContent('RCD (30mA): Typ AC (unzulässig)');
+
+    fireEvent.change(rcdTypeSelect, { target: { value: 'A' } });
+    expect(preview).toHaveAttribute('data-rcd-status', 'ok');
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.data.hasRcd).toBe(true);
+    expect(stored[0]?.data.rcdType).toBe('A');
+    expect(stored[0]?.specsSummary).toContain('FI/LS Typ A');
+    expect(
+      evaluateNodeRcdBadgeStatus({
+        hasRcd: stored[0]?.data.hasRcd,
+        rcdType: stored[0]?.data.rcdType,
+        sourceKind: 'shore',
+      })
+    ).toEqual({ status: 'ok', label: 'RCD (30mA): Typ A' });
+  });
+
+  it('configures inverter N-PE bond and RCD protection with live preview and persists all four fields', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'inverter' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), {
+      target: { value: 'MultiPlus 12/2000 FI' },
+    });
+
+    const preview = screen.getByTestId('custom-preset-rcd-preview');
+    expect(preview).toHaveAttribute('data-rcd-status', 'missing');
+    expect(preview).toHaveTextContent('RCD (30mA): Fehlt');
+
+    fireEvent.change(screen.getByLabelText('Netzform / N-PE'), { target: { value: 'dynamic' } });
+    fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
+
+    const rcdTypeSelect = screen.getByLabelText('FI-Typ') as HTMLSelectElement;
+    expect(rcdTypeSelect).toHaveValue('A');
+    expect(preview).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(preview).toHaveTextContent('RCD (30mA): Typ A (ungeprüft)');
+
+    fireEvent.change(rcdTypeSelect, { target: { value: 'AC' } });
+    expect(preview).toHaveAttribute('data-rcd-status', 'invalid');
+    expect(preview).toHaveTextContent('RCD (30mA): Typ AC (unzulässig)');
+
+    fireEvent.change(rcdTypeSelect, { target: { value: 'B' } });
+    expect(preview).toHaveAttribute('data-rcd-status', 'ok');
+    expect(preview).toHaveTextContent('RCD (30mA): Typ B');
+
+    fireEvent.change(rcdTypeSelect, { target: { value: 'A' } });
+    fireEvent.click(screen.getByLabelText('Herstellernachweis: keine glatten Gleichfehlerströme'));
+    expect(preview).toHaveAttribute('data-rcd-status', 'ok');
+    expect(preview).toHaveTextContent('RCD (30mA): Typ A');
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.data).toMatchObject({
+      neutralEarthBond: 'dynamic',
+      hasRcd: true,
+      rcdType: 'A',
+      rcdProofNoSmoothDc: true,
+    });
+    expect(stored[0]?.specsSummary).toContain('FI/LS Typ A');
+    expect(
+      evaluateNodeRcdBadgeStatus({
+        hasRcd: stored[0]?.data.hasRcd,
+        rcdType: stored[0]?.data.rcdType,
+        rcdProofNoSmoothDc: stored[0]?.data.rcdProofNoSmoothDc,
+        sourceKind: 'inverter',
+      })
+    ).toEqual({ status: 'ok', label: 'RCD (30mA): Typ A' });
+  });
+
+  it('clears rcdType and rcdProofNoSmoothDc when unchecking hasRcd on shorePower, inverter, and powerstation', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const cases: Array<{
+      type: 'shorePower' | 'inverter' | 'powerstation';
+      label: string;
+      rcdCheckbox: string;
+      hasProof: boolean;
+    }> = [
+      { type: 'shorePower', label: 'Landstrom Ohne FI', rcdCheckbox: 'Mit FI/LS (RCD)', hasProof: false },
+      {
+        type: 'inverter',
+        label: 'Wechselrichter Ohne FI',
+        rcdCheckbox: 'Integrierter FI-Schutzschalter (RCD)',
+        hasProof: true,
+      },
+      {
+        type: 'powerstation',
+        label: 'Powerstation Ohne FI',
+        rcdCheckbox: 'Integrierter FI-Schutzschalter (RCD)',
+        hasProof: true,
+      },
+    ];
+
+    for (const tc of cases) {
+      fireEvent.click(screen.getByTestId('custom-preset-new'));
+      fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: tc.type } });
+      fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: tc.label } });
+
+      fireEvent.click(screen.getByLabelText(tc.rcdCheckbox));
+      fireEvent.change(screen.getByLabelText('FI-Typ'), { target: { value: 'F' } });
+      if (tc.hasProof) {
+        fireEvent.click(screen.getByLabelText('Herstellernachweis: keine glatten Gleichfehlerströme'));
+      }
+
+      // Now disable hasRcd before saving
+      fireEvent.click(screen.getByLabelText(tc.rcdCheckbox));
+      expect(screen.queryByLabelText('FI-Typ')).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('Herstellernachweis: keine glatten Gleichfehlerströme')
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('custom-preset-save'));
+    }
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      type: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(3);
+    for (const preset of stored) {
+      expect(preset.data.hasRcd).toBe(false);
+      expect(preset.data).not.toHaveProperty('rcdType');
+      expect(preset.data).not.toHaveProperty('rcdProofNoSmoothDc');
+    }
+  });
+
+  it('normalizes legacy custom presets with hasRcd: true and missing rcdType to Typ A without dropping fields', () => {
+    window.localStorage.setItem(
+      CUSTOM_PRESETS_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'custom-legacy-shore',
+          type: 'shorePower',
+          mode: 'electric',
+          label: 'Alt Landstrom 16A',
+          manufacturer: 'CEE',
+          model: '16A',
+          category: 'Eigene Modelle',
+          description: 'Legacy',
+          specsSummary: '16 A · 230 V AC · TN-S · FI/LS',
+          supportedVoltages: [12],
+          data: { rating: 16, systemForm: 'TN-S', hasRcd: true },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'custom-legacy-inverter',
+          type: 'inverter',
+          mode: 'electric',
+          label: 'Alt Wechselrichter 2000W',
+          manufacturer: 'Victron',
+          model: '2000',
+          category: 'Eigene Modelle',
+          description: 'Legacy',
+          specsSummary: '2000 W',
+          supportedVoltages: [12],
+          data: { continuousPower: 2000, neutralEarthBond: 'dynamic', hasRcd: true },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ])
+    );
+    resetCustomPresetsCacheForTests();
+
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const listbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    fireEvent.click(within(listbox).getByRole('option', { name: /Alt Landstrom 16A/ }));
+
+    expect(screen.getByLabelText('Nennstrom (A)')).toHaveValue('16');
+    expect(screen.getByLabelText('FI-Typ')).toHaveValue('A');
+    expect(screen.getByTestId('custom-preset-rcd-preview')).toHaveAttribute('data-rcd-status', 'ok');
+
+    fireEvent.click(within(listbox).getByRole('option', { name: /Alt Wechselrichter 2000W/ }));
+
+    expect(screen.getByLabelText('Dauerleistung (W)')).toHaveValue('2000');
+    expect(screen.getByLabelText('Netzform / N-PE')).toHaveValue('dynamic');
+    expect(screen.getByLabelText('FI-Typ')).toHaveValue('A');
+    expect(screen.getByTestId('custom-preset-rcd-preview')).toHaveAttribute('data-rcd-status', 'unverified');
   });
 });

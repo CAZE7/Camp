@@ -45,20 +45,13 @@ export function ToolCard({
       className={cn(
         'node-card group flex h-full min-h-44 flex-col justify-between gap-4 rounded p-4',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
-        primary && 'border-oxide/40 hover:border-oxide',
+        primary && 'border-oxide',
         className
       )}
     >
       <div>
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              'flex h-9 w-9 shrink-0 items-center justify-center rounded border border-rule bg-surface-raised',
-              primary ? 'border-oxide text-oxide' : 'text-ink'
-            )}
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-          </span>
+        <div className="flex items-center gap-2.5">
+          <Icon className={cn('h-4 w-4 shrink-0', primary ? 'text-oxide' : 'text-ink')} aria-hidden="true" />
           <h3 className="min-w-0 flex-1 text-sm font-semibold text-ink">{title}</h3>
           {badge ? (
             <span className="panel-title shrink-0 border border-oxide/40 px-1.5 py-1 text-oxide">

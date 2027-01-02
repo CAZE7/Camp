@@ -870,6 +870,21 @@ describe('FlowCanvas', () => {
       expect(screen.getByText('Test Water Warning')).toBeInTheDocument();
     });
 
+    it('hides water warning when viewMode is electric even if waterWarning is set', () => {
+      Object.assign(usePlannerStore, { getState: () => defaultPlannerStoreState });
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...defaultPlannerStoreState,
+          viewMode: 'electric',
+          waterWarning: 'Test Water Warning',
+        })
+      );
+
+      render(<FlowCanvas />);
+
+      expect(screen.queryByText('Test Water Warning')).not.toBeInTheDocument();
+    });
+
     it('displays electric system calculations panel when viewMode is electric', () => {
       render(<FlowCanvas />);
 

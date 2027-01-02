@@ -63,6 +63,31 @@ describe('AusbauFahrplanPage', () => {
     expect(screen.getByRole('heading', { name: /Vergleich: Dämmstoffe/i, level: 3 })).toBeInTheDocument();
   });
 
+  it('uses content-aware columns for 2-item vs 3-item comparisons and sizes comparison h4 at text-base', () => {
+    render(<AusbauFahrplanPage />);
+
+    const twoItemTitles = [/Vergleich: Fenster & Lüftung/i, /Vergleich: Kühlschrank-Systeme/i];
+    for (const title of twoItemTitles) {
+      const heading = screen.getByRole('heading', { name: title, level: 3 });
+      const grid = heading.nextElementSibling;
+      expect(grid).not.toBeNull();
+      expect(grid).toHaveClass('lg:grid-cols-2');
+      expect(grid).not.toHaveClass('lg:grid-cols-3');
+    }
+
+    const threeItemHeading = screen.getByRole('heading', { name: /Vergleich: Dämmstoffe/i, level: 3 });
+    const threeItemGrid = threeItemHeading.nextElementSibling;
+    expect(threeItemGrid).not.toBeNull();
+    expect(threeItemGrid).toHaveClass('lg:grid-cols-3');
+
+    const comparisonHeadings = screen.getAllByRole('heading', { level: 4 });
+    expect(comparisonHeadings.length).toBeGreaterThan(0);
+    for (const h4 of comparisonHeadings) {
+      expect(h4).toHaveClass('text-base', 'font-semibold');
+      expect(h4).not.toHaveClass('text-lg');
+    }
+  });
+
   it('hides decorative warning SVGs inside Typische Fehler headings from assistive technology', () => {
     render(<AusbauFahrplanPage />);
 

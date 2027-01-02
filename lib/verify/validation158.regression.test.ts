@@ -103,8 +103,8 @@ describe('158,7-A-Validierungsregression — reproduzierbarer Plan vor der Korre
     expect(trunkOverload?.allowedLimit).toBeCloseTo(120.4, 10);
     expect(trunkOverload?.details?.izA).toBeCloseTo(120.4, 10);
     expect(trunkOverload?.details?.izBreakdown?.correctedIz).toBeCloseTo(120.4, 10);
-    expect(trunkOverload?.message).toContain('158.7 A');
-    expect(trunkOverload?.message).toContain('120.4 A');
+    expect(trunkOverload?.message).toContain('158,7 A');
+    expect(trunkOverload?.message).toContain('120,4 A');
 
     const rcdEvents = report.passes
       .flatMap((pass) => pass.checks)

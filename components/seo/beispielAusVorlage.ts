@@ -143,6 +143,7 @@ const FUSE_TYPE_LABEL: Record<string, string> = {
   mega: 'MEGA',
   anl: 'ANL',
   mrbf: 'MRBF',
+  gpv: 'gPV',
 };
 
 function de(value: number): string {
@@ -474,12 +475,17 @@ const BEISPIEL_TEMPLATE_BY_PATH: ReadonlyMap<string, BeispielVorlageId> = new Ma
   })
 );
 
+/** Löst den kanonischen Pfad einer Beispielseite in ihre Planer-Vorlagen-ID auf. */
+export function beispielVorlageIdForPath(path: string): BeispielVorlageId | undefined {
+  return BEISPIEL_TEMPLATE_BY_PATH.get(path);
+}
+
 /**
  * Hydriert eine Beispiel-Detailseite anhand ihres `page.path` über
  * `PLANNER_TEMPLATES.detailPath`. Alle anderen Seiten werden unverändert
  * zurückgegeben.
  */
 export function hydrateBeispielPage(page: SeoPageContent): SeoPageContent {
-  const templateId = BEISPIEL_TEMPLATE_BY_PATH.get(page.path);
+  const templateId = beispielVorlageIdForPath(page.path);
   return templateId ? mitVorlagenTabellen(page, templateId) : page;
 }

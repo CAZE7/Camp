@@ -201,7 +201,7 @@ export function ComponentTile({
           return (
             <span
               data-testid="preset-voltage-mismatch-badge"
-              className="ml-auto shrink-0 rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warn-warning tabular-nums"
+              className="ml-auto shrink-0 rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-warn-warning tabular-nums"
               title={`Dieses Hardware-Modell ist für ${supportedLabel} ausgelegt und weicht von der aktuellen Systemspannung ab.`}
             >
               {supportedLabel}

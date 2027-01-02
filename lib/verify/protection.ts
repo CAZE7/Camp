@@ -27,6 +27,7 @@
 import { acSourceKindOf, cableLoopContributionOhm, evaluateAcEdgeProtection } from '../acProtection';
 import type { AcProtectionDescriptor, AcSourceKind, AcTripAssessment, AcTripVerdict } from '../acProtection';
 import { findAcBackfeedFindings } from '../electricalGraph/acSystem';
+import { formatDeFixed } from '../formatDe';
 import { isOvercurrentProtection, type OvercurrentProtectionDevice } from './deviceClasses';
 
 import type { PassContext } from './context';
@@ -1075,10 +1076,17 @@ function pickStrictestAcAssessment(assessments: readonly AcTripAssessment[]): Ac
   return strictest;
 }
 
-function pathHasValidRcd(rcdResidualCurrentsA: readonly number[]): boolean {
-  return rcdResidualCurrentsA.some(
-    (value) => Number.isFinite(value) && value > 0 && value <= MAX_RCD_RESIDUAL_CURRENT_A + 1e-12
+function isValidRcdResidualCurrent(value: unknown): boolean {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= MAX_RCD_RESIDUAL_CURRENT_A + 1e-12
   );
+}
+
+function pathHasValidRcd(rcdResidualCurrentsA: readonly number[]): boolean {
+  return rcdResidualCurrentsA.some((value) => isValidRcdResidualCurrent(value));
 }
 
 interface UpstreamCableLoopResult {
@@ -1410,7 +1418,7 @@ export function checkRcdSelectivity(context: PassContext): CheckResult {
       const reasons: string[] = [];
       if (upstream.device.selective !== true) reasons.push('nicht selektiv/zeitverzögert (Typ S)');
       if (ratio < RCD_SELECTIVITY_RATIO_HEURISTIC) {
-        reasons.push(`Verhältnis ${ratio.toFixed(2)}:1 < ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
+        reasons.push(`Verhältnis ${formatDeFixed(ratio, 2)}:1 < ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
       }
       events.push(
         auditEvent({
@@ -1688,18 +1696,25 @@ export function checkIslandFaultLoop(context: PassContext): CheckResult {
   return checkOrNotApplicable(ruleId, events, evaluated);
 }
 
-/** FI im erreichbaren Inselbereich (Kabel-FIs) oder integrierter FI. */
+/** FI (≤ 30 mA) im erreichbaren Inselbereich (Kabel-FIs) oder integrierter FI. */
 function islandHasRcd(context: PassContext, portGraph: PortGraph, ports: readonly PortRef[]): boolean {
   const outputPorts = ports.filter((port) => port.domain === 'AC_LV' && port.role === 'source');
   if (outputPorts.length === 0) return false;
   const walks = acWalk(context, portGraph, outputPorts);
   for (const entry of walks) {
-    if (entry.rcdResidualCurrentsA.length > 0) return true;
+    if (pathHasValidRcd(entry.rcdResidualCurrentsA)) return true;
     for (const edge of portGraph.adjacency.get(entry.portKey) ?? []) {
       if (edge.kind !== 'cable' || !edge.cableId) continue;
       const cable = context.graph.cableById.get(edge.cableId);
       if (!cable || cable.domain !== 'AC_LV') continue;
-      if (cable.protections.some((placement) => isRcd(placement.device))) return true;
+      if (
+        cable.protections.some(
+          (placement) =>
+            isRcd(placement.device) && isValidRcdResidualCurrent(placement.device.ratedResidualCurrentA)
+        )
+      ) {
+        return true;
+      }
     }
   }
   return false;

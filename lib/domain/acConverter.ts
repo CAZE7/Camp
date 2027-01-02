@@ -44,6 +44,7 @@ export function isCombiAcConverterData(data: Record<string, unknown> | undefined
 }
 
 export function hasAcConverterTransferSwitchScope(data: Record<string, unknown> | undefined): boolean {
+  if (data?.hasTransferSwitch === false) return false;
   return data?.hasTransferSwitch === true || hasExplicitAcConverterField(data?.transferSwitchAmps);
 }
 

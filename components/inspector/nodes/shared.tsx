@@ -133,7 +133,6 @@ export function TransferSwitchAmpsField({
       label={label}
       help={help}
       isFloat
-      min="0"
       max="1000"
       allowEmpty
       value={value ?? ''}
