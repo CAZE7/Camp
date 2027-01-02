@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
+  calculateChargingTime,
   calculateEnergyBalance,
   computeBatteryStats,
   defaultPresetForSeason,
   getSolarYieldPreset,
   MANUAL_YIELD_MAX_KWH_PER_KWP_DAY,
   MANUAL_YIELD_MIN_KWH_PER_KWP_DAY,
+  resolvePowerstationChargerPower,
   SOLAR_YIELD_PRESETS,
   solarFactorForPreset,
 } from './energyBalance';
@@ -1200,5 +1202,171 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
       expect(Number.isFinite(balance.netAutonomyDays!)).toBe(true);
       expect(balance.assumptions.dodFloorPercent).toBe(Math.round((1 - VDE_DOD_REFERENCE) * 100));
     }
+  });
+});
+
+describe('lib/energyBalance — calculateChargingTime & Powerstation-Ladeleistung', () => {
+  it('berechnet Powerstation 1280 Wh mit 2S 400 Wp Solar (~3,9 h) und 3S 600 Wp Solar (~2,6 h) über integrierten MPPT', () => {
+    const psNode: Node = {
+      id: 'ps1',
+      type: 'powerstation',
+      position: pos,
+      data: { capacityWh: 1280, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+    };
+    const panel = (id: string): Node => ({
+      id,
+      type: 'solar',
+      position: pos,
+      data: { watts: 200, vmp: 20, voltage: 20, amps: 10 },
+    });
+
+    // 2S 400 Wp: 400 W * 0.95 = 380 W → (1280 / 380) * 1.15 = 3.8737 h (~3,9 h)
+    const res2s = calculateChargingTime({
+      nodes: [psNode, panel('s1'), panel('s2')],
+      systemVoltage: 12.8,
+      nominalEnergyWh: 1280,
+      solarFactor: 1,
+    });
+    expect(res2s.status).toBe('ok');
+    expect(res2s.totalChargingPowerWatts).toBeCloseTo(380, 4);
+    expect(res2s.hours!).toBeCloseTo((1280 / 380) * VDE_CHARGE_DERATING_FACTOR, 4);
+    expect(res2s.hours!).toBeCloseTo(3.87, 1);
+
+    // 3S 600 Wp: 600 W * 0.95 = 570 W → (1280 / 570) * 1.15 = 2.5825 h (~2,6 h)
+    const res3s = calculateChargingTime({
+      nodes: [psNode, panel('s1'), panel('s2'), panel('s3')],
+      systemVoltage: 12.8,
+      nominalEnergyWh: 1280,
+      solarFactor: 1,
+    });
+    expect(res3s.status).toBe('ok');
+    expect(res3s.totalChargingPowerWatts).toBeCloseTo(570, 4);
+    expect(res3s.hours!).toBeCloseTo((1280 / 570) * VDE_CHARGE_DERATING_FACTOR, 4);
+    expect(res3s.hours!).toBeCloseTo(2.58, 1);
+  });
+
+  it('berechnet 51,2 V 100 Ah Bank mit 1S 400 Wp Solar oder 400 W Dach-Fallback konsistent (~14,7 h)', () => {
+    const bat48v: Node = {
+      id: 'b1',
+      type: 'battery',
+      position: pos,
+      data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+    };
+    const solar400: Node = {
+      id: 's1',
+      type: 'solar',
+      position: pos,
+      data: { watts: 400, vmp: 36, voltage: 36, amps: 400 / 36 },
+    };
+
+    const resNode = calculateChargingTime({
+      nodes: [bat48v, solar400],
+      systemVoltage: 51.2,
+      nominalEnergyWh: 5120,
+      solarFactor: 1,
+    });
+    expect(resNode.status).toBe('ok');
+    expect(resNode.totalChargingPowerWatts).toBeCloseTo(400, 4);
+    expect(resNode.hours!).toBeCloseTo((5120 / 400) * VDE_CHARGE_DERATING_FACTOR, 4);
+    expect(resNode.hours!).toBeCloseTo(14.72, 2);
+
+    const resFallback = calculateChargingTime({
+      nodes: [bat48v],
+      systemVoltage: 51.2,
+      nominalEnergyWh: 5120,
+      calculatedSolarWatts: 400,
+      solarFactor: 1,
+    });
+    expect(resFallback.status).toBe('ok');
+    expect(resFallback.totalChargingPowerWatts).toBeCloseTo(400, 4);
+    expect(resFallback.hours!).toBeCloseTo(resNode.hours!, 6);
+  });
+
+  it('synchronisiert Powerstation-Landstrom-Ladeleistung zwischen calculateEnergyBalance und calculateChargingTime (acInputLimitAmps, maxDcInAmps, chargerAmps, chargerEfficiency)', () => {
+    const shoreNode: Node = { id: 'sp1', type: 'shorePower', position: pos, data: { label: 'CEE 230V' } };
+    const cases: Array<{ name: string; data: Record<string, unknown>; expectedPowerW: number }> = [
+      {
+        name: 'acInputLimitAmps = 10 A (Standard 90 %)',
+        data: { capacityWh: 1280, chemistry: 'LiFePO4', nominalVoltage: 12.8, acInputLimitAmps: 10 },
+        expectedPowerW: 10 * 230 * 0.9,
+      },
+      {
+        name: 'acInputLimitAmps = 10 A mit chargerEfficiency = 85 %',
+        data: {
+          capacityWh: 1280,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          acInputLimitAmps: 10,
+          chargerEfficiency: 85,
+        },
+        expectedPowerW: 10 * 230 * 0.85,
+      },
+      {
+        name: 'maxDcInAmps = 25 A Fallback bei vorhandenem shorePower',
+        data: { capacityWh: 1280, chemistry: 'LiFePO4', nominalVoltage: 12.8, maxDcInAmps: 25 },
+        expectedPowerW: 25 * 12.8,
+      },
+      {
+        name: 'explizites chargerAmps = 40 A vor acInputLimitAmps',
+        data: {
+          capacityWh: 1280,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          chargerAmps: 40,
+          acInputLimitAmps: 10,
+        },
+        expectedPowerW: 40 * 12.8,
+      },
+    ];
+
+    for (const tc of cases) {
+      const psNode: Node = { id: 'ps1', type: 'powerstation', position: pos, data: tc.data };
+      const nodes: Node[] = [shoreNode, psNode];
+
+      const helper = resolvePowerstationChargerPower(tc.data, 12.8, { hasShorePowerNode: true });
+      expect(helper.powerWatts, tc.name).toBeCloseTo(tc.expectedPowerW, 6);
+      expect(helper.dcChargeAmps, tc.name).toBeCloseTo(tc.expectedPowerW / 12.8, 6);
+
+      const balance = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true, shoreHoursOverride: 1 },
+      });
+      expect(balance.assumptions.hasShoreCharger, tc.name).toBe(true);
+      // 1 h Landstromladung: shoreAcWh = powerWatts * 1 h / VDE_CHARGE_DERATING_FACTOR
+      const balancePowerWatts = balance.recharge.shoreAcWh * VDE_CHARGE_DERATING_FACTOR;
+
+      const charging = calculateChargingTime({
+        nodes,
+        systemVoltage: 12.8,
+        nominalEnergyWh: 1280,
+        solarFactor: 1,
+      });
+      expect(charging.status, tc.name).toBe('ok');
+      expect(charging.totalChargingPowerWatts, tc.name).toBeCloseTo(balancePowerWatts, 6);
+      expect(charging.hours!, tc.name).toBeCloseTo(
+        (1280 / balancePowerWatts) * VDE_CHARGE_DERATING_FACTOR,
+        6
+      );
+    }
+
+    // Ohne shorePower lösen acInputLimitAmps und maxDcInAmps kein Ladegerät aus
+    const noShoreAcIn = calculateChargingTime({
+      nodes: [
+        {
+          id: 'ps-no-shore',
+          type: 'powerstation',
+          position: pos,
+          data: { capacityWh: 1280, chemistry: 'LiFePO4', acInputLimitAmps: 10, maxDcInAmps: 50 },
+        },
+      ],
+      systemVoltage: 12.8,
+      nominalEnergyWh: 1280,
+      solarFactor: 1,
+    });
+    expect(noShoreAcIn.status).toBe('no_charger');
+    expect(noShoreAcIn.hours).toBeNull();
+    expect(noShoreAcIn.totalChargingPowerWatts).toBe(0);
   });
 });

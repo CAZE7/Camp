@@ -111,14 +111,16 @@ describe('VDE-Konsistenz: keine hardcoded Magic-Numbers', () => {
       path.join(REPO_ROOT, 'lib/electricalGraph/houseBankCapacity.ts'),
       'utf-8'
     );
+    const energyBalanceHelper = fs.readFileSync(path.join(REPO_ROOT, 'lib/energyBalance.ts'), 'utf-8');
     expect(content).toMatch(/resolveConsumer230vEfficiency/);
     expect(content).toMatch(/converterEfficiencyFraction/);
     expect(content).toMatch(/summarizeHouseBankCapacity/);
+    expect(content).toMatch(/calculateChargingTime/);
     expect(houseBankHelper).toMatch(/VDE_BATTERY_DOD/);
     expect(content).toMatch(/getMonthlySolarFactor/);
     expect(content).not.toMatch(/VDE_SOLAR_WINTER_REDUCTION/);
-    expect(content).toMatch(/VDE_SOLAR_VMP_VOLTAGE/);
-    expect(content).toMatch(/VDE_CHARGE_DERATING_FACTOR/);
+    expect(content).not.toMatch(/VDE_SOLAR_VMP_VOLTAGE/);
+    expect(energyBalanceHelper).toMatch(/VDE_CHARGE_DERATING_FACTOR/);
   });
 
   it('CableEdge.tsx bezieht alle Ströme aus dem zentralen Strommodell (DC + AC)', () => {
