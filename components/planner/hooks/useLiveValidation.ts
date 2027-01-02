@@ -15,6 +15,7 @@ import {
   solarImpOf,
   solarIscOf,
   solarPanelsOf,
+  solarPowerMismatchOf,
 } from '../../../lib/solar'; // ELE-007
 import {
   batteryVoltagesCompatible,
@@ -716,33 +717,61 @@ export function useLiveValidation(
     }
 
     // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
-    // Vorab: physikalische Plausibilität jedes Solarmoduls prüfen (gespeicherter Isc < Imp).
+    // Vorab: physikalische Plausibilität jedes Solarmoduls prüfen (gespeicherter Isc < Imp,
+    // sowie Widerspruch zwischen eingetragener Leistung und Spannung × Strom).
     for (const panel of solarPanelsOf(nodes)) {
-      if (!hasImplausibleSolarIsc(panel)) continue;
-      const rawIsc = Number((panel.data as Record<string, unknown> | undefined)?.isc || 0);
-      const imp = Number(solarImpOf(panel));
-      const fallbackIsc = Number(solarIscOf(panel));
-      const rawIscText = formatDeFixed(rawIsc, 1);
-      const impText = formatDeFixed(imp, 1);
-      const fallbackIscText = formatDeFixed(fallbackIsc, 1);
-      warnings.push({
-        id: `solar-isc-implausible-${panel.id}`,
-        category: 'estimation',
-        type: 'warning',
-        title: 'Kurzschlussstrom des Solarmoduls unplausibel — Datenblatt prüfen',
-        focusId: panel.id,
-        focusType: 'node',
-        ruleId: 'ELE-007-isc-implausible',
-        measuredValue: `${rawIscText} A (unter Betriebsstrom ${impText} A)`,
-        expectedValue: `mindestens ${impText} A (Ersatzwert ${fallbackIscText} A)`,
-        unit: 'A',
-        source:
-          'Physikalische Plausibilitätsgrenze: Kurzschlussstrom ist bei Solarmodulen stets größer als der Betriebsstrom; konservativer Ersatzwert 1,25 × Betriebsstrom',
-        message: `Warnung: Am Solarmodul „${nodeLabel(
-          panel,
-          'Solarmodul'
-        )}“ ist ein Kurzschlussstrom von ${rawIscText} A eingetragen, der unter dem Betriebsstrom von ${impText} A liegt. Das ist physikalisch nicht möglich (z. B. nach einer Leistungsänderung ohne neue Modulwerte). Für Kabel, Sicherung und Laderegler wird daher konservativ mit ${fallbackIscText} A gerechnet. Bitte die Modulwerte anhand des Datenblatts im Inspektor prüfen.`,
-      });
+      if (hasImplausibleSolarIsc(panel)) {
+        const rawIsc = Number((panel.data as Record<string, unknown> | undefined)?.isc || 0);
+        const imp = Number(solarImpOf(panel));
+        const fallbackIsc = Number(solarIscOf(panel));
+        const rawIscText = formatDeFixed(rawIsc, 1);
+        const impText = formatDeFixed(imp, 1);
+        const fallbackIscText = formatDeFixed(fallbackIsc, 1);
+        warnings.push({
+          id: `solar-isc-implausible-${panel.id}`,
+          category: 'estimation',
+          type: 'warning',
+          title: 'Kurzschlussstrom des Solarmoduls unplausibel — Datenblatt prüfen',
+          focusId: panel.id,
+          focusType: 'node',
+          ruleId: 'ELE-007-isc-implausible',
+          measuredValue: `${rawIscText} A (unter Betriebsstrom ${impText} A)`,
+          expectedValue: `mindestens ${impText} A (Ersatzwert ${fallbackIscText} A)`,
+          unit: 'A',
+          source:
+            'Physikalische Plausibilitätsgrenze: Kurzschlussstrom ist bei Solarmodulen stets größer als der Betriebsstrom; konservativer Ersatzwert 1,25 × Betriebsstrom',
+          message: `Warnung: Am Solarmodul „${nodeLabel(
+            panel,
+            'Solarmodul'
+          )}“ ist ein Kurzschlussstrom von ${rawIscText} A eingetragen, der unter dem Betriebsstrom von ${impText} A liegt. Das ist physikalisch nicht möglich (z. B. nach einer Leistungsänderung ohne neue Modulwerte). Für Kabel, Sicherung und Laderegler wird daher konservativ mit ${fallbackIscText} A gerechnet. Bitte die Modulwerte anhand des Datenblatts im Inspektor prüfen.`,
+        });
+      }
+
+      const powerMismatch = solarPowerMismatchOf(panel);
+      if (powerMismatch) {
+        const declaredText = formatDeFixed(Number(powerMismatch.declaredWatts), 0);
+        const impliedText = formatDeFixed(Number(powerMismatch.impliedWatts), 0);
+        const vmpText = formatDeFixed(Number(powerMismatch.vmp), 1);
+        const ampsText = formatDeFixed(Number(powerMismatch.amps), 1);
+        warnings.push({
+          id: `solar-power-mismatch-${panel.id}`,
+          category: 'estimation',
+          type: 'warning',
+          title: 'Solarleistung passt nicht zu Spannung und Strom — Datenblatt prüfen',
+          focusId: panel.id,
+          focusType: 'node',
+          ruleId: 'ELE-007-solar-power-mismatch',
+          measuredValue: `${declaredText} W eingetragen`,
+          expectedValue: `ca. ${impliedText} W (${vmpText} V × ${ampsText} A)`,
+          unit: 'W',
+          source:
+            'Physikalische Plausibilitätsprüfung: Nennleistung entspricht Arbeitsspannung mal Betriebsstrom (Toleranz 10 % für Datenblatt-Rundungen)',
+          message: `Warnung: Am Solarmodul „${nodeLabel(
+            panel,
+            'Solarmodul'
+          )}“ passt die eingetragene Leistung von ${declaredText} W nicht zu ${vmpText} V × ${ampsText} A (rechnerisch ca. ${impliedText} W). Ertragsbilanz und Laderegler nutzen die Leistung, während Kabel und Sicherung mit dem Strom rechnen. Bitte die Modulwerte im Inspektor prüfen und abgleichen.`,
+        });
+      }
     }
 
     // Polaritätsbewusste NsMp-Topologie einmal pro Planlauf bestimmen.

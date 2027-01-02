@@ -7,6 +7,9 @@ import { PX_PER_METER } from '../../lib/units';
 import { requestBomModalOpen } from './utils/modalEvents';
 import * as sharePlanModule from '../../store/sharePlan';
 import * as printReportModule from './utils/printReport';
+import * as exportPlanImageModule from './utils/exportPlanImage';
+import * as fileIOModule from './utils/fileIO';
+import { planCaptureIdentity } from './utils/planCaptureIdentity';
 
 /**
  * AUDIT L1 — die Stückliste nennt Längen und muss ihre Quelle kennen.
@@ -1321,6 +1324,134 @@ describe('BOMModal — Sichtbare Kopierbestätigung und Prüfungs-CTA', () => {
       expect(screen.queryByTestId('bom-open-warnings')).not.toBeInTheDocument();
     } finally {
       window.removeEventListener('open-warning-center', openWarningsSpy);
+    }
+  });
+
+  it('hält Fokus auf bom-print-report während reportBusy, blockiert Doppelklicks und kündigt Start sowie Abschluss über bom-copy-status an', async () => {
+    let resolveCapture:
+      | ((value: {
+          dataUrl: string;
+          width: number;
+          height: number;
+          viewMode: 'electric' | 'water';
+          identity: string;
+        }) => void)
+      | null = null;
+    const captureSpy = vi.spyOn(exportPlanImageModule, 'capturePlanImage').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCapture = resolve;
+        })
+    );
+    const openWindowSpy = vi.spyOn(printReportModule, 'openPrintReportWindow').mockReturnValue({
+      close: vi.fn(),
+    } as unknown as Window);
+    const openReportSpy = vi.spyOn(printReportModule, 'openPrintReport').mockReturnValue(true);
+
+    act(() => {
+      usePlannerStore.getState().setEdges([]);
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const printBtn = await screen.findByTestId('bom-print-report');
+      // Warten bis AccessibleDialog seinen initialen Fokus gesetzt hat
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus());
+      const status = screen.getByTestId('bom-copy-status');
+      expect(printBtn).not.toBeDisabled();
+      expect(printBtn).not.toHaveAttribute('aria-disabled');
+      expect(printBtn).not.toHaveAttribute('aria-busy');
+
+      printBtn.focus();
+      expect(document.activeElement).toBe(printBtn);
+      fireEvent.click(printBtn);
+
+      expect(openWindowSpy).toHaveBeenCalledTimes(1);
+      expect(printBtn).not.toBeDisabled();
+      expect(printBtn).toHaveAttribute('aria-disabled', 'true');
+      expect(printBtn).toHaveAttribute('aria-busy', 'true');
+      expect(document.activeElement).toBe(printBtn);
+      expect(status).toHaveClass('sr-only');
+      expect(status).toHaveTextContent('Schaltplan wird für den Druckbericht aufgenommen…');
+
+      // Doppelte Aktivierung während der laufenden Aufnahme öffnet kein zweites Fenster
+      fireEvent.click(printBtn);
+      expect(openWindowSpy).toHaveBeenCalledTimes(1);
+
+      await waitFor(() => expect(captureSpy).toHaveBeenCalledTimes(1));
+
+      const identity = planCaptureIdentity(usePlannerStore.getState());
+      await act(async () => {
+        resolveCapture?.({
+          dataUrl: 'data:image/png;base64,AAAA',
+          width: 800,
+          height: 600,
+          viewMode: 'electric',
+          identity,
+        });
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(openReportSpy).toHaveBeenCalledTimes(1));
+      expect(printBtn).not.toBeDisabled();
+      expect(printBtn).not.toHaveAttribute('aria-disabled');
+      expect(printBtn).not.toHaveAttribute('aria-busy');
+      expect(document.activeElement).toBe(printBtn);
+      expect(status).toHaveClass('sr-only');
+      expect(status).toHaveTextContent('Druckbericht im neuen Fenster geöffnet.');
+
+      // Fehler-Alert leert den vorherigen Export-Status
+      openWindowSpy.mockReturnValueOnce(null);
+      fireEvent.click(printBtn);
+      expect(await screen.findByTestId('bom-report-error')).toBeInTheDocument();
+      expect(status.textContent).toBe('');
+
+      // Erneutes Öffnen des Dialogs startet mit leerem Status
+      openBom();
+      expect(screen.getByTestId('bom-copy-status').textContent).toBe('');
+    } finally {
+      captureSpy.mockRestore();
+      openWindowSpy.mockRestore();
+      openReportSpy.mockRestore();
+    }
+  });
+
+  it('kündigt den CSV-Download über bom-copy-status an, erhält Fokus auf bom-export-menu-trigger und leert Export-Status bei Kopieraktion', async () => {
+    const downloadSpy = vi.spyOn(fileIOModule, 'downloadTextFile').mockImplementation(() => undefined);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    act(() => {
+      usePlannerStore.getState().setEdges([]);
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const status = await screen.findByTestId('bom-copy-status');
+      const exportTrigger = await openExportMenu();
+      fireEvent.click(screen.getByTestId('bom-export-csv'));
+
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(exportTrigger);
+      expect(status).toHaveClass('sr-only');
+      expect(status).toHaveTextContent('Stückliste als CSV-Datei heruntergeladen.');
+
+      // Nachfolgende Kopieraktion ersetzt den Export-Status durch die sichtbare Bestätigungspille
+      fireEvent.click(exportTrigger);
+      fireEvent.click(screen.getByTestId('bom-copy-json'));
+      await waitFor(() =>
+        expect(status).toHaveTextContent('Stückliste als JSON in die Zwischenablage kopiert.')
+      );
+      expect(status).not.toHaveClass('sr-only');
+    } finally {
+      downloadSpy.mockRestore();
     }
   });
 });

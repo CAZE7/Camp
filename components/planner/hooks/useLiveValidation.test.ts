@@ -746,6 +746,34 @@ describe('useLiveValidation', () => {
       expect(implausibleWarning?.message).toContain('Datenblatt');
     });
 
+    it('warnt bei Widerspruch zwischen Solarleistung und Spannung × Strom, nicht aber bei Datenblatt-Rundung', () => {
+      // 1) Reales Datenblatt (Victron 175 W: 19,4 V × 9,03 A = 175,18 W) → keine Warnung
+      const coherentNodes: Node[] = [
+        panel('p-ok', { label: 'Solar 175W', watts: 175, vmp: 19.4, amps: 9.03, voc: 23.7, isc: 9.89 }),
+      ];
+      const { result: coherentResult } = renderHook(() => useLiveValidation(coherentNodes, []));
+      expect(coherentResult.current.some((w) => w.ruleId === 'ELE-007-solar-power-mismatch')).toBe(false);
+
+      // 2) Altplan mit veralteter Leistung nach Spannungsänderung (175 W bei 36 V × 9,03 A ≈ 325 W) → Warnung
+      const mismatchedNodes: Node[] = [
+        panel('p-mismatch', { label: 'Solar Altplan', watts: 175, vmp: 36, amps: 9.03 }),
+      ];
+      const { result: mismatchResult } = renderHook(() => useLiveValidation(mismatchedNodes, []));
+      const mismatchWarning = mismatchResult.current.find((w) => w.ruleId === 'ELE-007-solar-power-mismatch');
+      expect(mismatchWarning).toEqual(
+        expect.objectContaining({
+          id: 'solar-power-mismatch-p-mismatch',
+          category: 'estimation',
+          type: 'warning',
+          focusId: 'p-mismatch',
+          focusType: 'node',
+        })
+      );
+      expect(mismatchWarning?.message).toContain('175 W');
+      expect(mismatchWarning?.message).toContain('325 W');
+      expect(mismatchWarning?.message).toContain('Inspektor');
+    });
+
     it('meldet fehlendes maxPvIsc am benutzerdefinierten MPPT als unbewertet (ELE-007-isc-limit-unknown)', () => {
       const nodes: Node[] = [
         panel('p1', { label: 'Panel 1', watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 }),

@@ -749,11 +749,17 @@ function PhoneCheckView({
               }
               const representative = entry.warnings[0]!;
               const isExpanded = Boolean(expandedRuleGroups[entry.key]);
+              const groupToneClass =
+                representative.type === 'critical'
+                  ? 'border-warn-critical-border bg-warn-critical-bg'
+                  : representative.type === 'warning'
+                    ? 'border-warn-warning-border bg-warn-warning-bg'
+                    : 'border-warn-info-border bg-warn-info-bg';
               return (
                 <li
                   key={`group-${entry.key}`}
                   data-testid={`phone-check-group-${entry.key}`}
-                  className="border-l-4 border-l-warn-warning bg-card px-3 py-3"
+                  className={`rounded border px-3 py-3 ${groupToneClass}`}
                 >
                   <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-xs font-semibold text-foreground">
                     {entry.warnings.length}× gleichartiger Hinweis

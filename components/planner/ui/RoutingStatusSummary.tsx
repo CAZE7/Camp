@@ -55,7 +55,7 @@ export function RoutingStatusSummary({
       data-testid={view.testId}
       aria-label={view.label}
       title={view.details.join(' — ')}
-      className={`rounded border border-l-4 p-3 text-sm ${tone.wrap}`}
+      className={`rounded border p-3 text-sm ${tone.wrap}`}
     >
       <div className="flex items-center gap-2">
         {tone.icon}

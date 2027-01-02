@@ -229,7 +229,7 @@ function FindingCard({
     details?.rcdsElsewhere !== undefined;
 
   return (
-    <li className={`rounded border border-l-4 p-3 ${style.card}`}>
+    <li className={`rounded border p-3 ${style.card}`}>
       <div className="flex items-start gap-2">
         {style.icon}
         <div className="min-w-0 flex-1">
@@ -709,7 +709,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
                   setOpen(false);
                   triggerRef.current?.focus({ preventScroll: true });
                 }}
-                className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 aria-label="Prüfhinweise schließen"
               >
                 <X className="h-5 w-5" />
@@ -760,14 +760,16 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
                   );
                 }
                 const representative = entry.warnings[0]!;
+                const groupStyle = TYPE_STYLES[representative.type];
                 const isExpanded = Boolean(expandedRuleGroups[entry.key]);
                 return (
                   <li
                     key={`group-${entry.key}`}
                     data-testid={`warning-group-${entry.key}`}
-                    className="rounded border border-l-4 border-border border-l-muted-foreground bg-accent p-3 text-sm"
+                    className={`rounded border p-3 text-sm ${groupStyle.card}`}
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2">
+                      {groupStyle.icon}
                       <div className="min-w-0 flex-1">
                         <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-bold text-foreground">
                           {entry.warnings.length}× gleichartiger Hinweis

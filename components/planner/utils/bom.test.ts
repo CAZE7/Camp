@@ -21,10 +21,11 @@ import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
 import { createCustomPreset } from '../../../lib/domain/customPresets';
 import { buildEblRetrofitPlan, DEFAULT_EBL_RETROFIT_CONFIG } from '../../../lib/eblRetrofit';
 import { PX_PER_METER } from '../../../lib/units';
+import { isFuseType, isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from '../../../lib/shortCircuit';
 import { verifyPlan } from '../../../lib/verify';
 import { getSystemVoltage } from '../../../lib/vde-standards';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
-import { TEMPLATE_POWERSTATION_HYBRID } from '../templates';
+import { TEMPLATE_AUTARK_48V, TEMPLATE_POWERSTATION_HYBRID } from '../templates';
 import { ERROR_EDGE_Z_INDEX, markErrorEdgesZIndex } from './errorEdges';
 
 const battery: Node = { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } };
@@ -2079,18 +2080,94 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(bom48.fuses?.find((f) => f.ratingA === 60)?.fuseType).toBe('mrbf');
     expect(bom48.fuses?.find((f) => f.ratingA === 150)?.fuseType).toBe('ul248-classT');
 
-    // Direkter Helfer-Check: ≤ 32 V unverändert, 33–58 V → mrbf (< 125 A), > 58 V → ul248-classT
+    // Direkter Helfer-Check: ≤ 32 V unverändert, 33–58 V → mrbf (30–124 A),
+    // > 58 V → ul248-classT erst ab 100 A bis 400 A / 160 V, sonst neutral dc-unspecified
     expect(resolveDefaultDcFuseType(undefined, 30, 12.8)).toBe('ato');
     expect(resolveDefaultDcFuseType(undefined, 60, 25.6)).toBe('midi');
+    expect(resolveDefaultDcFuseType(undefined, 10, 51.2)).toBe('dc-unspecified');
+    expect(resolveDefaultDcFuseType(undefined, 20, 51.2)).toBe('dc-unspecified');
     expect(resolveDefaultDcFuseType(undefined, 30, 51.2)).toBe('mrbf');
     expect(resolveDefaultDcFuseType(undefined, 60, 51.2)).toBe('mrbf');
+    expect(resolveDefaultDcFuseType(undefined, 124, 51.2)).toBe('mrbf');
     expect(resolveDefaultDcFuseType(undefined, 125, 51.2)).toBe('ul248-classT');
-    expect(resolveDefaultDcFuseType(undefined, 30, 72)).toBe('ul248-classT');
+    expect(resolveDefaultDcFuseType(undefined, 400, 51.2)).toBe('ul248-classT');
+    expect(resolveDefaultDcFuseType(undefined, 500, 51.2)).toBe('dc-unspecified');
+    expect(resolveDefaultDcFuseType(undefined, 30, 72)).toBe('dc-unspecified');
+    expect(resolveDefaultDcFuseType(undefined, 100, 72)).toBe('ul248-classT');
+    expect(resolveDefaultDcFuseType(undefined, 125, 200)).toBe('dc-unspecified');
     expect(resolveDefaultDcFuseType('mega', 60, 51.2)).toBe('mega');
     // Solar-Fallback (1–30 A) wählt gPV, explizite Bauform bleibt erhalten
     expect(resolveDefaultDcFuseType(undefined, 20, 12.8, true)).toBe('gpv');
     expect(resolveDefaultDcFuseType('gpv', 25, 12.8, true)).toBe('gpv');
     expect(resolveDefaultDcFuseType(undefined, 40, 12.8, true)).toBe('ato');
+  });
+
+  it('emits only FUSE_SPECS-valid catalog DC fuse types and neutral datasheet labels for TEMPLATE_AUTARK_48V', () => {
+    const noRoute = () => undefined;
+    const bom = buildBom(
+      {
+        nodes: TEMPLATE_AUTARK_48V.nodes,
+        edges: TEMPLATE_AUTARK_48V.edges,
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+    const fuses = bom.fuses ?? [];
+    expect(fuses.length).toBeGreaterThan(0);
+
+    const systemVoltageV = getSystemVoltage(TEMPLATE_AUTARK_48V.nodes);
+    const toCatalogFuseType = (fuseType: string): string => {
+      if (fuseType === 'ul248-classT') return 'classT';
+      if (fuseType === 'iec60269-gpv') return 'gpv';
+      return fuseType;
+    };
+
+    for (const entry of fuses) {
+      const catalogFuseType = toCatalogFuseType(entry.fuseType);
+      if (isFuseType(catalogFuseType)) {
+        expect(
+          isFuseTypeRatedForCurrent(catalogFuseType, entry.ratingA),
+          `${entry.key} violates FUSE_SPECS current bounds`
+        ).toBe(true);
+        expect(
+          isFuseTypeRatedForVoltage(catalogFuseType, systemVoltageV),
+          `${entry.key} violates FUSE_SPECS voltage limit at ${systemVoltageV} V`
+        ).toBe(true);
+      }
+    }
+
+    expect(fuses.find((entry) => entry.key === 'dc-unspecified:20')).toEqual({
+      key: 'dc-unspecified:20',
+      label: 'DC-Sicherung (Bauform nach Datenblatt) 20 A',
+      ratingA: 20,
+      fuseType: 'dc-unspecified',
+      count: 1,
+    });
+    expect(fuses.find((entry) => entry.key === 'dc-unspecified:10')).toEqual({
+      key: 'dc-unspecified:10',
+      label: 'DC-Sicherung (Bauform nach Datenblatt) 10 A',
+      ratingA: 10,
+      fuseType: 'dc-unspecified',
+      count: 3,
+    });
+    expect(fuses.some((entry) => entry.fuseType === 'mrbf' && entry.ratingA < 30)).toBe(false);
+
+    // Sortierreihenfolge: Standard-DC-Sicherungen → neutral `dc-unspecified` → AC-Schutzorgane
+    const lastCatalogDcIdx = fuses.reduce(
+      (lastIdx, entry, idx) => (isFuseType(toCatalogFuseType(entry.fuseType)) ? idx : lastIdx),
+      -1
+    );
+    const firstUnspecifiedIdx = fuses.findIndex((entry) => entry.fuseType === 'dc-unspecified');
+    const lastUnspecifiedIdx = fuses.reduce(
+      (lastIdx, entry, idx) => (entry.fuseType === 'dc-unspecified' ? idx : lastIdx),
+      -1
+    );
+    const firstAcIdx = fuses.findIndex((entry) => entry.fuseType === 'rcbo' || entry.fuseType === 'mcb');
+    expect(firstUnspecifiedIdx).toBeGreaterThan(lastCatalogDcIdx);
+    if (firstAcIdx !== -1) {
+      expect(lastUnspecifiedIdx).toBeLessThan(firstAcIdx);
+    }
   });
 
   it('counts only occupied fusedBusbar slot fuses with zero unwired defaults, zero double-counting, and recognizes slot-N-minus as a minus return', () => {
