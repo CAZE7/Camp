@@ -1360,23 +1360,19 @@ export function checkRcdSelectivity(context: PassContext): CheckResult {
     type UpstreamRcdCandidate = {
       placement: RcdPlacement;
       hostId: string;
-      distanceFromStartM: number | null;
       label: string;
-      isIntegratedSource: boolean;
     };
 
-    const upstreamRcds: UpstreamRcdCandidate[] = chain.devices
+    const upstreamRcds: UpstreamRcdCandidate[] = (chain.immediateUpstreamRcdDevices ?? [])
       .filter((entry): entry is typeof entry & { placement: RcdPlacement } => isRcdPlacement(entry.placement))
       .map((entry) => ({
         placement: entry.placement,
         hostId: entry.hostId,
-        distanceFromStartM: entry.distanceFromStartM,
         label: entry.label,
-        isIntegratedSource: false,
       }));
 
-    for (const reached of chain.reachedSupplies ?? []) {
-      const supply = integratedRcdSupplyByNodeId.get(reached.nodeId);
+    for (const supplyNodeId of chain.unshieldedSupplyNodeIds ?? []) {
+      const supply = integratedRcdSupplyByNodeId.get(supplyNodeId);
       if (!supply) continue;
       upstreamRcds.push({
         placement: {
@@ -1392,46 +1388,39 @@ export function checkRcdSelectivity(context: PassContext): CheckResult {
           assumedAtSource: true,
         },
         hostId: supply.nodeId,
-        distanceFromStartM: reached.distanceFromStartM,
         label: supply.label,
-        isIntegratedSource: true,
       });
     }
 
-    upstreamRcds.sort((a, b) => {
-      const byDistance =
-        (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) -
-        (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
-      if (byDistance !== 0) return byDistance;
-      if (a.isIntegratedSource !== b.isIntegratedSource) {
-        return a.isIntegratedSource ? 1 : -1;
-      }
-      return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
-    });
-    const upstream = upstreamRcds[0]?.placement;
-    if (!upstream) continue;
+    upstreamRcds.sort((a, b) =>
+      `${a.placement.host}:${a.hostId}:${a.label}`.localeCompare(`${b.placement.host}:${b.hostId}:${b.label}`)
+    );
+    if (upstreamRcds.length === 0) continue;
 
     for (const downstream of downstreamRcds) {
-      evaluated += 1;
-      const ratio = upstream.device.ratedResidualCurrentA / downstream.device.ratedResidualCurrentA;
-      if (upstream.device.selective === true && ratio >= RCD_SELECTIVITY_RATIO_HEURISTIC) continue;
-      const reasons: string[] = [];
-      if (upstream.device.selective !== true) reasons.push('nicht selektiv/zeitverzögert (Typ S)');
-      if (ratio < RCD_SELECTIVITY_RATIO_HEURISTIC) {
-        reasons.push(`Verhältnis ${formatDeFixed(ratio, 2)}:1 < ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
+      for (const candidate of upstreamRcds) {
+        const upstream = candidate.placement;
+        evaluated += 1;
+        const ratio = upstream.device.ratedResidualCurrentA / downstream.device.ratedResidualCurrentA;
+        if (upstream.device.selective === true && ratio >= RCD_SELECTIVITY_RATIO_HEURISTIC) continue;
+        const reasons: string[] = [];
+        if (upstream.device.selective !== true) reasons.push('nicht selektiv/zeitverzögert (Typ S)');
+        if (ratio < RCD_SELECTIVITY_RATIO_HEURISTIC) {
+          reasons.push(`Verhältnis ${formatDeFixed(ratio, 2)}:1 < ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
+        }
+        events.push(
+          auditEvent({
+            ruleId,
+            entity: { kind: 'edge', id: cable.edgeId },
+            severity: 'CODE_VIOLATION',
+            calculatedValue: ratio,
+            allowedLimit: RCD_SELECTIVITY_RATIO_HEURISTIC,
+            message: `FI-Kaskade auf Leitung ${cable.edgeId}: vorgelagerter FI (${(upstream.device.ratedResidualCurrentA * 1000).toFixed(0)} mA) und nachgelagerter FI (${(downstream.device.ratedResidualCurrentA * 1000).toFixed(0)} mA) sind nicht selektiv (${reasons.join(', ')}).`,
+            autoFixRemedy:
+              'Vorgelagerten FI selektiv (Typ S, zeitverzögert) ausführen UND sein IΔn mindestens verdreifachen (≥ 3:1) — oder Herstellerangaben zur Selektivität des Paares nachweisen.',
+          })
+        );
       }
-      events.push(
-        auditEvent({
-          ruleId,
-          entity: { kind: 'edge', id: cable.edgeId },
-          severity: 'CODE_VIOLATION',
-          calculatedValue: ratio,
-          allowedLimit: RCD_SELECTIVITY_RATIO_HEURISTIC,
-          message: `FI-Kaskade auf Leitung ${cable.edgeId}: vorgelagerter FI (${(upstream.device.ratedResidualCurrentA * 1000).toFixed(0)} mA) und nachgelagerter FI (${(downstream.device.ratedResidualCurrentA * 1000).toFixed(0)} mA) sind nicht selektiv (${reasons.join(', ')}).`,
-          autoFixRemedy:
-            'Vorgelagerten FI selektiv (Typ S, zeitverzögert) ausführen UND sein IΔn mindestens verdreifachen (≥ 3:1) — oder Herstellerangaben zur Selektivität des Paares nachweisen.',
-        })
-      );
     }
   }
 

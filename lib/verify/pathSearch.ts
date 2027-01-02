@@ -74,10 +74,21 @@ export interface ReachedSupply {
 export interface UpstreamChain {
   /** Gefundene Schutzorgane, deterministisch sortiert (Nähe zur Leitung zuerst). */
   devices: readonly UpstreamDevice[];
+  /**
+   * Unmittelbare vorgelagerte FI-Front über alle erreichbaren Versorgungszweige:
+   * pro Zweig der jeweils erste angetroffene Knoten- oder Kanten-FI, deterministisch
+   * nach Host-Identität sortiert (unabhängig von Kabellängen).
+   */
+  immediateUpstreamRcdDevices?: readonly UpstreamDevice[];
   /** Erreichte Quellen (Batterie, Landstrom, Solar, …). */
   sourceNodeIds: readonly string[];
   /** Erreichte Versorgungen inkl. Wandler-Ausgänge mit kürzestem Abstand (deterministisch sortiert). */
   reachedSupplies?: readonly ReachedSupply[];
+  /**
+   * Versorgungen (Quellen oder Wandler-Ausgänge), die auf mindestens einem
+   * Aufwärtszweig ohne dazwischenliegenden FI erreicht werden (lexikografisch sortiert).
+   */
+  unshieldedSupplyNodeIds?: readonly string[];
   /** Weglänge zur ersten erreichten Quelle (m); null, wenn (irgendwo) unbekannt. */
   lengthToSourceM: number | null;
   /** true = auf dem Weg fehlte mindestens eine Kabellänge. */
@@ -125,6 +136,12 @@ function sortUpstreamDevices(devices: readonly UpstreamDevice[]): UpstreamDevice
     if (byDistance !== 0) return byDistance;
     return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
   });
+}
+
+function sortUpstreamDevicesByHost(devices: readonly UpstreamDevice[]): UpstreamDevice[] {
+  return [...devices].sort((a, b) =>
+    `${a.placement.host}:${a.hostId}:${a.label}`.localeCompare(`${b.placement.host}:${b.hostId}:${b.label}`)
+  );
 }
 
 function nodeProtectionDevice(
@@ -249,10 +266,15 @@ export function upstreamChain(
         fallbackByNode.set(component.nodeId, entry);
       }
     }
+    const fallbackDevices = sortUpstreamDevices([...fallbackByNode.values()]);
     return {
-      devices: sortUpstreamDevices([...fallbackByNode.values()]),
+      devices: fallbackDevices,
+      immediateUpstreamRcdDevices: sortUpstreamDevicesByHost(
+        fallbackDevices.filter((entry) => entry.placement.device.type === 'rcd')
+      ),
       sourceNodeIds: [],
       reachedSupplies: [],
+      unshieldedSupplyNodeIds: [],
       lengthToSourceM: 0,
       lengthUnknown: false,
       reachedPorts: [],
@@ -422,10 +444,62 @@ export function upstreamChain(
 
   const upstreamEndpointKeys = seedKeys.filter((key) => keptPorts.has(key));
 
+  // 5. Topologische FI-Front auf dem beschnittenen DAG: jeder Zweig stoppt am
+  // ersten angetroffenen Knoten- oder Kanten-FI; nur Versorgungen, die ohne FI
+  // dazwischen erreichbar sind, landen in `unshieldedSupplyNodeIds`.
+  const immediateRcdNodeIds = new Set<string>();
+  const immediateRcdCableIds = new Set<string>();
+  const unshieldedSupplyNodeIds = new Set<string>();
+  const frontierVisited = new Set<PortKey>(upstreamEndpointKeys);
+  const frontierQueue: PortKey[] = [...upstreamEndpointKeys];
+
+  for (const currentKey of frontierQueue) {
+    const currentPort = portGraph.ports.get(currentKey);
+    const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
+    if (!currentPort || !currentComponent) continue;
+
+    if (currentComponent.behavior.kind === 'PROTECTION' && currentComponent.behavior.device.type === 'rcd') {
+      immediateRcdNodeIds.add(currentComponent.nodeId);
+      continue;
+    }
+
+    if (goalKindByPort.has(currentKey)) {
+      unshieldedSupplyNodeIds.add(currentPort.nodeId);
+      continue;
+    }
+
+    for (const edge of keptOutgoing.get(currentKey) ?? []) {
+      if (edge.kind === 'cable' && edge.cableId) {
+        const traversed = graph.cableById.get(edge.cableId);
+        if (!traversed) continue;
+        if (traversed.protections.some((placement) => placement.device.type === 'rcd')) {
+          immediateRcdCableIds.add(traversed.edgeId);
+          continue;
+        }
+      }
+
+      if (!frontierVisited.has(edge.to)) {
+        frontierVisited.add(edge.to);
+        frontierQueue.push(edge.to);
+      }
+    }
+  }
+
+  const immediateUpstreamRcdDevices = sortUpstreamDevicesByHost(
+    devices.filter(
+      (entry) =>
+        entry.placement.device.type === 'rcd' &&
+        ((entry.placement.host === 'node' && immediateRcdNodeIds.has(entry.hostId)) ||
+          (entry.placement.host === 'edge-data' && immediateRcdCableIds.has(entry.hostId)))
+    )
+  );
+
   return {
     devices: sortUpstreamDevices(devices),
+    immediateUpstreamRcdDevices,
     sourceNodeIds: [...sourceNodeIds].sort(),
     reachedSupplies,
+    unshieldedSupplyNodeIds: [...unshieldedSupplyNodeIds].sort(),
     lengthToSourceM,
     lengthUnknown,
     reachedPorts: [...reachedPorts].sort(),
