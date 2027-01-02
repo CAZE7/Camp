@@ -172,16 +172,16 @@ export default function BeispielePage() {
           title="Weiter im Thema"
           bodyClassName="mt-3 md:mt-4"
         >
-          <ul className="grid grid-cols-2 gap-1.5 sm:gap-2.5 md:gap-3">
+          <ul className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
             {BEISPIELE_HUB.related.map((link) => (
-              <li key={link.href}>
+              <li key={link.href} className="border-t border-rule">
                 <Link
                   href={link.href}
-                  className="node-card group flex h-full items-center justify-between gap-1.5 rounded px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide sm:gap-2 sm:px-3.5 sm:py-3 md:p-4"
+                  className="group flex min-h-11 items-center justify-between gap-2 py-3.5 text-sm font-semibold text-ink transition-colors hover:bg-surface-panel/60 hover:text-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                 >
-                  <span className="text-xs leading-snug font-semibold text-ink sm:text-sm">{link.label}</span>
+                  <span>{link.label}</span>
                   <ArrowRight
-                    className="h-3.5 w-3.5 shrink-0 text-copper transition-transform group-hover:translate-x-0.5 sm:h-4 sm:w-4"
+                    className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
                     aria-hidden="true"
                   />
                 </Link>
