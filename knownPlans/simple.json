@@ -121,7 +121,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
@@ -139,7 +139,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -257,14 +257,14 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:plus-schiene": 0.049,
-      "auto:1:minus-schiene": 0.086,
-      "auto:2:smart-shunt": 0.025,
-      "auto:3:batterie-hauptschalter": 0.025,
+      "auto:0:plus-schiene": 0.06,
+      "auto:1:minus-schiene": 0.104,
+      "auto:2:smart-shunt": 0.03,
+      "auto:3:batterie-hauptschalter": 0.03,
       "battery-1": 0,
-      "cons-light": 0.294,
-      "cons-pump": 0.319,
-      "fusebox-1": 0.172
+      "cons-light": 0.357,
+      "cons-pump": 0.32,
+      "fusebox-1": 0.208
     },
     "edgeCurrents": {
       "e-auto-1": 5.33,

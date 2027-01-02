@@ -9,6 +9,9 @@ import {
   MAX_MODELED_CROSS_SECTION_MM2,
 } from '../../../lib/electrical';
 import { hasVoltageDropError, edgeDropInputs, evaluateCableEdge, resolveCableLength } from './voltageDrop';
+import { edgeVoltageDrop } from '../../../lib/autoWire/primitives';
+import { amps, meters, mm2 } from '../../../lib/units';
+import { verifyPlan } from '../../../lib/verify/pipeline';
 
 describe('hasVoltageDropError', () => {
   it('flaggt eine AC-Leitung oberhalb der 2-%-Grenze (4,6 V von 230 V)', () => {
@@ -30,7 +33,7 @@ describe('hasVoltageDropError', () => {
     const ac = hasVoltageDropError({
       isAC: true,
       I: 10,
-      length: 25,
+      length: 20,
       crossSection: 1.5,
       sysVoltage: 230,
       cumulativeDropVolts: 0,
@@ -38,7 +41,7 @@ describe('hasVoltageDropError', () => {
     const dc = hasVoltageDropError({
       isAC: false,
       I: 10,
-      length: 25,
+      length: 20,
       crossSection: 1.5,
       sysVoltage: 230,
       cumulativeDropVolts: 0,
@@ -338,7 +341,7 @@ describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen',
     expect(inputs.undersized).toBe(false);
 
     const drop = hasVoltageDropError({ ...inputs, cumulativeDropVolts: 0 });
-    expect(drop.totalDropPercentage).toBeCloseTo(1.11, 2);
+    expect(drop.totalDropPercentage).toBeCloseTo(1.35, 2);
     expect(drop.hasDropError).toBe(false);
   });
 
@@ -582,7 +585,7 @@ describe('PV-Durchführungen auf Solar-Vmp-Basis (solar-panel currentFlow)', () 
     expect(evaluation.undersized).toBe(false);
 
     const drop = hasVoltageDropError({ ...evaluation, cumulativeDropVolts: 0 });
-    expect(drop.totalDropPercentage).toBeCloseTo(1.724, 3);
+    expect(drop.totalDropPercentage).toBeCloseTo(2.094, 3);
     expect(drop.hasDropError).toBe(false);
 
     const cableCurrents = getCableCurrents(nodes, edges);
@@ -990,5 +993,67 @@ describe('evaluateCableEdge — Thermisches Derating bei unbestimmbarer DC-Spann
     expect(evalWithoutStored.crossSection).toBe(1.5);
     expect(evalWithoutStored.selection.crossSectionIsStored).toBe(false);
     expect(evalWithoutStored.undersized).toBe(false);
+  });
+
+  it('70-°C-Parität: hasVoltageDropError stimmt exakt mit edgeVoltageDrop und verifyPlan überein', () => {
+    const I = 10;
+    const length = 5;
+    const crossSection = 4;
+    const sysVoltage = 12.8;
+
+    const uiDrop = hasVoltageDropError({
+      isAC: false,
+      I,
+      length,
+      crossSection,
+      sysVoltage,
+      cumulativeDropVolts: 0,
+    });
+    const autoWireDropPct = (edgeVoltageDrop(amps(I), meters(length), mm2(crossSection)) / sysVoltage) * 100;
+    expect(uiDrop.totalDropPercentage).toBeCloseTo(autoWireDropPct, 6);
+    expect(uiDrop.hasDropError).toBe(true); // 4,09 % > 3 % bei 70 °C
+
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 500, y: 0 },
+        data: { label: 'Kühlbox', watts: 120, hours: 4 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-p',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length, crossSection, fuseSize: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'e-m',
+        source: 'load',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length, crossSection },
+      },
+    ];
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    const vdr1 = report.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION'
+    );
+    expect(vdr1).toBeDefined();
+    expect(vdr1!.calculatedValue).toBeCloseTo(uiDrop.totalDropPercentage, 4);
   });
 });

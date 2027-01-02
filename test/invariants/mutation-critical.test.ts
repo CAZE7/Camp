@@ -2207,9 +2207,9 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
     const schedule = buildCableSchedule(dualNodes, dualEdges);
     const loadRow = schedule.find((r) => r.edgeId === 'e-load-p');
     expect(loadRow).toBeDefined();
-    // 10 A auf 5 m (Hin+Rück = 10 m) mit 2,5 mm² bei κ=58: ΔU = 2*5*10/(58*2.5) = 0.6897 V -> bei 24 V = 2.87% (bei 12 V wären es 5.75%!)
+    // 10 A auf 5 m (Hin+Rück = 10 m) mit 2,5 mm² bei 70 °C (ρ = 0,02094): ΔU ≈ 0,838 V -> bei 24 V = 3,49% (bei 12 V wären es 6,98%!)
     expect(loadRow!.voltageDropPercent).not.toBeNull();
-    expect(loadRow!.voltageDropPercent!).toBeLessThan(3.5);
+    expect(loadRow!.voltageDropPercent!).toBeLessThan(4.0);
 
     // Spannungskonflikt-Insel (12,8 V + 25,6 V an gleicher Busbar) -> voltageDropPercent: null + voltageUnverifiable: true
     const conflictNodes: ReactFlowNode[] = [

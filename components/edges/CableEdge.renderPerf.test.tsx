@@ -459,7 +459,7 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
         target: 'sh',
         sourceHandle: 'plus',
         targetHandle: 'plus',
-        data: { length: 2, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
+        data: { length: 1.5, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
       },
       {
         id: 'e2',

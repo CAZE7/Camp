@@ -2124,11 +2124,11 @@ describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
       />
     );
 
-    // 7,66 % Spannungsfall auf 12-V-Insel (> 3 %) -> Fehler-Strichmuster und 50-mm²-Empfehlung
+    // 9,3 % Spannungsfall auf 12-V-Insel bei 70 °C (> 3 %) -> Fehler-Strichmuster und 50-mm²-Empfehlung
     const baseEdge = getByTestId('base-edge');
     expect(baseEdge.getAttribute('style') ?? '').toContain('8 6');
     expect(container.innerHTML).toContain('50 mm²');
-    expect(container.textContent).toContain('7,7% > 3%');
+    expect(container.textContent).toContain('9,3% > 3%');
   });
 });
 

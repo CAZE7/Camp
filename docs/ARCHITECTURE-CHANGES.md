@@ -4317,3 +4317,35 @@ Workflow-Gates; Ergebnisse stehen im PR.
    (Launch-Platzhalter oder Teil-/Fehlkonfiguration → weiter hart Exit 1 unter
    `PRIVACY_NOTICE_GATE=block`). `GA4_PRIVACY_CONFIG` bleibt unverändert deaktiviert;
    Regressionstests in `verifyPrivacyNotice.test.ts` verschärft.
+
+---
+
+## 70-°C-Spannungsfall-Abgleich, Vollkreis-DC-Rückleiter & abgeleitete Kabellängen
+
+1. **Einheitliche 70-°C-Betriebsbasis (`lib/materials.ts`, `lib/autoWire/primitives.ts`, `components/edges/utils/voltageDrop.ts`):**
+   `COPPER_RESISTIVITY_70C_OHM_MM2_PER_M` (`0,02093875 Ω·mm²/m`) und
+   `COPPER_CONDUCTIVITY_70C_MS_PER_MM2` (`≈ 47,7583 m/(Ω·mm²)`) als gemeinsame
+   70-°C-Betriebskonstanten exportiert. AutoWire (`edgeVoltageDrop`,
+   `crossSectionForDrop`, `sizeDcEdges`) und Live-Kabelanzeige
+   (`hasVoltageDropError`) rechnen nun identisch zur Verifikations-Engine
+   (`lib/verify/`). Die 20-°C-Referenzkonstanten für Kurzschluss- und
+   Nachschlageformeln (`lib/shortCircuit.ts`, `lib/acProtection.ts`,
+   `lib/electrical.ts`, `lib/seo/**`) bleiben unverändert.
+2. **Vollkreis-DC-Rückleiterprüfung (`lib/verify/powerPath.ts`, `lib/verify/autoFixPlan.ts`):**
+   `VDR-001` und `VDR-002` summieren für DC-Stromkreise nun den realen Hin- und
+   Rückleiter (`ΔU_+ + ΔU_-`, `currentPathFactor: 1` je DC-Leiter, über
+   `dcReturnPairsFor` bzw. den günstigsten negativen Rückpfad inkl. Shunts und
+   Minus-Sammelschienen). Fehlende oder mehrdeutige DC-Rückleiter werden nach
+   Regel M ehrlich als `UNVERIFIABLE` gemeldet. AutoFix erkennt Engpässe auf
+   Hin- und Rückleiter (inkl. asymmetrisch dünner Minus-Leitungen) und stuft den
+   größten Spannungsfall-Beitrag gezielt hoch.
+3. **Abgeleitete Kabellängen (`lib/verify/graph.ts`, `lib/verify/pipeline.ts`, `lib/verify/autoFixPlan.ts`):**
+   Optionale `routeLengthPxByEdgeId` in `BuildGraphOptions`, `VerificationInput`
+   und `AutoFixOptions` ergänzt. Ohne explizite `edge.data.length` wird die Länge
+   aus `routeLengthPxByEdgeId / 100` oder der euklidischen Knotendistanz `/ 100`
+   abgeleitet (`lengthIsAssumption: true`); ohne Geometrie bleibt `lengthM: null`
+   (`UNVERIFIABLE`).
+4. **Golden Master & Verdikt-Snapshots (`knownPlans/*.json`, `test/invariants/verdict-snapshot.test.ts`):**
+   Begründet aktualisiert: Durch die 70-°C-Dimensionierung in AutoWire fallen
+   die bisherigen `VDR-002-voltage-drop-path|VIOLATION`-Befunde in `simple`,
+   `solar` und `acdc` auf `0`.
