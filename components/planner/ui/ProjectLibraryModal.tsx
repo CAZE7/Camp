@@ -336,6 +336,7 @@ export function ProjectLibraryModal() {
             sortedProjects.map((entry) => {
               const isActive = entry.id === activeProjectId;
               const isEditing = editingId === entry.id;
+              const renameErrorId = `rename-error-${entry.id}`;
               const formattedDate = formatUpdatedAt(entry.updatedAt);
 
               return (
@@ -371,6 +372,8 @@ export function ProjectLibraryModal() {
                             value={editingTitle}
                             maxLength={MAX_PROJECT_TITLE_LENGTH}
                             autoFocus
+                            aria-invalid={Boolean(renameError)}
+                            aria-describedby={renameError ? renameErrorId : undefined}
                             onChange={(event) => {
                               setEditingTitle(event.target.value);
                               if (renameError) setRenameError(null);
@@ -396,7 +399,7 @@ export function ProjectLibraryModal() {
                           </button>
                         </div>
                         {renameError && (
-                          <p role="alert" className="text-xs text-destructive">
+                          <p id={renameErrorId} role="alert" className="text-xs text-destructive">
                             {renameError}
                           </p>
                         )}

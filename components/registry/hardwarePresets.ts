@@ -1713,6 +1713,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '16 A · 230 V AC · TN-S · FI 30 mA',
     data: {
       hasRcd: true,
+      rcdType: 'A',
       rating: 16,
       systemForm: 'TN-S',
     },

@@ -28,7 +28,7 @@ export const BEISPIELE_HUB: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   collection: PLANNER_TEMPLATES.map((template) => ({
     name: template.label,
     path: template.detailPath ?? template.href,
@@ -37,6 +37,20 @@ export const BEISPIELE_HUB: SeoPageContent = {
     {
       id: 'karten',
       heading: `Alle ${TEMPLATE_COUNT} Vorlagen`,
+      table: {
+        caption: 'Vorlagen im Direktvergleich',
+        head: [
+          'Vorlage',
+          'Spannung',
+          'Batterie',
+          'Solar',
+          '230 V / WR',
+          'Tagesbedarf',
+          'Bauteile / Leitungen',
+          'Planer',
+        ],
+        rows: [],
+      },
       subsections: [
         {
           heading: 'Wochenend-Camper',
@@ -83,7 +97,7 @@ export const BEISPIELE_HUB: SeoPageContent = {
         {
           heading: 'Powerstation Hybrid',
           body: [
-            'Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800-W-Alternator-Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang. [Zur Detailseite](/beispiele/powerstation-hybrid/). [Zum Ratgeber Powerstation vs. Festverbau](/camper-elektrik/powerstation-oder-festverbau/). [Im Planer öffnen](/planer/?template=powerstation-hybrid).',
+            'Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max, 2.400 W AC-Wechselrichter) mit 200 W Solar, 800-W-Alternator-Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang. [Zur Detailseite](/beispiele/powerstation-hybrid/). [Zum Ratgeber Powerstation vs. Festverbau](/camper-elektrik/powerstation-oder-festverbau/). [Im Planer öffnen](/planer/?template=powerstation-hybrid).',
           ],
         },
       ],

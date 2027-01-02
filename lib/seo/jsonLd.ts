@@ -180,8 +180,11 @@ export function personNode(input?: { legal?: SiteLegal; basePath?: string }): Js
 
 /**
  * Beschreibung einer Seite. `mainEntity` ist das, was der Nutzer auf dieser
- * Seite eigentlich vorhat (Rechner, Anwendung), `hasPart` sind Teile des
- * Inhalts (Fragenblock, Brotkrumen).
+ * Seite eigentlich vorhat (Rechner, Anwendung oder Sammlungsliste). `hasPartIds`
+ * darf nach Schema.org ausschließlich `CreativeWork`-Untertypen referenzieren
+ * (z. B. `WebApplication`, `TechArticle`, `HowTo`, `FAQPage`) — niemals
+ * `BreadcrumbList` (gehört in `breadcrumbId` / `WebPage.breadcrumb`) oder
+ * `ItemList` (gehört auf Übersichtsseiten in `mainEntityId` / `WebPage.mainEntity`).
  */
 export function webPageNode(input: {
   path: string;
@@ -431,7 +434,7 @@ function topicTermSetNode(topic: Topic): JsonLdNode {
   const parent = topic.parent ? topicOf(topic.parent) : undefined;
   return {
     '@type': 'DefinedTermSet',
-    '@id': siteNodeId(`topic-${topic.id}`),
+    '@id': siteNodeId(`topic-set-${topic.id}`),
     name: topic.label,
     description: topic.summary,
     ...(topic.path ? { url: siteUrl(topic.path) } : {}),

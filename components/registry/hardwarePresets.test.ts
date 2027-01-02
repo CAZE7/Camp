@@ -28,6 +28,7 @@ import {
   HARDWARE_PRESET_NODE_TYPES,
   PRESET_MANAGED_KEYS_BY_TYPE as DOMAIN_PRESET_MANAGED_KEYS_BY_TYPE,
 } from '../../lib/domain/hardwarePresetMetadata';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 import { internalResistanceMilliOhmOf, isFuseTypeRatedForCurrent } from '../../lib/shortCircuit';
 import { verificationOptions } from '../../lib/verify/context';
 import { buildConductionGraph } from '../../lib/verify/graph';
@@ -1406,7 +1407,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect('i2A' in fusePatch).toBe(true);
     expect(fusePatch.i2A).toBeUndefined();
 
-    // 3. Landstrom mit rcdType/acCurrentA/prospectiveIkA -> Preset ohne diese Felder
+    // 3. Landstrom mit rcdType/acCurrentA/prospectiveIkA -> Preset setzt rcdType auf 'A' und leert ungesetzte Felder
     const shorePreset = listHardwarePresetsForType('shorePower')[0]!;
     const shorePatch = buildHardwarePresetPatch(shorePreset, {
       label: 'Landstrom',
@@ -1416,7 +1417,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
       prospectiveIkA: 1500,
     });
     expect('rcdType' in shorePatch).toBe(true);
-    expect(shorePatch.rcdType).toBeUndefined();
+    expect(shorePatch.rcdType).toBe('A');
     expect('acCurrentA' in shorePatch).toBe(true);
     expect(shorePatch.acCurrentA).toBeUndefined();
     expect('prospectiveIkA' in shorePatch).toBe(true);
@@ -1746,5 +1747,37 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
       violations,
       `bluesea-st-blade-12-dual: unerwartete AMP-004-Verstöße: ${violations.map((v) => v.message).join('; ')}`
     ).toEqual([]);
+  });
+
+  it('deklariert bei allen eingebauten Presets mit hasRcd: true einen gültigen, nicht-leeren rcdType', () => {
+    const validRcdTypes = ['A', 'F', 'B'] as const;
+    const presetsWithRcd = HARDWARE_PRESETS.filter((preset) => preset.data.hasRcd === true);
+    expect(presetsWithRcd.length).toBeGreaterThan(0);
+
+    for (const preset of presetsWithRcd) {
+      const rcdType = preset.data.rcdType;
+      expect(typeof rcdType, `${preset.id}: rcdType muss ein String sein`).toBe('string');
+      expect(
+        typeof rcdType === 'string' && rcdType.trim().length > 0,
+        `${preset.id}: rcdType darf bei hasRcd: true nicht leer sein`
+      ).toBe(true);
+      expect(validRcdTypes, `${preset.id}: rcdType muss ein gültiger FI-Typ (A, F oder B) sein`).toContain(
+        rcdType
+      );
+
+      if (preset.type === 'shorePower') {
+        expect(
+          evaluateNodeRcdBadgeStatus({
+            hasRcd: preset.data.hasRcd,
+            rcdType: preset.data.rcdType,
+            sourceKind: 'shore',
+          }),
+          `${preset.id}: Shore-Power-Preset muss direkt als belegt (ok) bewertet werden`
+        ).toEqual({
+          status: 'ok',
+          label: `RCD (30mA): Typ ${String(rcdType)}`,
+        });
+      }
+    }
   });
 });

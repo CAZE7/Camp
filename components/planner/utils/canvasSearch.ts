@@ -186,7 +186,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
     const bankId = readString(data?.bankId);
     const fuseType = readString(data?.fuseType);
     const fuseTypeLabel = isFuseType(fuseType) ? FUSE_TYPE_LABELS[fuseType] : '';
-    const rcdType = readString(data?.rcdType);
+    const rcdType = data?.hasRcd === true ? readString(data?.rcdType) : '';
     const controlSignal = readString(data?.controlSignal);
     const eblModel = readString(data?.eblModel);
     const slotSearchTerms =

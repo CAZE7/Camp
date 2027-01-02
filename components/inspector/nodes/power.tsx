@@ -6,7 +6,7 @@ import { formatFixedComma } from '../../nodes/formatNumber';
 import { buildSchemaRules, COMMON_RULES } from '../../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
-import { RcdTypeSelectField } from '../ProtectionControls';
+import { InspectorRcdSection } from '../ProtectionControls';
 import { BatteryBankSection } from '../BatteryBankSection';
 import { resolveInspectorNodeDcVoltage, useDcIslandVoltage } from '../useDcIslandVoltage';
 import { DEFAULT_VEHICLE_BASE_LOAD_AMPS } from '../../../lib/alternator';
@@ -584,47 +584,17 @@ export function InverterInspector({
             label="Speisende 230-V-Quelle (Landstrom-Eingang)"
             helpText="Ordnet den AC-Eingang dieses Wechselrichters bei mehreren 230-V-Quellen eindeutig einer Einspeisung zu."
           />
-          {/* AUDIT AC-001: FI-Schutz am AC-Ausgangskreis pflegbar (30 mA Typ A),
-          sonst war die neue Live-Regel „Inverter-Kreis ohne RCD“ nicht behebbar. */}
-          <div className="mt-4 flex flex-col gap-2">
-            <label className="flex items-center gap-2 text-sm text-foreground">
-              <input
-                type="checkbox"
-                checked={node.data?.hasRcd || false}
-                onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-                className="rounded border-control-border text-primary focus:ring-ring"
-              />
-              FI/LS (RCBO) im AC-Ausgang installiert
-            </label>
-            {!node.data?.hasRcd && (
-              <div className="warn-card warn-card-critical p-2 text-xs">
-                Speist der Wechselrichter 230-V-Geräte, muss der Ausgangskreis einen FI-Schutzschalter (max.
-                30 mA, Typ A) haben — sonst droht Stromschlaggefahr auch ohne Landstrom.
-              </div>
-            )}
-            {node.data?.hasRcd && (
-              <div className="mt-2 flex flex-col gap-2 rounded border border-border p-3">
-                <RcdTypeSelectField
-                  controlId={`${node.id}-rcdType`}
-                  label="FI-Typ des integrierten FI/LS"
-                  help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
-                  value={node.data?.rcdType}
-                  onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-                />
-                <label className="flex items-center gap-2 text-sm text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={node.data?.rcdProofNoSmoothDc === true}
-                    onChange={(event) =>
-                      onUpdateNodeData?.(node.id, { rcdProofNoSmoothDc: event.target.checked })
-                    }
-                    className="rounded border-control-border text-primary focus:ring-ring"
-                  />
-                  Herstellernachweis: keine glatten Gleichfehlerströme
-                </label>
-              </div>
-            )}
-          </div>
+          {/* AUDIT AC-001: FI-Schutz am AC-Ausgangskreis pflegbar (30 mA Typ B
+          bzw. Typ A/F mit Herstellernachweis), sonst war die Live-Regel
+          „Inverter-Kreis ohne RCD“ nicht behebbar. */}
+          <InspectorRcdSection
+            nodeId={node.id}
+            sourceType="inverter"
+            hasRcd={node.data?.hasRcd === true}
+            rcdType={node.data?.rcdType}
+            rcdProofNoSmoothDc={node.data?.rcdProofNoSmoothDc === true}
+            onUpdate={(patch) => onUpdateNodeData?.(node.id, patch)}
+          />
         </div>
       </InspectorSection>
       <InspectorSection title="Kombi: Ladegerät & Netzvorrang">
