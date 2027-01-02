@@ -5174,4 +5174,168 @@ describe('AMP-001 auf Serien-Brücken in 3S-, 4S- und 4S2P-Batteriebänken', () 
     expect(violation?.autoFixRemedy).toContain('10×38 mm');
     expect(violation?.autoFixRemedy).toContain('1–30 A');
   });
+
+  describe('Standortbezogene Schleifenimpedanz & Back-up-Schutz nach IEC 60364-4-43 §434.5.1', () => {
+    const buildRealistic200AhPlan = (mainFuse: { fuseType: string; fuseSize: number }): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: '200Ah LiFePO4',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        fixtureNode('busP', 'busbar', { label: 'Plus-Schiene', rating: 250 }),
+        fixtureNode('busM', 'busbar', { label: 'Minus-Schiene', rating: 250 }),
+        fixtureNode('shunt1', 'shunt', { label: 'SmartShunt', rating: 500 }),
+        fixtureNode('fusebox', 'fuse', { label: '12V-Verteiler', rating: 60, fuseType: 'midi' }),
+        fixtureNode('load-light', 'consumer', { label: 'LED-Licht', watts: 36, hours: 4 }),
+        fixtureNode('load-fridge', 'consumer', { label: 'Kompressor-Kühlbox', watts: 60, hours: 8 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat1', 'plus', 'sw1', 'plus', {
+          crossSection: 50,
+          length: 0.2,
+          fuseSize: mainFuse.fuseSize,
+          fuseType: mainFuse.fuseType,
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-sw-busP', 'sw1', 'plus', 'busP', 'plus', {
+          crossSection: 50,
+          length: 0.3,
+        }),
+        fixtureEdge('e-busP-fb', 'busP', 'plus', 'fusebox', 'plus', {
+          crossSection: 16,
+          length: 0.8,
+          fuseSize: 60,
+          fuseType: 'midi',
+          fuseOffset: 0,
+        }),
+        fixtureEdge('e-fb-light', 'fusebox', 'plus', 'load-light', 'plus', {
+          crossSection: 2.5,
+          length: 3,
+          fuseSize: 10,
+          fuseType: 'ato',
+          fuseOffset: 0,
+        }),
+        fixtureEdge('e-fb-fridge', 'fusebox', 'plus', 'load-fridge', 'plus', {
+          crossSection: 4,
+          length: 3,
+          fuseSize: 15,
+          fuseType: 'ato',
+          fuseOffset: 0,
+        }),
+        fixtureEdge('e-bat-shunt', 'shunt1', 'minus', 'bat1', 'minus', {
+          crossSection: 50,
+          length: 0.2,
+        }),
+        fixtureEdge('e-shunt-busM', 'busM', 'minus', 'shunt1', 'minus', {
+          crossSection: 50,
+          length: 0.3,
+        }),
+        fixtureEdge('e-light-busM', 'load-light', 'minus', 'busM', 'minus', {
+          crossSection: 2.5,
+          length: 3,
+        }),
+        fixtureEdge('e-fridge-busM', 'load-fridge', 'minus', 'busM', 'minus', {
+          crossSection: 4,
+          length: 3,
+        }),
+      ],
+    });
+
+    it.each([
+      ['Class T 200 A', { fuseType: 'classT', fuseSize: 200 }],
+      ['MRBF 200 A', { fuseType: 'mrbf', fuseSize: 200 }],
+    ] as const)(
+      'meldet 0 CRITICAL_SAFETY AMP-004 VIOLATIONs auf realistischer 200-Ah-LiFePO4-Verteilung mit %s und stuft nachgelagerte MIDI/ATO-Sicherungen als UNVERIFIABLE (info) ein',
+      (_label, mainFuse) => {
+        const plan = buildRealistic200AhPlan(mainFuse);
+        const report = verifyPlan({
+          nodes: plan.nodes,
+          edges: plan.edges,
+          options: { profile: 'PRACTICE', context: 'VEHICLE' },
+        });
+        const amp004Events = report.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity');
+        const violations = amp004Events.filter((ev) => ev.kind === 'VIOLATION');
+        const backupNotes = amp004Events.filter(
+          (ev) => ev.kind === 'UNVERIFIABLE' && ev.message.includes('IEC 60364-4-43')
+        );
+
+        expect(violations).toEqual([]);
+        expect(backupNotes.length).toBeGreaterThanOrEqual(2);
+        // Jeder Back-up-Hinweis projiziert auf Nutzerstufe `info` und enthält keine internen Feldnamen
+        for (const ev of backupNotes) {
+          expect(ev.kind).toBe('UNVERIFIABLE');
+          expect(ev.message).toContain('434.5.1');
+          expect(ev.message).not.toMatch(/\bfuseType\b|\bfuseBreakingCapacity\b|\bfuseMaxVoltageV\b/);
+          expect(ev.autoFixRemedy).not.toMatch(/\bfuseType\b|\bfuseBreakingCapacity\b|\bfuseMaxVoltageV\b/);
+        }
+        // Der Sicherungsknoten `fusebox` wird einmalig an seinem eigenen Knoten geprüft (nicht je Abzweigkante)
+        const fuseboxNodeEvents = amp004Events.filter(
+          (ev) => ev.entity.kind === 'node' && ev.entity.id === 'fusebox'
+        );
+        expect(fuseboxNodeEvents.length).toBeLessThanOrEqual(1);
+      }
+    );
+
+    it('Negativkontrolle 1: direkte Batterie-zu-ATO-Leitung ohne Hauptsicherung meldet CRITICAL_SAFETY AMP-004 VIOLATION', () => {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('bat1', 'battery', {
+            label: '200Ah LiFePO4',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+          }),
+          fixtureNode('load1', 'consumer', { label: 'LED', watts: 36, hours: 4 }),
+        ],
+        edges: [
+          fixtureEdge('e-direct-p', 'bat1', 'plus', 'load1', 'plus', {
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 10,
+            fuseType: 'ato',
+            fuseOffset: 0.1,
+          }),
+          fixtureEdge('e-direct-m', 'load1', 'minus', 'bat1', 'minus', {
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      };
+      const report = verifyPlan({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const violations = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-004-breaking-capacity' &&
+          ev.kind === 'VIOLATION' &&
+          ev.severity === 'CRITICAL_SAFETY'
+      );
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.entity.id).toBe('e-direct-p');
+    });
+
+    it('Negativkontrolle 2: 150-A-MIDI (2 kA) als Hauptsicherung auf 200-Ah-LiFePO4 meldet CRITICAL_SAFETY AMP-004 VIOLATION', () => {
+      const plan = buildRealistic200AhPlan({ fuseType: 'midi', fuseSize: 150 });
+      const report = verifyPlan({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const violations = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-004-breaking-capacity' &&
+          ev.kind === 'VIOLATION' &&
+          ev.severity === 'CRITICAL_SAFETY'
+      );
+      expect(violations.length).toBeGreaterThanOrEqual(2);
+      expect(violations.some((ev) => ev.entity.id === 'e-bat-sw')).toBe(true);
+    });
+  });
 });
