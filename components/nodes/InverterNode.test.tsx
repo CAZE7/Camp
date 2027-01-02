@@ -113,6 +113,98 @@ describe('InverterNode Component', () => {
     expect(mainDiv.className).not.toContain('ring-[color:var(--accent-line)]');
   });
 
+  it('shows amber warning styling and surge banner when peakSurgeWatts exceeds surgePower within continuousPower', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'cooker',
+        type: 'consumer230v',
+        data: { label: 'Kocher', watts: 500 },
+        position: { x: 0, y: 120 },
+      },
+    ]);
+    const { container } = render(
+      <InverterNode
+        id="1"
+        data={{ continuousPower: 1600, surgePower: 2000, concurrentDevices: ['fridge', 'cooker'] }}
+      />
+    );
+
+    const mainDiv = container.firstChild as HTMLElement;
+    expect(mainDiv.className).toContain('node-card--warning de-node-card--warning bg-warn-warning-bg');
+    expect(mainDiv.className).not.toContain('node-card--error');
+    expect(mainDiv.className).not.toContain('bg-warn-critical-bg');
+
+    const banner = screen.getByText('Anlaufspitze zu hoch! Spitzenleistung überschritten.');
+    expect(banner).toBeInTheDocument();
+    expect(banner.getAttribute('title')).toContain('2250 W');
+    expect(banner.getAttribute('title')).toContain('2000 W');
+    expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
+    expect(mainDiv.querySelectorAll('[role], [aria-label]')).toHaveLength(0);
+  });
+
+  it('keeps red continuous overload styling when both continuousPower and surgePower are exceeded', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'heater',
+        type: 'consumer230v',
+        data: { label: 'Heizlüfter', watts: 1500 },
+        position: { x: 0, y: 120 },
+      },
+    ]);
+    const { container } = render(
+      <InverterNode
+        id="1"
+        data={{ continuousPower: 1600, surgePower: 2000, concurrentDevices: ['fridge', 'heater'] }}
+      />
+    );
+
+    const mainDiv = container.firstChild as HTMLElement;
+    expect(mainDiv.className).toContain('node-card--error de-node-card--error');
+    expect(mainDiv.className).toContain('bg-warn-critical-bg');
+    expect(mainDiv.className).not.toContain('node-card--warning');
+    expect(mainDiv.className).not.toContain('bg-warn-warning-bg');
+    expect(screen.getByText(/Überlastung!/)).toBeInTheDocument();
+    expect(screen.queryByText(/Anlaufspitze zu hoch!/)).not.toBeInTheDocument();
+  });
+
+  it('does not show a surge warning when surgePower is omitted', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'cooker',
+        type: 'consumer230v',
+        data: { label: 'Kocher', watts: 500 },
+        position: { x: 0, y: 120 },
+      },
+    ]);
+    const { container } = render(
+      <InverterNode id="1" data={{ continuousPower: 1600, concurrentDevices: ['fridge', 'cooker'] }} />
+    );
+
+    const mainDiv = container.firstChild as HTMLElement;
+    expect(mainDiv.className).not.toContain('node-card--warning');
+    expect(mainDiv.className).not.toContain('node-card--error');
+    expect(screen.queryByText(/Anlaufspitze zu hoch!/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
+  });
+
   it('renders 3 handles without ac_in or top-input label on default standalone inverters', () => {
     render(<InverterNode id="1" data={{}} isConnectable={true} />);
     const handles = screen.getAllByTestId('react-flow-handle');
