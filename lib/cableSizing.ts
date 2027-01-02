@@ -32,7 +32,7 @@ import {
   selectFuseSize,
   thermalCrossSectionFor,
 } from './electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2 } from './materials';
 import { amps, crossSectionForVoltageDrop, dropPercent, meters, mm2, volts, voltageDrop } from './units';
 
 /** Nennspannung des 12-V-Bordnetzes (Standard für bestehende Aufrufer und Tabellen). */
@@ -144,8 +144,13 @@ export function sizeCable(
   const allowedDropV = allowedVoltageDropFor(systemVoltageV);
   const allowedDrop = volts(allowedDropV);
 
-  // Querschnitt, den der Spannungsfall fordert: A = I · 2L / (κ · ΔU).
-  const dropArea = crossSectionForVoltageDrop(current, length, allowedDrop, COPPER_CONDUCTIVITY_MS_PER_MM2);
+  // Querschnitt, den der Spannungsfall fordert: A = I · 2L / (κ(70 °C) · ΔU).
+  const dropArea = crossSectionForVoltageDrop(
+    current,
+    length,
+    allowedDrop,
+    COPPER_CONDUCTIVITY_70C_MS_PER_MM2
+  );
   // Querschnitt, den die Strombelastbarkeit fordert (Tabellenwert mit Derating).
   // Die Modellgrenze ist ZWEIWERTIG (outside-model): Sie darf nicht als
   // "185 mm² genügt" gelesen werden. Der Modellrand wird deshalb um eine
@@ -186,7 +191,7 @@ export function sizeCable(
     }
   }
 
-  const drop = voltageDrop(current, length, mm2(crossSectionMm2), COPPER_CONDUCTIVITY_MS_PER_MM2);
+  const drop = voltageDrop(current, length, mm2(crossSectionMm2), COPPER_CONDUCTIVITY_70C_MS_PER_MM2);
 
   return {
     crossSectionMm2,
@@ -271,7 +276,7 @@ export function voltageDropFor(
   const section = mm2(crossSectionMm2);
   const system = volts(systemVoltageV);
 
-  const drop = voltageDrop(current, length, section, COPPER_CONDUCTIVITY_MS_PER_MM2);
+  const drop = voltageDrop(current, length, section, COPPER_CONDUCTIVITY_70C_MS_PER_MM2);
   const percent = dropPercent(drop, system);
   const verdict: VoltageDropVerdict =
     percent <= 1
@@ -318,7 +323,7 @@ export function maxCurrentForPlanLimit(
   const section = mm2(crossSectionMm2);
   const length = meters(lengthM);
   const allowedDrop = (systemVoltageV * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100;
-  return (COPPER_CONDUCTIVITY_MS_PER_MM2 * section * allowedDrop) / (2 * length);
+  return (COPPER_CONDUCTIVITY_70C_MS_PER_MM2 * section * allowedDrop) / (2 * length);
 }
 
 /**

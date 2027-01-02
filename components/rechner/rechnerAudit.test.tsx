@@ -437,7 +437,7 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect(status().textContent).toContain('0,36 V');
 
     fireEvent.change(select, { target: { value: '24' } });
-    expect(status().textContent).toContain('2,5 mm²');
+    expect(status().textContent).toContain('4,0 mm²');
     expect(status().textContent).toContain('0,72 V');
 
     fireEvent.change(select, { target: { value: '48' } });

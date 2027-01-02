@@ -277,15 +277,18 @@ describe('I-E-04 — Dimensionierung und Prüfung müssen pro Domäne übereinst
   });
 
   it('BEFUND K-2: die Dimensionierung bleibt bei 2 % AC und 3 % DC', () => {
-    // Die Empfehlung für AC rechnet mit ΔU = 4,6 V (2 % von 230 V). Eine
-    // Leitung, die exakt auf dieser Grenze liegt, darf keine Stufe größer
-    // werden. 5 A, 20 m, 1,5 mm² ⇒ ΔU = 2·5·20/(58·1,5) = 2,299 V = 1,0 %.
-    // Erst ab 10 A wird die 2-%-Grenze zum treibenden Kriterium.
-    const acOnLimit = (2 * 10 * 20) / (58 * 1.5); // 4,598 V
-    expect((acOnLimit / 230) * 100).toBeLessThan(2);
-    // Bei 10 A/20 m/1,5 mm² ist ΔU = 2,30 V (1,0 %) — beide Domänen sind
-    // zufrieden, der Querschnitt bleibt bei der Normuntergrenze.
-    expect(calculateCrossSection(10, 20, undefined, 'AC_230V')).toBe(1.5);
+    // Die Empfehlung für AC rechnet bei 70 °C mit ΔU = 4,6 V (2 % von 230 V).
+    // Eine Leitung knapp unterhalb dieser Grenze darf keine Stufe größer werden:
+    // 10 A, 16 m, 1,5 mm² bei 70 °C ⇒ ΔU = 2·10·16·0,02093875 / 1,5 = 4,467 V = 1,94 % < 2 %.
+    const rho70 = 0.0175 * (1 + 0.00393 * (70 - 20));
+    const acUnderLimit = (2 * 10 * 16 * rho70) / 1.5; // 4,467 V
+    expect((acUnderLimit / 230) * 100).toBeLessThan(2);
+    expect(calculateCrossSection(10, 16, undefined, 'AC_230V')).toBe(1.5);
+
+    // 10 A, 20 m, 1,5 mm² bei 70 °C ⇒ ΔU = 5,584 V = 2,43 % > 2 % → 2,5 mm².
+    const acOverLimit = (2 * 10 * 20 * rho70) / 1.5;
+    expect((acOverLimit / 230) * 100).toBeGreaterThan(2);
+    expect(calculateCrossSection(10, 20, undefined, 'AC_230V')).toBe(2.5);
   });
 
   it('der dokumentierte Grenzfall: Design und Engine stimmen bei 70 °C exakt überein (3,643 % rot)', () => {

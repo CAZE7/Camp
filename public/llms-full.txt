@@ -2,7 +2,7 @@
 
 > Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH): Schaltplan und Rechner für 12 V, 24 V und 48 V mit automatisch berechnetem Kabelquerschnitt, Absicherung und Spannungsfall, dazu Rechner für Batterie, Solar, Wechselrichter, Ladebooster, Dachbelegung und Heizlast. Ohne Konto, Pläne bleiben lokal im Browser. Früherer Name: Elektroplaner Camper (elektroplaner-camper.de).
 
-Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
 Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-Feed: [rss.xml](https://12v-planer.de/rss.xml)
 Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt) · [Camper-Elektrik Grundlagen (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt) · [Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt) · [Schaltplan-Beispiele (llms-beispiele.txt)](https://12v-planer.de/llms-beispiele.txt) · [Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt)
@@ -110,7 +110,7 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 - **Suchintention:** 12-V-Rechengrundlagen und DIN-VDE-Normgrenzen nachschlagen, eine Einzelleitung schnell bemessen und in den Schaltplan-Planer wechseln.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 - **Rechner:** kabelquerschnitt
 
 Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V-, 24-V-, 48-V- und 230-V-Anlage mit Stückliste.
@@ -127,15 +127,15 @@ Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Span
 
 Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 185 mm².
 
-Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = 58 m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
+Gerechnet wird mit 3 % zulässigem Spannungsfall, κ ≈ 47,76 m/(Ω·mm²) für Kupfer bei 70 °C Betriebstemperatur und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
 
 ### Leitungsquerschnitt über den Spannungsfall
 
 Jede Leitung hat einen Widerstand. Bei Hin- und Rückleitung fällt über beiden Leitern Spannung ab — das ist der Spannungsfall ΔU. Der Widerstand sinkt mit größerem Querschnitt, deshalb ergibt sich der kleinste zulässige Querschnitt, indem die Formel nach A aufgelöst wird:
 
-Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 4,79 mm² (gewählt: 6 mm²), mit 2 % von 7,19 mm² (gewählt: 10 mm²).
+Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 5,82 mm² (gewählt: 6 mm²), mit 2 % von 8,72 mm² (gewählt: 10 mm²).
 
-Zur Leitfähigkeit gibt es zwei gebräuchliche Zahlen: κ = 58 m/(Ω·mm²), der Kehrwert des spezifischen Widerstands ρ = 0,0175 Ω·mm²/m, und κ = 56 m/(Ω·mm²) in älteren Tabellen. Beide beschreiben dasselbe Kupfer bei 20 °C; mit 56 statt 58 wächst der gerechnete Querschnitt um rund 3,6 %. Der Planer rechnet mit 58 m/(Ω·mm²) und damit auf der knapperen Seite — wer auf Nummer sicher gehen will, wählt die nächstgrößere Normstufe.
+Zur Leitfähigkeit: Bei 20 °C Kaltleiter-Temperatur liegt Kupfer bei κ = 58 m/(Ω·mm²) bzw. ρ = 0,0175 Ω·mm²/m. Unter Last erwärmt sich die Leitung; bei der konservativen PVC-Grenzleitertemperatur von 70 °C steigt der Widerstand um knapp 20 % auf ρ ≈ 0,02094 Ω·mm²/m (κ ≈ 47,76 m/(Ω·mm²)). Der Planer rechnet alle Spannungsfälle einheitlich auf dieser 70-°C-Basis — damit liegen die Empfehlungen auf der sicheren Seite.
 
 **Formel:** `A = (2 · L · I) / (κ · ΔU)`
 
@@ -144,7 +144,7 @@ Kleinster Leitungsquerschnitt, damit bei Strom I über die Länge L höchstens �
 - **A:** Leitungsquerschnitt in mm²
 - **L:** einfache Leitungslänge in Metern (der Faktor 2 steht für Hin- und Rückleitung)
 - **I:** Betriebsstrom in Ampere
-- **κ:** Leitfähigkeit des Leiters, für Kupfer 58 m/(Ω·mm²) bei 20 °C
+- **κ:** Leitfähigkeit des Leiters, für Kupfer ca. 47,76 m/(Ω·mm²) bei 70 °C
 - **ΔU:** zulässiger Spannungsfall in Volt
 
 ### Strombelastbarkeit der Normquerschnitte
@@ -222,7 +222,7 @@ Der Rechner dimensioniert mit 3 % der Nennspannung, bei 12 V also mit 0,36 V. F�
 
 #### Wie berechnet man den Kabelquerschnitt für Kupferleitungen?
 
-Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm².
+Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer einheitlich bei 70 °C Betriebstemperatur mit κ ≈ 47,76 m/(Ω·mm²). Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm².
 
 #### Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?
 
@@ -251,7 +251,7 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12-V-, 24-V- und 48-V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.
 
@@ -339,7 +339,7 @@ Nein. Der Planer ist eine Web-Anwendung: Er öffnet sich im Browser, es gibt nic
 
 #### Wie berechnet der Planer den Kabelquerschnitt?
 
-Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 185 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
+Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ ≈ 47,76 m/(Ω·mm²) für Kupfer bei 70 °C Betriebstemperatur; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 185 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
 
 #### Trennrelais oder Ladebooster — was gehört in den Schaltplan?
 
@@ -1031,7 +1031,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **Titel:** Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan
 - **Beschreibung:** Camper-Elektrik für 12V, 24V & 48V planen: 6 Elektro-Rechner, 8 Schaltplan-Vorlagen, Kabelquerschnitte (1,5–185 mm²), LiFePO4, Solar & DIN VDE 0100-721.
 - **Thema:** Camper-Elektrik
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Eine Elektrik im Camper wird nicht gezeichnet, sondern gerechnet: Erst der Verbrauch, dann die Leitung, dann die Absicherung — und am Ende der Plan, aus dem die Stückliste fällt. Diese Seite ist der Wegweiser durch die einzelnen Schritte.
 
@@ -1077,7 +1077,7 @@ Hinweis zur Tabelle: Watt und Stunden stammen aus Datenblättern oder eigener Me
 
 Bei 12 V sind die Ströme bei gleicher Leistung rund 19-mal so hoch wie bei 230 V — deshalb ist der Spannungsfall hier oft das bestimmende Kriterium. Bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit maßgeblich. Eine Leitung, die thermisch 20 A trägt, kann über fünf Meter bei 10 A bereits sichtbar Spannung verlieren.
 
-Die Formel ist in beide Richtungen nutzbar: A = (2 · L · I) / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine gewählte Leitung. Der Faktor 2 steht für Hin- und Rückleitung, κ ist die Leitfähigkeit von Kupfer mit 58 m/(Ω·mm²) bei 20 °C. Geplant wird mit 3 % zulässigem Spannungsfall — bei 12 V also 0,36 V.
+Die Formel ist in beide Richtungen nutzbar: A = (2 · L · I) / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine gewählte Leitung. Der Faktor 2 steht für Hin- und Rückleitung, κ ist die Leitfähigkeit von Kupfer mit ca. 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur. Geplant wird mit 3 % zulässigem Spannungsfall — bei 12 V also 0,36 V.
 
 **Formel:** `A = (2 · L · I) / (κ · ΔU)`
 
@@ -1171,7 +1171,7 @@ Bis etwa 1 000–1 500 W ist 12 V üblich; bei 2 000 W werden die Ströme so gro
 Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sicherungsgröße, Abstand des Schutzorgans zur Quelle und ob Verbraucher Angaben für die Energiebilanz haben. Auch die 230-V-Seite wird rechnerisch geprüft (Zs, Schutzleiterquerschnitt, Absicherung); die Abnahme vor Ort, der Zustand von Batterien und die mechanische Verlegung bleiben außerhalb des Modells.
 
 ### Modellannahmen
-- Kupfer bei 20 °C: Der Temperaturzuschlag betriebswarmer Leitungen ist im Spannungsfall nicht modelliert (DIN VDE 0100-520 nennt den Spannungsfall ohne Zuschlag).
+- Kupfer bei 70 °C Betriebstemperatur (PVC-Grenzleitertemperatur): Rechner, Schaltplan-Anzeige und Verifikation rechnen den Spannungsfall einheitlich auf der konservativen 70-°C-Basis.
 - Verlegeart B2 mit pauschalem Derating 0,7 deckt Bündelung und Umgebungstemperaturen über 30 °C ab, ersetzt aber keinen Nachweis je Einzelfall.
 - Beispielverbraucher auf dieser Seite sind Beispielwerte zur Veranschaulichung — für die eigene Planung zählt die eigene Messung oder das Datenblatt.
 
@@ -1185,7 +1185,7 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: verlangt den Überstromschutz nahe der Batterie, nennt für diesen Abstand aber keine Länge. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-520&tab=norms)
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
-- **Modellwerte in der Auslieferung:** Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.
+- **Modellwerte in der Auslieferung:** Kupfer-Leitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.
 
 ### Weiterführende Seiten
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
@@ -1380,7 +1380,7 @@ Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an An
 - **Thema:** Kabelquerschnitt
 - **Stand:** 2027-01
 
-Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).
+Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur den Wert A = (2 · 5 · 10) / (47,76 · 0,36) = 5,82 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,35 V (2,9 %).
 
 ### Direktaufruf & URL-Parameter (Deep-Link)
 
@@ -1397,35 +1397,35 @@ Plane mit höchstens 3 % Spannungsfall (0,36 V bei 12 V), setze für L die einfa
 
 Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. 205,8 A ist die Grenze des Modells.
 
-*Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ = 58 m/(Ω·mm²). L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.*
+*Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C. L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.*
 
 | Strom | 1 m | 2 m | 3 m | 5 m | 7,5 m | 10 m |
 | --- | --- | --- | --- | --- | --- | --- |
-| 10 A | 1,5* | 2,5 | 4 | 6 | 10 | 10 |
-| 15 A | 2,5* | 4 | 6 | 10 | 16 | 16 |
-| 20 A | 4* | 4 | 6 | 10 | 16 | 25 |
-| 25 A | 6* | 6 | 10 | 16 | 25 | 25 |
-| 32 A | 10* | 10 | 10 | 16 | 25 | 35 |
+| 10 A | 1,5 | 2,5 | 4 | 6 | 10 | 16 |
+| 15 A | 2,5 | 4 | 6 | 10 | 16 | 25 |
+| 20 A | 4* | 6 | 10 | 16 | 25 | 25 |
+| 25 A | 6* | 6 | 10 | 16 | 25 | 35 |
+| 32 A | 10* | 10 | 16 | 25 | 35 | 50 |
 | 40 A | 16* | 16* | 16 | 25 | 35 | 50 |
-| 50 A | 25* | 25* | 25* | 25 | 50 | 50 |
-| 63 A | 25* | 25* | 25 | 35 | 50 | 70 |
+| 50 A | 25* | 25* | 25 | 35 | 50 | 70 |
+| 63 A | 25* | 25* | 25 | 50 | 70 | 95 |
 | 80 A | 50* | 50* | 50* | 50 | 70 | 95 |
-| 100 A | 70* | 70* | 70* | 70* | 95 | 120 |
-| 150 A | 120* | 120* | 120* | 120* | 120 | 150 |
+| 100 A | 70* | 70* | 70* | 70 | 95 | 120 |
+| 150 A | 120* | 120* | 120* | 120* | 150 | 185 |
 
 Hinweis zur Tabelle: Ströme über 205,8 A überschreiten die Design-Grenze von 185 mm² im Planer (Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt.
 
 ### Wie dick muss das Kabel sein?
 
-Ein konkretes Beispiel: Eine Kompressor-Kühlbox mit 4,5 A Betriebsstrom auf 5 m einfacher Leitung benötigt rechnerisch 2,16 mm². Die nächste verfügbare Normgröße ist 2,5 mm². Damit bleibt der Spannungsfall bei 0,31 V (2,6 %) — innerhalb der Planungsgrenze.
+Ein konkretes Beispiel: Eine Kompressor-Kühlbox mit 4,5 A Betriebsstrom auf 5 m einfacher Leitung benötigt rechnerisch 2,62 mm². Die nächste verfügbare Normgröße ist 4 mm². Damit bleibt der Spannungsfall bei 0,24 V (2,0 %) — innerhalb der Planungsgrenze.
 
-Die Sicherung folgt der Leitung, nicht dem Verbraucher. Für 2,5 mm² erlaubt das Modell höchstens 16 A (Design-Belastbarkeit × Derating 0,7). Wird nur 10 A gezogen, wird eine 10-A-Sicherung gewählt — nie die größte mögliche.
+Die Sicherung folgt der Leitung, nicht dem Verbraucher. Für 4 mm² erlaubt das Modell höchstens 20 A (Design-Belastbarkeit × Derating 0,7). Wird nur 10 A gezogen, wird eine 10-A-Sicherung gewählt — nie die größte mögliche.
 
 > **Hinweis:** [12V-Planer öffnen](https://12v-planer.de/planer/) — eigenen Strom und eigene Länge eingeben, Querschnitt und Sicherung direkt berechnen lassen.
 
 ### Die Formel und was jeder Buchstabe bedeutet
 
-Rechenbeispiel von Hand: 10 A über 5 m einfache Leitung. A = (2 · 5 · 10) / (58 · 0,36) = 100 / 20,88 = 4,79 mm². Aufgerundet auf die nächste Normgröße: 6 mm². Damit beträgt der tatsächliche Spannungsfall 100 / (58 · 6) = 0,287 V, also 2,4 % der Nennspannung.
+Rechenbeispiel von Hand: 10 A über 5 m einfache Leitung. A = (2 · 5 · 10) / (47,76 · 0,36) = 100 / 17,19 = 5,82 mm². Aufgerundet auf die nächste Normgröße: 6 mm². Damit beträgt der tatsächliche Spannungsfall 100 / (47,76 · 6) = 0,349 V, also 2,9 % der Nennspannung.
 
 Vier Punkte, die in einfachen Querschnittsrechnern oft fehlen: (1) Niedrigste Betriebsspannung als Basis (z. B. 10,7 V bei entladener Bleibatterie unter Last), nicht 12 V Nennspannung. (2) 20 % Sicherheitspuffer für Wandlerverluste. (3) Komponentenspezifischer Spannungsfall statt pauschaler Werte — über 4 % (0,48 V bei 12 V) können empfindliche Geräte wegen Unterspannung abschalten. (4) Temperatur-Derating im geschlossenen Sitzkasten.
 
@@ -1434,7 +1434,7 @@ Vier Punkte, die in einfachen Querschnittsrechnern oft fehlen: (1) Niedrigste Be
 A = Querschnitt in mm², L = einfache Leitungslänge in Metern, I = Betriebsstrom in A, κ = Leitfähigkeit von Kupfer in m/(Ω·mm²), ΔU = zulässiger Spannungsfall in V.
 
 - **2 · L:** Hin- und Rückleitung — der Strom fließt zweimal durch die Strecke (hin zum Verbraucher, zurück zur Batterie).
-- **κ = 58 m/(Ω·mm²):** Leitfähigkeit von Kupfer bei 20 °C. Ältere Tabellenwerke rechnen mit 56 — das erhöht den errechneten Querschnitt um rund 3,6 %.
+- **κ ≈ 47,76 m/(Ω·mm²):** Leitfähigkeit von Kupfer bei 70 °C Betriebstemperatur (konservative PVC-Grenzleitertemperatur; abgeleitet aus ρ₂₀ = 0,0175 Ω·mm²/m und α₂₀ = 0,00393 1/K).
 - **ΔU = 0,36 V:** 3 % von 12 V — die Planungsgrenze des Modells. Für empfindliche Verbraucher (Kompressor-Kühlbox, Funkgerät, Laderegler) sind 2 % (0,24 V) die bessere Zielmarke.
 
 ### Rechenbeispiele für typische Camper-Verbraucher
@@ -1447,11 +1447,11 @@ Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, n
 
 | Strom | Rechnerisch nötig | Gewählt | Spannungsfall | Sicherung |
 | --- | --- | --- | --- | --- |
-| 5 A | 2,4 mm² | 2,5 mm² | 2,9 % | 5 A |
-| 10 A | 4,8 mm² | 6,0 mm² | 2,4 % | 10 A |
-| 15 A | 7,2 mm² | 10,0 mm² | 2,2 % | 15 A |
-| 20 A | 9,6 mm² | 10,0 mm² | 2,9 % | 20 A |
-| 30 A | 14,4 mm² | 16,0 mm² | 2,7 % | 30 A |
+| 5 A | 2,9 mm² | 4,0 mm² | 2,2 % | 5 A |
+| 10 A | 5,8 mm² | 6,0 mm² | 2,9 % | 10 A |
+| 15 A | 8,7 mm² | 10,0 mm² | 2,6 % | 15 A |
+| 20 A | 11,6 mm² | 16,0 mm² | 2,2 % | 20 A |
+| 30 A | 17,4 mm² | 25,0 mm² | 2,1 % | 30 A |
 
 Hinweis zur Tabelle: Die Sicherung folgt der Leitung, nicht dem Verbraucher: Sie darf den Querschnitt schützen, nicht ausreizen. Die Tabellenwerte sind ein gerundeter Modellauszug; das konkrete Normblatt geht vor.
 
@@ -1525,7 +1525,7 @@ Einzelne Leitungen lassen sich von Hand rechnen. Ab dem dritten Verbraucher lohn
 
 #### Wie berechne ich den Kabelquerschnitt für 12 V im Camper?
 
-Mit der Formel A = (2 · L · I) / (κ · ΔU). L ist die einfache Länge in Metern, I der Betriebsstrom in Ampere, κ = 58 m/(Ω·mm²) die Leitfähigkeit von Kupfer bei 20 °C und ΔU der zulässige Spannungsfall — bei 3 % von 12 V also 0,36 V. Das Ergebnis rundest du auf die nächste Normgröße auf und prüfst zusätzlich die Strombelastbarkeit. Beispiel: 10 A über 5 m ergeben 4,79 mm², gewählt wird 6 mm².
+Mit der Formel A = (2 · L · I) / (κ · ΔU). L ist die einfache Länge in Metern, I der Betriebsstrom in Ampere, κ ≈ 47,76 m/(Ω·mm²) die Leitfähigkeit von Kupfer bei 70 °C Betriebstemperatur und ΔU der zulässige Spannungsfall — bei 3 % von 12 V also 0,36 V. Das Ergebnis rundest du auf die nächste Normgröße auf und prüfst zusätzlich die Strombelastbarkeit. Beispiel: 10 A über 5 m ergeben 5,82 mm², gewählt wird 6 mm².
 
 #### Ist L die einfache Länge oder der Hin- und Rückweg?
 
@@ -1533,7 +1533,7 @@ L ist die einfache Länge von der Batterie bis zum Verbraucher. Hin- und Rückle
 
 #### Welcher Querschnitt für 32 A bei 12 V?
 
-Das hängt von der einfachen Leitungslänge ab. Bei 12 V, höchstens 3 % Spannungsfall (0,36 V) und κ = 58 m/(Ω·mm²) brauchst du für 32 A über 2 m oder 3 m 10 mm², über 5 m 16 mm², über 7,5 m 25 mm² und über 10 m 35 mm². Auf nur 1 m würde der Spannungsfall 4 mm² erlauben (A = 64 / 20,88 = 3,07 mm²); die Strombelastbarkeit des Modells verlangt aber mindestens 10 mm², weil 6 mm² im Modell nur 26,6 A Design-Belastbarkeit und 25 A größte Sicherung hat, 10 mm² dagegen 36,4 A und 32 A.
+Das hängt von der einfachen Leitungslänge ab. Bei 12 V, höchstens 3 % Spannungsfall (0,36 V) und κ ≈ 47,76 m/(Ω·mm²) bei 70 °C brauchst du für 32 A über 2 m 10 mm², über 3 m 16 mm², über 5 m 25 mm², über 7,5 m 35 mm² und über 10 m 50 mm². Auf nur 1 m würde der Spannungsfall 4 mm² erlauben (A = 64 / 17,19 = 3,72 mm²); die Strombelastbarkeit des Modells verlangt aber mindestens 10 mm², weil 6 mm² im Modell nur 26,6 A Design-Belastbarkeit und 25 A größte Sicherung hat, 10 mm² dagegen 36,4 A und 32 A.
 
 #### Welcher Kabelquerschnitt ist im Camper für 12 V üblich?
 
@@ -1552,7 +1552,7 @@ Parallel verlegte Leitungen sind elektrisch möglich, aber im Fahrzeug nur mit g
 Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm² empfiehlt. Zwischengrößen sind am Markt zwar erhältlich, aber nicht Teil dieser modellierten Reihe. Aufrunden ist die konservative Richtung: mehr Querschnitt bedeutet weniger Spannungsfall und mehr Sicherungsreserve.
 
 ### Modellannahmen
-- Der Spannungsfall wird bei 20 °C Leitertemperatur gerechnet. Betriebswarm liegt der Widerstand höher; das ist die übliche Planungsgrundlage, kein Messwert.
+- Der Spannungsfall wird konservativ bei 70 °C Leiter-Betriebstemperatur gerechnet (PVC-Grenzleitertemperatur), einheitlich in Rechnern, Planer und Verifikation.
 - Das Derating 0,7 auf die Tabellenwerte ist eine dokumentierte Modellannahme für Bündelung und Umgebungstemperatur.
 - Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²) ist eine individuelle Erfahrung, keine allgemeine Empfehlung.
 
@@ -1566,7 +1566,7 @@ Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 ·
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm² für die Leitungen im Fahrzeug; massive Klasse-1-Leiter sind unzulässig; 12-V- und 230-V-Leitungen werden möglichst räumlich getrennt geführt, gemeinsame Verlegung nur mit Trennung oder Isolierung für die höchste Spannung. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall ohne Temperaturzuschlag. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-520&tab=norms)
 - **DIN EN 1648-1/-2 & DIN ISO 6722:** Elektrische 12-V-Anlagen in Freizeitfahrzeugen und einadrige Fahrzeugleitungen. — [DIN EN 1648-1/-2 (DIN Media)](https://www.dinmedia.de/de/erweiterte-suche?query=DIN+EN+1648) · [DIN ISO 6722 (DIN Media)](https://www.dinmedia.de/de/erweiterte-suche?query=DIN+ISO+6722)
-- **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
+- **Kupfer-Kennwerte in der Auslieferung:** κ ≈ 47,76 m/(Ω·mm²) bei 70 °C (abgeleitet aus ρ₂₀ = 0,0175 Ω·mm²/m und α₂₀ = 0,00393 1/K), Modellwert im 12V-Planer.
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -1585,9 +1585,9 @@ Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 ·
 - **Titel:** Spannungsabfall 12 V berechnen: Formel, Beispiel & Tabelle
 - **Beschreibung:** Spannungsabfall bei 12 V berechnen: Formel ΔU = 2·L·I/(κ·A), Rechenbeispiel mit 10 A über 5 m, Tabelle je Querschnitt und die 3-%-Grenze.
 - **Thema:** Spannungsabfall
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
-Den Spannungsabfall einer 12-V-Leitung berechnest du mit ΔU = (I · 2 · L) / (κ · A), mit κ = 58 m/(Ω·mm²) für Kupfer. Beispiel: 10 A über 5 m einfache Länge auf 2,5 mm² ergeben 0,69 V, das sind 5,75 % von 12 V und damit klar über der Planungsgrenze von 3 % (0,36 V). Mit 6 mm² sind es noch 0,29 V (2,39 %). Unten stehen die Herleitung, die Tabelle je Querschnitt und welche Grenze für welchen Verbraucher gilt.
+Den Spannungsabfall einer 12-V-Leitung berechnest du mit ΔU = (I · 2 · L) / (κ · A), mit κ ≈ 47,76 m/(Ω·mm²) für Kupfer bei 70 °C Betriebstemperatur. Beispiel: 10 A über 5 m einfache Länge auf 2,5 mm² ergeben 0,84 V, das sind 6,98 % von 12 V und damit klar über der Planungsgrenze von 3 % (0,36 V). Mit 6 mm² sind es noch 0,35 V (2,91 %). Unten stehen die Herleitung, die Tabelle je Querschnitt und welche Grenze für welchen Verbraucher gilt.
 
 ### Formel und Größenordnung
 
@@ -1597,23 +1597,23 @@ Du willst nur eine konkrete Leitung prüfen, ohne selbst zu rechnen? Der [Spannu
 
 **Formel:** `ΔU = (I · 2 · L) / (κ · A)`
 
-κ = 58 m/(Ω·mm²) bei 20 °C, A = Querschnitt in mm², L = einfache Länge in Metern.
+κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, A = Querschnitt in mm², L = einfache Länge in Metern.
 
 ### Spannungsfall bei 10 A über 5 m je Querschnitt
 
-Die Tabelle macht den eigentlichen Konflikt sichtbar: 2,5 mm² über 5 m verliert bei 10 A fast 6 % der Spannung. Die Leitung bleibt dabei kühl — das Problem ist nicht die Erwärmung, sondern die Spannung, die am Verbraucher fehlt.
+Die Tabelle macht den eigentlichen Konflikt sichtbar: 2,5 mm² über 5 m verliert bei 10 A fast 7 % der Spannung. Die Leitung bleibt dabei thermisch im Rahmen — das Problem ist nicht die Erwärmung, sondern die Spannung, die am Verbraucher fehlt.
 
-*Modellrechnung bei 12 V Nennspannung, Kupfer bei 20 °C*
+*Modellrechnung bei 12 V Nennspannung, Kupfer bei 70 °C Betriebstemperatur*
 
 | Querschnitt | ΔU | ΔU in Prozent | Einordnung |
 | --- | --- | --- | --- |
-| 1,5 mm² | 1,15 V | 9,58 % | über der Planungsgrenze |
-| 2,5 mm² | 0,69 V | 5,75 % | über der Planungsgrenze |
-| 4,0 mm² | 0,43 V | 3,59 % | über der Planungsgrenze |
-| 6,0 mm² | 0,29 V | 2,39 % | innerhalb der Planungsgrenze |
-| 10,0 mm² | 0,17 V | 1,44 % | innerhalb der Planungsgrenze |
-| 16,0 mm² | 0,11 V | 0,90 % | Zielbereich |
-| 25,0 mm² | 0,07 V | 0,57 % | Zielbereich |
+| 1,5 mm² | 1,40 V | 11,63 % | über der Planungsgrenze |
+| 2,5 mm² | 0,84 V | 6,98 % | über der Planungsgrenze |
+| 4,0 mm² | 0,52 V | 4,36 % | über der Planungsgrenze |
+| 6,0 mm² | 0,35 V | 2,91 % | innerhalb der Planungsgrenze |
+| 10,0 mm² | 0,21 V | 1,74 % | innerhalb der Planungsgrenze |
+| 16,0 mm² | 0,13 V | 1,09 % | innerhalb der Planungsgrenze |
+| 25,0 mm² | 0,08 V | 0,70 % | Zielbereich |
 
 Hinweis zur Tabelle: Die Planungsgrenze liegt bei 3 % (0,36 V). Bei mehr als 3 % meldet der Planer einen Verstoß, bei mehr als 4 % gilt der Status als kritisch.
 
@@ -1625,14 +1625,14 @@ Die Tabelle antwortet auf die praktische Frage („reicht mein vorhandenes Kabel
 
 | Querschnitt | bei 2,5 m | bei 5 m | bei 10 m |
 | --- | --- | --- | --- |
-| 1,5 mm² | 6,3 A | 3,1 A | 1,6 A |
-| 2,5 mm² | 10,4 A | 5,2 A | 2,6 A |
-| 4,0 mm² | 16,7 A | 8,4 A | 4,2 A |
-| 6,0 mm² | 25,1 A | 12,5 A | 6,3 A |
-| 10,0 mm² | 41,8 A | 20,9 A | 10,4 A |
-| 16,0 mm² | 66,8 A | 33,4 A | 16,7 A |
+| 1,5 mm² | 5,2 A | 2,6 A | 1,3 A |
+| 2,5 mm² | 8,6 A | 4,3 A | 2,1 A |
+| 4,0 mm² | 13,8 A | 6,9 A | 3,4 A |
+| 6,0 mm² | 20,6 A | 10,3 A | 5,2 A |
+| 10,0 mm² | 34,4 A | 17,2 A | 8,6 A |
+| 16,0 mm² | 55,0 A | 27,5 A | 13,8 A |
 
-Hinweis zur Tabelle: Beispiel: 2,5 mm² trägt auf 5 m noch 5,2 A bis zur Planungsgrenze; 13,1 A gelten auf 2 m. Wer 2 % statt 3 % ansetzt, muss diesen Wert mit 0,66 multiplizieren.
+Hinweis zur Tabelle: Beispiel: 2,5 mm² trägt auf 5 m noch 4,3 A bis zur Planungsgrenze; 10,7 A gelten auf 2 m. Wer 2 % statt 3 % ansetzt, muss diesen Wert mit 0,66 multiplizieren.
 
 - [Spannungsabfall für eine eigene Leitung rechnen](https://12v-planer.de/rechner/spannungsabfall-12v/): Strom, Länge und Querschnitt eingeben, Ergebnis mit Einordnung.
 
@@ -1676,10 +1676,10 @@ Bei gleicher Leistung fließt bei 12 V der rund 19-fache Strom gegenüber 230 V.
 
 #### Steigt der Spannungsfall, wenn das Kabel warm wird?
 
-Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarmen 70 °C liegt der Widerstand rund 20 % über dem Wert bei 20 °C. Der 12V-Planer rechnet mit dem 20-°C-Wert — das ist die übliche Planungsgrundlage, weil die Last im Normalbetrieb unterhalb der Leitertemperaturgrenze bleibt. Wer sicher planen will, wählt die nächste Normgröße.
+Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,393 %/K; bei betriebswarmen 70 °C liegt der Widerstand rund 20 % über dem Wert bei 20 °C. Der 12V-Planer rechnet daher konservativ direkt mit der 70-°C-Betriebstemperatur (κ ≈ 47,76 m/(Ω·mm²)) — einheitlich in Rechnern, Schaltplan-Anzeige und Verifikation.
 
 ### Modellannahmen
-- Gerechnet wird bei 20 °C LeiterTemperatur und mit dem Nennstrom als Dauerstrom.
+- Gerechnet wird konservativ bei 70 °C Leitertemperatur (PVC-Grenzleitertemperatur) und mit dem Nennstrom als Dauerstrom.
 - Die Grenzen 1 / 3 / 4 % sind Planungsannahmen des Modells, keine Normwerte.
 
 ### Grenzen
@@ -1687,7 +1687,7 @@ Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarme
 - Dynamische Lasten (Anlaufströme von Motoren und Kompressoren) sind nicht modelliert.
 
 ### Quellen
-- **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.
+- **Kupfer-Kennwerte in der Auslieferung:** κ ≈ 47,76 m/(Ω·mm²) bei 70 °C (abgeleitet aus ρ₂₀ = 0,0175 Ω·mm²/m und dem Temperaturkoeffizienten 0,00393 1/K), Modellwerte im 12V-Planer.
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-520&tab=norms)
 - **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 - **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, Derating 0,7 im Modell). — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0298-4&tab=norms)
@@ -2547,7 +2547,7 @@ Das Modell setzt 1,5625 × Isc an — abgeleitet aus der NEC-Regel (1,25 × Isc 
 - **Titel:** Solartasche anschließen & Solarmodule verschalten
 - **Beschreibung:** Solartasche anschließen (Anderson SB50, SAE), 2s1p vs. 1s2p berechnen, zwei MPPT-Regler abstimmen und Dachkabel wasserdicht verlegen.
 - **Thema:** Solartasche & Verschaltung
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Ob tragbare Solartasche vor dem Kastenwagen, zwei Dachmodule in Reihe oder parallel oder zwei MPPT-Laderegler an einer Bordbatterie: Die Verschaltung entscheidet über Ertrag bei Teilverschattung, Kabelverluste und sichere Abschaltgrenzen.
 
@@ -2583,7 +2583,7 @@ Hinweis zur Tabelle: Berechnet mit dem NsMp-Topologie-Solver des 12V-Planers (Is
 
 Eine tragbare Solartasche (100 Wp bis 200 Wp) spielt ihre Stärke aus, wenn der Camper im Schatten parkt und das Faltmodul in der Sonne steht. Damit kein Kabel durch Türgummis oder Fenster geklemmt wird, lohnt eine fest verbaute Außen- oder Einstiegssteckdose mit wetterfester Schutzkappe (z. B. im Sitzkasten-Ausschnitt, in einer Außenklappe oder in der Landstrom-Versorgungsbox).
 
-Der MPPT-Laderegler gehört dabei immer fest ins Fahrzeug möglichst nah an die Bordbatterie — niemals nach draußen an die Solartasche. Grund ist der Spannungsfall: Auf der PV-Seite fließen bei 18 V weniger Strom und kleine Verluste stören die Ladeendspannung nicht. Auf der 12-V-Batterieseite würde eine 10-m-Leitung für 200 Wp (rund 14,5 A) nach dem 3-%-Modell bereits 16,0 mm² fordern, während auf der 18-V-PV-Seite 10,0 mm² genügen.
+Der MPPT-Laderegler gehört dabei immer fest ins Fahrzeug möglichst nah an die Bordbatterie — niemals nach draußen an die Solartasche. Grund ist der Spannungsfall: Auf der PV-Seite fließen bei 18 V weniger Strom und kleine Verluste stören die Ladeendspannung nicht. Auf der 12-V-Batterieseite würde eine 10-m-Leitung für 200 Wp (rund 14,5 A) nach dem 3-%-Modell bereits 25,0 mm² fordern, während auf der 18-V-PV-Seite 10,0 mm² genügen.
 
 - **Anderson SB50 (50 A):** Verpolungssicherer, geschlechtsloser Hochstromstecker bis 50 A. Robust für häufiges Stecken im Außenbereich, für 4 bis 10 mm² geeignet; außen immer mit passender Staub- und Spritzschutzkappe verbauen.
 - **SAE-Stecker (15–30 A):** Kompakter Zweipol-Stecker, oft ab Werk an Faltmodulen vormontiert. Achtung: Die Polung ist zwischen Herstellern nicht einheitlich — vor dem ersten Anstecken unbedingt Plus und Minus mit dem Multimeter prüfen und bei Bedarf einen SAE-Polwender nutzen.
@@ -2593,12 +2593,12 @@ Der MPPT-Laderegler gehört dabei immer fest ins Fahrzeug möglichst nah an die 
 
 | Szenario | Strom Imp | Empfohlener Querschnitt | Spannungsfall (empfohlen) | Zum Vergleich: 2,5 mm² |
 | --- | --- | --- | --- | --- |
-| 100 Wp Solartasche, 5 m (PV-Seite, 18 V) | 5,5 A | 2,5 mm² | 0,38 V (2,1 %) | 0,38 V (2,1 %) |
-| 100 Wp Solartasche, 10 m (PV-Seite, 18 V) | 5,5 A | 4,0 mm² | 0,47 V (2,6 %) | 0,76 V (4,2 %) |
-| 200 Wp Solartasche, 5 m (PV-Seite, 18 V) | 11,0 A | 4,0 mm² | 0,47 V (2,6 %) | 0,76 V (4,2 %) |
-| 200 Wp Solartasche, 10 m (PV-Seite, 18 V) | 11,0 A | 10,0 mm² | 0,38 V (2,1 %) | 1,52 V (8,4 %) |
+| 100 Wp Solartasche, 5 m (PV-Seite, 18 V) | 5,5 A | 2,5 mm² | 0,46 V (2,6 %) | 0,46 V (2,6 %) |
+| 100 Wp Solartasche, 10 m (PV-Seite, 18 V) | 5,5 A | 6,0 mm² | 0,38 V (2,1 %) | 0,92 V (5,1 %) |
+| 200 Wp Solartasche, 5 m (PV-Seite, 18 V) | 11,0 A | 6,0 mm² | 0,38 V (2,1 %) | 0,92 V (5,1 %) |
+| 200 Wp Solartasche, 10 m (PV-Seite, 18 V) | 11,0 A | 10,0 mm² | 0,46 V (2,6 %) | 1,84 V (10,2 %) |
 
-Hinweis zur Tabelle: Berechnet mit dem Leitungsmodell des 12V-Planers (Kupfer κ = 58 m/(Ω·mm²), Hin- und Rückleitung 2 × L, 3-%-Planungsgrenze). Dünne Beipackkabel mit 2,5 mm² verlieren bei 200 Wp auf 10 m spürbar Leistung und erwärmen sich unnötig.
+Hinweis zur Tabelle: Berechnet mit dem Leitungsmodell des 12V-Planers (Kupfer κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, Hin- und Rückleitung 2 × L, 3-%-Planungsgrenze). Dünne Beipackkabel mit 2,5 mm² verlieren bei 200 Wp auf 10 m spürbar Leistung und erwärmen sich unnötig.
 
 - [Kabelquerschnitt für 12 V und Solar berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Normreihe, Strombelastbarkeit und Spannungsfall-Tabellen.
 - [Sicherungen nah am Batteriepol auslegen](https://12v-planer.de/camper-elektrik/sicherungen/): Schutzorgan, Nennstrom und Absicherung der Ladeleitung.
@@ -2660,7 +2660,7 @@ Bei häufiger Teilverschattung durch Dachluken, Bäume oder Markisen ist die Par
 
 ### Quellen
 - **NsMp-Topologie und Solar-Faktoren:** Reihen-/Parallelvergleich aus dem Solar-Modell im 12V-Planer: Kalt-Voc bei -20 °C mit -0,35 %/K ab 25 °C, Isc-Fallback 1,25 × Imp, Stringkabel 1,25 × Isc, Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9), MPPT-Startoffset +5 V. — [NFPA 70 (NEC 690.8/690.9) (NFPA)](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70)
-- **Leitungsbemessung für Solartaschen:** Querschnitte und Spannungsfälle aus dem Leitungsmodell im 12V-Planer bei Kupfer κ = 58 m/(Ω·mm²), 3-%-Planungsgrenze und einfacher Leitungslänge L (Hin- und Rückleitung 2 × L).
+- **Leitungsbemessung für Solartaschen:** Querschnitte und Spannungsfälle aus dem Leitungsmodell im 12V-Planer bei Kupfer κ ≈ 47,76 m/(Ω·mm²) (70 °C), 3-%-Planungsgrenze und einfacher Leitungslänge L (Hin- und Rückleitung 2 × L).
 
 ### Weiterführende Seiten
 - [Solar im Camper auslegen](https://12v-planer.de/camper-elektrik/solar/)
@@ -2705,9 +2705,9 @@ Auch die 230-V-Seite sollte nicht ignoriert werden: Ein langes, dünnes Ausgangs
 
 | Wechselrichter | Eingangsstrom | Gewählter Querschnitt | Sicherung | Spannungsfall |
 | --- | --- | --- | --- | --- |
-| 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
-| 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
+| 500 W | 49 A | 25,0 mm² | 50 A | 1,03 % |
+| 1.000 W | 98 A | 70,0 mm² | 100 A | 0,73 % |
+| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,55 % |
 | 3.000 W | 294 A | außerhalb der Normreihe | — | — |
 
 Hinweis zur Tabelle: Der Querschnitt folgt dem Spannungsfall, die Sicherung der Leitungsgrenze. Die Tabelle nennt die größte zulässige Sicherung des Modells, nicht eine 125-%-Reserve für Dauerlast: Bei 1.000 W (98 A) liegt die 100-A-Sicherung bereits sehr nah am Dauerstrom, und 2.000 W (196 A) erfordern bei 1,5 m bereits 185 mm² mit 200-A-Sicherung am oberen Rand der Normreihe (205,8 A); für Dauerlast ist mehr Reserve oder ein 24-V-System sinnvoll. Bei 3.000 W (294 A) reicht die modellierte Normreihe bis 185 mm² (205,8 A) nicht mehr; die Tabelle weist das aus. Dann sind 24 V oder eine größere, fachlich ausgelegte Leitung nötig — zum Beispiel zwei parallele Leitungen mit gleicher Länge und getrennter Absicherung. Die konkrete Ausführung plant eine Fachkraft.
@@ -3112,10 +3112,10 @@ Wer eine Powerstation der 1 800-W- oder 2 000-W-Klasse durch einen festen 12-V-W
 
 | 230-V-Dauerleistung | DC-Eingangsstrom | Querschnitt (1,5 m) | Sicherung | Spannungsfall |
 | --- | --- | --- | --- | --- |
-| 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
-| 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 1.800 W | 176 A | 185,0 mm² | 200 A | 0,41 % |
-| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
+| 500 W | 49 A | 25,0 mm² | 50 A | 1,03 % |
+| 1.000 W | 98 A | 70,0 mm² | 100 A | 0,73 % |
+| 1.800 W | 176 A | 185,0 mm² | 200 A | 0,50 % |
+| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,55 % |
 
 Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 185 mm² (205,8 A) ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
 
@@ -3576,7 +3576,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 512 Wh, also Watt mal Stu
 
 - Hauptsicherung direkt am Pol: Die 25-A-Sicherung (Datenblatt, 10 kA) sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Für Caravans ist die Anwendbarkeit nicht nachgewiesen.
 - Selektivität: 25 A vorn und höchstens 10 A in den Abgängen ergibt ein Verhältnis von 2,5. Der Planer prüft mindestens 1,6 als Daumenregel für gleichartige Sicherungen; das ist kein Normzitat und keine Garantie, welche Sicherung zuerst öffnet.
-- Die Sicherung schützt die Leitung, nicht das Gerät: Wenn du einen Verbraucher tauschst oder die Leitung verlängerst, rechnet der Planer Querschnitt und Spannungsabfall neu (κ = 58 m/(Ω·mm²)). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch.
+- Die Sicherung schützt die Leitung, nicht das Gerät: Wenn du einen Verbraucher tauschst oder die Leitung verlängerst, rechnet der Planer Querschnitt und Spannungsabfall neu (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch.
 - Keine Ladequelle in der Vorlage: Die Batterie wird hier extern geladen. Wenn du in der Fahrt laden willst, ergänze im Planer einen Ladebooster, wie im Beispiel [Autarker Kastenwagen](https://12v-planer.de/beispiele/autarker-kastenwagen/).
 
 ### Häufige Fragen
@@ -3683,7 +3683,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des
 - Jede Ladequelle beidseitig absichern: Der Ladebooster ist auf der Starterseite mit 40 A MRBF (25 mm²) und auf der Bordbatterieseite mit 40 A MIDI (16 mm²) abgesichert. Die Leitung kann von beiden Batterien aus gespeist werden.
 - Wechselrichter als eigener Abgang: Er hängt mit 25 mm² und 60 A MRBF direkt an der Sammelschiene, nicht am Sicherungskasten. Der Sicherungskasten ist nur mit 40 A angebunden.
 - Solar-Leerlaufspannung prüfen: Ein Modul mit Voc 22,5 V liegt weit unter der 75-V-Grenze des MPPT. Wenn du Module in Reihe schaltest, steigt die Leerlaufspannung, bei Kälte zusätzlich. Der Planer prüft das gegen die Reglergrenze.
-- Spannungsabfall: Der Planer rechnet mit κ = 58 m/(Ω·mm²). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.
+- Spannungsabfall: Der Planer rechnet mit κ ≈ 47,76 m/(Ω·mm²) (70 °C Betriebstemperatur). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.
 - 230 V nur vom Fachbetrieb: Die Steckdose hinter dem Wechselrichter ist in der Vorlage über einen FI/LS (B10, Typ B) geschützt. Aufbau und Erstprüfung der 230-V-Seite gehören in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](https://12v-planer.de/camper-elektrik/230v/).
 
 ### Häufige Fragen
@@ -3786,7 +3786,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf d
 ### Worauf du bei diesem Aufbau achten solltest
 
 - Hauptstrang bleibt unter 100 A: Der Planer setzt auf der Batterie-Plusleitung die Entladung aus Wechselrichter (58,8 A) und DC-Lasten (11,7 A) an, zusammen 70,5 A. Das passt zu 70 mm² und 100 A Class T. Der Booster-Eingang von 22,2 A liegt auf der Leitung von der Starterbatterie, nicht zusätzlich auf diesem Strang. Einen größeren Wechselrichter darfst du nicht ohne neue Hauptsicherung einsetzen; der Planer meldet das.
-- Standheizung braucht stabile Spannung: 4 mm² auf 4 m mit 15 A ATO. Zu viel Spannungsabfall in der Glühphase kann die Heizung abschalten. Der Planer meldet mehr als 3 % als Verstoß und mehr als 4 % als kritisch (κ = 58 m/(Ω·mm²)).
+- Standheizung braucht stabile Spannung: 4 mm² auf 4 m mit 15 A ATO. Zu viel Spannungsabfall in der Glühphase kann die Heizung abschalten. Der Planer meldet mehr als 3 % als Verstoß und mehr als 4 % als kritisch (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C).
 - Solar und Regler zusammen prüfen: Ein Arbeitspunkt von 31 V und eine Voc von 37 V stehen gegen 75 V maximale PV-Spannung. Wenn du weitere Module in Reihe ergänzt, prüft der Planer die Kälte-Leerlaufspannung gegen diese Grenze.
 - 230 V und Landstrom sind Sache der Elektrofachkraft: In der Vorlage sind beide 230-V-Leitungen über FI/LS mit Typ B geschützt (B16 Landstrom, B10 Verbraucher). Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen. Mehr dazu unter [230 V im Camper](https://12v-planer.de/camper-elektrik/230v/).
 
@@ -4379,7 +4379,7 @@ Einzelrechner beantworten Einzelfragen. Der 12V-Planer verbindet sie: Bauteile s
 
 ### Woher die Zahlen kommen
 
-Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.
+Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.
 
 - [Über 12V-Planer: Methodik, Quellen und Grenzen](https://12v-planer.de/ueber-12v-planer/)
 - [Camper-Elektrik planen: der Weg durch das Thema](https://12v-planer.de/camper-elektrik/)
@@ -4428,7 +4428,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - **Titel:** Spannungsabfall-Rechner 12 V online: Leitung sofort prüfen
 - **Beschreibung:** Spannungsabfall-Rechner für 12V, 24V & 48V: Verlust in V, % und W aus Strom, Länge und Querschnitt (1,5–185 mm²) berechnen — mit 1/3/4-%-Grenze & Empfehlung.
 - **Thema:** Spannungsabfall
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Strom, einfache Leitungslänge und Querschnitt eingeben, der Rechner zeigt den Spannungsabfall in Volt und Prozent und ob die Leitung im Zielbereich (1 %), an der Planungsgrenze (3 %) oder darüber liegt. Beispiel: Ein Kompressor-Kühlschrank mit 8 A an 4 m Leitung auf 2,5 mm² verliert 0,44 V (3,68 %), der Rechner empfiehlt 4 mm².
 
@@ -4453,9 +4453,9 @@ Die Beispiele zeigen, warum der Spannungsfall bei 12 V fast immer die Leitung be
 
 | Verbraucher | Strom / Länge | gewählt | ΔU | Einordnung | Empfehlung |
 | --- | --- | --- | --- | --- | --- |
-| LED-Leuchte | 1,5 A / 6,0 m | 1,5 mm² | 0,21 V · 1,72 % | an der Planungsgrenze | 1,5 mm² |
-| Kompressor-Kühlschrank | 8,0 A / 4,0 m | 2,5 mm² | 0,44 V · 3,68 % | Verstoß | 4,0 mm² |
-| Wechselrichter 1 000 W | 98,0 A / 1,5 m | 25,0 mm² | 0,20 V · 1,69 % | an der Planungsgrenze | 70,0 mm² |
+| LED-Leuchte | 1,5 A / 6,0 m | 1,5 mm² | 0,25 V · 2,09 % | an der Planungsgrenze | 1,5 mm² |
+| Kompressor-Kühlschrank | 8,0 A / 4,0 m | 2,5 mm² | 0,54 V · 4,47 % | kritisch | 4,0 mm² |
+| Wechselrichter 1 000 W | 98,0 A / 1,5 m | 25,0 mm² | 0,25 V · 2,05 % | an der Planungsgrenze | 70,0 mm² |
 
 Hinweis zur Tabelle: Die Empfehlung stammt aus der vollständigen Bemessung, die auch die Strombelastbarkeit prüft — beim Wechselrichter verlangt deshalb nicht der Spannungsfall (25 mm² genügt ihm) den größeren Querschnitt, sondern der Strom von 98 A.
 
@@ -4466,7 +4466,7 @@ Hinweis zur Tabelle: Die Empfehlung stammt aus der vollständigen Bemessung, die
 - **> 3 bis 4 % — Verstoß:** Mehr als 3 % bis einschließlich 4 % gilt im Rechner als Verstoß. Empfindliche Verbraucher — Kompressor-Kühlschränke, Funkgeräte, Wechselrichter — können dann zu wenig Spannung erhalten.
 - **> 4 % — kritisch:** Über der kritischen Stufe weist der Rechner den Status als kritisch aus.
 
-> **Hinweis:** Der Rechner gibt den reinen Leitungswiderstand an: ΔU = (I · 2 · L) / (κ · A) mit κ = 58 m/(Ω·mm²). Widerstände von Sicherungen, Schaltern und Steckverbindern kommen hinzu.
+> **Hinweis:** Der Rechner gibt den reinen Leitungswiderstand an: ΔU = (I · 2 · L) / (κ · A) mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C. Widerstände von Sicherungen, Schaltern und Steckverbindern kommen hinzu.
 
 ### Was in welches Feld gehört
 
@@ -4481,12 +4481,12 @@ Hinweis zur Tabelle: Die Empfehlung stammt aus der vollständigen Bemessung, die
 
 | Querschnitt | Strom auf 5 m |
 | --- | --- |
-| 1,5 mm² | 3,1 A |
-| 2,5 mm² | 5,2 A |
-| 4,0 mm² | 8,4 A |
-| 6,0 mm² | 12,5 A |
-| 10,0 mm² | 20,9 A |
-| 16,0 mm² | 33,4 A |
+| 1,5 mm² | 2,6 A |
+| 2,5 mm² | 4,3 A |
+| 4,0 mm² | 6,9 A |
+| 6,0 mm² | 10,3 A |
+| 10,0 mm² | 17,2 A |
+| 16,0 mm² | 27,5 A |
 
 Hinweis zur Tabelle: Für andere Längen gilt der umgekehrte Zusammenhang: doppelte Länge, halber Grenzstrom. Wird 2 % statt 3 % angesetzt, sinkt der Wert auf zwei Drittel.
 
@@ -4519,11 +4519,11 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 - 1 / 3 / 4 % sind Modellgrenzen für die Planung, keine Normwerte für 12-V-Bordnetze.
 
 ### Grenzen
-- Keine Temperaturkorrektur: Bei betriebswarmer Leitung liegt der Verlust rund 20 % höher.
+- Gerechnet wird konservativ bei 70 °C Leitertemperatur (PVC-Grenzleitertemperatur); im kalten Zustand liegt der Verlust rund 17 % niedriger.
 - Keine Aussage über Kurzschlussstrom oder Selektivität — dafür ist die Sicherungsauswahl zuständig.
 
 ### Quellen
-- **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
+- **Kupfer-Kennwerte in der Auslieferung:** κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, Modellwert im 12V-Planer.
 - **Spannungsfall-Modell:** Die Grenzen 1 / 3 / 4 % und die Formel sind die Modellwerte, mit denen Rechner und Planer dieselbe Leitung bewerten.
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-520&tab=norms)
 
@@ -5082,7 +5082,7 @@ Tagesverbrauch mal Autarkietage geteilt durch (Spannung × Entladetiefe). Bei 1 
 - **Titel:** 12-V-Kühlschrank im Camper: Kabel, Unterspannung & AES/D+
 - **Beschreibung:** 12-V-Kühlschrank im Camper verkabeln: Kompressor vs. Absorber, gerechnete Kabeltabelle, Batteriewächter-Diagnose (10,4–11,8 V), AES/D+ und Umrüstung.
 - **Thema:** 12-V-Kühlschrank
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Ein Kühlschrank ist im Camper einer der wichtigsten und zugleich empfindlichsten 12-V-Verbraucher. Kompressor-Geräte schalten bei zu dünner Leitung im Anlaufmoment ab, Absorber heizen während der Fahrt nur mit intaktem D+-Relais und sauberem Querschnitt — und bei der Umrüstung von Absorber auf Kompressor muss der gesamte 12-V-Zweig umgeklemmt werden.
 
@@ -5137,19 +5137,19 @@ Hinweis zur Tabelle: Beispielwerte gängiger Kompressor-Steuerungen (z. B. Danfo
 
 Alle Querschnitte, Spannungsfälle und Sicherungsvorschläge in der Tabelle unten werden direkt aus dem Rechenmodell dieser Seite bestimmt (3 % Planungsgrenze für den Spannungsfall bei 12 V, einfache Leitungslänge intern für Hin- und Rückleiter verdoppelt, Strombelastbarkeit nach DIN VDE 0298-4 Verlegeart B2 mit Derating 0,7).
 
-Im Vergleich zeigt sich sofort der Unterschied zwischen beiden Gerätetypen: Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Strecke genügen rechnerisch 2,5 mm² (2,3 % Spannungsfall, Sicherung 5 A), während ein Absorber mit 12 A über 5 m bereits 6,0 mm² (2,9 % Spannungsfall, Sicherung 15 A) und ein großer Absorber mit 15 A über 7,5 m sogar 16,0 mm² benötigt.
+Im Vergleich zeigt sich sofort der Unterschied zwischen beiden Gerätetypen: Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Strecke genügen rechnerisch 2,5 mm² (2,8 % Spannungsfall, Sicherung 5 A), während ein Absorber mit 12 A über 5 m bereits 10,0 mm² (2,1 % Spannungsfall, Sicherung 15 A) und ein großer Absorber mit 15 A über 7,5 m sogar 16,0 mm² benötigt.
 
 *Gerechnete 12-V-Kühlschrankleitungen (einfache Länge, 12 V Nennspannung, 3-%-Planungsgrenze)*
 
 | Einsatzfall | Strom | Länge | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- | --- |
-| Kompressor-Kühlbox (4 A, kurzer Weg im Sitzkasten) | 4 A | 2 m | 1,5 mm² | 1,5 % | 5 A | Norm-Minimum |
-| Kompressor-Kühlbox / -Schrank (5 A, mittlere Strecke) | 5 A | 4 m | 2,5 mm² | 2,3 % | 5 A | Spannungsfall |
-| Kompressor-Kühlschrank (6 A, Küche im Heck) | 6 A | 6 m | 4,0 mm² | 2,6 % | 7,5 A | Spannungsfall |
-| Kompressor-Kühlschrank (6 A, langer Kastenwagen L3/L4) | 6 A | 7,5 m | 6,0 mm² | 2,2 % | 7,5 A | Spannungsfall |
-| Absorber 12-V-Heizpatrone (10 A, ca. 120 W, D+-Zweig) | 10 A | 4 m | 4,0 mm² | 2,9 % | 10 A | Spannungsfall |
-| Absorber 12-V-Heizpatrone (12 A, ca. 145 W, mittlere Strecke) | 12 A | 5 m | 6,0 mm² | 2,9 % | 15 A | Spannungsfall |
-| Großer Absorber (15 A, ca. 180 W, langer Weg zum EBL) | 15 A | 7,5 m | 16,0 mm² | 2,0 % | 15 A | Spannungsfall |
+| Kompressor-Kühlbox (4 A, kurzer Weg im Sitzkasten) | 4 A | 2 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
+| Kompressor-Kühlbox / -Schrank (5 A, mittlere Strecke) | 5 A | 4 m | 2,5 mm² | 2,8 % | 5 A | Spannungsfall |
+| Kompressor-Kühlschrank (6 A, Küche im Heck) | 6 A | 6 m | 6,0 mm² | 2,1 % | 7,5 A | Spannungsfall |
+| Kompressor-Kühlschrank (6 A, langer Kastenwagen L3/L4) | 6 A | 7,5 m | 6,0 mm² | 2,6 % | 7,5 A | Spannungsfall |
+| Absorber 12-V-Heizpatrone (10 A, ca. 120 W, D+-Zweig) | 10 A | 4 m | 6,0 mm² | 2,3 % | 10 A | Spannungsfall |
+| Absorber 12-V-Heizpatrone (12 A, ca. 145 W, mittlere Strecke) | 12 A | 5 m | 10,0 mm² | 2,1 % | 15 A | Spannungsfall |
+| Großer Absorber (15 A, ca. 180 W, langer Weg zum EBL) | 15 A | 7,5 m | 16,0 mm² | 2,5 % | 15 A | Spannungsfall |
 
 Hinweis zur Tabelle: Die Sicherung schützt immer die Leitung (I_B ≤ I_n ≤ I_z), nicht das Gerät, und sitzt nah an der Batterie bzw. Sammelschiene (max. 20 cm ungeschützte Leitung als planerinterne Planungsvorgabe). Bei Kompressoren mit langer Strecke lohnt für die Anlaufspitze oft eine Normstufe über dem 3-%-Minimum.
 
@@ -5213,7 +5213,7 @@ Zeigt das Bedienfeld eines Kühlschranks einen gerätespezifischen Fehlercode an
 
 #### Welchen Kabelquerschnitt braucht ein 12-V-Kühlschrank im Camper?
 
-Im Modell dieser Seite gelten 3 % Spannungsfall (einfache Länge intern für Hin- und Rückleitung verdoppelt) und DIN VDE 0298-4 mit Derating 0,7. Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Länge ergibt das 2,5 mm² (2,3 % Spannungsfall, Sicherung 5 A), bei 6 A über 6 m 4,0 mm². Ein Absorber mit 12 A über 5 m verlangt 6,0 mm² (2,9 % Spannungsfall, Sicherung 15 A), bei 15 A über 7,5 m 16,0 mm².
+Im Modell dieser Seite gelten 3 % Spannungsfall (einfache Länge intern für Hin- und Rückleitung verdoppelt) und DIN VDE 0298-4 mit Derating 0,7. Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Länge ergibt das 2,5 mm² (2,8 % Spannungsfall, Sicherung 5 A), bei 6 A über 6 m 6,0 mm². Ein Absorber mit 12 A über 5 m verlangt 10,0 mm² (2,1 % Spannungsfall, Sicherung 15 A), bei 15 A über 7,5 m 16,0 mm².
 
 #### Warum schaltet mein Kompressor-Kühlschrank auf 12 V sporadisch ab, obwohl die Batterie voll ist?
 
@@ -5232,7 +5232,7 @@ Der Kompressor darf nicht am D+-geschalteten Absorber-Ausgang bleiben, weil er d
 Herstellerspezifische Fehlercodes wie Dometic E51 weisen auf interne Modul- oder Kommunikationsfehler (z. B. Leistungsmodul) hin. Neben der Prüfung der Versorgungsspannung direkt am Gerät ist hier immer das Original-Handbuch oder ein autorisierter Fachbetrieb bzw. Werkskundendienst maßgeblich — niemals das Leistungsmodul ohne Herstellerunterlagen überbrücken.
 
 ### Modellannahmen
-- Alle berechneten Querschnitte, Spannungsfälle und Sicherungen gelten für 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
+- Alle berechneten Querschnitte, Spannungsfälle und Sicherungen gelten für 12 V Nennspannung, Kupfer (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
 - Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.
 - Die genannten Batteriewächter-Schwellen (10,4 / 11,1 / 11,8 V) und Anlaufstromfaktoren (3× bis 5×) sind typische Praxis-Richtwerte, keine gerätespezifischen Messwerte.
 
@@ -5595,14 +5595,14 @@ Die Zuleitung zum Booster ist der anspruchsvollste Teil der Anlage: Sie führt d
 
 | Ladestrom | Länge (einfach) | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- |
-| 30 A | 2 m | 10,0 mm² | 1,7 % | 30 A | Strombelastbarkeit |
-| 30 A | 4 m | 16,0 mm² | 2,2 % | 30 A | Spannungsfall |
-| 30 A | 6 m | 25,0 mm² | 2,1 % | 30 A | Spannungsfall |
-| 50 A | 2 m | 25,0 mm² | 1,1 % | 50 A | Strombelastbarkeit |
-| 50 A | 4 m | 25,0 mm² | 2,3 % | 50 A | Strombelastbarkeit |
-| 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
+| 30 A | 2 m | 10,0 mm² | 2,1 % | 30 A | Strombelastbarkeit |
+| 30 A | 4 m | 16,0 mm² | 2,6 % | 30 A | Spannungsfall |
+| 30 A | 6 m | 25,0 mm² | 2,5 % | 30 A | Spannungsfall |
+| 50 A | 2 m | 25,0 mm² | 1,4 % | 50 A | Strombelastbarkeit |
+| 50 A | 4 m | 25,0 mm² | 2,8 % | 50 A | Strombelastbarkeit |
+| 50 A | 6 m | 35,0 mm² | 3,0 % | 50 A | Spannungsfall |
 
-Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 185 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
+Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 35,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 185 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
 
 #### Welche Grenze den Querschnitt bestimmt
 
@@ -5680,7 +5680,7 @@ Das hängt an der Bordbatterie und der Lichtmaschine. Bei Bleibatterie, kurzer L
 
 #### Welcher Kabelquerschnitt gehört zu einem Ladebooster?
 
-Der Querschnitt folgt aus zwei Grenzen, und die strengere gewinnt. Mit 3 % Planungsgrenze und dem Derating von 0,7 fordert das Modell bei 30 A über 2 m Leitung 10,0 mm² (Spannungsfall der gewählten Leitung 1,7 %), über 6 m 25,0 mm² — und bei 50 A über 4 m 25,0 mm². Maßgeblich ist immer der größere der beiden Werte: Die Strombelastbarkeit fordert bei 30 A dauerhaft mindestens 10,0 mm², der Spannungsfall wächst mit der Länge.
+Der Querschnitt folgt aus zwei Grenzen, und die strengere gewinnt. Mit 3 % Planungsgrenze und dem Derating von 0,7 fordert das Modell bei 30 A über 2 m Leitung 10,0 mm² (Spannungsfall der gewählten Leitung 2,1 %), über 6 m 25,0 mm² — und bei 50 A über 4 m 25,0 mm². Maßgeblich ist immer der größere der beiden Werte: Die Strombelastbarkeit fordert bei 30 A dauerhaft mindestens 10,0 mm², der Spannungsfall wächst mit der Länge.
 
 #### Reicht ein 30-A-Booster für eine 100-Ah-LiFePO4-Batterie?
 
@@ -5864,7 +5864,7 @@ Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026,
 - **Titel:** EBL im Wohnmobil: LiFePO4, Ladebooster & Solar integrieren
 - **Beschreibung:** Schaudt EBL 99/119/211/227, CBE DS300 & Nordelettronica: LiFePO4, Ladebooster-Bypass, MPPT-Shunt, Parallelladung und 230-V-FI-Sicherheit mit Planer-Vorlage.
 - **Thema:** EBL-Integration
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 In Serien-Kastenwagen und Wohnmobilen steckt ab Werk fast immer ein Elektroblock — etwa Schaudt EBL 99, 119, 211 oder 227, CBE DS300, Nordelettronica NE274 oder ein Lippert-Verteiler. Wer eine LiFePO4-Batterie, einen Ladebooster oder einen MPPT-Solarregler nachrüstet, muss verstehen, welche Pfade über den EBL laufen bleiben und welche sauber über eine Haupt-Sammelschiene und einen zentralen Shunt geführt werden.
 
@@ -5917,13 +5917,13 @@ Alle Querschnitte, Spannungsfälle und Sicherungsvorschläge unten stammen direk
 
 | Leitungspfad | Strom | Länge | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- | --- |
-| Starterbatterie → Ladebooster (30 A, Sitzkasten) | 30 A | 4 m | 16,0 mm² | 2,2 % | 30 A | Spannungsfall |
-| Starterbatterie → Ladebooster (45 A, z. B. WA 121545) | 45 A | 4 m | 25,0 mm² | 2,1 % | 50 A | Spannungsfall |
-| Starterbatterie → Ladebooster (50 A, langer Weg) | 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
-| Ladebooster → Plus-Sammelschiene (30 A) | 30 A | 1 m | 10,0 mm² | 0,9 % | 30 A | Strombelastbarkeit |
-| MPPT-Ausgang → Plus-Sammelschiene (20 A) | 20 A | 1,5 m | 4,0 mm² | 2,2 % | 20 A | Strombelastbarkeit |
-| MPPT-Ausgang → Plus-Sammelschiene (30 A) | 30 A | 2 m | 10,0 mm² | 1,7 % | 30 A | Strombelastbarkeit |
-| Plus-Sammelschiene → EBL-Verteilung (40 A Bestand) | 40 A | 1 m | 16,0 mm² | 0,7 % | 40 A | Strombelastbarkeit |
+| Starterbatterie → Ladebooster (30 A, Sitzkasten) | 30 A | 4 m | 16,0 mm² | 2,6 % | 30 A | Spannungsfall |
+| Starterbatterie → Ladebooster (45 A, z. B. WA 121545) | 45 A | 4 m | 25,0 mm² | 2,5 % | 50 A | Spannungsfall |
+| Starterbatterie → Ladebooster (50 A, langer Weg) | 50 A | 6 m | 35,0 mm² | 3,0 % | 50 A | Spannungsfall |
+| Ladebooster → Plus-Sammelschiene (30 A) | 30 A | 1 m | 10,0 mm² | 1,0 % | 30 A | Strombelastbarkeit |
+| MPPT-Ausgang → Plus-Sammelschiene (20 A) | 20 A | 1,5 m | 4,0 mm² | 2,6 % | 20 A | Strombelastbarkeit |
+| MPPT-Ausgang → Plus-Sammelschiene (30 A) | 30 A | 2 m | 10,0 mm² | 2,1 % | 30 A | Strombelastbarkeit |
+| Plus-Sammelschiene → EBL-Verteilung (40 A Bestand) | 40 A | 1 m | 16,0 mm² | 0,9 % | 40 A | Strombelastbarkeit |
 
 Hinweis zur Tabelle: Gerechnet bei 12 V Nennspannung. Die Sicherung schützt immer die Leitung, nicht das Gerät — jede Quelle (Starterbatterie, Aufbaubatterie) braucht ihre eigene polnahe Sicherung (max. 20 cm im Modell).
 
@@ -5995,7 +5995,7 @@ Ja — technisch ist der Parallelbetrieb an einer gemeinsamen Sammelschiene der 
 
 #### Welche Kabelquerschnitte brauche ich beim EBL-Umbau mit Ladebooster und MPPT?
 
-Die Querschnitte folgen im Modell aus der strengeren der beiden Grenzen: 3 % Spannungsfall (einfache Länge intern verdoppelt) und Strombelastbarkeit mit Derating 0,7. Für einen 30-A-Booster über 4 m einfache Länge ergibt das 16,0 mm² (2,2 % Spannungsfall, Sicherung 30 A), für 45 A über 4 m 25,0 mm² und für die kurze Zuleitung von der Sammelschiene zur EBL-Verteilung (40 A, 1 m) 16,0 mm² (max. 40 A).
+Die Querschnitte folgen im Modell aus der strengeren der beiden Grenzen: 3 % Spannungsfall (einfache Länge intern verdoppelt) und Strombelastbarkeit mit Derating 0,7. Für einen 30-A-Booster über 4 m einfache Länge ergibt das 16,0 mm² (2,6 % Spannungsfall, Sicherung 30 A), für 45 A über 4 m 25,0 mm² und für die kurze Zuleitung von der Sammelschiene zur EBL-Verteilung (40 A, 1 m) 16,0 mm² (max. 40 A).
 
 #### Muss ich das interne 230-V-Ladegerät im EBL bei LiFePO4 abschalten?
 
@@ -6010,7 +6010,7 @@ Häufige Ursachen sind eine fehlende allpolige Umschaltung (L und N) in der Netz
 Nein. Wenn das interne Trennrelais parallel zum Ladebooster schließt, überbrückt es die Stromregelung des Boosters — es entsteht eine unkontrollierte Rückkopplung und im schlimmsten Fall ein zu hoher Strom über die dünneren Bestandsleitungen. Das Trennrelais muss nach Herstellervorgabe deaktiviert oder auf Booster-Betrieb umgestellt werden.
 
 ### Modellannahmen
-- Gerechnet wird mit 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
+- Gerechnet wird mit 12 V Nennspannung, Kupfer (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
 - Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.
 - Der geführte EBL-Umrüstungs-Assistent im Planer unterstützt sechs Werks-EBL-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) inklusive Trennrelais- und Shunt-Prüfungen (TOPO-007/TOPO-008); physische Stecker-Pinbelegungen und interne Brücken folgen weiterhin dem Herstellerhandbuch.
 
@@ -6072,21 +6072,21 @@ Wer das Fahrzeug monatelang ohne Solar- oder Landstrom abstellt, sollte prüfen,
 
 Obwohl ein Standby-Charger nur 2 bis 5 A führt, gilt im 12-V-Bordnetz das mechanische Norm-Minimum von 1,5 mm². Gerechnet wird im Modell mit DIN VDE 0298-4 (Derating 0,7) und einer Planungsgrenze von 3 % Spannungsfall über Hin- und Rückleitung.
 
-Bei 2 A über 4 m einfacher Länge fordert das Modell 1,5 mm² (1,5 % Spannungsfall, Kriterium Norm-Minimum). Erst bei längeren Leitungen und höheren Strömen übernimmt der Spannungsfall: Bei 3 A über 6 m springt die Empfehlung auf 2,5 mm², bei 5 A über 6 m auf 4,0 mm².
+Bei 2 A über 4 m einfacher Länge fordert das Modell 1,5 mm² (1,9 % Spannungsfall, Kriterium Norm-Minimum). Erst bei längeren Leitungen und höheren Strömen übernimmt der Spannungsfall: Bei 3 A über 6 m springt die Empfehlung auf 2,5 mm², bei 5 A über 6 m auf 4,0 mm².
 
 *Bemessung der Standby-Charger-Leitung bei 12 V, einfache Länge (Bordbatterie → Starterbatterie), gerechnet mit dem Modell dieser Auslieferung*
 
 | Ladestrom | Länge (einfach) | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- |
-| 2 A | 2 m | 1,5 mm² | 0,8 % | 5 A | Norm-Minimum |
-| 2 A | 4 m | 1,5 mm² | 1,5 % | 5 A | Norm-Minimum |
-| 2 A | 6 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
-| 3 A | 2 m | 1,5 mm² | 1,1 % | 5 A | Norm-Minimum |
-| 3 A | 4 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
-| 3 A | 6 m | 2,5 mm² | 2,1 % | 5 A | Spannungsfall |
-| 5 A | 2 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
-| 5 A | 4 m | 2,5 mm² | 2,3 % | 5 A | Spannungsfall |
-| 5 A | 6 m | 4,0 mm² | 2,2 % | 5 A | Spannungsfall |
+| 2 A | 2 m | 1,5 mm² | 0,9 % | 5 A | Norm-Minimum |
+| 2 A | 4 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
+| 2 A | 6 m | 1,5 mm² | 2,8 % | 5 A | Norm-Minimum |
+| 3 A | 2 m | 1,5 mm² | 1,4 % | 5 A | Norm-Minimum |
+| 3 A | 4 m | 1,5 mm² | 2,8 % | 5 A | Norm-Minimum |
+| 3 A | 6 m | 2,5 mm² | 2,5 % | 5 A | Spannungsfall |
+| 5 A | 2 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
+| 5 A | 4 m | 2,5 mm² | 2,8 % | 5 A | Spannungsfall |
+| 5 A | 6 m | 4,0 mm² | 2,6 % | 5 A | Spannungsfall |
 
 Hinweis zur Tabelle: Gerechnet für 12 V mit doppelter Leitungslänge (Hin- und Rückweg), Derating 0,7 und 3 % Spannungsfall-Grenze. Größte zulässige Sicherung im Modell: 1,5 mm² bis 10 A, 2,5 mm² bis 16 A, 4,0 mm² bis 20 A. Beide Batterieenden innerhalb von 20 cm absichern.
 
@@ -6205,7 +6205,7 @@ Entscheidend ist die Bauhöhe: Mit nachgerüsteter Drehkonsole (z. B. Sportscraf
 
 Die vier gängigen Radstände des Ducato unterscheiden sich nicht nur beim Möbelbau, sondern direkt beim Kupferquerschnitt: Je weiter Technikschrank, Dachdurchführung und Heckverbraucher von der Fahrerkabine entfernt liegen, desto schneller bestimmt der Spannungsfall statt der Strombelastbarkeit den nötigen Querschnitt.
 
-Die folgenden beiden Tabellen stammen unmittelbar aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers. Für einen Ducato L2H2 (3,12 m Innenlänge) rechnet das Modell beispielsweise mit 3,3 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das ergibt bei 30 A einen Querschnitt von 10,0 mm² und bei 50 A bereits 25,0 mm². Im L3H2 (3,7 m) fordert ein 50-A-Booster 25,0 mm².
+Die folgenden beiden Tabellen stammen unmittelbar aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers. Für einen Ducato L2H2 (3,12 m Innenlänge) rechnet das Modell beispielsweise mit 3,3 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das ergibt bei 30 A einen Querschnitt von 16,0 mm² und bei 50 A bereits 25,0 mm². Im L3H2 (3,7 m) fordert ein 50-A-Booster 25,0 mm².
 
 *Innen- und nutzbare Dachmaße Fiat Ducato / Boxer / Jumper (Fahrzeugvorlagen)*
 
@@ -6233,8 +6233,8 @@ Alle Längen sind einfache Strecken in Metern; das Berechnungsmodell berücksich
 
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
-| L1H1 | 3,0 m | 3,3 m | 2,3 m | 2,7 m | 10,0 / 25,0 mm² |
-| L2H2 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 10,0 / 25,0 mm² |
+| L1H1 | 3,0 m | 3,3 m | 2,3 m | 2,7 m | 16,0 / 25,0 mm² |
+| L2H2 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 16,0 / 25,0 mm² |
 | L3H2 | 3,7 m | 4,1 m | 2,8 m | 3,3 m | 16,0 / 25,0 mm² |
 | L4H2 | 4,0 m | 4,4 m | 3,0 m | 3,6 m | 16,0 / 25,0 mm² |
 
@@ -6289,7 +6289,7 @@ Im unteren Bereich der Beifahrer-B-Säule sitzt hinter der Verkleidung der Aufba
 
 #### Welcher Kabelquerschnitt passt für einen 30-A- oder 50-A-Ladebooster im Ducato?
 
-Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Modell für die Haupttrasse mit 3,3 m einfacher Länge — das ergibt 10,0 mm² bei 30 A und 25,0 mm² bei 50 A. Sitzt der Booster direkt in der Sitzkonsole neben der Starterbatterie (ca. 2 m), genügen rechnerisch kleinere Querschnitte gemäß der Tabelle im Ladebooster-Leitfaden.
+Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Modell für die Haupttrasse mit 3,3 m einfacher Länge — das ergibt 16,0 mm² bei 30 A und 25,0 mm² bei 50 A. Sitzt der Booster direkt in der Sitzkonsole neben der Starterbatterie (ca. 2 m), genügen rechnerisch kleinere Querschnitte gemäß der Tabelle im Ladebooster-Leitfaden.
 
 ### Modellannahmen
 - Die Leitungslängen in der Tabelle sind Planungs-Schätzwerte aus Innenlänge und Innenbreite für einen Technikschrank im Aufbau; kürzere Wege unter der Sitzkonsole sind direkt nachzumessen.
@@ -6344,7 +6344,7 @@ Entscheidend für den Alltag mit Kompressor-Kühlbox, Standheizung und USB-Dosen
 
 Der kurze Radstand (2,57 m Innenlänge) und der lange Radstand (2,97 m Innenlänge) des VW T6/T6.1 unterscheiden sich um genau 40 cm im Laderaum — das wirkt sich sowohl auf die nutzbare Dachfläche für Solarmodule als auch auf die Leitungslängen zu Heckverbrauchern, Dachdurchführung und Ladebooster aus.
 
-Die folgenden Werte werden direkt aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers abgeleitet. Für die Haupttrasse Starterbatterie → Ladebooster rechnet das Modell mit 2,8 m im KR (10,0 mm² bei 30 A) und 3,1 m im LR (10,0 mm² bei 30 A).
+Die folgenden Werte werden direkt aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers abgeleitet. Für die Haupttrasse Starterbatterie → Ladebooster rechnet das Modell mit 2,8 m im KR (10,0 mm² bei 30 A) und 3,1 m im LR (16,0 mm² bei 30 A).
 
 *Innen- und nutzbare Dachmaße VW T6 / T6.1 Normaldach (Fahrzeugvorlagen)*
 
@@ -6367,7 +6367,7 @@ Alle Angaben sind einfache Strecken in Metern bei 12 V Systemspannung. Das Model
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
 | KR (Kurzer Radstand) | 2,8 m | 3,1 m | 2,1 m | 2,5 m | 10,0 / 25,0 mm² |
-| LR (Langer Radstand) | 3,1 m | 3,4 m | 2,3 m | 2,8 m | 10,0 / 25,0 mm² |
+| LR (Langer Radstand) | 3,1 m | 3,4 m | 2,3 m | 2,8 m | 16,0 / 25,0 mm² |
 
 Hinweis zur Tabelle: Sitzt der Ladebooster unmittelbar in der Fahrersitzkiste neben der Zweitbatterie, bleibt die Strecke Starterbatterie (Motorraum) → Fahrersitz meist bei 2,5 bis 3,0 m — exakt im Bereich der Tabelle.
 
@@ -6476,7 +6476,7 @@ Für eine kleine Aufbaubatterie (z. B. 100 Ah im kompakten DIN-Gehäuse) oder de
 
 Vom kompakten L1 bis zum extralangen L4 verdoppelt sich die Laderaumlänge im Sprinter beinahe — entsprechend stark steigen die einfachen Leitungslängen zwischen Starterbatterie im Fahrerfußraum, Ladebooster im Technikschrank, Solarmodulen auf dem Dach und Verbrauchern im Heck.
 
-Die folgenden beiden Tabellen stammen direkt aus den Sprinter-Fahrzeugvorlagen (906/907) und dem Leitungslängen-Modell des 12V-Planers. Im Sprinter L2 (Standard) (3,37 m Innenlänge) rechnet das Modell mit 3,4 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das erfordert bei 30 A einen Querschnitt von 10,0 mm² und bei 50 A bereits 25,0 mm². Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm².
+Die folgenden beiden Tabellen stammen direkt aus den Sprinter-Fahrzeugvorlagen (906/907) und dem Leitungslängen-Modell des 12V-Planers. Im Sprinter L2 (Standard) (3,37 m Innenlänge) rechnet das Modell mit 3,4 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das erfordert bei 30 A einen Querschnitt von 16,0 mm² und bei 50 A bereits 25,0 mm². Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm².
 
 *Innen- und nutzbare Dachmaße Mercedes-Benz Sprinter 906/907 (Fahrzeugvorlagen)*
 
@@ -6500,10 +6500,10 @@ Alle Längen sind einfache Strecken in Metern; das Berechnungsmodell berücksich
 
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
-| L1 (Compact) | 2,9 m | 3,1 m | 2,2 m | 2,6 m | 10,0 / 25,0 mm² |
-| L2 (Standard) | 3,4 m | 3,8 m | 2,6 m | 3,1 m | 10,0 / 25,0 mm² |
+| L1 (Compact) | 2,9 m | 3,1 m | 2,2 m | 2,6 m | 16,0 / 25,0 mm² |
+| L2 (Standard) | 3,4 m | 3,8 m | 2,6 m | 3,1 m | 16,0 / 25,0 mm² |
 | L3 (Long) | 4,2 m | 4,6 m | 3,1 m | 3,8 m | 16,0 / 25,0 mm² |
-| L4 (Extra Long) | 4,5 m | 5,0 m | 3,3 m | 4,1 m | 16,0 / 25,0 mm² |
+| L4 (Extra Long) | 4,5 m | 5,0 m | 3,3 m | 4,1 m | 16,0 / 35,0 mm² |
 
 Hinweis zur Tabelle: Gerechnet für die modellierte Haupttrasse (Technikschrank im Aufbau). Sitzt der Ladebooster direkt im Beifahrer-Sitzkasten, verkürzt sich die Strecke Starter → Booster auf etwa 1,8 bis 2,5 m — dafür zählt immer die tatsächlich gemessene einfache Länge.
 
@@ -6548,7 +6548,7 @@ Nein. Die EK1-Klemmleiste im Fahrersitzkasten liefert ein ideales D+-Steuersigna
 
 #### Welcher Kabelquerschnitt passt für einen Ladebooster im Mercedes Sprinter L2 oder L3?
 
-Im Sprinter L2 (Standard) rechnet das Leitungsmodell für die Haupttrasse in den Aufbau mit 3,4 m einfacher Länge — das ergibt 10,0 mm² bei 30 A und 25,0 mm² bei 50 A. Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm². Bei Montage des Boosters direkt im Sitzkasten zählt die tatsächlich gemessene, kürzere Strecke.
+Im Sprinter L2 (Standard) rechnet das Leitungsmodell für die Haupttrasse in den Aufbau mit 3,4 m einfacher Länge — das ergibt 16,0 mm² bei 30 A und 25,0 mm² bei 50 A. Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm². Bei Montage des Boosters direkt im Sitzkasten zählt die tatsächlich gemessene, kürzere Strecke.
 
 #### Worauf muss ich beim Sprinter VS30 (907) wegen des SAM-Steuergeräts achten?
 
@@ -6623,7 +6623,7 @@ Hinweis zur Tabelle: Die Werte gelten ausschließlich für die hinterlegten Ford
 
 ### Ford Transit: Planungs-Leitungslängen und Booster-Querschnitt
 
-Aus den Transit-Innenmaßen berechnet das Leitungsmodell des 12V-Planers die typischen einfachen Strecken bei einem Technikschrank im Aufbau. Im Transit L2H2 (3,1 m Starter → Booster) ergibt das bei 30 A 10,0 mm² und bei 50 A 25,0 mm²; im L3H3 (3,3 m) fordert ein 50-A-Booster 25,0 mm².
+Aus den Transit-Innenmaßen berechnet das Leitungsmodell des 12V-Planers die typischen einfachen Strecken bei einem Technikschrank im Aufbau. Im Transit L2H2 (3,1 m Starter → Booster) ergibt das bei 30 A 16,0 mm² und bei 50 A 25,0 mm²; im L3H3 (3,3 m) fordert ein 50-A-Booster 25,0 mm².
 
 Alle Angaben sind einfache Strecken in Metern; intern verdoppelt das Modell für Hin- und Rückleitung bei 12 V, 3 % zulässigem Spannungsfall und Derating 0,7 nach DIN VDE 0298-4.
 
@@ -6631,8 +6631,8 @@ Alle Angaben sind einfache Strecken in Metern; intern verdoppelt das Modell für
 
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
-| L2H2 | 3,1 m | 3,4 m | 2,4 m | 2,8 m | 10,0 / 25,0 mm² |
-| L3H3 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 10,0 / 25,0 mm² |
+| L2H2 | 3,1 m | 3,4 m | 2,4 m | 2,8 m | 16,0 / 25,0 mm² |
+| L3H3 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 16,0 / 25,0 mm² |
 
 Hinweis zur Tabelle: Gilt nur für Ford Transit L2H2 und L3H3. Bei Montage des Boosters direkt unter dem Beifahrersitz zählt die tatsächlich gemessene einfache Leitungslänge.
 
@@ -6722,7 +6722,7 @@ Fahrzeug vollständig verriegeln, mindestens 30 bis 45 Minuten bis zur vollstän
 - **Titel:** Über 12V-Planer: Projekt, Methodik und Grenzen
 - **Beschreibung:** 12V-Planer ist ein kostenloses Planungswerkzeug für den Camper-Ausbau: was es rechnet, worauf es sich stützt und wo die Grenzen liegen.
 - **Thema:** Über 12V-Planer
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 12V-Planer ist ein kostenloses Planungs- und Rechenwerkzeug für den Camper-Ausbau: Elektrik, Dach, Heizlast. Diese Seite erklärt, wie die Zahlen entstehen, worauf sie sich stützen und wo die Grenzen liegen — damit jede Zahl auf ihre Weise überprüfbar bleibt.
 
@@ -6738,7 +6738,7 @@ Deshalb ist 12V-Planer kein Katalog und kein Blog mit Rechnern, sondern eine Wer
 
 Wo eine Größe eine Annahme ist, steht sie als Annahme auf der Seite — und wenn sie im Rechner veränderbar ist, steht sie als Eingabefeld dort. Eine Zahl, die niemand belegen kann, wird nicht als Ergebnis ausgegeben.
 
-- Spannungsfall über die Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C (Kehrwert von ρ = 0,018 Ω·mm²/m, der in den Branchentabellen übliche Verlegepraxis-Wert).
+- Spannungsfall über die Kupfer-Leitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur (Kehrwert von ρ(70 °C) = 0,02093875 Ω·mm²/m, konservativ an der PVC-Grenzleitertemperatur).
 - Querschnittsbemessung in beide Richtungen: A = I · 2L / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine vorhandene Leitung. Es gibt keinen zweiten Rechenweg.
 - Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C, zwei belastete Adern) mit einem dokumentierten Derating von 0,7 als Modellannahme für Bündelung und höhere Umgebungstemperatur.
 - Sicherungen nach der Kette I_B ≤ I_n ≤ I_z: Die größte zulässige Sicherung folgt der belastbaren Leitung, nicht dem Verbraucher. Bündel bis 9 Stromkreise werden über Häufungsfaktoren des Modells abgebildet.

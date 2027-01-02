@@ -434,10 +434,10 @@ describe('ExpertPanel', () => {
     expect(bauteileTab).toHaveFocus();
   });
 
-  it('recommends 24V-scaled cross-section in LiveRecommendationCard (35 A over 5 m → 10 mm²)', () => {
+  it('recommends 24V-scaled cross-section in LiveRecommendationCard (35 A over 5 m → 16 mm²)', () => {
     const expectedCrossSection = calculateCrossSection(35, 5, undefined, 'DC_12V', 24);
     const expectedFuse = calculateMaxFuse(expectedCrossSection);
-    expect(expectedCrossSection).toBe(10);
+    expect(expectedCrossSection).toBe(16);
 
     const selectedState = {
       selectedNodes: [{ id: 'c1', type: 'consumer', data: { watts: 840 } }],

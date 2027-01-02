@@ -11,8 +11,8 @@
  */
 export const STATIC_CONTENT_REVISIONS = {
   '/': '2026-12',
-  '/elektrik-planung/': '2026-12',
-  '/planer/': '2026-12',
+  '/elektrik-planung/': '2027-01',
+  '/planer/': '2027-01',
   '/tools/dach/': '2026-12',
   '/tools/heizung/': '2026-12',
   '/guides/ausbau-fahrplan/': '2026-12',

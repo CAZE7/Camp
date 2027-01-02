@@ -104,7 +104,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Wie berechnet der Planer den Kabelquerschnitt?',
-    answer: `Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (${ALLOWED_VOLTAGE_DROPS}). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von ${CROSS_SECTION_RANGE}. Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.`,
+    answer: `Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (${ALLOWED_VOLTAGE_DROPS}). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ ≈ 47,76 m/(Ω·mm²) für Kupfer bei 70 °C Betriebstemperatur; das Ergebnis ist immer die nächste Normgröße von ${CROSS_SECTION_RANGE}. Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.`,
   },
   {
     question: 'Trennrelais oder Ladebooster — was gehört in den Schaltplan?',
