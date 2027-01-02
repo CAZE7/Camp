@@ -11,6 +11,7 @@ import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 import { formatFixedComma } from '../../nodes/formatNumber';
 import { DecimalInput } from '../../ui/DecimalInput';
+import { useUnmountFocusHandoff } from '../../ui/useUnmountFocusHandoff';
 import {
   calculateEnergyBalance,
   MANUAL_YIELD_MAX_KWH_PER_KWP_DAY,
@@ -232,6 +233,12 @@ export function EnergyBalanceView({
   showHeading?: boolean;
 }) {
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
+  const manualYieldPanelId = useId();
+  const manualYieldErrorId = useId();
+  const assumptionsPanelId = useId();
+  const regionSelectRef = useRef<HTMLSelectElement>(null);
+  const monthButtonRefs = useRef<Partial<Record<SolarMonth, HTMLButtonElement | null>>>({});
+  const shoreHoursInputRef = useRef<HTMLInputElement>(null);
 
   const {
     calculatedSolarWatts,
@@ -260,6 +267,19 @@ export function EnergyBalanceView({
   } = state;
 
   const dcVoltageLabel = normalizeDisplayVoltage(balance.assumptions.systemVoltage);
+  const isManualYieldInvalid = manualYieldInput.trim() !== '' && manualYieldKwhPerKwpDay === undefined;
+
+  const { triggerRef: unpinMonthButtonRef, wrapAction: wrapUnpinMonthAction } =
+    useUnmountFocusHandoff<HTMLButtonElement>({
+      visible: selectedMonth !== null,
+      resolveReturnFocus: () => monthButtonRefs.current[activeMonth] ?? regionSelectRef.current,
+    });
+
+  const { triggerRef: resetShoreHoursButtonRef, wrapAction: wrapResetShoreHoursAction } =
+    useUnmountFocusHandoff<HTMLButtonElement>({
+      visible: shoreEnabled && shoreHoursOverride !== undefined,
+      resolveReturnFocus: () => shoreHoursInputRef.current,
+    });
 
   const scenarioLabel = balance.assumptions.isManualYield
     ? 'Manuell'
@@ -349,6 +369,7 @@ export function EnergyBalanceView({
           <button
             type="button"
             aria-expanded={manualYieldOpen}
+            aria-controls={manualYieldPanelId}
             onClick={() => setManualYieldOpen((open) => !open)}
             className="min-h-6 shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
@@ -357,6 +378,7 @@ export function EnergyBalanceView({
         </div>
 
         <select
+          ref={regionSelectRef}
           id="eb-region-select"
           value={activeRegionId}
           onChange={(event) => {
@@ -384,9 +406,10 @@ export function EnergyBalanceView({
           </span>
           {selectedMonth !== null && (
             <button
+              ref={unpinMonthButtonRef}
               type="button"
               data-testid="eb-unpin-month"
-              onClick={() => setSelectedMonth(null)}
+              onClick={wrapUnpinMonthAction(() => setSelectedMonth(null))}
               aria-label={`${balance.assumptions.monthLabel} fixiert – Fixierung aufheben und zur Saison zurückkehren`}
               className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-oxide/40 bg-oxide/10 px-2 py-0.5 font-mono text-xs font-medium text-oxide transition-colors hover:bg-oxide/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
@@ -396,20 +419,35 @@ export function EnergyBalanceView({
         </div>
 
         {manualYieldOpen && (
-          <div className="mt-1.5 flex items-center justify-between gap-2 rounded border border-rule/60 bg-accent/50 px-2 py-1">
-            <label htmlFor="eb-manual-yield" className="text-xs text-ink-soft">
-              Ertrag (kWh/kWp/Tag)
-            </label>
-            <DecimalInput
-              id="eb-manual-yield"
-              value={manualYieldInput}
-              placeholder={formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)}
-              aria-invalid={
-                manualYieldInput.trim() !== '' && manualYieldKwhPerKwpDay === undefined ? 'true' : undefined
-              }
-              onChange={(event) => setManualYieldInput(event.target.value)}
-              className="h-auto w-20 bg-surface-panel px-2 py-0.5 text-right font-mono text-xs tabular-nums md:text-xs"
-            />
+          <div
+            id={manualYieldPanelId}
+            className="mt-1.5 flex flex-col gap-1 rounded border border-rule/60 bg-accent/50 px-2 py-1"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="eb-manual-yield" className="text-xs text-ink-soft">
+                Ertrag (kWh/kWp/Tag)
+              </label>
+              <DecimalInput
+                id="eb-manual-yield"
+                value={manualYieldInput}
+                placeholder={formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)}
+                aria-invalid={isManualYieldInvalid ? 'true' : undefined}
+                aria-describedby={isManualYieldInvalid ? manualYieldErrorId : undefined}
+                aria-errormessage={isManualYieldInvalid ? manualYieldErrorId : undefined}
+                onChange={(event) => setManualYieldInput(event.target.value)}
+                className={`h-auto w-20 bg-surface-panel px-2 py-0.5 text-right font-mono text-xs tabular-nums md:text-xs ${
+                  isManualYieldInvalid
+                    ? 'border-signal bg-signal/5 focus-visible:border-signal focus-visible:ring-signal'
+                    : ''
+                }`}
+              />
+            </div>
+            {isManualYieldInvalid && (
+              <p id={manualYieldErrorId} role="alert" className="text-xs font-semibold text-signal">
+                Bitte einen Wert zwischen {MANUAL_YIELD_MIN_KWH_PER_KWP_DAY} und{' '}
+                {MANUAL_YIELD_MAX_KWH_PER_KWP_DAY} kWh/kWp/Tag eingeben.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -462,6 +500,9 @@ export function EnergyBalanceView({
             return (
               <button
                 key={entry.month}
+                ref={(element) => {
+                  monthButtonRefs.current[entry.month] = element;
+                }}
                 type="button"
                 data-testid={`eb-month-${entry.month}`}
                 data-month={entry.month}
@@ -671,8 +712,9 @@ export function EnergyBalanceView({
               </span>
               {shoreEnabled && shoreHoursOverride !== undefined && (
                 <button
+                  ref={resetShoreHoursButtonRef}
                   type="button"
-                  onClick={() => setShoreHoursOverride(undefined)}
+                  onClick={wrapResetShoreHoursAction(() => setShoreHoursOverride(undefined))}
                   className="rounded px-1.5 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   Zurücksetzen
@@ -681,6 +723,7 @@ export function EnergyBalanceView({
             </div>
           </div>
           <input
+            ref={shoreHoursInputRef}
             id="eb-shore-hours"
             type="range"
             aria-label="Landstrom (h/Tag)"
@@ -797,6 +840,7 @@ export function EnergyBalanceView({
         <button
           type="button"
           aria-expanded={assumptionsOpen}
+          aria-controls={assumptionsPanelId}
           onClick={() => setAssumptionsOpen((open) => !open)}
           className="flex w-full items-center justify-between gap-2 rounded py-0.5 text-left text-xs font-medium text-ink-soft transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
@@ -809,6 +853,7 @@ export function EnergyBalanceView({
 
         {assumptionsOpen && (
           <dl
+            id={assumptionsPanelId}
             data-testid="eb-assumptions"
             className="mt-1.5 space-y-1 rounded border border-rule/50 bg-accent/50 p-2 text-xs"
           >
