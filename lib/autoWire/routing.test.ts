@@ -4,6 +4,7 @@ import { createCableEdge } from '../domain/cableEdgeData';
 import { evaluateConnection } from '../connectionRules';
 import { isDeclaredHandle } from '../verify/graph';
 import { performAutoWiring, resolvePowerstationDcDistribution } from '../autoWire';
+import { FusedBusbarSlotAllocator } from './routing';
 import type { CableEdge } from './primitives';
 
 function makePowerstation(id = 'ps-1'): Node {
@@ -470,18 +471,23 @@ describe('performAutoWiring — Powerstation DC-Rail-Regression', () => {
         }),
         expect.objectContaining({
           source: 'lynx-1',
-          sourceHandle: 'plus',
+          sourceHandle: 'slot-4-plus',
           target: 'cons-1',
           targetHandle: 'plus',
         }),
         expect.objectContaining({
           source: 'lynx-1',
-          sourceHandle: 'minus',
+          sourceHandle: 'slot-4-minus',
           target: 'cons-1',
           targetHandle: 'minus',
         }),
       ])
     );
+    const slotBackedConsumerPlus = withoutFuse.edges.find(
+      (e) => e.source === 'lynx-1' && e.target === 'cons-1' && e.sourceHandle === 'slot-4-plus'
+    );
+    expect(slotBackedConsumerPlus?.data?.fuseSize).toBeUndefined();
+    expect(withoutFuse.nodes.some((n) => n.type === 'fuse')).toBe(false);
 
     const withFuse = assertAllGeneratedEdgesValidAndIdempotent([
       makePowerstation(),
@@ -580,5 +586,297 @@ describe('performAutoWiring — Powerstation DC-Rail-Regression', () => {
         }),
       ])
     );
+  });
+
+  it('vergibt bei FusedBusbarSlotAllocator für consumer zuerst Label-Treffer, dann Slot 4, dann kleinsten Nennstrom', () => {
+    const customRatingsBusbar: Node = {
+      id: 'lynx-custom',
+      type: 'fusedBusbar',
+      position: { x: 340, y: 120 },
+      data: {
+        label: 'Lynx Custom',
+        rating: 1000,
+        slot1Label: '',
+        slot1Rating: 250,
+        slot2Label: '',
+        slot2Rating: 15,
+        slot3Label: '',
+        slot3Rating: 30,
+        slot4Label: '',
+        slot4Rating: 40,
+      },
+    };
+    const allocator = new FusedBusbarSlotAllocator(customRatingsBusbar, []);
+    // Unbeschriftet -> zuerst kanonischer Standard-Slot 4, danach kleinster Nennstrom (15 A -> 30 A -> 250 A)
+    expect(allocator.allocate('cons-a', 'consumer')).toBe(4);
+    expect(allocator.allocate('cons-b', 'consumer')).toBe(2);
+    expect(allocator.allocate('cons-c', 'consumer')).toBe(3);
+    expect(allocator.allocate('cons-d', 'consumer')).toBe(1);
+    expect(allocator.allocate('cons-e', 'consumer')).toBeNull();
+
+    const labeledBusbar: Node = {
+      id: 'lynx-labeled',
+      type: 'fusedBusbar',
+      position: { x: 340, y: 120 },
+      data: {
+        label: 'Lynx Labeled',
+        rating: 1000,
+        slot1Label: 'Wechselrichter',
+        slot1Rating: 250,
+        slot2Label: '12V Licht',
+        slot2Rating: 20,
+        slot3Label: 'MPPT Solar',
+        slot3Rating: 50,
+        slot4Label: '12V Verbraucher',
+        slot4Rating: 40,
+      },
+    };
+    const labeledAllocator = new FusedBusbarSlotAllocator(labeledBusbar, []);
+    // Zwei Verbraucher/12V-Labels -> kleinster Nennstrom (Slot 2: 20 A) vor Slot 4 (40 A), dann Slot 3 (50 A), dann Slot 1 (250 A)
+    expect(labeledAllocator.allocate('cons-1', 'consumer')).toBe(2);
+    expect(labeledAllocator.allocate('cons-2', 'consumer')).toBe(4);
+    expect(labeledAllocator.allocate('cons-3', 'consumer')).toBe(3);
+    expect(labeledAllocator.allocate('cons-4', 'consumer')).toBe(1);
+  });
+
+  it('belegt bei Powerstation + fusedBusbar ohne Sicherungskasten bis zu 4 Verbraucher zweipolig und behandelt Überlauf deterministisch', () => {
+    const defaultRatingsLynx: Node = {
+      id: 'lynx-1',
+      type: 'fusedBusbar',
+      position: { x: 340, y: 120 },
+      data: {
+        label: 'Lynx Distributor',
+        rating: 1000,
+        slot1Label: 'Wechselrichter',
+        slot1Rating: 250,
+        slot2Label: 'Ladebooster',
+        slot2Rating: 60,
+        slot3Label: 'MPPT Solar',
+        slot3Rating: 50,
+        slot4Label: '12V Verbraucher',
+        slot4Rating: 40,
+      },
+    };
+    const consumers = [
+      makeConsumer('cons-1', 'Kühlbox', 45, 40),
+      makeConsumer('cons-2', 'Pumpe', 36, 120),
+      makeConsumer('cons-3', 'Lüfter', 24, 200),
+      makeConsumer('cons-4', 'USB', 18, 280),
+    ];
+
+    const fourConsumers = assertAllGeneratedEdgesValidAndIdempotent([
+      makePowerstation(),
+      defaultRatingsLynx,
+      ...consumers,
+    ]);
+    expect(fourConsumers.nodes.some((n) => n.type === 'fuse')).toBe(false);
+    expect(fourConsumers.report.conflicts.some((c) => c.ruleId === 'AUTO-FUSED-BUSBAR-OVERFLOW')).toBe(false);
+
+    // Deterministische Vergabe in stableNodeOrder: slot-4 (40 A) -> slot-3 (50 A) -> slot-2 (60 A) -> slot-1 (250 A)
+    const expectedSlots: Array<[string, number]> = [
+      ['cons-1', 4],
+      ['cons-2', 3],
+      ['cons-3', 2],
+      ['cons-4', 1],
+    ];
+    for (const [consumerId, slot] of expectedSlots) {
+      const plusEdge = fourConsumers.edges.find(
+        (e) =>
+          e.source === 'lynx-1' &&
+          e.target === consumerId &&
+          e.sourceHandle === `slot-${slot}-plus` &&
+          e.targetHandle === 'plus'
+      );
+      const minusEdge = fourConsumers.edges.find(
+        (e) =>
+          e.source === 'lynx-1' &&
+          e.target === consumerId &&
+          e.sourceHandle === `slot-${slot}-minus` &&
+          e.targetHandle === 'minus'
+      );
+      expect(plusEdge, `missing slot-${slot}-plus for ${consumerId}`).toBeDefined();
+      expect(minusEdge, `missing slot-${slot}-minus for ${consumerId}`).toBeDefined();
+      expect(plusEdge?.data?.fuseSize).toBeUndefined();
+    }
+
+    // Slot 1 hat 250 A -> bestehende VDE-Regel setzt fuseWarning auf dem 250-A-Zweig (über 70 mm²/100 A)
+    const megaSlotEdge = fourConsumers.edges.find(
+      (e) => e.source === 'lynx-1' && e.target === 'cons-4' && e.sourceHandle === 'slot-1-plus'
+    );
+    expect(megaSlotEdge?.data?.fuseWarning).toBe(true);
+
+    // Permutations-Determinismus: umgekehrte Eingabereihenfolge liefert identische Slot-Zuordnung
+    const permuted = assertAllGeneratedEdgesValidAndIdempotent([
+      ...consumers.slice().reverse(),
+      defaultRatingsLynx,
+      makePowerstation(),
+    ]);
+    for (const [consumerId, slot] of expectedSlots) {
+      expect(
+        permuted.edges.some(
+          (e) =>
+            e.source === 'lynx-1' &&
+            e.target === consumerId &&
+            e.sourceHandle === `slot-${slot}-plus` &&
+            e.targetHandle === 'plus'
+        )
+      ).toBe(true);
+    }
+
+    // Überlauf ab dem 5. Verbraucher -> Durchgangsklemme plus/minus + Inline-Sicherung + Konflikt
+    const fiveConsumers = assertAllGeneratedEdgesValidAndIdempotent([
+      makePowerstation(),
+      defaultRatingsLynx,
+      ...consumers,
+      makeConsumer('cons-5', 'Licht', 12, 360),
+    ]);
+    const overflowConflicts = fiveConsumers.report.conflicts.filter(
+      (c) => c.ruleId === 'AUTO-FUSED-BUSBAR-OVERFLOW'
+    );
+    expect(overflowConflicts).toHaveLength(1);
+    expect(overflowConflicts[0]?.kind).toBe('fused-busbar-slot-overflow');
+    expect(overflowConflicts[0]?.severity).toBe('warning');
+    expect(overflowConflicts[0]?.nodeIds).toEqual(['cons-5', 'lynx-1']);
+
+    const overflowPlus = fiveConsumers.edges.find(
+      (e) =>
+        e.source === 'lynx-1' &&
+        e.target === 'cons-5' &&
+        e.sourceHandle === 'plus' &&
+        e.targetHandle === 'plus'
+    );
+    const overflowMinus = fiveConsumers.edges.find(
+      (e) =>
+        e.source === 'lynx-1' &&
+        e.target === 'cons-5' &&
+        e.sourceHandle === 'minus' &&
+        e.targetHandle === 'minus'
+    );
+    expect(overflowPlus).toBeDefined();
+    expect(overflowMinus).toBeDefined();
+    expect(overflowPlus?.data?.fuseSize).toBeDefined();
+
+    // Überlauf durch 4 nutzerbelegte Slots ohne Sicherungskasten -> 5. Verbraucher auf plus/minus + Konflikt
+    const userOccupiedSlots: CableEdge[] = [
+      createCableEdge({
+        id: 'u-ps-slot-1',
+        source: 'lynx-1',
+        sourceHandle: 'slot-1-plus',
+        target: 'cons-1',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 10, edgeDomain: 'DC_12V' },
+      }),
+      createCableEdge({
+        id: 'u-ps-slot-2',
+        source: 'lynx-1',
+        sourceHandle: 'slot-2-plus',
+        target: 'cons-2',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 10, edgeDomain: 'DC_12V' },
+      }),
+      createCableEdge({
+        id: 'u-ps-slot-3',
+        source: 'lynx-1',
+        sourceHandle: 'slot-3-plus',
+        target: 'cons-3',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 10, edgeDomain: 'DC_12V' },
+      }),
+      createCableEdge({
+        id: 'u-ps-slot-4',
+        source: 'lynx-1',
+        sourceHandle: 'slot-4-plus',
+        target: 'cons-4',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 10, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const occupiedOverflow = assertAllGeneratedEdgesValidAndIdempotent(
+      [makePowerstation(), defaultRatingsLynx, ...consumers, makeConsumer('cons-5', 'Licht', 12, 360)],
+      userOccupiedSlots
+    );
+    expect(occupiedOverflow.report.conflicts.some((c) => c.ruleId === 'AUTO-FUSED-BUSBAR-OVERFLOW')).toBe(
+      true
+    );
+    expect(
+      occupiedOverflow.edges.some(
+        (e) =>
+          e.source === 'lynx-1' &&
+          e.sourceHandle === 'plus' &&
+          e.target === 'cons-5' &&
+          e.targetHandle === 'plus'
+      )
+    ).toBe(true);
+    expect(
+      occupiedOverflow.edges.some(
+        (e) =>
+          e.source === 'lynx-1' &&
+          e.sourceHandle === 'minus' &&
+          e.target === 'cons-5' &&
+          e.targetHandle === 'minus'
+      )
+    ).toBe(true);
+  });
+
+  it('erhält manuelle Nutzerkanten (inkl. Rückrichtung) auf fusedBusbar-Slots ohne Sicherungskasten', () => {
+    const lynx = makeFusedBusbar();
+    const nodes: Node[] = [
+      makePowerstation(),
+      lynx,
+      makeConsumer('cons-1', 'Kühlbox', 45, 40),
+      makeConsumer('cons-2', 'Pumpe', 36, 120),
+    ];
+    const userEdges: CableEdge[] = [
+      // Vorwärts-Nutzerkante auf Slot 2 (nur Plus -> AutoWire ergänzt slot-2-minus)
+      createCableEdge({
+        id: 'u-cons1-plus',
+        source: 'lynx-1',
+        sourceHandle: 'slot-2-plus',
+        target: 'cons-1',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 10, edgeDomain: 'DC_12V' },
+      }),
+      // Rückwärts-Nutzerkante auf Slot 3 (Plus -> AutoWire dupliziert keine Gegenkante, ergänzt slot-3-minus)
+      createCableEdge({
+        id: 'u-cons2-plus-rev',
+        source: 'cons-2',
+        sourceHandle: 'plus',
+        target: 'lynx-1',
+        targetHandle: 'slot-3-plus',
+        data: { length: 2, crossSection: 10, edgeDomain: 'DC_12V' },
+      }),
+    ];
+
+    const result = assertAllGeneratedEdgesValidAndIdempotent(nodes, userEdges);
+    expect(result.edges.some((e) => e.id === 'u-cons1-plus')).toBe(true);
+    expect(result.edges.some((e) => e.id === 'u-cons2-plus-rev')).toBe(true);
+    expect(
+      result.edges.some(
+        (e) =>
+          e.source === 'lynx-1' &&
+          e.sourceHandle === 'slot-2-minus' &&
+          e.target === 'cons-1' &&
+          e.targetHandle === 'minus'
+      )
+    ).toBe(true);
+    expect(
+      result.edges.some(
+        (e) =>
+          e.source === 'lynx-1' &&
+          e.sourceHandle === 'slot-3-minus' &&
+          e.target === 'cons-2' &&
+          e.targetHandle === 'minus'
+      )
+    ).toBe(true);
+    // Keine doppelte Vorwärtskante gegen die Rückwärts-Nutzerkante auf slot-3-plus
+    expect(
+      result.edges.some(
+        (e) =>
+          e.source === 'lynx-1' &&
+          e.sourceHandle === 'slot-3-plus' &&
+          e.target === 'cons-2' &&
+          e.targetHandle === 'plus'
+      )
+    ).toBe(false);
   });
 });

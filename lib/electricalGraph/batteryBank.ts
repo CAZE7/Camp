@@ -181,10 +181,11 @@ const declarationWasProvided = (value: unknown): boolean =>
 /**
  * Batterien zu Bänken gruppieren.
  *
- * Gruppenschlüssel ist ausschließlich die erklärte `bankId`. Batterien ohne
- * `bankId` bilden je eine eigene Gruppe — AUSDRÜCKLICH auch dann, wenn sie
- * technisch zueinander passen würden. Das Zusammenlegen wäre genau die
- * Annahme, die dieses Modul abschafft.
+ * Gruppenschlüssel ist die Kombination aus Rolle (`house` | `starter`) und
+ * erklärter `bankId`. Starterbatterien werden strikt von Aufbaubänken getrennt,
+ * damit eine veraltete `bankId` auf einer Starterbatterie niemals eine
+ * Aufbaubank kippt. Batterien ohne `bankId` bilden je eine eigene Gruppe —
+ * AUSDRÜCKLICH auch dann, wenn sie technisch zueinander passen würden.
  */
 function groupBatteries(batteries: readonly Node[]): BankDraft[] {
   const byKey = new Map<string, BankDraft>();
@@ -192,7 +193,7 @@ function groupBatteries(batteries: readonly Node[]): BankDraft[] {
     const data = battery.data as Record<string, unknown> | undefined;
     const declaredBankId = safeText(data?.bankId).trim();
     const role: BankRole = isStarterBattery(battery) ? 'starter' : 'house';
-    const key = declaredBankId !== '' ? `declared:${declaredBankId}` : `single:${battery.id}`;
+    const key = declaredBankId !== '' ? `declared:${role}:${declaredBankId}` : `single:${battery.id}`;
     const id = declaredBankId !== '' ? declaredBankId : `bank:${battery.id}`;
 
     let draft = byKey.get(key);
@@ -229,10 +230,29 @@ function groupBatteries(batteries: readonly Node[]): BankDraft[] {
       if (previous !== undefined && previous !== parsed) draft.countConflict = true;
       else draft[valueKey] = parsed;
     }
+  }
 
-    // Eine Starterbatterie in einer erklärten Bank macht die ganze Bank zur
-    // Starterseite — sie ist nie Teil des Aufbau-Versorgungssystems.
-    if (role === 'starter') draft.role = 'starter';
+  // Teilen sich Haus- und Starterbatterien dieselbe erklärte `bankId` (z. B.
+  // Altpläne oder Namens-Heuristik), behält die Aufbaubank die `bankId` und
+  // die Starterbank erhält eine deterministische, kollisionsfreie ID.
+  const collidingStarters: BankDraft[] = [];
+  const usedIds = new Set<string>();
+  for (const [key, draft] of byKey.entries()) {
+    if (key.startsWith('declared:starter:') && byKey.has(`declared:house:${draft.id}`)) {
+      collidingStarters.push(draft);
+      continue;
+    }
+    usedIds.add(draft.id);
+  }
+  collidingStarters.sort((left, right) => compareIds(left.id, right.id));
+  for (const draft of collidingStarters) {
+    let candidate = `starter:${draft.id}`;
+    let suffix = 2;
+    while (usedIds.has(candidate)) {
+      candidate = `starter:${draft.id}:${suffix++}`;
+    }
+    draft.id = candidate;
+    usedIds.add(candidate);
   }
 
   for (const draft of byKey.values()) {
@@ -382,7 +402,8 @@ export function deriveBatteryBanks(
       seriesCount = 1;
       parallelCount = 1;
     }
-    if (chemistry === '' && members.length > 1) {
+    const hasMixedChemistry = members.length > 1 && chemistries.size > 1;
+    if (hasMixedChemistry) {
       questions.push({
         kind: 'mixed-chemistry',
         bankId: draft.id,
@@ -390,6 +411,9 @@ export function deriveBatteryBanks(
         question: `Die Bank „${draft.id}" enthält unterschiedliche Zellchemien. Eine gemeinsame Verschaltung ist fachlich unzulässig.`,
         options: [],
       });
+      topology = 'unassigned';
+      seriesCount = 1;
+      parallelCount = 1;
     }
 
     const cellCapacity = Math.min(...capacities.map((value) => (value > 0 ? value : 0)));
@@ -443,7 +467,7 @@ export function deriveBatteryBanks(
       ...(maxChargeCurrent === undefined ? {} : { maxChargeCurrent }),
       ...(maxDischargeCurrent === undefined ? {} : { maxDischargeCurrent }),
       chemistry,
-      declared: !hasVoltageMismatch && draft.declaredTopology !== undefined,
+      declared: !hasVoltageMismatch && !hasMixedChemistry && draft.declaredTopology !== undefined,
     });
     for (const id of memberIds) bankOfBattery.set(id, draft.id);
   }

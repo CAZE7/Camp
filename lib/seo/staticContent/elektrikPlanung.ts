@@ -8,6 +8,7 @@
  */
 
 import { formatCrossSectionList, formatCrossSectionRange } from '../../ampacityFormat';
+import { SYSTEM_VOLTAGES } from '../../cableSizing';
 import {
   FUSE_MAP,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
@@ -17,16 +18,17 @@ import {
 } from '../../electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../materials';
 import { VDE_BATTERY_DOD } from '../../vde-standards';
+import { formatHyphenatedVoltageList } from '../../voltageFormat';
 import { pageByPath } from '../inventory';
 import type { ContentLink, ContentSection, FaqEntry, RichText } from '../types';
 
 const PLANER_PAGE = pageByPath('/elektrik-planung/');
 const CROSS_SECTION_LIST = formatCrossSectionList();
 const CROSS_SECTION_RANGE = formatCrossSectionRange();
+const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
 
 /** Einleitungssatz unter der Überschrift. */
-export const PAGE_LEAD =
-  'Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.';
+export const PAGE_LEAD = `Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige ${ALL_SYSTEM_HYPHEN_UND}Anlage mit Stückliste.`;
 
 /** Merkmalsliste der Anwendung (maschinenlesbare Beschreibung, `WebApplication`). */
 export const APPLICATION_FEATURES: readonly string[] = PLANER_PAGE?.webApplication?.features ?? [];

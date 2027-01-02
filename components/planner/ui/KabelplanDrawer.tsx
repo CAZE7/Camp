@@ -20,9 +20,10 @@ import { getElectricalSnapshot } from '../../../store/slices/graphInternals';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { FilterStatusLiveRegion } from '../../ui/FilterStatusLiveRegion';
 import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
-import { restoreKabelplanTriggerFocus } from '../utils/kabelplanFocus';
+import { resolveKabelplanTriggerElement, restoreKabelplanTriggerFocus } from '../utils/kabelplanFocus';
 import { requestBomModalOpen } from '../utils/modalEvents';
 import { getDisplaySystemVoltage } from '../utils/systemVoltageLabel';
+import { usePhoneSheetFocus } from './usePhoneSheetFocus';
 
 type KabelplanFilter = 'all' | 'DC_12V' | 'AC_230V' | 'Solar' | 'warnings' | 'hints';
 type SortKey =
@@ -55,6 +56,8 @@ export interface KabelplanDrawerProps {
   onSelectRowMobile?: () => void;
   /** Optionales Ziel für die Fokus-Rückkehr beim Schließen des Drawers. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Optionale erfasste Trigger-`data-testid` für die Fokus-Rückkehr nach Remount. */
+  returnFocusTestIdRef?: React.RefObject<string | null>;
   /** Optionaler Rückruf beim expliziten Schließen über die Schließen-Schaltfläche. */
   onClose?: () => void;
 }
@@ -121,12 +124,12 @@ function StatusBadge({ row }: { row: CableScheduleRow }) {
       <div className="flex flex-col items-start gap-0.5">
         <span
           data-testid={`kabelplan-status-${row.edgeId}`}
-          className="inline-flex max-w-full items-center rounded border border-destructive bg-warn-critical-bg px-1.5 py-0.5 text-[11px] leading-tight font-semibold break-words whitespace-normal text-destructive"
+          className="inline-flex max-w-full items-center rounded border border-destructive bg-warn-critical-bg px-1.5 py-0.5 text-xs leading-tight font-semibold break-words whitespace-normal text-destructive"
         >
           {row.warningReason}
         </span>
         {row.hintReason && (
-          <span className="text-[11px] leading-tight break-words whitespace-normal text-warn-warning">
+          <span className="text-xs leading-tight break-words whitespace-normal text-warn-warning">
             {row.hintReason}
           </span>
         )}
@@ -137,7 +140,7 @@ function StatusBadge({ row }: { row: CableScheduleRow }) {
     return (
       <span
         data-testid={`kabelplan-status-${row.edgeId}`}
-        className="inline-flex max-w-full items-center rounded border border-warn-warning-border bg-warn-warning-bg px-1.5 py-0.5 text-[11px] leading-tight font-medium break-words whitespace-normal text-warn-warning"
+        className="inline-flex max-w-full items-center rounded border border-warn-warning-border bg-warn-warning-bg px-1.5 py-0.5 text-xs leading-tight font-medium break-words whitespace-normal text-warn-warning"
       >
         {row.hintReason}
       </span>
@@ -197,6 +200,7 @@ function LengthCellInput({
           commitValue(event.currentTarget.value);
           event.currentTarget.blur();
         } else if (event.key === 'Escape') {
+          event.preventDefault();
           setDraft(null);
           event.currentTarget.blur();
         }
@@ -214,6 +218,7 @@ export function KabelplanDrawer({
   phoneSheet = false,
   onSelectRowMobile,
   returnFocusRef,
+  returnFocusTestIdRef,
   onClose,
 }: KabelplanDrawerProps = {}) {
   const {
@@ -400,13 +405,26 @@ export function KabelplanDrawer({
     onSelectRowMobile?.();
   };
 
-  const handleClose = () => {
-    const restored = restoreKabelplanTriggerFocus(returnFocusRef);
+  const handleClose = useCallback(() => {
+    if (phoneSheet) {
+      onClose?.();
+      setKabelplanOpen(false);
+      return;
+    }
+    const restored = restoreKabelplanTriggerFocus(returnFocusRef, returnFocusTestIdRef?.current);
     if (!restored) {
       onClose?.();
     }
     setKabelplanOpen(false);
-  };
+  }, [onClose, phoneSheet, returnFocusRef, returnFocusTestIdRef, setKabelplanOpen]);
+
+  usePhoneSheetFocus({
+    open: phoneSheet,
+    sheetRef: drawerRef,
+    escapeCapture: false,
+    onClose: handleClose,
+    returnFocusTo: () => resolveKabelplanTriggerElement(returnFocusRef, returnFocusTestIdRef?.current),
+  });
 
   const filterOptions: ReadonlyArray<{
     id: KabelplanFilter;
@@ -440,6 +458,7 @@ export function KabelplanDrawer({
   return (
     <section
       ref={drawerRef}
+      tabIndex={phoneSheet ? -1 : undefined}
       data-testid="kabelplan-drawer"
       data-phone-sheet={phoneSheet ? 'true' : 'false'}
       aria-label="Kabelplan"
@@ -470,7 +489,7 @@ export function KabelplanDrawer({
           onKeyDown={handleResizeKeyDown}
           className="group flex h-6 shrink-0 cursor-ns-resize items-center justify-center border-b border-rule bg-surface-raised/60 text-ink-soft hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
         >
-          <span className="inline-flex h-3.5 items-center rounded-full px-2 transition-colors group-hover:bg-surface-panel/80">
+          <span className="inline-flex h-3.5 items-center rounded-sm px-2 transition-colors group-hover:bg-surface-panel/80">
             <GripHorizontal size={14} aria-hidden="true" />
           </span>
         </div>
@@ -723,7 +742,7 @@ export function KabelplanDrawer({
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] break-words whitespace-normal text-ink-soft">
+                    <div className="text-xs break-words whitespace-normal text-ink-soft">
                       <span aria-hidden="true" className="mr-1">
                         →
                       </span>
@@ -738,7 +757,7 @@ export function KabelplanDrawer({
                   {/* Inline-Bearbeitung: Länge + Querschnitt */}
                   <div className="grid grid-cols-2 gap-2">
                     <label className="flex min-w-0 flex-col gap-1">
-                      <span className="text-[11px] font-medium text-ink-soft">Länge (m)</span>
+                      <span className="text-xs font-medium text-ink-soft">Länge (m)</span>
                       <LengthCellInput
                         row={row}
                         readOnly={readOnlyShare}
@@ -747,7 +766,7 @@ export function KabelplanDrawer({
                       />
                     </label>
                     <label className="flex min-w-0 flex-col gap-1">
-                      <span className="text-[11px] font-medium text-ink-soft">Querschnitt</span>
+                      <span className="text-xs font-medium text-ink-soft">Querschnitt</span>
                       <select
                         data-testid={`kabelplan-cross-section-${row.edgeId}`}
                         aria-label={`Querschnitt ${row.wireId} in mm²`}
@@ -777,13 +796,13 @@ export function KabelplanDrawer({
                   {/* Elektrische Kennwerte: Strom, ΔU (%), Sicherung */}
                   <div className="grid grid-cols-3 gap-2 border-t border-rule pt-2">
                     <div className="min-w-0">
-                      <div className="text-[11px] text-ink-soft">Strom</div>
+                      <div className="text-xs text-ink-soft">Strom</div>
                       <div className="font-mono font-medium text-foreground tabular-nums">
                         {formatNumberDe(row.currentA, 1)} A
                       </div>
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[11px] text-ink-soft">ΔU (%)</div>
+                      <div className="text-xs text-ink-soft">ΔU (%)</div>
                       <div
                         className={`inline-flex items-center gap-1 font-mono tabular-nums ${
                           row.hasDropError ? 'font-semibold text-destructive' : 'font-medium text-foreground'
@@ -800,7 +819,7 @@ export function KabelplanDrawer({
                       </div>
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[11px] text-ink-soft">Sicherung</div>
+                      <div className="text-xs text-ink-soft">Sicherung</div>
                       <div className="font-mono font-medium break-words whitespace-normal text-foreground tabular-nums">
                         {row.fuseLabel}
                       </div>
@@ -808,7 +827,7 @@ export function KabelplanDrawer({
                   </div>
 
                   {/* Anschluss */}
-                  <div className="border-t border-rule pt-1.5 text-[11px] break-words whitespace-normal text-ink-soft">
+                  <div className="border-t border-rule pt-1.5 text-xs break-words whitespace-normal text-ink-soft">
                     <span className="font-medium">Anschluss:</span> {row.terminationSummary}
                   </div>
                 </li>
@@ -969,7 +988,7 @@ export function KabelplanDrawer({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] break-words whitespace-normal text-ink-soft">
+                      <div className="text-xs break-words whitespace-normal text-ink-soft">
                         <span aria-hidden="true" className="mr-1">
                           →
                         </span>

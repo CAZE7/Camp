@@ -28,6 +28,7 @@ describe('lib/verify/deviceClasses — Produktklassen', () => {
     const expected: Record<string, FuseProductClass> = {
       ato: 'iso8820-blade',
       classT: 'ul248-classT',
+      gpv: 'iec60269-gpv',
       midi: 'bolt-down',
       mega: 'bolt-down',
       anl: 'bolt-down',
@@ -81,6 +82,15 @@ describe('lib/verify/deviceClasses — konventioneller Auslösestrom I₂', () =
     expect(classT.ratio).toBe(1.35);
     expect(classT.provenance).toBe('VERIFIED_NORM');
     expect(classT.source).toContain('UL 248-15');
+
+    const gpv = conventionalOperatingCurrentI2(
+      fuse({ productClass: 'iec60269-gpv', variant: 'gpv', ratedCurrentA: 20 })
+    );
+    expect(gpv.i2A).toBeCloseTo(1.45 * 20, 9);
+    expect(gpv.ratio).toBe(1.45);
+    expect(gpv.provenance).toBe('VERIFIED_NORM');
+    expect(gpv.source).toContain('IEC 60269-6');
+    expect(gpv.remedy).toBeNull();
   });
 
   it('meldet für Bolzensicherungen UNPROVABLE statt zu schätzen', () => {

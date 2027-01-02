@@ -208,6 +208,15 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: npm run ci:verify-sameas-reciprocity
 
+      - name: Norm-Katalog-URLs prüfen
+        # Prüft vor dem Deploy, ob die externen Norm-Herausgeber-URLs aus
+        # `lib/seo/normCatalog.ts` erreichbar sind und nicht mit HTTP 404/410
+        # antworten. HTTP 403/429 oder Timeouts (`inconclusive`) blockieren nie.
+        # Bewusst ohne continue-on-error (scripts/ci/workflows.test.ts).
+        env:
+          NORM_URLS_GATE: warn
+        run: npm run ci:verify-norm-urls
+
       - name: Pages konfigurieren
         id: pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5

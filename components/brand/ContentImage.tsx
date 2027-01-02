@@ -55,6 +55,16 @@ export interface PinImageProps {
   caption: React.ReactNode;
   /** Beschreibung für Pinterest-Browser-Erweiterungen (`data-pin-description`). */
   pinDescription: string;
+  /** Darstellungsvariante: gestapelte Karte (Standard) oder zweispaltiger Desktop-Split für Einzel-Pins. */
+  layout?: 'vertical' | 'split';
+  /** Kurze Rubrikzeile oberhalb des Pin-Titels im Split-Layout. */
+  eyebrow?: string;
+  /** Titel der Merkkarte im Split-Layout. */
+  title?: string;
+  /** Untertitel der Merkkarte im Split-Layout. */
+  subtitle?: string;
+  /** Format-Metadaten (z. B. `1000 × 1500 px PNG`) im Split-Layout. */
+  meta?: string;
   /** Optionale Aktionslinks unterhalb der Bildunterschrift (z. B. Pinterest-Merken, PNG-Download). */
   actions?: React.ReactNode;
   className?: string;
@@ -72,10 +82,52 @@ export function PinImage({
   height,
   caption,
   pinDescription,
+  layout = 'vertical',
+  eyebrow,
+  title,
+  subtitle,
+  meta,
   actions,
   className,
   imageClassName,
 }: PinImageProps) {
+  if (layout === 'split') {
+    return (
+      <figure
+        className={cn(
+          'node-card grid gap-5 bg-bone p-4 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] md:items-center md:gap-8 md:p-6',
+          className
+        )}
+      >
+        <img
+          src={src}
+          alt={alt}
+          width={width}
+          height={height}
+          loading="lazy"
+          decoding="async"
+          data-pin-description={pinDescription}
+          className={cn(
+            'mx-auto aspect-[2/3] h-auto w-full max-w-60 border border-rule bg-paper md:mx-0 md:max-w-none',
+            imageClassName
+          )}
+        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <figcaption className="space-y-2">
+            {eyebrow && (
+              <p className="caption-xs font-mono tracking-wider text-ink-soft uppercase">{eyebrow}</p>
+            )}
+            {title && <p className="text-lg leading-snug font-semibold text-ink md:text-xl">{title}</p>}
+            {subtitle && <p className="text-base leading-relaxed text-ink">{subtitle}</p>}
+            <p className="text-sm leading-relaxed text-ink-soft">{caption}</p>
+          </figcaption>
+          {meta && <p className="caption-xs font-mono text-ink-soft tabular-nums">{meta}</p>}
+          {actions && <div className="flex flex-wrap items-center gap-3 pt-1">{actions}</div>}
+        </div>
+      </figure>
+    );
+  }
+
   return (
     <figure className={cn('node-card flex flex-col gap-3 p-3', className)}>
       <img

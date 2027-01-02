@@ -58,8 +58,16 @@ describe('scripts/pinterest/analyticsReport.ts CLI', () => {
       checkpoint: 60,
       format: 'markdown',
       offline: true,
+      skipDiscovery: false,
       snapshotPath: 'snap.json',
     });
+
+    const withSkip = parseAnalyticsReportArgs(
+      ['node', 'analyticsReport.ts', '--skip-discovery', '--log', 'pub.jsonl'],
+      new Date('2026-11-30T12:00:00.000Z')
+    );
+    expect(withSkip.skipDiscovery).toBe(true);
+    expect(withSkip.logPath).toBe('pub.jsonl');
   });
 
   it('generates deterministic Markdown and JSON reports offline with zero network calls and writes --out', async () => {
@@ -239,6 +247,8 @@ describe('scripts/pinterest/analyticsReport.ts CLI', () => {
     );
 
     const transport: AnalyticsReadTransport = {
+      listBoards: vi.fn(() => Promise.resolve([])),
+      listPins: vi.fn(() => Promise.resolve([])),
       getAccountAnalytics: vi.fn((query: PinterestAccountAnalyticsQuery) =>
         Promise.resolve({
           startDate: query.startDate,
@@ -358,5 +368,249 @@ describe('scripts/pinterest/analyticsReport.ts CLI', () => {
     const unknownFlag = await runAndCapture(['node', 'analyticsReport.ts', '--bogus']);
     expect(unknownFlag.code).toBe(1);
     expect(unknownFlag.error).toContain('Unknown option');
+  });
+
+  it('discovers live CSV/RSS pins without --log, merges with --log when provided, and handles per-pin analytics fetch failures gracefully', async () => {
+    const boards = [
+      { id: 'b-1', name: '12V Schaltplan Vorlagen für Camper & Kastenwagen', privacy: 'PUBLIC' as const },
+      { id: 'b-2', name: '12V Kabelquerschnitt, Spannungsfall & Sicherungen', privacy: 'PUBLIC' as const },
+      { id: 'b-other', name: 'Private Inspiration', privacy: 'SECRET' as const },
+    ];
+    const livePins = [
+      {
+        id: 'csv-pin-1',
+        boardId: 'b-1',
+        title: 'Kastenwagen 12V',
+        link: 'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+      },
+      {
+        id: 'rss-pin-2',
+        boardId: 'b-2',
+        title: 'Kabelquerschnitt',
+        link: 'https://12v-planer.de/elektrik-planung/?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner',
+      },
+      {
+        id: 'unrelated-pin',
+        boardId: 'b-other',
+        title: 'Not 12v-planer',
+        link: 'https://example.com/unrelated',
+      },
+    ];
+
+    const listBoards = vi.fn(() => Promise.resolve(boards));
+    const listPins = vi.fn(() => Promise.resolve(livePins));
+    const getAccountAnalytics = vi.fn((query: PinterestAccountAnalyticsQuery) =>
+      Promise.resolve({
+        startDate: query.startDate,
+        endDate: query.endDate,
+        summary: computeMetricSummary({
+          impressions: 10_000,
+          saves: 180,
+          pinClicks: 300,
+          outboundClicks: 320,
+        }),
+        dailyMetrics: [],
+      })
+    );
+    const getPinAnalytics = vi.fn((pinId: string, query: PinterestAnalyticsQuery) => {
+      if (pinId === 'rss-pin-2') {
+        return Promise.reject(new Error('Pinterest API GET /pins/rss-pin-2/analytics failed with HTTP 404'));
+      }
+      return Promise.resolve({
+        pinId,
+        startDate: query.startDate,
+        endDate: query.endDate,
+        summary: computeMetricSummary({
+          impressions: 6_000,
+          saves: 120,
+          pinClicks: 200,
+          outboundClicks: 220,
+        }),
+        dailyMetrics: [],
+      });
+    });
+
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const code = await runAnalyticsReportCli(
+      [
+        'node',
+        'analyticsReport.ts',
+        '--start-date',
+        '2026-11-01',
+        '--end-date',
+        '2026-11-30',
+        '--checkpoint',
+        '90',
+        '--format',
+        'json',
+      ],
+      {
+        log: (l) => logs.push(l),
+        error: (e) => errors.push(e),
+        env: { PINTEREST_ACCESS_TOKEN: 'live-discovery-token' },
+        transportFactory: () => ({ listBoards, listPins, getAccountAnalytics, getPinAnalytics }),
+      }
+    );
+
+    expect(code).toBe(0);
+    expect(errors).toEqual([]);
+    expect(listBoards).toHaveBeenCalledTimes(1);
+    expect(listPins).toHaveBeenCalledTimes(1);
+    expect(getPinAnalytics).toHaveBeenCalledTimes(2);
+
+    const report = JSON.parse(logs[0] ?? '{}') as PinterestTractionReport;
+    expect(report.gate.publishedPinCount).toBe(2);
+    expect(report.gate.verdict).toBe('GO');
+    expect(report.boards).toHaveLength(2);
+    expect(report.pins.map((p) => p.pinId)).toEqual(['csv-pin-1', 'rss-pin-2']);
+    expect(report.pins.find((p) => p.pinId === 'csv-pin-1')?.destinationUrl).toBe(
+      'https://12v-planer.de/planer/?template=kastenwagen'
+    );
+    expect(report.missingAnalyticsPinIds).toEqual(['rss-pin-2']);
+  });
+
+  it('skips listBoards and listPins when --skip-discovery is passed', async () => {
+    const dir = createTempDir();
+    const logPath = join(dir, 'log-only.jsonl');
+    writeFileSync(
+      logPath,
+      `${makePinLogEntry(
+        'log-pin-1',
+        '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+        'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen'
+      )}\n`,
+      'utf8'
+    );
+
+    const listBoards = vi.fn(() => Promise.resolve([]));
+    const listPins = vi.fn(() => Promise.resolve([]));
+    const getAccountAnalytics = vi.fn((query: PinterestAccountAnalyticsQuery) =>
+      Promise.resolve({
+        startDate: query.startDate,
+        endDate: query.endDate,
+        summary: computeMetricSummary({ impressions: 1_000, saves: 10, pinClicks: 20, outboundClicks: 15 }),
+        dailyMetrics: [],
+      })
+    );
+    const getPinAnalytics = vi.fn((pinId: string, query: PinterestAnalyticsQuery) =>
+      Promise.resolve({
+        pinId,
+        startDate: query.startDate,
+        endDate: query.endDate,
+        summary: computeMetricSummary({ impressions: 1_000, saves: 10, pinClicks: 20, outboundClicks: 15 }),
+        dailyMetrics: [],
+      })
+    );
+
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const code = await runAnalyticsReportCli(
+      [
+        'node',
+        'analyticsReport.ts',
+        '--log',
+        logPath,
+        '--skip-discovery',
+        '--start-date',
+        '2026-11-01',
+        '--end-date',
+        '2026-11-30',
+        '--format',
+        'json',
+      ],
+      {
+        log: (l) => logs.push(l),
+        error: (e) => errors.push(e),
+        env: { PINTEREST_ACCESS_TOKEN: 'live-token' },
+        transportFactory: () => ({ listBoards, listPins, getAccountAnalytics, getPinAnalytics }),
+      }
+    );
+
+    expect(code).toBe(0);
+    expect(errors).toEqual([]);
+    expect(listBoards).not.toHaveBeenCalled();
+    expect(listPins).not.toHaveBeenCalled();
+    const report = JSON.parse(logs[0] ?? '{}') as PinterestTractionReport;
+    expect(report.gate.publishedPinCount).toBe(1);
+    expect(report.pins[0]?.pinId).toBe('log-pin-1');
+  });
+
+  it('supports offline snapshot boards and discoveredPins without --log and triggers Day 90 NO-GO at 60 pins with zero network calls', async () => {
+    const dir = createTempDir();
+    const snapshotPath = join(dir, 'offline-discovery-snapshot.json');
+
+    const discoveredPins = Array.from({ length: 60 }, (_, idx) => ({
+      id: `snap-pin-${idx + 1}`,
+      boardId: 'b-1',
+      title: `Snapshot Pin ${idx + 1}`,
+      link: 'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+    }));
+
+    writeFileSync(
+      snapshotPath,
+      JSON.stringify({
+        accountAnalytics: {
+          startDate: '2026-11-01',
+          endDate: '2026-11-30',
+          summary: { impressions: 3_500, saves: 25, pinClicks: 40, outboundClicks: 35 },
+        },
+        boards: [
+          {
+            id: 'b-1',
+            name: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+            privacy: 'PUBLIC',
+          },
+        ],
+        discoveredPins: [
+          ...discoveredPins,
+          {
+            id: 'ignored-external',
+            boardId: 'b-other',
+            title: 'Unrelated',
+            link: 'https://other.example/page',
+          },
+        ],
+        pins: {
+          'snap-pin-1': { impressions: 500, saves: 5, pinClicks: 10, outboundClicks: 8 },
+        },
+      }),
+      'utf8'
+    );
+
+    const transportFactory = vi.fn();
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const code = await runAnalyticsReportCli(
+      [
+        'node',
+        'analyticsReport.ts',
+        '--offline',
+        '--snapshot',
+        snapshotPath,
+        '--checkpoint',
+        '90',
+        '--format',
+        'json',
+      ],
+      {
+        log: (l) => logs.push(l),
+        error: (e) => errors.push(e),
+        env: {},
+        transportFactory,
+      }
+    );
+
+    expect(code).toBe(0);
+    expect(errors).toEqual([]);
+    expect(transportFactory).not.toHaveBeenCalled();
+
+    const report = JSON.parse(logs[0] ?? '{}') as PinterestTractionReport;
+    expect(report.gate.publishedPinCount).toBe(60);
+    expect(report.gate.verdict).toBe('NO-GO');
+    expect(report.boards).toHaveLength(1);
+    expect(report.boards[0]?.boardSlug).toBe('schaltplan-vorlagen');
+    expect(report.topRoutes[0]?.routePath).toBe('/planer/');
+    expect(report.missingAnalyticsPinIds).toHaveLength(59);
   });
 });

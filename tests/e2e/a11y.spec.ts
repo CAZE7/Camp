@@ -3,13 +3,15 @@ import AxeBuilder from '@axe-core/playwright';
 
 import { addComponent, autoWire, dismissOnboarding, openMenubar, openPlanner } from './helpers';
 
-async function expandLadeboosterSources(page: Page): Promise<void> {
-  const sources = page.locator('details#vergleich-quellen');
-  const isOpen = await sources.evaluate((el: HTMLDetailsElement) => el.open);
-  if (!isOpen) {
-    await sources.locator('summary').click();
+async function expandLadeboosterDisclosures(page: Page): Promise<void> {
+  for (const selector of ['details#vergleich-foren', 'details#vergleich-quellen']) {
+    const disclosure = page.locator(selector);
+    const isOpen = await disclosure.evaluate((el: HTMLDetailsElement) => el.open);
+    if (!isOpen) {
+      await disclosure.locator('summary').click();
+    }
+    await expect(disclosure).toHaveAttribute('open', '');
   }
-  await expect(sources).toHaveAttribute('open', '');
 }
 
 /**
@@ -53,7 +55,7 @@ for (const { path, name } of PAGES) {
     await page.waitForLoadState('networkidle');
 
     if (path === '/camper-elektrik/ladebooster/') {
-      await expandLadeboosterSources(page);
+      await expandLadeboosterDisclosures(page);
     }
 
     const builder = new AxeBuilder({ page }).withTags([
@@ -253,6 +255,16 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expect(templateMenu).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(templateMenu).toBeHidden();
+
+    // EBL-Assistent über das Vorlagenmenü öffnen und per Escape schließen: Fokus kehrt zu action-templates zurück
+    await templateTrigger.click();
+    await expect(templateMenu).toBeVisible();
+    await templateMenu.getByTestId('toolbar-template-ebl-wizard').click();
+    const eblDialog = page.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+    await expect(eblDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(eblDialog).toBeHidden();
+    await expect(templateTrigger).toBeFocused();
 
     // 2. PlannerMenubar (Roving tabIndex, Pfeiltasten auf Leiste & im offenen Dropdown)
     const menubar = page.getByRole('menubar', { name: 'Hauptmenü des Planers' });
@@ -636,7 +648,7 @@ test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
     await page.goto('/camper-elektrik/ladebooster/');
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
-    await expandLadeboosterSources(page);
+    await expandLadeboosterDisclosures(page);
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -861,24 +873,36 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       await regionToggle.click();
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
 
-      // WCAG 2.2 SC 4.1.2 (stabiler Name, Zustand über aria-checked) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
-      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom' });
+      // WCAG 2.2 SC 2.5.3 (sichtbarer Name im Accessible Name via aria-labelledby), SC 4.1.2 (eindeutiger Slider-Name) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
+      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom Aus', exact: true });
+      await expect(shoreSwitch).toHaveAttribute('aria-labelledby', 'eb-shore-label eb-shore-switch-state');
+      await expect(shoreSwitch).not.toHaveAttribute('aria-label');
       await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
       await expect(shoreSwitch).toContainText('Aus');
 
+      const shoreSlider = region.getByRole('slider', { name: 'Landstrom (h/Tag)', exact: true });
+      await expect(shoreSlider).toBeDisabled();
+
       const switchBox = await shoreSwitch.boundingBox();
-      const sliderBox = await region.locator('#eb-shore-hours').boundingBox();
+      const sliderBox = await shoreSlider.boundingBox();
       expect(switchBox).not.toBeNull();
       expect(sliderBox).not.toBeNull();
       expect(switchBox!.width).toBeGreaterThanOrEqual(24);
       expect(switchBox!.height).toBeGreaterThanOrEqual(24);
       expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(sliderBox!.y);
 
-      await shoreSwitch.click();
-      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-      await expect(shoreSwitch).toContainText('Aktiv');
-      await shoreSwitch.click();
+      const shoreLabel = region.locator('label#eb-shore-label');
+      await expect(shoreLabel).toHaveText('Landstrom');
+      await shoreLabel.click();
+      const activeShoreSwitch = region.getByRole('switch', { name: 'Landstrom Aktiv', exact: true });
+      await expect(activeShoreSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(activeShoreSwitch).toContainText('Aktiv');
+      await expect(shoreSlider).toBeEnabled();
+
+      await activeShoreSwitch.click();
       await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+      await expect(shoreSwitch).toContainText('Aus');
+      await expect(shoreSlider).toBeDisabled();
 
       const expectNoAxeViolations = async (label: string) => {
         const results = await new AxeBuilder({ page })
@@ -1050,6 +1074,7 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
         .locator(
           'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex="-1"])'
         )
+        .filter({ visible: true })
         .first();
       await firstMainFocusable.focus();
 
@@ -1230,18 +1255,56 @@ test.describe('axe & Tastatur: CustomPresetManagerModal', () => {
       ).toEqual([]);
     };
 
+    const isMobile = width < 768;
+    const mobileNav = modal.getByTestId('custom-preset-mobile-nav');
+    const listPane = modal.getByTestId('custom-preset-list-pane');
+    const editorPane = modal.getByTestId('custom-preset-editor-pane');
+
+    if (isMobile) {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await expect(mobileNav).toBeVisible();
+      await expect(editorPane).toBeVisible();
+      await expect(listPane).toBeHidden();
+      // Single-pane mobile editor must have adequate scroll height inside AccessibleDialog (375x667)
+      const editorScrollBox = await modal.getByTestId('custom-preset-editor-scroll').boundingBox();
+      expect(editorScrollBox).not.toBeNull();
+      expect(editorScrollBox!.height).toBeGreaterThanOrEqual(240);
+    } else {
+      await expect(mobileNav).toBeHidden();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeVisible();
+    }
+
     // Empty state axe check
     await expectNoBlockingModalAxe();
 
-    // Populate two presets and verify listbox semantics + arrow-key navigation
+    // Populate two presets and verify German comma decimal input + listbox semantics + arrow-key navigation
     await page.getByTestId('custom-preset-label').fill('Alpha 280Ah');
+    const voltageInput = modal.getByLabel('Nennspannung (V)');
+    await voltageInput.fill('12,8');
     await page.getByTestId('custom-preset-save').click();
     await expect(modal.getByRole('status')).toContainText('gespeichert');
 
+    if (isMobile) {
+      await modal.getByTestId('custom-preset-mobile-tab-list').click();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeHidden();
+    }
+
     await page.getByTestId('custom-preset-new').click();
+    if (isMobile) {
+      await expect(editorPane).toBeVisible();
+      await expect(listPane).toBeHidden();
+    }
     await page.getByTestId('custom-preset-label').fill('Beta 100Ah');
     await page.getByTestId('custom-preset-save').click();
     await expect(modal.getByRole('status')).toContainText('gespeichert');
+
+    if (isMobile) {
+      await modal.getByTestId('custom-preset-mobile-back').click();
+      await expect(listPane).toBeVisible();
+      await expect(editorPane).toBeHidden();
+    }
 
     const listbox = modal.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
     await expect(listbox).toBeVisible();
@@ -1465,30 +1528,54 @@ test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () =
   test('Hinweis- und Überlappungslisten behalten Listensemantik innerhalb von role="alert" ohne axe-Verstöße', async ({
     page,
   }) => {
+    // Ein Panel außerhalb der rechten Safe-Zone-Kante + zwei überlappende Panels
+    // erzeugen deterministisch sowohl „Hinweise“ als auch „Überlappung“.
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        'elektroplaner-dach-v1',
+        JSON.stringify({
+          version: 1,
+          selectedVehicleId: 'ducato-l1h1',
+          nodes: [
+            {
+              id: 'solar-1',
+              type: 'roofSolar',
+              position: { x: 40, y: 100 },
+              width: 200,
+              height: 120,
+              data: { label: 'Solarpanel', watts: 200, width: 100, height: 60 },
+            },
+            {
+              id: 'solar-overrun',
+              type: 'roofSolar',
+              position: { x: 110, y: 120 },
+              width: 200,
+              height: 120,
+              data: { label: 'Solarpanel', watts: 200, width: 100, height: 60 },
+            },
+          ],
+        })
+      );
+    });
+
     await page.goto('/tools/dach/');
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
 
     const width = page.viewportSize()?.width ?? 0;
 
-    // Dreimaliges Hinzufügen eines Solarpanels erzeugt sowohl Überlappungen
-    // als auch eine Überschreitung der rechten Safe-Zone-Kante.
-    for (let i = 0; i < 3; i += 1) {
-      if (width < 1024) {
-        const dock = page.getByTestId('dach-mobile-dock');
-        await expect(dock).toBeVisible({ timeout: 30_000 });
-        await dock.getByRole('button', { name: /Bauteile/i }).click();
-        const sheet = page.getByTestId('dach-mobile-sheet');
-        await expect(sheet).toBeVisible();
-        await sheet.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
-        await expect(sheet).toBeHidden();
-      } else {
-        await page.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
-      }
+    let alertContainer;
+    if (width < 1024) {
+      const warningStrip = page.getByTestId('dach-mobile-warning-strip');
+      await expect(warningStrip).toBeVisible({ timeout: 30_000 });
+      await warningStrip.click();
+      alertContainer = page.getByTestId('dach-mobile-sheet');
+      await expect(alertContainer).toBeVisible();
+    } else {
+      alertContainer = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
     }
 
-    const aside = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
-    const alerts = aside.getByRole('alert');
+    const alerts = alertContainer.getByRole('alert');
     await expect(alerts).toHaveCount(2);
 
     const criticalAlert = alerts.filter({
@@ -1525,6 +1612,57 @@ test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () =
         .join('\n')
     ).toEqual([]);
   });
+});
+
+test.describe('WCAG 2.2 SC 2.4.7 & SC 1.4.11: Dach-Planer Tastaturfokus auf Canvas-Nodes', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Auswählbare Dach-Nodes zeigen bei Tastaturfokus einen sichtbaren Fokusring (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+      const selectableNode = page.locator('.react-flow-wrapper .react-flow__node.selectable').first();
+      await expect(selectableNode).toBeVisible({ timeout: 30_000 });
+
+      let reachedSelectableNode = false;
+      for (let step = 0; step < 80; step += 1) {
+        await page.keyboard.press('Tab');
+        reachedSelectableNode = await page.evaluate(
+          () => document.activeElement?.matches('.react-flow__node.selectable') ?? false
+        );
+        if (reachedSelectableNode) break;
+      }
+
+      expect(reachedSelectableNode, `Kein auswählbarer Dach-Node per Tab erreichbar (${colorScheme})`).toBe(
+        true
+      );
+
+      const focusStyle = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el) return null;
+        const style = window.getComputedStyle(el);
+        return {
+          matchesSelectable: el.matches('.react-flow__node.selectable'),
+          matchesFocusVisible: el.matches(':focus-visible'),
+          outlineStyle: style.outlineStyle,
+          outlineWidthPx: Number.parseFloat(style.outlineWidth),
+        };
+      });
+
+      expect(focusStyle).not.toBeNull();
+      expect(
+        focusStyle?.matchesSelectable,
+        `Fokussiertes Element ist kein .react-flow__node.selectable (${colorScheme})`
+      ).toBe(true);
+      expect(focusStyle?.matchesFocusVisible, `Dach-Node :focus-visible inaktiv (${colorScheme})`).toBe(true);
+      expect(focusStyle?.outlineStyle, `Dach-Node fehlender Fokusring (${colorScheme})`).toBe('solid');
+      expect(
+        focusStyle?.outlineWidthPx ?? 0,
+        `Dach-Node Fokusring zu schmal (${colorScheme})`
+      ).toBeGreaterThanOrEqual(3);
+    });
+  }
 });
 
 test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
@@ -1771,6 +1909,12 @@ test.describe('Reflow bei 320x568 und 375x812 (WCAG 2.2 SC 1.4.10): Heizlast-Rec
       await page.setViewportSize(viewport);
       await page.goto('/tools/heizung/', { waitUntil: 'load' });
       await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      const advancedDisclosure = page.getByTestId('heizung-advanced-disclosure');
+      if (!(await advancedDisclosure.evaluate((el: HTMLDetailsElement) => el.open))) {
+        await advancedDisclosure.locator('> summary').click();
+        await expect(advancedDisclosure).toHaveAttribute('open', '');
+      }
 
       const infoHints = page.locator('details:has(> summary[aria-label^="Erklärung zu "])');
       await expect(infoHints).toHaveCount(6);
@@ -2046,6 +2190,12 @@ test.describe('WCAG 2.2 SC 3.3.1 / 1.4.10: BoundedField-Fehlermeldungen auf /too
       await page.goto('/tools/heizung/', { waitUntil: 'load' });
       await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
 
+      const advancedDisclosure = page.getByTestId('heizung-advanced-disclosure');
+      if (!(await advancedDisclosure.evaluate((el: HTMLDetailsElement) => el.open))) {
+        await advancedDisclosure.locator('> summary').click();
+        await expect(advancedDisclosure).toHaveAttribute('open', '');
+      }
+
       for (const field of BOUNDED_FIELDS) {
         const input = page.locator(`#${field.id}`);
         await input.scrollIntoViewIfNeeded();
@@ -2309,5 +2459,215 @@ test.describe('WCAG 2.2 SC 2.5.8: Kabelplan-Desktop-Tabelle hält 960 px Mindest
         ).toEqual([]);
       });
     }
+  }
+});
+
+test.describe('WCAG 2.2 SC 2.5.3: Heizlast-Rechner Aufheizzuschlag-Schalter trägt volles Label im Accessible Name', () => {
+  test('role="switch" auf /tools/heizung/ nutzt aria-labelledby statt gekürztem aria-label', async ({
+    page,
+  }) => {
+    await page.goto('/tools/heizung/', { waitUntil: 'load' });
+    await expect(page.locator('body')).not.toBeEmpty();
+
+    const advancedDisclosure = page.getByTestId('heizung-advanced-disclosure');
+    if (!(await advancedDisclosure.evaluate((el: HTMLDetailsElement) => el.open))) {
+      await advancedDisclosure.locator('> summary').click();
+      await expect(advancedDisclosure).toHaveAttribute('open', '');
+    }
+
+    const quickHeatSwitch = page.getByRole('switch', {
+      name: 'Aufheizzuschlag (schnelles Warmwerden)',
+      exact: true,
+    });
+    await expect(quickHeatSwitch).toBeVisible();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-labelledby', 'quick-heat-label');
+    await expect(quickHeatSwitch).not.toHaveAttribute('aria-label');
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'false');
+
+    const quickHeatLabel = page.locator('label#quick-heat-label');
+    await expect(quickHeatLabel).toHaveText('Aufheizzuschlag (schnelles Warmwerden)');
+    await quickHeatLabel.click();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
+test.describe('WCAG 2.2 SC 1.4.3: Veraltete Solar-Monatskarte hält Kontrast ohne Opacity-Dimmung', () => {
+  const VIEWPORTS = [
+    { name: 'Desktop 1280x800', width: 1280, height: 800, project: 'desktop-1440' },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375' },
+  ] as const;
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const vp of VIEWPORTS) {
+      test(`/rechner/solaranlage/ veraltete Monatskarte ohne color-contrast-Verstöße bei ${vp.name} (${colorScheme})`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== vp.project,
+          `Solar-Stale-Kontrastprüfung für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+        );
+
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto('/rechner/solaranlage/', { waitUntil: 'load' });
+        await expect(page.locator('body')).not.toBeEmpty();
+        await page.waitForLoadState('networkidle');
+
+        const energyInput = page.locator('#solar-energie');
+        await expect(energyInput).toBeVisible();
+        await energyInput.fill('9999999');
+
+        await expect(page.locator('#solar-energie-fehler')).toBeVisible();
+        await expect(page.getByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')).toBeVisible();
+
+        const coverageCard = page.getByTestId('solar-monthly-coverage-card');
+        await expect(coverageCard).toBeVisible();
+        await expect(coverageCard).not.toHaveClass(/opacity-70/);
+        await expect(coverageCard).toHaveClass(/border-dashed/);
+
+        const computedOpacity = await coverageCard.evaluate((el) => getComputedStyle(el).opacity);
+        expect(computedOpacity).toBe('1');
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+
+        const contrastViolations = results.violations.filter((v) => v.id === 'color-contrast');
+        expect(
+          contrastViolations,
+          `[${colorScheme} ${vp.name}] color-contrast:\n${contrastViolations
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => `${String(n.target).slice(0, 120)}: ${n.failureSummary ?? ''}`)
+                  .join('\n  → ')}`
+            )
+            .join('\n')}`
+        ).toEqual([]);
+
+        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+        expect(
+          blocking,
+          `[${colorScheme} ${vp.name}] blocking:\n${blocking
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => String(n.target).slice(0, 120))
+                  .join('\n  → ')}`
+            )
+            .join('\n')}`
+        ).toEqual([]);
+      });
+    }
+  }
+});
+
+test.describe('WCAG 2.2 SC 2.4.7 & 2.5.8: Skip-Link Fokus-Ring und Breadcrumbs in <main>', () => {
+  const SKIP_LINK_ROUTES = [
+    '/planer/',
+    '/guides/camper-ausbauguide/',
+    '/rechner/batteriekapazitaet/',
+  ] as const;
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const route of SKIP_LINK_ROUTES) {
+      test(`${route} (${colorScheme}): erster Tab zeigt zweifarbigen Fokus-Indikator auf dem Skip-Link`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== 'desktop-1440',
+          'Skip-Link-Fokusprüfung läuft gezielt im Projekt desktop-1440.'
+        );
+
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.goto(route, { waitUntil: 'load' });
+        await expect(page.locator('body')).not.toBeEmpty();
+
+        if (route === '/planer/') {
+          await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+          await dismissOnboarding(page);
+          await page.reload({ waitUntil: 'load' });
+          await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+        }
+
+        await page.keyboard.press('Tab');
+
+        const skipLink = page.locator('a[href="#main"]').first();
+        await expect(skipLink).toBeFocused();
+        await expect(skipLink).toBeVisible();
+
+        const styles = await skipLink.evaluate((el) => {
+          const cs = window.getComputedStyle(el);
+          return {
+            outlineStyle: cs.outlineStyle,
+            outlineWidth: parseFloat(cs.outlineWidth),
+            outlineOffset: parseFloat(cs.outlineOffset),
+            boxShadow: cs.boxShadow,
+          };
+        });
+
+        expect(styles.outlineStyle).not.toBe('none');
+        expect(styles.outlineWidth).toBeGreaterThanOrEqual(2);
+        expect(styles.outlineOffset).toBeGreaterThanOrEqual(2);
+        expect(styles.boxShadow).not.toBe('none');
+      });
+    }
+  }
+
+  const BREADCRUMB_SKIP_ROUTES = ['/guides/camper-ausbauguide/', '/rechner/batteriekapazitaet/'] as const;
+
+  for (const route of BREADCRUMB_SKIP_ROUTES) {
+    test(`${route}: Skip-Link-Aktivierung hält scrollY = 0 und Breadcrumbs unverdeckt (>= 36px, 0 target-size Fehler)`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop-1440',
+        'Skip-Link-Breadcrumb-Prüfung läuft gezielt im Projekt desktop-1440.'
+      );
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(route, { waitUntil: 'load' });
+      await expect(page.locator('body')).not.toBeEmpty();
+
+      await page.keyboard.press('Tab');
+      const skipLink = page.locator('a[href="#main"]').first();
+      await expect(skipLink).toBeFocused();
+
+      await page.keyboard.press('Enter');
+
+      await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
+
+      const headerBox = await page.locator('header.sticky').first().boundingBox();
+      expect(headerBox).not.toBeNull();
+      const headerBottom = headerBox!.y + headerBox!.height;
+
+      const breadcrumbNav = page.locator('main#main').getByRole('navigation', { name: 'Pfad' });
+      await expect(breadcrumbNav).toBeVisible();
+
+      const visibleLinks = breadcrumbNav.locator('a:visible');
+      const linkCount = await visibleLinks.count();
+      expect(linkCount).toBeGreaterThan(0);
+
+      for (let i = 0; i < linkCount; i += 1) {
+        const box = await visibleLinks.nth(i).boundingBox();
+        expect(box).not.toBeNull();
+        expect(
+          box!.y,
+          `${route}: Breadcrumb-Link #${i} unter sticky SiteHeader verdeckt`
+        ).toBeGreaterThanOrEqual(headerBottom - 0.5);
+        const visibleHeight = box!.y + box!.height - Math.max(box!.y, headerBottom);
+        expect(visibleHeight, `${route}: Breadcrumb-Link #${i} sichtbare Höhe < 36px`).toBeGreaterThanOrEqual(
+          35.5
+        );
+        expect(box!.width, `${route}: Breadcrumb-Link #${i} Breite < 24px`).toBeGreaterThanOrEqual(24);
+      }
+
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag22aa'])
+        .withRules(['target-size'])
+        .analyze();
+      const targetSizeViolations = results.violations.filter((v) => v.id === 'target-size');
+      expect(targetSizeViolations).toEqual([]);
+    });
   }
 });

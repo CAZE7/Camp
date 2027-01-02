@@ -36,21 +36,24 @@ import {
   maxFuseForDisplay,
   selectFuseSize,
 } from '../electrical';
+import { formatDeDecimal, formatDeFixed } from '../formatDe';
 import {
   FUSE_SPECS,
+  FUSE_TYPE_LABELS,
   bankShortCircuitCurrentA,
   isFuseType,
   isFuseTypeRatedForCurrent,
-  shortCircuitAtFuseA,
 } from '../shortCircuit';
+import { createDcShortCircuitSolver } from '../electricalGraph/shortCircuitPath';
 import {
   hasAcConverterTransferSwitchScope,
   hasExplicitAcConverterField,
   isAcConverterNodeType,
   isCombiAcConverterData,
 } from '../domain/acConverter';
-import { busbarRoleOf } from '../domain/connectionPolicy';
+import { busbarRoleOf, isBusbarFused } from '../domain/connectionPolicy';
 import type { Node } from '../domain/graph';
+import { summarizeNodeThroughCurrent, type NodeThroughCurrentCable } from '../electricalGraph/currentFlow';
 import { mm2 } from '../units';
 import {
   VDE_CABLE_OUTER_DIAMETERS,
@@ -63,6 +66,7 @@ import {
 import {
   bundledCircuitsFor,
   cableConditionsFor,
+  dcReturnPairsFor,
   explicitBundledCircuitsFor,
   explicitCableConditionsFor,
   type PassContext,
@@ -78,55 +82,19 @@ import {
 import { auditEvent, checkOrNotApplicable } from './events';
 import { behaviorOf, cablesAt, labelOfNode } from './graph';
 import { calculateCorrectedIz, effectiveAmpacityA, type AmpacityResult } from './physics';
-import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
+import { cableIzFor, tableCableIzFor, type ResolvedCableConditions } from '../cableConditions';
 import { countDistinctConduitCircuits } from '../conduitAssignments';
 import type { AuditEventDetails } from './types';
 import {
   cachedUpstreamChain,
   effectiveOvercurrentDevice,
+  isAdjacentUpstreamNodeType,
   protectionsOnCable,
   sortedCables,
   type OvercurrentPlacement,
-  type UpstreamChain,
   type UpstreamDevice,
 } from './pathSearch';
 
-/**
- * Schutzorgane, die GENAU DIESE Leitung schützen.
- *
- * Zwei Quellen zählen:
- *   - Organe, die in der Leitung sitzen (`edge.data.fuseSize`/`fuseOffset`),
- *   - Organe, die als eigener Knoten unmittelbar vor der Leitung sitzen
- *     (Sicherungskasten) — sie sind der Leitungsabgangsschutz.
- *
- * Organe auf ANDEREN Leitungen (weiter oben im Strang) schützen jene Leitungen,
- * nicht diese: Ihre I₂-Zahl gegen die I_z dieser Leitung zu stellen, wäre eine
- * erfundene Zuordnung (jede Leitung hat ihren eigenen Schutz).
- */
-function protectingPlacements(
-  cable: CableModel,
-  chain: UpstreamChain,
-  allowUpstreamCable = false
-): OvercurrentPlacement[] {
-  const own = protectionsOnCable(cable);
-  const upstreamDevices = chain.devices
-    .filter((entry) => entry.placement.host === 'node' || (allowUpstreamCable && own.length === 0))
-    .map((entry) => entry.placement)
-    .filter((placement): placement is OvercurrentPlacement => isOvercurrentProtection(placement.device));
-  const seen = new Set<string>();
-  const out: OvercurrentPlacement[] = [];
-  for (const placement of [...own, ...upstreamDevices]) {
-    const key = `${placement.host}:${placement.hostId}:${placement.device.type}:${placement.device.ratedCurrentA}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(placement);
-  }
-  return out.sort((a, b) => {
-    const byRating = a.device.ratedCurrentA - b.device.ratedCurrentA;
-    if (byRating !== 0) return byRating;
-    return `${a.host}:${a.hostId}`.localeCompare(`${b.host}:${b.hostId}`);
-  });
-}
 import { SELECTIVITY_RATIO_HEURISTIC, selectivityByEnergy } from './physics';
 import type { AuditEvent, CableModel, CheckResult, ProtectionPlacement } from './types';
 
@@ -151,19 +119,6 @@ function nextCrossSectionFor(currentMm2: number): number | null {
   }
   return null;
 }
-
-/**
- * Deutsche Zahlenschreibweise in Vorgabetexten („120,4 A").
- *
- * Der Report schreibt Ist/Soll über die eigenen Felder; in den Klartext-
- * vorgaben stand bisher `toFixed` mit Punkt — „I_z = 120.4 A" neben
- * „Ist: 158,73 A". Ein Dokument, das zwei Dezimaltrennzeichen mischt,
- * liest sich wie ein Zahlendreher.
- */
-const formatA = (value: number): string => value.toFixed(1).replace('.', ',');
-
-/** Verhältnis-Zahl mit deutschem Dezimaltrennzeichen („1,6:1", nicht „1.6:1"). */
-const formatRatio = (value: number): string => value.toFixed(1).replace('.', ',');
 
 /**
  * Auswege, wenn der Strom größer ist als das, was die Normreihe bis zum
@@ -215,16 +170,16 @@ function remedyForAmpacity(
   const needed = nextCrossSectionFor(currentMm2);
   if (needed === null || izNextA === null) {
     return (
-      `Betriebsstrom auf ≤ ${formatA(izA)} A senken — mehr trägt ${currentMm2} mm² unter den angesetzten ` +
-      `Korrekturfaktoren nicht, und ${currentMm2} mm² ist der größte Querschnitt der Auslegungstabelle ` +
+      `Betriebsstrom auf ≤ ${formatDeFixed(izA, 1)} A senken — mehr trägt ${formatDeDecimal(currentMm2)} mm² unter den angesetzten ` +
+      `Korrekturfaktoren nicht, und ${formatDeDecimal(currentMm2)} mm² ist der größte Querschnitt der Auslegungstabelle ` +
       `(Sicherungsstufe höchstens ${maxFuseForDisplay(currentMm2)} A). Reicht das nicht, ` +
       `${structuralRemedy()}`
     );
   }
   return (
-    `Querschnitt ${currentMm2} mm² → ${needed} mm² erhöhen (trägt dann I_z = ${formatA(izNextA)} A, ` +
-    `Sicherungsstufe bis ${maxFuseForDisplay(needed)} A) oder Betriebsstrom auf ≤ ${formatA(izA)} A senken ` +
-    `(I_z des verlegten ${currentMm2} mm²).`
+    `Querschnitt ${formatDeDecimal(currentMm2)} mm² → ${formatDeDecimal(needed)} mm² erhöhen (trägt dann I_z = ${formatDeFixed(izNextA, 1)} A, ` +
+    `Sicherungsstufe bis ${maxFuseForDisplay(needed)} A) oder Betriebsstrom auf ≤ ${formatDeFixed(izA, 1)} A senken ` +
+    `(I_z des verlegten ${formatDeDecimal(currentMm2)} mm²).`
   );
 }
 
@@ -251,20 +206,20 @@ function remedyForFuseLargerThanAmpacity(
   if (candidateFuse !== undefined && candidateFuse <= maxFuse) {
     return (
       `Sicherung auf ${candidateFuse} A verringern — kleinste Normstufe, die ` +
-      `I_b = ${formatA(ibA)} A trägt und mit I_n ≤ I_z = ${formatA(izA)} A vereinbar ist ` +
+      `I_b = ${formatDeFixed(ibA, 1)} A trägt und mit I_n ≤ I_z = ${formatDeFixed(izA, 1)} A vereinbar ist ` +
       `(zulässig bis ${Math.min(maxFuse, Math.floor(izA + EPSILON_A))} A).`
     );
   }
   const needed = nextCrossSectionFor(crossSectionMm2);
   if (needed !== null && izNextA !== null && izNextA + EPSILON_A >= ibA) {
     return (
-      `Querschnitt ${crossSectionMm2} mm² → ${needed} mm² erhöhen (trägt dann I_z = ${formatA(izNextA)} A), ` +
-      `da zwischen Betriebsstrom I_b = ${formatA(ibA)} A und I_z = ${formatA(izA)} A keine Norm-Sicherungsstufe liegt.`
+      `Querschnitt ${formatDeDecimal(crossSectionMm2)} mm² → ${formatDeDecimal(needed)} mm² erhöhen (trägt dann I_z = ${formatDeFixed(izNextA, 1)} A), ` +
+      `da zwischen Betriebsstrom I_b = ${formatDeFixed(ibA, 1)} A und I_z = ${formatDeFixed(izA, 1)} A keine Norm-Sicherungsstufe liegt.`
     );
   }
   return (
-    `Eine kleinere Sicherung löst diesen Fall nicht: I_b = ${formatA(ibA)} A liegt bereits über ` +
-    `I_z = ${formatA(izA)} A, und I_n muss ≥ I_b und ≤ I_z sein — Bedingung (1) ist für diese Leitung ` +
+    `Eine kleinere Sicherung löst diesen Fall nicht: I_b = ${formatDeFixed(ibA, 1)} A liegt bereits über ` +
+    `I_z = ${formatDeFixed(izA, 1)} A, und I_n muss ≥ I_b und ≤ I_z sein — Bedingung (1) ist für diese Leitung ` +
     `nicht erfüllbar. Eine Sicherung ≤ ${maxFuse} A würde im Normalbetrieb auslösen und den Befund nur ` +
     `auf I_b > I_n verschieben; ${structuralRemedy()}`
   );
@@ -333,22 +288,22 @@ function selectivityRemedy(target: SelectivityTarget): string {
   switch (target.kind) {
     case 'raise':
       return (
-        `Vorgelagerte Sicherung auf mindestens ${formatA(target.ratingA)} A vergrößern ` +
-        `(Verhältnis mindestens ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1) ${prove}.`
+        `Vorgelagerte Sicherung auf mindestens ${formatDeFixed(target.ratingA, 1)} A vergrößern ` +
+        `(Verhältnis mindestens ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1) ${prove}.`
       );
     case 'capped':
       return (
-        `Über den Nennstrom ist diese Kaskade nicht selektiv zu bekommen: mindestens ${formatA(target.ratingA)} A ` +
-        `wären für das Verhältnis ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1 nötig, die Leitung des ` +
+        `Über den Nennstrom ist diese Kaskade nicht selektiv zu bekommen: mindestens ${formatDeFixed(target.ratingA, 1)} A ` +
+        `wären für das Verhältnis ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1 nötig, die Leitung des ` +
         `vorgelagerten Schutzorgans lässt aber höchstens ${target.ceilingA} A zu ` +
         `(der Nennstrom darf die zulässige Strombelastbarkeit nicht übersteigen). ` +
-        `Das nachgelagerte Schutzorgan auf höchstens ${formatA(target.ceilingA / SELECTIVITY_RATIO_HEURISTIC)} A ` +
+        `Das nachgelagerte Schutzorgan auf höchstens ${formatDeFixed(target.ceilingA / SELECTIVITY_RATIO_HEURISTIC, 1)} A ` +
         `verkleinern (den Betriebsstrom dabei nicht unterschreiten), den Querschnitt der vorgelagerten Leitung erhöhen ${prove}.`
       );
     case 'unknown-ceiling':
       return (
-        `Vorgelagerte Sicherung auf mindestens ${formatA(target.ratingA)} A vergrößern ` +
-        `(Verhältnis mindestens ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1) — die Leitung, auf der dieses Organ ` +
+        `Vorgelagerte Sicherung auf mindestens ${formatDeFixed(target.ratingA, 1)} A vergrößern ` +
+        `(Verhältnis mindestens ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1) — die Leitung, auf der dieses Organ ` +
         `sitzt, ist hier nicht zugeordnet, ihre Belastbarkeitsgrenze wurde deshalb nicht mitgeprüft; ` +
         `dass der Nennstrom die zulässige Strombelastbarkeit dieser Zuleitung nicht übersteigt, ist gesondert nachzuweisen — ${prove}.`
       );
@@ -373,7 +328,7 @@ function deratingExplanation(result: ReturnType<typeof effectiveAmpacityA>): str
   const physics = result.ambientFactor * result.groupingFactor;
   if (Math.abs(result.combinedFactor - DERATE_FACTOR) <= 1e-12 && physics > DERATE_FACTOR + 1e-12) {
     return (
-      ` — der Faktor ${DERATE_FACTOR.toFixed(3).replace('.', ',')} ist die pauschale Planer-Abminderung: ` +
+      ` — der Faktor ${formatDeFixed(DERATE_FACTOR, 3)} ist die pauschale Planer-Abminderung: ` +
       `Umgebungstemperatur und Häufung liegen auf Tabellenreferenz, ` +
       `die Pauschale ist hier der strengere Wert`
     );
@@ -511,7 +466,11 @@ function ampacityOfNextCrossSection(context: PassContext, cable: CableModel): nu
   const own = cableConditionsFor(context, cable.edgeId);
   if (own.kind === 'invalid') return null;
   if (own.kind === 'resolved' && next !== null) {
-    return ampacityFromConditions(next, own.conditions)?.izA ?? null;
+    try {
+      return tableCableIzFor(next, own.conditions).correctedIz;
+    } catch {
+      return null;
+    }
   }
   const result = ampacityAt(next, {
     ambientC: context.options.ampacity.ambientC,
@@ -519,6 +478,119 @@ function ampacityOfNextCrossSection(context: PassContext, cable: CableModel): nu
     bundledCircuits: bundledCircuitsFor(context, cable.edgeId),
   });
   return result?.izA ?? null;
+}
+
+type GoverningOvercurrentResolution =
+  | { kind: 'direct'; placement: OvercurrentPlacement }
+  | { kind: 'paired'; placement: OvercurrentPlacement; pairedPositiveEdgeIds: readonly string[] }
+  | { kind: 'reference-tie' }
+  | { kind: 'missing-positive' }
+  | { kind: 'unmatched-return' }
+  | { kind: 'ambiguous-return'; pairedPositiveEdgeIds: readonly string[] }
+  | { kind: 'none' };
+
+function isNegativeDcReturnCable(cable: CableModel): boolean {
+  return cable.carrier === 'dc' && cable.from.polarity === 'negative' && cable.to.polarity === 'negative';
+}
+
+/**
+ * Bestimmt das wirksame Überstrom-Schutzorgan einer Leitung für AMP-001 und
+ * AMP-002. Für unabgesicherte DC-Minus-Rückleiter wird das Schutzorgan über
+ * den gemeinsamen Rückleiter-Resolver (`dcReturnPairsFor`) aus der gepaarten
+ * Plus-Zuleitung ermittelt. Reine, stromlose Masse-/Referenzverbindungen
+ * (`ground` mit `I_b = 0`) bleiben ausgenommen; offene oder mehrdeutige
+ * Rückleiter liefern einen expliziten Zustand für Regel M (`UNVERIFIABLE`).
+ */
+function resolveGoverningOvercurrentDevice(
+  context: PassContext,
+  cable: CableModel,
+  chain: ReturnType<typeof cachedUpstreamChain>,
+  allowUpstreamCable: boolean
+): GoverningOvercurrentResolution {
+  const direct = effectiveOvercurrentDevice(cable, chain, allowUpstreamCable);
+  if (direct) return { kind: 'direct', placement: direct };
+
+  if (isNegativeDcReturnCable(cable)) {
+    const pair = dcReturnPairsFor(context).byNegativeEdgeId.get(cable.edgeId);
+    const isNonCurrentGroundTie =
+      pair?.isGroundTie === true && (cable.currentA === null || cable.currentA <= EPSILON_A);
+    if (isNonCurrentGroundTie) {
+      return { kind: 'reference-tie' };
+    }
+    if (!pair || pair.reason === 'unmatched' || pair.isGroundTie) {
+      return { kind: 'unmatched-return' };
+    }
+    if (pair.reason === 'ambiguous') {
+      return { kind: 'ambiguous-return', pairedPositiveEdgeIds: pair.positiveEdgeIds };
+    }
+
+    const distinctDevices = new Map<string, OvercurrentPlacement>();
+    for (const posEdgeId of pair.positiveEdgeIds) {
+      const posCable = context.graph.cableById.get(posEdgeId);
+      if (!posCable) continue;
+      const posChain = cachedUpstreamChain(context, posCable);
+      const posUpstreamIsMainSwitch = isAdjacentUpstreamNodeType(
+        context.graph,
+        posCable,
+        posChain,
+        'mainSwitch'
+      );
+      const posEffective = effectiveOvercurrentDevice(posCable, posChain, posUpstreamIsMainSwitch);
+      if (!posEffective) continue;
+      const key = `${posEffective.host}:${posEffective.hostId}:${posEffective.device.ratedCurrentA}`;
+      if (!distinctDevices.has(key)) {
+        distinctDevices.set(key, posEffective);
+      }
+    }
+
+    if (distinctDevices.size === 0) {
+      return { kind: 'unmatched-return' };
+    }
+    if (distinctDevices.size > 1) {
+      // Auf derselben eindeutigen Plus-Reihenkette (z. B. Inline-Sicherung auf
+      // Batterie-Zuleitung unmittelbar vor einem Sicherungs-Knoten identischer
+      // Nennung/Kennlinie wie im EBL-Retrofit) gelten elektrisch identische
+      // Schutzorgane als eindeutig bestimmbar — unterschiedliche Nennströme
+      // oder I_2-Werte bleiben strikt `ambiguous-return` (Regel M).
+      const electricalSignatures = new Set(
+        [...distinctDevices.values()].map((p) => {
+          const subtype =
+            p.device.type === 'mcb'
+              ? (p.device.characteristic ?? 'mcb')
+              : `${p.device.productClass ?? 'none'}:${p.device.variant ?? 'none'}`;
+          return `${p.device.type}:${p.device.ratedCurrentA}:${p.device.i2A ?? 'null'}:${subtype}`;
+        })
+      );
+      if (electricalSignatures.size > 1) {
+        return { kind: 'ambiguous-return', pairedPositiveEdgeIds: pair.positiveEdgeIds };
+      }
+      const preferred =
+        [...distinctDevices.values()].find((p) => p.host === 'node') ?? [...distinctDevices.values()][0]!;
+      return { kind: 'paired', placement: preferred, pairedPositiveEdgeIds: pair.positiveEdgeIds };
+    }
+    const placement = [...distinctDevices.values()][0]!;
+    return { kind: 'paired', placement, pairedPositiveEdgeIds: pair.positiveEdgeIds };
+  }
+
+  if (cable.from.polarity === 'positive' || cable.to.polarity === 'positive') {
+    return { kind: 'missing-positive' };
+  }
+  return { kind: 'none' };
+}
+
+function describeEffectiveHost(
+  context: PassContext,
+  effective: OvercurrentPlacement,
+  isPairedReturn: boolean
+): string {
+  if (effective.host === 'node') {
+    return isPairedReturn
+      ? `über das gepaarte Plus-Schutzorgan im Bauteil „${labelOfNode(context.graph, effective.hostId)}“`
+      : `im Bauteil „${labelOfNode(context.graph, effective.hostId)}“`;
+  }
+  return isPairedReturn
+    ? `über das gepaarte Plus-Schutzorgan auf Leitung „${effective.hostId}“`
+    : `auf Leitung „${effective.hostId}“`;
 }
 
 // ============================================================================
@@ -632,7 +704,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
           allowedLimit: ampacity.izA,
           unit: 'A',
           details: ibInIzDetails(context, cable, ampacity, null),
-          message: `Kabel ${label}: I_b = ${ib.toFixed(1)} A überschreitet die korrigierte Belastbarkeit I_z = ${ampacity.izA.toFixed(1)} A (Basis ${ampacity.baseAmpacityA} A × ${ampacity.combinedFactor.toFixed(3)}; f₁ = ${ampacity.ambientFactor.toFixed(3)}, f₂ = ${ampacity.groupingFactor.toFixed(3)})${deratingExplanation(ampacity)}.`,
+          message: `Kabel ${label}: I_b = ${formatDeFixed(ib, 1)} A überschreitet die korrigierte Belastbarkeit I_z = ${formatDeFixed(ampacity.izA, 1)} A (Basis ${formatDeDecimal(ampacity.baseAmpacityA)} A × ${formatDeFixed(ampacity.combinedFactor, 3)}; f₁ = ${formatDeFixed(ampacity.ambientFactor, 3)}, f₂ = ${formatDeFixed(ampacity.groupingFactor, 3)})${deratingExplanation(ampacity)}.`,
           autoFixRemedy: remedyForAmpacity(
             ib,
             cable.crossSectionMm2,
@@ -644,26 +716,49 @@ export function checkIbInIz(context: PassContext): CheckResult {
     }
 
     const chain = cachedUpstreamChain(context, cable);
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const effective = effectiveOvercurrentDevice(cable, chain, fromIsMainSwitch);
-    if (!effective) {
-      // Rückleiter (Minus/Masse) sind über das Schutzorgan ihres Stromkreises
-      // geschützt; ihre I_n-Prüfung wäre eine Doppelforderung. Auf der
-      // Plusseite ist das Fehlen eines Schutzorgans dagegen ein Datenloch.
-      if (cable.from.polarity === 'positive' || cable.to.polarity === 'positive') {
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const resolved = resolveGoverningOvercurrentDevice(context, cable, chain, upstreamIsMainSwitch);
+    if (resolved.kind !== 'direct' && resolved.kind !== 'paired') {
+      if (resolved.kind === 'missing-positive') {
         events.push(
           auditEvent({
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            message: `Kabel ${label}: kein Überstrom-Schutzorgan gefunden — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft). Die fehlende Absicherung an der Quelle meldet AMP-003.`,
+            message: `Kabel ${label}: kein Überstrom-Schutzorgan gefunden — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft). Die fehlende Absicherung an der Quelle wird separat gemeldet.`,
             autoFixRemedy:
               'Sicherung bzw. Schutzschalter in die Leitung setzen (Nennstrom mindestens so hoch wie der Betriebsstrom und höchstens so hoch wie die zulässige Strombelastbarkeit) oder die Leitung an ein vorhandenes, passend bemessenes Schutzorgan anschließen.',
+          })
+        );
+      } else if (resolved.kind === 'ambiguous-return') {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Kabel ${label}: negativer DC-Rückleiter lässt sich nicht eindeutig einem einzelnen Plus-Schutzorgan zuordnen — I_n ist nicht prüfbar (Regel M).`,
+            autoFixRemedy:
+              'Rückleiter eindeutig einem geschützten Plus-Stromkreis zuordnen (z. B. über gemeinsame Minus-Sammelschiene/Shunt oder getrennte Rückleiter je Stromkreis).',
+          })
+        );
+      } else if (resolved.kind === 'unmatched-return') {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Kabel ${label}: kein Überstrom-Schutzorgan über eine gepaarte Plus-Leitung identifizierbar — I_n ist nicht bestimmbar (I_b ≤ I_z wurde dennoch geprüft).`,
+            autoFixRemedy:
+              'Zugehörige Plus-Leitung vollständig verbinden und mit einem passenden Überstrom-Schutzorgan absichern.',
           })
         );
       }
       continue;
     }
+
+    const effective = resolved.placement;
+    const isPairedReturn = resolved.kind === 'paired';
+    const hostDescription = describeEffectiveHost(context, effective, isPairedReturn);
 
     const device = effective.device;
     if (!(device.ratedCurrentA > 0)) {
@@ -674,7 +769,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Kabel ${label}: das Schutzorgan (${describeDevice(device)}) hat keinen Nennstrom — ohne I_n ist die Ungleichung nicht prüfbar.`,
           autoFixRemedy:
-            'Bemessungsstrom des Schutzorgans eintragen (Sicherungskasten: Feld „rating“, Kabel: Feld „fuseSize“).',
+            'Bemessungsstrom des Schutzorgans eintragen (Sicherungskasten: Nennstrom, Kabel: Sicherungsgröße).',
         })
       );
       continue;
@@ -696,8 +791,8 @@ export function checkIbInIz(context: PassContext): CheckResult {
           unit: 'A',
           equation: 'I_b ≤ I_n ≤ I_z (hier: I_b > I_n)',
           details: ibInIzDetails(context, cable, ampacity, device.ratedCurrentA),
-          message: `Kabel ${label}: Betriebsstrom I_b = ${ib.toFixed(1)} A liegt über dem Nennstrom I_n = ${device.ratedCurrentA} A des wirksamen Schutzorgans (${describeDevice(device)})${effective.host === 'node' ? ` im Bauteil „${labelOfNode(context.graph, effective.hostId)}“` : ` auf Leitung „${effective.hostId}“`}.`,
-          autoFixRemedy: `Schutzorgan mit einem Nennstrom von mindestens ${ib.toFixed(1)} A einsetzen (Vorschlag ${selectFuseSize(ib, cable.crossSectionMm2)} A), sofern dieser Nennstrom die zulässige Strombelastbarkeit von ${ampacity.izA.toFixed(1)} A nicht übersteigt — sonst Querschnitt erhöhen.`,
+          message: `Kabel ${label}: Betriebsstrom I_b = ${formatDeFixed(ib, 1)} A liegt über dem Nennstrom I_n = ${formatDeDecimal(device.ratedCurrentA)} A des wirksamen Schutzorgans (${describeDevice(device)}) ${hostDescription}.`,
+          autoFixRemedy: `Schutzorgan mit einem Nennstrom von mindestens ${formatDeFixed(ib, 1)} A einsetzen (Vorschlag ${selectFuseSize(ib, cable.crossSectionMm2)} A), sofern dieser Nennstrom die zulässige Strombelastbarkeit von ${formatDeFixed(ampacity.izA, 1)} A nicht übersteigt — sonst Querschnitt erhöhen.`,
         })
       );
     }
@@ -712,7 +807,9 @@ export function checkIbInIz(context: PassContext): CheckResult {
           unit: 'A',
           equation: 'I_b ≤ I_n ≤ I_z (hier: I_n > I_z)',
           details: ibInIzDetails(context, cable, ampacity, device.ratedCurrentA),
-          message: `Kabel ${label}: Nennstrom I_n = ${device.ratedCurrentA} A des Schutzorgans liegt über der Leitungsbelastbarkeit I_z = ${ampacity.izA.toFixed(1)} A.`,
+          message: isPairedReturn
+            ? `Kabel ${label}: Nennstrom I_n = ${formatDeDecimal(device.ratedCurrentA)} A des Schutzorgans (${describeDevice(device)}) ${hostDescription} liegt über der Leitungsbelastbarkeit I_z = ${formatDeFixed(ampacity.izA, 1)} A.`
+            : `Kabel ${label}: Nennstrom I_n = ${formatDeDecimal(device.ratedCurrentA)} A des Schutzorgans liegt über der Leitungsbelastbarkeit I_z = ${formatDeFixed(ampacity.izA, 1)} A.`,
           autoFixRemedy: remedyForFuseLargerThanAmpacity(
             ib,
             cable.crossSectionMm2,
@@ -741,13 +838,13 @@ export function checkI2VsIz(context: PassContext): CheckResult {
     // Belastbarkeit geprüft (eigene Leitung, sonst das nächstgelegene
     // vorgelagerte) — sonst würde ein zusätzliches Organ am Leitungsanfang die
     // nachgelagerte Leitung doppelt bewerten (Fehlalarm).
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placement = effectiveOvercurrentDevice(
-      cable,
-      cachedUpstreamChain(context, cable),
-      fromIsMainSwitch
-    );
-    if (!placement) continue;
+    const chain = cachedUpstreamChain(context, cable);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const resolved = resolveGoverningOvercurrentDevice(context, cable, chain, upstreamIsMainSwitch);
+    if (resolved.kind !== 'direct' && resolved.kind !== 'paired') continue;
+    const placement = resolved.placement;
+    const isPairedReturn = resolved.kind === 'paired';
+    const hostDescription = describeEffectiveHost(context, placement, isPairedReturn);
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = cableLabel(context, cable);
 
@@ -830,8 +927,10 @@ export function checkI2VsIz(context: PassContext): CheckResult {
             calculatedValue: conventional.i2A,
             allowedLimit: limit,
             unit: 'A',
-            message: `Kabel ${label}: I_2 = ${conventional.i2A.toFixed(1)} A (${conventional.source}) überschreitet 1,45 · I_z = ${limit.toFixed(1)} A.`,
-            autoFixRemedy: `Schutzorgan mit kleinerem I_2 wählen (I_n ≤ ${(limit / (conventional.ratio ?? I2_IZ_FACTOR)).toFixed(1)} A) oder Querschnitt erhöhen.`,
+            message: isPairedReturn
+              ? `Kabel ${label}: I_2 = ${formatDeFixed(conventional.i2A, 1)} A (${conventional.source}) ${hostDescription} überschreitet 1,45 · I_z = ${formatDeFixed(limit, 1)} A.`
+              : `Kabel ${label}: I_2 = ${formatDeFixed(conventional.i2A, 1)} A (${conventional.source}) überschreitet 1,45 · I_z = ${formatDeFixed(limit, 1)} A.`,
+            autoFixRemedy: `Schutzorgan mit kleinerem I_2 wählen (I_n ≤ ${formatDeFixed(limit / (conventional.ratio ?? I2_IZ_FACTOR), 1)} A) oder Querschnitt erhöhen.`,
           })
         );
       }
@@ -1000,9 +1099,9 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
               ruleId,
               entity,
               kind: 'UNVERIFIABLE',
-              message: `Leitung ${label} ab ${sourceLabel}: Schutzorgan vorhanden, aber ohne Einbauposition („fuseOffset“ fehlt und ist nicht als Polnähe markiert) — die 0,2-m-Regel ist nicht prüfbar.`,
+              message: `Leitung ${label} ab ${sourceLabel}: Schutzorgan vorhanden, aber ohne Einbauposition (Sicherungsabstand zum Pol fehlt und ist nicht als Polnähe markiert) — die 0,2-m-Regel ist nicht prüfbar.`,
               autoFixRemedy:
-                'Einbauposition ab Quelle in Metern eintragen (Feld `fuseOffset`) — oder die Sicherung am Pol belassen, dann gilt der Vertrag „am Pol“ (≤ 0,2 m).',
+                'Sicherungsabstand ab Quelle in Metern im Kabel-Inspektor eintragen — oder die Sicherung am Pol belassen, dann gilt der Vertrag „am Pol“ (≤ 0,2 m).',
             })
           );
           return;
@@ -1018,8 +1117,8 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
               calculatedValue: totalProtectionDistanceM,
               allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
               unit: 'm',
-              message: `Leitung ${label} ab ${sourceLabel}: erstes Schutzorgan sitzt ${totalProtectionDistanceM.toFixed(2)} m von der Quelle entfernt${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
-              autoFixRemedy: `Sicherung an den ${sourceLabel}-Pol versetzen („fuseOffset“ = 0) oder einen zweiten Schutz unmittelbar am Pol ergänzen.`,
+              message: `Leitung ${label} ab ${sourceLabel}: erstes Schutzorgan sitzt ${formatDeFixed(totalProtectionDistanceM, 2)} m von der Quelle entfernt${lengthNote} — zulässig sind höchstens ${formatDeFixed(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000, 0)} mm.`,
+              autoFixRemedy: `Sicherung an den ${sourceLabel}-Pol versetzen (Sicherungsabstand 0 m) oder einen zweiten Schutz unmittelbar am Pol ergänzen.`,
             })
           );
         }
@@ -1065,8 +1164,8 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
             calculatedValue: nextDistanceM,
             allowedLimit: FUSE_MAX_UNPROTECTED_LENGTH_M,
             unit: 'm',
-            message: `Leitung ${label} ab ${sourceLabel}: ${nextDistanceM.toFixed(2)} m ohne Schutzorgan${lengthNote} — zulässig sind höchstens ${(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000).toFixed(0)} mm.`,
-            autoFixRemedy: `Sicherung mit I_n ≤ ${maxFuseForDisplay(cable.crossSectionMm2 ?? 2.5)} A unmittelbar am ${sourceLabel}-Pol anordnen (Feld „fuseSize“/„fuseOffset“) oder die Leitung auf ≤ 0,2 m kürzen.`,
+            message: `Leitung ${label} ab ${sourceLabel}: ${formatDeFixed(nextDistanceM, 2)} m ohne Schutzorgan${lengthNote} — zulässig sind höchstens ${formatDeFixed(FUSE_MAX_UNPROTECTED_LENGTH_M * 1000, 0)} mm.`,
+            autoFixRemedy: `Sicherung mit I_n ≤ ${maxFuseForDisplay(cable.crossSectionMm2 ?? 2.5)} A unmittelbar am ${sourceLabel}-Pol anordnen (Sicherungsgröße und Abstand zum Pol im Kabel-Inspektor eintragen) oder die Leitung auf ≤ 0,2 m kürzen.`,
           })
         );
         return;
@@ -1152,29 +1251,231 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
   const events: AuditEvent[] = [];
   let evaluated = 0;
   const batteries: Node[] = context.nodes.filter((node) => node.type === 'battery');
+  const solver = createDcShortCircuitSolver(context.nodes, context.edges, {
+    dcReturnPairs: dcReturnPairsFor(context),
+    dcIslands: context.graph.dcVoltageIslands,
+    batteryBanks: context.graph.batteryBanks,
+    fallbackVoltageV: context.graph.systemVoltageV,
+  });
 
-  if (batteries.length === 0) {
-    // Keine DC-Quelle im Plan ⇒ keine Abschaltvermögensprüfung (nicht anwendbar).
-    return checkOrNotApplicable(ruleId, [], 0);
-  }
+  const formatBackupDevice = (backup: {
+    label: string;
+    ratedCurrentA: number;
+    fuseType: keyof typeof FUSE_TYPE_LABELS | null;
+    breakingCapacityA: number;
+  }): string => {
+    const typeText = backup.fuseType ? ` ${FUSE_TYPE_LABELS[backup.fuseType]}` : '';
+    return `${backup.label} (${backup.ratedCurrentA} A${typeText}, Abschaltvermögen ${formatDeDecimal(backup.breakingCapacityA)} A)`;
+  };
 
+  const evaluateDcOrSolarPlacement = (params: {
+    entity: { kind: 'edge' | 'node'; id: string };
+    subjectLabel: string;
+    device: OvercurrentProtectionDevice;
+    isSolar: boolean;
+    evalVoltageV: number;
+    ikAtDevice: number;
+    location: ReturnType<typeof solver.ikAtNodeLocation>;
+    selfHost: 'edge' | 'node';
+    selfHostId: string;
+    bankId?: string;
+  }): void => {
+    const {
+      entity,
+      subjectLabel,
+      device,
+      isSolar,
+      evalVoltageV,
+      ikAtDevice,
+      location,
+      selfHost,
+      selfHostId,
+      bankId,
+    } = params;
+
+    const maxVoltageV = maxVoltageVOf(device);
+    if (maxVoltageV !== null && evalVoltageV > maxVoltageV) {
+      const message = isSolar
+        ? `${subjectLabel}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 2)} V PV-Kalt-Leerlaufspannung (Modellannahme −20 °C, Standard-TK −0,35 %/K) droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr).`
+        : `${subjectLabel}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`;
+      const autoFixRemedy = isSolar
+        ? evalVoltageV > 32 &&
+          evalVoltageV <= FUSE_SPECS.gpv.maxVoltageV &&
+          device.ratedCurrentA >= FUSE_SPECS.gpv.minCurrentA &&
+          device.ratedCurrentA <= FUSE_SPECS.gpv.maxCurrentA
+          ? `Für PV-Stränge über 32 V eine PV-Zylindersicherung gPV (10×38 mm, bis 1 000 V DC, 1–30 A) wählen oder Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
+          : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. gPV 10×38 mm bis 1 000 V DC für 1–30 A, MRBF bis 58 V ab 30 A oder Class T bis 160 V ab 100 A) oder Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
+        : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 1)} V und Abschaltvermögen) eintragen.`;
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'VIOLATION',
+          calculatedValue: evalVoltageV,
+          allowedLimit: maxVoltageV,
+          unit: 'V',
+          message,
+          autoFixRemedy,
+        })
+      );
+      return;
+    }
+
+    if (
+      device.type === 'fuse' &&
+      isFuseType(device.variant) &&
+      !isFuseTypeRatedForCurrent(device.variant, device.ratedCurrentA)
+    ) {
+      const spec = FUSE_SPECS[device.variant];
+      const boundA = device.ratedCurrentA < spec.minCurrentA ? spec.minCurrentA : spec.maxCurrentA;
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'VIOLATION',
+          calculatedValue: device.ratedCurrentA,
+          allowedLimit: boundA,
+          unit: 'A',
+          message: `${subjectLabel}: ${describeDevice(device)} liegt mit ${device.ratedCurrentA} A außerhalb des Katalog-Nennstrombereichs der Bauform (${spec.minCurrentA}–${spec.maxCurrentA} A) — das Tabellen-Abschaltvermögen ist für diesen Nennstrom nicht belegt.`,
+          autoFixRemedy: `Passende Sicherungsbauform für ${device.ratedCurrentA} A wählen (Katalogbereich ${spec.minCurrentA}–${spec.maxCurrentA} A) oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und ggf. max. Sicherungsspannung) eintragen.`,
+        })
+      );
+      return;
+    }
+
+    const breaking = breakingCapacityOf(device, evalVoltageV);
+    if (breaking === null) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          calculatedValue: ikAtDevice,
+          allowedLimit: null,
+          unit: 'A',
+          message: isSolar
+            ? `${subjectLabel}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder PV-Datenblattwert (Abschaltvermögen) eintragen (Strang-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A).`
+            : `${subjectLabel}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder Datenblattwert eintragen.`,
+          autoFixRemedy: isSolar
+            ? 'Passende PV-Bauform wählen (z. B. gPV 10×38 mm, bis 1 000 V DC, 1–30 A) oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und max. Sicherungsspannung) einer PV-Sicherung eintragen.'
+            : 'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder Abschaltvermögen aus dem Datenblatt eintragen.',
+        })
+      );
+      return;
+    }
+
+    if (breaking < ikAtDevice) {
+      // IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1: Back-up-Schutz durch
+      // eine qualifizierte vorgelagerte DC-Sicherung auf demselben Versorgungspfad.
+      if (!isSolar && location !== null) {
+        const backup = solver.findQualifiedUpstreamBackup({
+          location,
+          evalVoltageV,
+          ikAtDeviceA: ikAtDevice,
+          selfHost,
+          selfHostId,
+          bankId,
+        });
+        if (backup !== null) {
+          events.push(
+            auditEvent({
+              ruleId,
+              entity,
+              kind: 'UNVERIFIABLE',
+              calculatedValue: breaking,
+              allowedLimit: ikAtDevice,
+              unit: 'A',
+              message: `${subjectLabel}: Eigenes Abschaltvermögen ${formatDeDecimal(breaking)} A von ${describeDevice(device)} liegt unter dem standortbezogenen Kurzschlussstrom ${formatDeFixed(ikAtDevice, 0)} A; vorgelagerter Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1 durch ${formatBackupDevice(backup)} angerechnet — Hersteller-I²t-Nachweis der Back-up-Koordination im Modell nicht prüfbar.`,
+              autoFixRemedy: `Hersteller-Durchlassenergie (I²t) für die Kombination mit ${formatBackupDevice(backup)} prüfen oder eine Bauform mit eigenem Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen.`,
+            })
+          );
+          return;
+        }
+      }
+
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'VIOLATION',
+          calculatedValue: breaking,
+          allowedLimit: ikAtDevice,
+          unit: 'A',
+          message: isSolar
+            ? `${subjectLabel}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem PV-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A am Einbauort von ${describeDevice(device)}.`
+            : `${subjectLabel}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem prospektiven Kurzschlussstrom ${formatDeFixed(ikAtDevice, 0)} A am Einbauort von ${describeDevice(device)}.`,
+          autoFixRemedy: isSolar
+            ? `PV-Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A und ausreichender DC-Spannungsfestigkeit (≥ ${formatDeFixed(evalVoltageV, 2)} V) einsetzen.`
+            : `Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen (z. B. Class T oder Pol-Sicherung MRBF) oder eine qualifizierte Hauptsicherung vorschalten; ggf. Batterie-Innenwiderstand/Anzahl prüfen.`,
+        })
+      );
+    }
+  };
+
+  // 1. Kanten- und FusedBusbar-Slot-Sicherungen direkt am eigenen Einbauort prüfen
   for (const cable of sortedCables(context.graph)) {
     if (!isDcLike(cable)) continue;
-    // Solar-Zuleitungen sehen den Panel-/String-I_sc, nicht den Kurzschluss
-    // der Batteriebank (der MPPT trennt die Seiten). Eine 1-kA-ATO gegen
-    // 3,2 kA Bank-I_k zu prüfen, war ein falscher kritischer Befund.
-    if (cable.carrier === 'solar') continue;
-    // DC-Inseln ohne Batterie (z. B. isolierter Powerstation-Kreis) sehen keinen
-    // Kurzschlussstrom einer unverbundenen Batteriebank im selben Plan.
-    if (cable.dcIslandStatus === 'no-battery') continue;
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placements = protectingPlacements(cable, cachedUpstreamChain(context, cable), fromIsMainSwitch);
-    for (const placement of dedupeByHost(placements)) {
+    const isSolarCable = cable.carrier === 'solar';
+    // Nicht-Solar-DC-Leitungen ohne Batterie im Plan bzw. in batterielosen DC-Inseln
+    // (z. B. isolierter Powerstation-Kreis) sehen keinen Batteriebank-Kurzschlussstrom.
+    if (!isSolarCable && (batteries.length === 0 || cable.dcIslandStatus === 'no-battery')) {
+      continue;
+    }
+    const ownPlacements = dedupeByHost(protectionsOnCable(cable));
+    for (const placement of ownPlacements) {
       const device = placement.device;
       if (!(device.ratedCurrentA > 0)) continue;
       evaluated += 1;
       const entity = { kind: 'edge' as const, id: cable.edgeId };
       const label = cableLabel(context, cable);
+
+      if (isSolarCable) {
+        // PV-Zuleitungen sehen String-/Array-Kalt-Voc (Spannungsfestigkeit) und
+        // String-/Array-I_sc (Abschaltvermögen), nicht den Batteriebank-I_k.
+        // Regel M: fehlende oder unberechenbare Voc fällt nie auf Vmp zurück.
+        const pvContext = cable.solarFuseContext;
+        if (!pvContext || pvContext.status !== 'resolved') {
+          const status = pvContext?.status ?? 'unresolved-topology';
+          const message =
+            status === 'missing-voc'
+              ? `Kabel ${label}: Leerlaufspannung (Voc) mindestens eines Solarmoduls fehlt — die PV-Kalt-Leerlaufspannung bei −20 °C (Modellannahme, Standard-TK −0,35 %/K) und die DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              : status === 'uncomputable-voc'
+                ? `Kabel ${label}: PV-Kalt-Leerlaufspannung bei −20 °C (Modellannahme) ist nicht berechenbar (ungültiger Temperaturkoeffizient oder Modulwert) — DC-Spannungsgrenze von ${describeDevice(device)} nicht prüfbar.`
+                : status === 'missing-isc'
+                  ? `Kabel ${label}: Kurzschlussstrom (I_sc) des PV-Strangs ist nicht bestimmbar — Abschaltvermögen von ${describeDevice(device)} nicht prüfbar.`
+                  : `Kabel ${label}: zugehöriger PV-Strang ist nicht eindeutig auflösbar — Kalt-Voc und Kurzschlussstrom (I_sc) für ${describeDevice(device)} sind nicht bestimmbar.`;
+          const autoFixRemedy =
+            status === 'missing-voc'
+              ? 'Datenblatt-Leerlaufspannung (Voc in V) an jedem Solarmodul im PV-Strang eintragen, damit Kalt-Voc und Sicherungsspannung prüfbar werden.'
+              : status === 'uncomputable-voc'
+                ? 'Leerlaufspannung (Voc) und negativen Temperaturkoeffizienten (z. B. −0,35 %/K) der Solarmodule im Inspektor prüfen.'
+                : status === 'missing-isc'
+                  ? 'Modulleistung (W) bzw. Datenblatt-Kurzschlussstrom (Isc in A) an den Solarmodulen eintragen.'
+                  : 'PV-Leitung eindeutig zwischen Solarmodul(en) und Solarladeregler verbinden und Modul-Datenblattwerte (Voc, Isc) prüfen.';
+          events.push(
+            auditEvent({
+              ruleId,
+              entity,
+              kind: 'UNVERIFIABLE',
+              message,
+              autoFixRemedy,
+            })
+          );
+          continue;
+        }
+        evaluateDcOrSolarPlacement({
+          entity,
+          subjectLabel: `Kabel ${label}`,
+          device,
+          isSolar: true,
+          evalVoltageV: pvContext.coldVocV,
+          ikAtDevice: pvContext.faultCurrentA,
+          location: null,
+          selfHost: placement.host === 'node' ? 'node' : 'edge',
+          selfHostId: placement.hostId,
+        });
+        continue;
+      }
 
       // DC-Insel mit Spannungskonflikt oder unentschiedener Banktopologie:
       // Kein stiller Fallback auf eine globale Systemspannung (Regel M).
@@ -1190,10 +1491,10 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             entity,
             kind: 'UNVERIFIABLE',
             message: isVoltageConflict
-              ? `Kabel ${label}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              ? `Kabel ${label}: widersprüchliche Spannungsangaben (Batteriespannung oder DC-DC-Ausgangsspannung) in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
               : `Kabel ${label}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
             autoFixRemedy: isVoltageConflict
-              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler trennen, einheitliche Nennspannung festlegen oder die Ausgangsspannung des speisenden DC-DC-Wandlers an die Batterie anpassen.'
               : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
           })
         );
@@ -1202,26 +1503,12 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
 
       const cableVoltageV = cable.dcIslandVoltageV ?? context.graph.systemVoltageV;
       const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
-      const ikAtDevice =
-        cable.dcIslandBankId !== undefined
-          ? cable.dcIslandBankId !== null
-            ? shortCircuitAtFuseA(
-                batteries,
-                position,
-                cable.crossSectionMm2 ?? undefined,
-                cableVoltageV,
-                context.graph.batteryBanks,
-                cable.dcIslandBankId
-              )
-            : null
-          : shortCircuitAtFuseA(
-              batteries,
-              position,
-              cable.crossSectionMm2 ?? undefined,
-              cableVoltageV,
-              context.graph.batteryBanks
-            );
-      if (ikAtDevice === null) {
+      const bankId = cable.dcIslandBankId !== undefined ? (cable.dcIslandBankId ?? undefined) : undefined;
+      const resolvedLocation =
+        cable.dcIslandBankId === null
+          ? null
+          : solver.ikAtEdgeLocation(cable.edgeId, position, cable.crossSectionMm2 ?? undefined, bankId);
+      if (resolvedLocation === null) {
         const isMultiBankIsland = cable.dcIslandStatus === 'resolved' && cable.dcIslandBankId === null;
         events.push(
           auditEvent({
@@ -1239,83 +1526,109 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
         continue;
       }
 
-      const maxVoltageV = maxVoltageVOf(device);
-      if (maxVoltageV !== null && cableVoltageV > maxVoltageV) {
-        events.push(
-          auditEvent({
-            ruleId,
-            entity,
-            kind: 'VIOLATION',
-            calculatedValue: cableVoltageV,
-            allowedLimit: maxVoltageV,
-            unit: 'V',
-            message: `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${cableVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`,
-            autoFixRemedy: `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${cableVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`,
-          })
-        );
-        continue;
-      }
+      evaluateDcOrSolarPlacement({
+        entity,
+        subjectLabel: `Kabel ${label}`,
+        device,
+        isSolar: false,
+        evalVoltageV: cableVoltageV,
+        ikAtDevice: resolvedLocation.ikA,
+        location: resolvedLocation,
+        selfHost: placement.host === 'node' ? 'node' : 'edge',
+        selfHostId: placement.hostId,
+        bankId,
+      });
+    }
+  }
+
+  // 2. Eigenständige DC-Sicherungsknoten (`fuse`) einmalig an ihrem eigenen Einbauort prüfen
+  if (batteries.length > 0) {
+    const dcIslands = context.graph.dcVoltageIslands;
+    const nodeById = new Map(context.nodes.map((n) => [n.id, n]));
+    const fuseNodeIds = [...context.graph.components.keys()].sort((a, b) => a.localeCompare(b));
+
+    for (const nodeId of fuseNodeIds) {
+      const node = nodeById.get(nodeId);
+      if (!node || node.type !== 'fuse') continue;
+      const component = context.graph.components.get(nodeId);
+      if (!component || component.behavior.kind !== 'PROTECTION') continue;
+      const device = component.behavior.device;
+      if (!isOvercurrentProtection(device) || !(device.ratedCurrentA > 0)) continue;
+
+      const incidentCables = cablesAt(context.graph, nodeId);
+      if (!incidentCables.some((c) => c.carrier === 'dc')) continue;
+
+      const islandId = dcIslands?.islandIdByNodeId.get(nodeId);
+      const island = islandId ? dcIslands?.islandById.get(islandId) : undefined;
+      if (island?.status === 'no-battery') continue;
+
+      evaluated += 1;
+      const entity = { kind: 'node' as const, id: nodeId };
+      const nodeLabel = `Sicherung ${labelOfNode(context.graph, nodeId)}`;
 
       if (
-        device.type === 'fuse' &&
-        isFuseType(device.variant) &&
-        !isFuseTypeRatedForCurrent(device.variant, device.ratedCurrentA)
+        island &&
+        (island.status === 'voltage-conflict' ||
+          island.status === 'unassigned-bank-topology' ||
+          island.nominalVoltageV === null)
       ) {
-        const spec = FUSE_SPECS[device.variant];
-        const boundA = device.ratedCurrentA < spec.minCurrentA ? spec.minCurrentA : spec.maxCurrentA;
-        events.push(
-          auditEvent({
-            ruleId,
-            entity,
-            kind: 'VIOLATION',
-            calculatedValue: device.ratedCurrentA,
-            allowedLimit: boundA,
-            unit: 'A',
-            message: `Kabel ${label}: ${describeDevice(device)} liegt mit ${device.ratedCurrentA} A außerhalb des Katalog-Nennstrombereichs der Bauform (${spec.minCurrentA}–${spec.maxCurrentA} A) — das Tabellen-Abschaltvermögen ist für diesen Nennstrom nicht belegt.`,
-            autoFixRemedy: `Passende Sicherungsbauform für ${device.ratedCurrentA} A wählen (Katalogbereich ${spec.minCurrentA}–${spec.maxCurrentA} A) oder „fuseType“ leeren und explizite Datenblattwerte (\`fuseBreakingCapacity\` und ggf. \`fuseMaxVoltageV\`) eintragen.`,
-          })
-        );
-        continue;
-      }
-
-      const breaking = breakingCapacityOf(device, cableVoltageV);
-      if (breaking === null) {
+        const isVoltageConflict = island.status === 'voltage-conflict';
         events.push(
           auditEvent({
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            calculatedValue: ikAtDevice,
-            allowedLimit: null,
-            unit: 'A',
-            message: `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder Datenblattwert eintragen.`,
-            autoFixRemedy:
-              'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder `fuseBreakingCapacity` aus dem Datenblatt eintragen.',
+            message: isVoltageConflict
+              ? `${nodeLabel}: widersprüchliche Spannungsangaben (Batteriespannung oder DC-DC-Ausgangsspannung) in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              : `${nodeLabel}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
+            autoFixRemedy: isVoltageConflict
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler trennen, einheitliche Nennspannung festlegen oder die Ausgangsspannung des speisenden DC-DC-Wandlers an die Batterie anpassen.'
+              : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
           })
         );
         continue;
       }
 
-      if (breaking < ikAtDevice) {
+      const evalVoltageV = island?.nominalVoltageV ?? context.graph.systemVoltageV;
+      const isMultiBankIsland = island?.status === 'resolved' && island.supplyingBank === null;
+      const bankId = island ? (island.supplyingBank?.id ?? undefined) : undefined;
+      const resolvedLocation = isMultiBankIsland ? null : solver.ikAtNodeLocation(nodeId, bankId);
+
+      if (resolvedLocation === null) {
         events.push(
           auditEvent({
             ruleId,
             entity,
-            kind: 'VIOLATION',
-            calculatedValue: breaking,
-            allowedLimit: ikAtDevice,
-            unit: 'A',
-            message: `Kabel ${label}: Abschaltvermögen ${breaking} A liegt unter dem prospektiven Kurzschlussstrom ${ikAtDevice.toFixed(0)} A am Einbauort von ${describeDevice(device)}.`,
-            autoFixRemedy: `Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen (z. B. Class T) oder die ungeschützte Länge durch Polnähe verkürzen; ggf. Batterie-Innenwiderstand/Anzahl prüfen.`,
+            kind: 'UNVERIFIABLE',
+            message: isMultiBankIsland
+              ? `${nodeLabel}: mehrere Batteriebänke in derselben DC-Insel — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht eindeutig bestimmbar.`
+              : `${nodeLabel}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
+            autoFixRemedy: isMultiBankIsland
+              ? 'Batterien derselben DC-Insel zu einer gemeinsamen Batteriebank zusammenfassen oder über einen DC-DC-Wandler trennen.'
+              : 'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
           })
         );
+        continue;
       }
+
+      evaluateDcOrSolarPlacement({
+        entity,
+        subjectLabel: nodeLabel,
+        device,
+        isSolar: false,
+        evalVoltageV,
+        ikAtDevice: resolvedLocation.ikA,
+        location: resolvedLocation,
+        selfHost: 'node',
+        selfHostId: nodeId,
+        bankId,
+      });
     }
   }
 
-  // Falls Batterien vorhanden sind, aber keine DC-Sicherung bewertet wurde,
+  // Falls Batterien vorhanden sind, aber keine DC-/PV-Sicherung bewertet wurde,
   // prüft das globale Quellenmodell weiterhin auf fehlendes Ri / unentschiedene Bank.
-  if (evaluated === 0 && events.length === 0) {
+  if (batteries.length > 0 && evaluated === 0 && events.length === 0) {
     const bankIk = bankShortCircuitCurrentA(
       batteries,
       context.graph.systemVoltageV,
@@ -1435,7 +1748,7 @@ export function checkSelectivity(context: PassContext): CheckResult {
           allowedLimit: SELECTIVITY_RATIO_HEURISTIC,
           message: `Kabel ${label}: Selektivität nicht entscheidbar (${pair}) — das Verhältnis 1,6:1 ist für gleichartige Sicherungen ab 16 A belegt; für kleinere Nennströme fehlen Herstellerdaten.`,
           autoFixRemedy:
-            'Herstellerangaben bzw. I²t-Werte beider Geräte eintragen (`preArcingI2tA2s` / `clearingI2tA2s`) oder die Schutzkaskade so ändern, dass das vorgelagerte Organ ≥ 16 A hat.',
+            'Herstellerangaben bzw. I²t-Werte beider Geräte eintragen (Schmelzintegral / Ausschaltintegral) oder die Schutzkaskade so ändern, dass das vorgelagerte Organ ≥ 16 A hat.',
         })
       );
       continue;
@@ -1449,7 +1762,7 @@ export function checkSelectivity(context: PassContext): CheckResult {
         entity,
         calculatedValue: ratio,
         allowedLimit: SELECTIVITY_RATIO_HEURISTIC,
-        message: `Kabel ${label}: Selektivität nicht belegt (${pair}) — Verhältnis ${ratio.toFixed(2).replace('.', ',')}:1 liegt unter ${formatRatio(SELECTIVITY_RATIO_HEURISTIC)}:1.`,
+        message: `Kabel ${label}: Selektivität nicht belegt (${pair}) — Verhältnis ${formatDeFixed(ratio, 2)}:1 liegt unter ${formatDeFixed(SELECTIVITY_RATIO_HEURISTIC, 1)}:1.`,
         autoFixRemedy: selectivityRemedy(selectivity),
       })
     );
@@ -1560,7 +1873,7 @@ export function checkConduitFill(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Leerrohr ${label}: keine Kabelzuordnung — welcher Füllgrad gilt, ist nicht bestimmbar.`,
           autoFixRemedy:
-            'Der Leerrohr-Karte die durchgeführten Kabel zuordnen (`assignedEdges`), damit der Füllgrad gerechnet werden kann.',
+            'Der Leerrohr-Karte die durchgeführten Kabel zuordnen (zugeordnete Leitungen), damit der Füllgrad gerechnet werden kann.',
         })
       );
       continue;
@@ -1828,25 +2141,21 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
     );
     if (connected.length === 0) continue;
 
-    // Nachgelagerter geschalteter Betriebsstrom: ausgehende Leitungen am Schalter;
-    // falls nur eingehende Leitungen vorliegen, diese heranziehen.
-    const outgoing = connected.filter((cable) => cable.from.nodeId === sw.id);
-    const relevant = outgoing.length > 0 ? outgoing : connected;
-
-    if (relevant.some((cable) => cable.currentA === null)) {
+    const summary = poleCurrentSummary(connected, sw.id);
+    if (summary.hasUnknown) {
       events.push(
         auditEvent({
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Batterie-Hauptschalter „${label}“: nachgelagerter Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `Batterie-Hauptschalter „${label}“: nachgelagerter Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen Verbraucher eintragen.',
         })
       );
       continue;
     }
 
-    const switchedCurrentA = relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    const switchedCurrentA = summary.currentA;
     if (switchedCurrentA > ratingA + EPSILON_A) {
       events.push(
         auditEvent({
@@ -1856,8 +2165,8 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,geschaltet ≤ I_n,Schalter',
-          message: `Batterie-Hauptschalter „${label}“: geschalteter Betriebsstrom I_b = ${formatA(switchedCurrentA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Batterie-Hauptschalter mit mindestens ${Math.ceil(switchedCurrentA)} A Dauerstrom wählen oder die geschaltete Spitzenlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `Batterie-Hauptschalter „${label}“: geschalteter Betriebsstrom I_b = ${formatDeFixed(switchedCurrentA, 1)} A überschreitet den zulässigen Dauerstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `Batterie-Hauptschalter mit mindestens ${Math.ceil(switchedCurrentA)} A Dauerstrom wählen oder die geschaltete Spitzenlast auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -1945,7 +2254,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            message: `${deviceKind} „${label}“: AC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+            message: `${deviceKind} „${label}“: AC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
             autoFixRemedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
           })
         );
@@ -1963,7 +2272,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
             allowedLimit: ratingA,
             unit: 'A',
             equation: 'I_AC,ATS ≤ I_n,ATS',
-            message: `${deviceKind} „${label}“: AC-Strom I_AC = ${formatA(effectiveA)} A überschreitet den Transferschalter-Nennstrom ${formatA(ratingA)} A.`,
+            message: `${deviceKind} „${label}“: AC-Strom I_AC = ${formatDeFixed(effectiveA, 1)} A überschreitet den Transferschalter-Nennstrom ${formatDeFixed(ratingA, 1)} A.`,
             autoFixRemedy: `${
               isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter'
             } mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
@@ -1985,7 +2294,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy: 'Leistung (W) aller angeschlossenen 230-V-Verbraucher eintragen.',
         })
       );
@@ -2006,8 +2315,8 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_AC,ATS ≤ I_n,ATS',
-          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom I_AC = ${formatA(passThroughA)} A überschreitet den zulässigen Dauerstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Netzvorrangschaltung mit mindestens ${Math.ceil(passThroughA)} A Dauerstrom wählen oder die gleichzeitig angeschlossene 230-V-Last auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `${deviceKind} „${label}“: AC-Durchleitungsstrom I_AC = ${formatDeFixed(passThroughA, 1)} A überschreitet den zulässigen Dauerstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `Netzvorrangschaltung mit mindestens ${Math.ceil(passThroughA)} A Dauerstrom wählen oder die gleichzeitig angeschlossene 230-V-Last auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -2071,7 +2380,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `${deviceKind} „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(limitA)} A nicht möglich.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatDeFixed(limitA, 1)} A nicht möglich.`,
           autoFixRemedy: 'Leistung (W) aller nachgelagerten 230-V-Verbraucher eintragen.',
         })
       );
@@ -2088,8 +2397,8 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           allowedLimit: limitA,
           unit: 'A',
           equation: 'I_AC,in ≤ I_limit,AC',
-          message: `${deviceKind} „${label}“: AC-Eingangsstrom I_AC,in = ${formatA(acInCurrentA)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatA(limitA)} A.`,
-          autoFixRemedy: `AC-Eingangslimit prüfen, 230-V-Last reduzieren oder integrierten Ladestrom (chargerAmps) senken, sodass I_AC,in ≤ ${formatA(limitA)} A bleibt.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom I_AC,in = ${formatDeFixed(acInCurrentA, 1)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatDeFixed(limitA, 1)} A.`,
+          autoFixRemedy: `AC-Eingangslimit prüfen, 230-V-Last reduzieren oder integrierten Ladestrom (chargerAmps) senken, sodass I_AC,in ≤ ${formatDeFixed(limitA, 1)} A bleibt.`,
         })
       );
     }
@@ -2102,23 +2411,32 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 // AMP-010 — Strombelastbarkeit DC-Sammelschiene & Sicherungsverteiler (ein- & zweipolig, inkl. Sicherungsplätze)
 // ============================================================================
 
+function cableToThroughCurrentInput(cable: CableModel): NodeThroughCurrentCable {
+  const explanation = cable.currentExplanation;
+  return {
+    fromNodeId: cable.from.nodeId,
+    toNodeId: cable.to.nodeId,
+    operatingCurrent: cable.currentA,
+    flowDirection: explanation?.flowDirection ?? 'unknown',
+    path: explanation?.path,
+    ...(explanation?.loadFlow !== undefined ? { loadFlow: explanation.loadFlow } : {}),
+    ...(explanation?.altLoadFlow !== undefined ? { altLoadFlow: explanation.altLoadFlow } : {}),
+    ...(explanation?.chargeFlow !== undefined ? { chargeFlow: explanation.chargeFlow } : {}),
+    ...(explanation?.loadDirection !== undefined ? { loadDirection: explanation.loadDirection } : {}),
+    ...(explanation?.chargeDirection !== undefined ? { chargeDirection: explanation.chargeDirection } : {}),
+    ...(explanation?.loadPath !== undefined ? { loadPath: explanation.loadPath } : {}),
+    ...(explanation?.chargePath !== undefined ? { chargePath: explanation.chargePath } : {}),
+  };
+}
+
 function poleCurrentSummary(
   cables: readonly CableModel[],
   nodeId: string
 ): { currentA: number; hasUnknown: boolean } {
-  if (cables.length === 0) return { currentA: 0, hasUnknown: false };
-  if (cables.some((cable) => cable.currentA === null)) {
-    return { currentA: 0, hasUnknown: true };
-  }
-  const incomingSum = cables
-    .filter((cable) => cable.to.nodeId === nodeId)
-    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
-  const outgoingSum = cables
-    .filter((cable) => cable.from.nodeId === nodeId)
-    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+  const summary = summarizeNodeThroughCurrent(cables.map(cableToThroughCurrentInput), nodeId);
   return {
-    currentA: Math.max(incomingSum, outgoingSum),
-    hasUnknown: false,
+    currentA: summary.currentA,
+    hasUnknown: summary.hasUnknown,
   };
 }
 
@@ -2140,7 +2458,7 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
     const data = busbar.data as Record<string, unknown> | undefined;
     const ratingA = parsePositiveRating(data?.rating);
     const role = busbarRoleOf(data);
-    const isFusedModeBusbar = busbar.type === 'busbar' && data?.fused === true;
+    const isFusedModeBusbar = busbar.type === 'busbar' && isBusbarFused(data);
 
     if (isFusedModeBusbar) {
       const branchRatingA = parsePositiveRating(data?.branchFuseRating);
@@ -2231,7 +2549,7 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `${deviceLabel} „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `${deviceLabel} „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy:
             'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
@@ -2248,8 +2566,8 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Schiene ≤ I_n,Schiene',
-          message: `${deviceLabel} „${label}“: Dauerbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `${deviceLabel} mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `${deviceLabel} „${label}“: Dauerbetriebsstrom I_b = ${formatDeFixed(railCurrentA, 1)} A überschreitet den zulässigen Nennstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `${deviceLabel} mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -2270,7 +2588,6 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
   const shunts = context.nodes
     .filter((node) => node.type === 'shunt')
     .sort((a, b) => a.id.localeCompare(b.id));
-  const shuntModelById = new Map(context.graph.shunts.map((shunt) => [shunt.nodeId, shunt]));
 
   for (const shunt of shunts) {
     evaluated += 1;
@@ -2295,25 +2612,14 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
     const connected = cablesAt(context.graph, shunt.id).filter(isDcLike);
     if (connected.length === 0) continue;
 
-    const shuntModel = shuntModelById.get(shunt.id);
-    const batterySideKey = shuntModel?.batterySide?.key ?? null;
-    const loadSideKey = shuntModel?.loadSide?.key ?? null;
-    const batterySideCables = batterySideKey
-      ? connected.filter((cable) => cable.from.key === batterySideKey || cable.to.key === batterySideKey)
-      : [];
-    const loadSideCables = loadSideKey
-      ? connected.filter((cable) => cable.from.key === loadSideKey || cable.to.key === loadSideKey)
-      : [];
-    const sideCables = [...new Set([...batterySideCables, ...loadSideCables])];
-    const relevant = sideCables.length > 0 ? sideCables : connected;
-
-    if (relevant.some((cable) => cable.currentA === null)) {
+    const summary = poleCurrentSummary(connected, shunt.id);
+    if (summary.hasUnknown) {
       events.push(
         auditEvent({
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Batteriemonitor (Shunt) „${label}“: Batteriestrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          message: `Batteriemonitor (Shunt) „${label}“: Batteriestrom ist nicht bestimmbar — Belastbarkeit gegen ${formatDeFixed(ratingA, 1)} A nicht prüfbar.`,
           autoFixRemedy:
             'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
         })
@@ -2321,20 +2627,7 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    const shuntCurrentA =
-      batterySideCables.length > 0 || loadSideCables.length > 0
-        ? Math.max(
-            batterySideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
-            loadSideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
-          )
-        : Math.max(
-            connected
-              .filter((cable) => cable.to.nodeId === shunt.id)
-              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
-            connected
-              .filter((cable) => cable.from.nodeId === shunt.id)
-              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
-          );
+    const shuntCurrentA = summary.currentA;
 
     if (shuntCurrentA > ratingA + EPSILON_A) {
       events.push(
@@ -2345,8 +2638,8 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
           allowedLimit: ratingA,
           unit: 'A',
           equation: 'I_b,Shunt ≤ I_n,Shunt',
-          message: `Batteriemonitor (Shunt) „${label}“: Dauerbetriebsstrom I_b = ${formatA(shuntCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
-          autoFixRemedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+          message: `Batteriemonitor (Shunt) „${label}“: Dauerbetriebsstrom I_b = ${formatDeFixed(shuntCurrentA, 1)} A überschreitet den zulässigen Nennstrom ${formatDeFixed(ratingA, 1)} A.`,
+          autoFixRemedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatDeFixed(ratingA, 1)} A begrenzen.`,
         })
       );
     }
@@ -2381,7 +2674,7 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom (maxDcOutAmps) fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
+          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
           autoFixRemedy:
             'Maximalen 12-V-DC-Ausgangsstrom (A) laut Datenblatt im Powerstation-Inspektor eintragen.',
         })
@@ -2408,7 +2701,7 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Powerstation „${label}“: 12-V-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(maxDcOutAmps)} A nicht möglich.`,
+          message: `Powerstation „${label}“: 12-V-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatDeFixed(maxDcOutAmps, 1)} A nicht möglich.`,
           autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen 12-V-Verbraucher eintragen.',
         })
       );
@@ -2425,8 +2718,8 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           allowedLimit: maxDcOutAmps,
           unit: 'A',
           equation: 'I_b,DC-Out ≤ I_max,DC-Out',
-          message: `Powerstation „${label}“: angeschlossene 12-V-Verbraucher ziehen ${formatA(dcOutLoadA)} A — der 12-V-DC-Ausgang ist auf max. ${formatA(maxDcOutAmps)} A begrenzt.`,
-          autoFixRemedy: `12-V-Gesamtlast auf ≤ ${formatA(maxDcOutAmps)} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
+          message: `Powerstation „${label}“: angeschlossene 12-V-Verbraucher ziehen ${formatDeFixed(dcOutLoadA, 1)} A — der 12-V-DC-Ausgang ist auf max. ${formatDeFixed(maxDcOutAmps, 1)} A begrenzt.`,
+          autoFixRemedy: `12-V-Gesamtlast auf ≤ ${formatDeFixed(maxDcOutAmps, 1)} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
         })
       );
     }

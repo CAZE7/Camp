@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 
 import { markdownPathForRoute } from '@/lib/seo/llms';
 import { DEFAULT_PREVIEW_IMAGE, type PreviewImage } from '@/lib/seo/previewImages';
-import { SITE_NAME, siteUrl } from '@/lib/site';
+import { SITE_AUTHOR_PROFILE_PATH, SITE_NAME, siteUrl } from '@/lib/site';
 
 export { DEFAULT_PREVIEW_IMAGE, type PreviewImage };
 
@@ -63,7 +63,7 @@ type PageMetadataInput = {
   publishedTime?: string;
   /** Änderungsdatum für `og:type="article"` (`article:modified_time`, ISO-Datum). */
   modifiedTime?: string;
-  /** Autoren für `og:type="article"` (`article:author`); Standard ist `[SITE_NAME]`. */
+  /** Autoren für `og:type="article"` (`article:author`); Standard ist `[siteUrl(SITE_AUTHOR_PROFILE_PATH)]`. */
   authors?: readonly string[];
 };
 
@@ -105,7 +105,7 @@ export function pageMetadata({
           type: 'article',
           ...(publishedTime ? { publishedTime } : {}),
           ...(modifiedTime ? { modifiedTime } : {}),
-          authors: authors && authors.length > 0 ? [...authors] : [SITE_NAME],
+          authors: authors && authors.length > 0 ? [...authors] : [siteUrl(SITE_AUTHOR_PROFILE_PATH)],
         }
       : {
           ...openGraphBase,

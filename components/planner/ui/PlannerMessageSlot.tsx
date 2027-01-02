@@ -7,6 +7,7 @@ import {
   getDialogOpenSnapshot,
   subscribeDialogOpen,
 } from '@/components/ui/AccessibleDialog';
+import { useDismissFocusHandoff } from './useDismissFocusHandoff';
 
 /**
  * Meldungsplatz des Planers — EINE Meldung, im Dokumentfluss.
@@ -46,6 +47,8 @@ export interface PlannerMessageSlotProps {
   onDismiss: () => void;
   /** Ein sichtbarer modaler Dialog hat Vorrang — der Platz bleibt leer. */
   hidden?: boolean;
+  /** Optionales bevorzugtes Fokusziel beim Schließen oder Ausführen per Tastatur. */
+  resolveReturnFocus?: () => HTMLElement | null;
   /**
    * Auf dem Handy liegt der Platz zwischen Ansicht und Fußleiste; ab `md`
    * unter der Werkzeugleiste. Beide Varianten kommen aus derselben Komponente,
@@ -56,19 +59,19 @@ export interface PlannerMessageSlotProps {
 
 const TONE = {
   success: {
-    border: 'border-l-success',
+    container: 'border-success/40 bg-success/10',
     icon: <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />,
   },
   warning: {
-    border: 'border-l-warn-warning',
+    container: 'border-warn-warning-border bg-warn-warning-bg',
     icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn-warning" aria-hidden="true" />,
   },
   error: {
-    border: 'border-l-destructive',
+    container: 'border-warn-critical-border bg-warn-critical-bg',
     icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />,
   },
   info: {
-    border: 'border-l-oxide',
+    container: 'border-oxide/40 bg-oxide/10',
     icon: <Info className="mt-0.5 h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />,
   },
 } as const;
@@ -91,11 +94,24 @@ export function PlannerMessageSlot({
   message,
   onDismiss,
   hidden = false,
+  resolveReturnFocus,
   className = '',
 }: PlannerMessageSlotProps) {
   const visible = message !== null && !hidden;
+  const { containerRef, wrapDismissAction } = useDismissFocusHandoff<HTMLDivElement>({
+    visible,
+    resolveReturnFocus,
+  });
+
+  const handleActionAndDismiss = wrapDismissAction(() => {
+    message?.onAction?.();
+    onDismiss();
+  });
+  const handleDismiss = wrapDismissAction(onDismiss);
+
   return (
     <div
+      ref={containerRef}
       // Der Platz bleibt auch leer im DOM: Screenreader-Live-Regionen wirken
       // nur, wenn der Knoten existiert und sein INHALT wechselt (A6-Befund der
       // Warnzentrale). Höhe 0 bei leerem Platz — kein Leerraum, kein Sprung.
@@ -110,7 +126,7 @@ export function PlannerMessageSlot({
       {visible && message && (
         <div
           data-testid="action-feedback"
-          className={`flex w-full max-w-3xl items-start gap-2 border border-l-4 border-border bg-surface-panel px-3 py-2 text-sm text-foreground ${TONE[message.type].border}`}
+          className={`flex w-full max-w-3xl items-start gap-2 rounded border px-3 py-2 text-sm text-foreground ${TONE[message.type].container}`}
         >
           {TONE[message.type].icon}
           <span className="min-w-0 flex-1 break-words">{message.message}</span>
@@ -118,10 +134,7 @@ export function PlannerMessageSlot({
             <button
               type="button"
               data-testid="feedback-action"
-              onClick={() => {
-                message.onAction?.();
-                onDismiss();
-              }}
+              onClick={handleActionAndDismiss}
               className="cad-btn cad-btn--line min-h-11 shrink-0"
             >
               {message.actionLabel}
@@ -130,7 +143,7 @@ export function PlannerMessageSlot({
           <button
             type="button"
             aria-label="Meldung schließen"
-            onClick={onDismiss}
+            onClick={handleDismiss}
             className="cad-btn min-h-11 min-w-11 shrink-0 justify-center px-1"
           >
             <X className="h-4 w-4" aria-hidden="true" />

@@ -7,14 +7,18 @@ import {
 import { buildSchemaRules, COMMON_RULES, type ValidationRule } from '../../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
-import { RcdTypeSelectField } from '../ProtectionControls';
+import { InspectorRcdSection } from '../ProtectionControls';
 import {
   calculateBoosterInputCurrent,
   isDcdcControlSignal,
   recommendMinimumFuseAmps,
   type DcdcControlSignal,
 } from '../../../lib/alternator';
-import { SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET, solarTempCoefficientPerKelvin } from '../../../lib/solar';
+import {
+  buildSolarElectricPatch,
+  SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
+  solarTempCoefficientPerKelvin,
+} from '../../../lib/solar';
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../../lib/acProtection';
 import {
   DEFAULT_CONVERTER_EFFICIENCY_PERCENT,
@@ -44,19 +48,22 @@ export function ChargerInspector({
   edges?: Edge[];
   dcIslandModel?: DcVoltageIslandModel;
 }) {
+  const dcdcOutputAmps =
+    node.type === 'dcdcCharger' &&
+    typeof node.data?.amps === 'number' &&
+    Number.isFinite(node.data.amps) &&
+    node.data.amps > 0
+      ? node.data.amps
+      : 0;
+
   const dcdcReadout = React.useMemo(() => {
-    if (node.type !== 'dcdcCharger') return null;
-    const outputAmps =
-      typeof node.data?.amps === 'number' && Number.isFinite(node.data.amps) && node.data.amps > 0
-        ? node.data.amps
-        : 0;
-    if (outputAmps <= 0) return null;
+    if (node.type !== 'dcdcCharger' || dcdcOutputAmps <= 0) return null;
     const systemVoltageV = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : 12.8;
     const sideVoltages = resolveDcdcSideVoltages(node.id, nodes ?? [], edges, systemVoltageV, dcIslandModel);
     if (!sideVoltages) return null;
     const { vIn, vOut } = sideVoltages;
     const inputAmps = calculateBoosterInputCurrent({
-      outputAmps,
+      outputAmps: dcdcOutputAmps,
       efficiency: node.data?.efficiency,
       vIn,
       vOut,
@@ -65,11 +72,11 @@ export function ChargerInspector({
       vIn,
       vOut,
       inputAmps,
-      outputAmps,
+      outputAmps: dcdcOutputAmps,
       inputFuseA: recommendMinimumFuseAmps(inputAmps),
-      outputFuseA: recommendMinimumFuseAmps(outputAmps),
+      outputFuseA: recommendMinimumFuseAmps(dcdcOutputAmps),
     };
-  }, [node, nodes, edges, dcIslandModel]);
+  }, [node, nodes, edges, dcIslandModel, dcdcOutputAmps]);
 
   const resolvedEfficiency = resolveConverterEfficiency(node.type, node.data?.efficiency);
   const defaultEfficiencyPercent = DEFAULT_CONVERTER_EFFICIENCY_PERCENT[node.type];
@@ -164,36 +171,53 @@ export function ChargerInspector({
             />
           )}
           {node.type === 'dcdcCharger' && (
-            <InspectorField
-              controlId={`${node.id}-controlSignal`}
-              label="Steuersignal (Motorlauferkennung)"
-              help={
-                typeof node.data?.dplusRequirement === 'string' && node.data.dplusRequirement.trim() !== ''
-                  ? `Hersteller-Hinweis: ${node.data.dplusRequirement}`
-                  : 'Bei intelligenten Euro-6-Lichtmaschinen ist D+ oder Zündplus (IGN / Klemme 15) nötig, da reine Spannungserkennung während der Rekuperation abschalten kann.'
-              }
-            >
-              {(fieldProps) => (
-                <select
-                  {...fieldProps}
-                  value={isDcdcControlSignal(node.data?.controlSignal) ? node.data.controlSignal : ''}
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    onUpdateNodeData?.(node.id, {
-                      controlSignal: next === '' ? undefined : (next as DcdcControlSignal),
-                    });
-                  }}
-                  className="insp-field__input min-h-11"
-                >
-                  <option value="">— nicht angegeben —</option>
-                  {DCDC_CONTROL_SIGNAL_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </InspectorField>
+            <>
+              <InspectorNumberField
+                id={`${node.id}-outputVoltageV`}
+                label="Ausgangsspannung (V)"
+                help="Optionale Nenn-Ausgangsspannung für batterielose Verbraucherkreise (z. B. 12 V oder 24 V). Bei variablen Lichtmaschinen-Ladern für Powerstations leer lassen."
+                min="0"
+                max="1000"
+                step="0.1"
+                isFloat={true}
+                allowEmpty
+                value={node.data?.outputVoltageV ?? ''}
+                placeholder="optional (z. B. 12)"
+                rules={buildSchemaRules('dcdcCharger', 'outputVoltageV', 'V')}
+                onValidChange={(val) => onUpdateNodeData?.(node.id, { outputVoltageV: val })}
+                onEmptyChange={() => onUpdateNodeData?.(node.id, { outputVoltageV: undefined })}
+              />
+              <InspectorField
+                controlId={`${node.id}-controlSignal`}
+                label="Steuersignal (Motorlauferkennung)"
+                help={
+                  typeof node.data?.dplusRequirement === 'string' && node.data.dplusRequirement.trim() !== ''
+                    ? `Hersteller-Hinweis: ${node.data.dplusRequirement}`
+                    : 'Bei intelligenten Euro-6-Lichtmaschinen ist D+ oder Zündplus (IGN / Klemme 15) nötig, da reine Spannungserkennung während der Rekuperation abschalten kann.'
+                }
+              >
+                {(fieldProps) => (
+                  <select
+                    {...fieldProps}
+                    value={isDcdcControlSignal(node.data?.controlSignal) ? node.data.controlSignal : ''}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      onUpdateNodeData?.(node.id, {
+                        controlSignal: next === '' ? undefined : (next as DcdcControlSignal),
+                      });
+                    }}
+                    className="insp-field__input min-h-11"
+                  >
+                    <option value="">— nicht angegeben —</option>
+                    {DCDC_CONTROL_SIGNAL_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </InspectorField>
+            </>
           )}
         </div>
       </InspectorSection>
@@ -215,7 +239,7 @@ export function ChargerInspector({
                     </span>
                   </div>
                   {dcdcReadout.inputFuseA !== null && (
-                    <div className="text-ink-muted text-xs">
+                    <div className="text-xs text-ink-soft">
                       Mindest-Sicherung:{' '}
                       <span className="font-mono font-semibold text-ink">{dcdcReadout.inputFuseA} A</span>
                     </div>
@@ -233,13 +257,25 @@ export function ChargerInspector({
                     </span>
                   </div>
                   {dcdcReadout.outputFuseA !== null && (
-                    <div className="text-ink-muted text-xs">
+                    <div className="text-xs text-ink-soft">
                       Mindest-Sicherung:{' '}
                       <span className="font-mono font-semibold text-ink">{dcdcReadout.outputFuseA} A</span>
                     </div>
                   )}
                 </div>
               </div>
+            </div>
+          )}
+          {node.type === 'dcdcCharger' && dcdcOutputAmps > 0 && !dcdcReadout && (
+            <div
+              className="warn-card warn-card-info flex-col gap-1.5 p-3"
+              data-testid="dcdc-readout-missing-hint"
+            >
+              <h4 className="kicker text-warn-info">Ein- &amp; Ausgangsstrom</h4>
+              <p className="text-xs text-ink-soft">
+                Spannung nicht eindeutig bestimmbar — bitte oben eine Ausgangsspannung (V) angeben oder die
+                Batteriespannung an Eingang und Ausgang prüfen.
+              </p>
             </div>
           )}
           <InspectorNumberField
@@ -274,30 +310,13 @@ export function ShorePowerInspector({
     <div className="flex flex-col gap-2">
       <InspectorSection title="Anschluss" defaultOpen>
         <div className="flex flex-col gap-3">
-          <label className="flex items-center gap-2 text-sm text-foreground">
-            <input
-              type="checkbox"
-              checked={node.data?.hasRcd || false}
-              onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-              className="rounded border-control-border text-primary focus:ring-ring"
-            />
-            RCD (FI-Schalter) 30mA installiert
-          </label>
-          {!node.data?.hasRcd && (
-            <div className="warn-card warn-card-critical p-2 text-xs">
-              Ein FI-Schutzschalter (max. 30mA) ist bei Landstromanschlüssen vorgeschrieben (DIN VDE
-              0100-721).
-            </div>
-          )}
-          {node.data?.hasRcd && (
-            <RcdTypeSelectField
-              controlId={`${node.id}-rcdType`}
-              label="FI-Typ (RCD)"
-              help="Fehlerstromtyp des 30-mA-RCD am Landstromanschluss (z. B. Typ A als Standard oder Typ B bei möglichen glatten Gleichfehlerströmen)."
-              value={node.data?.rcdType}
-              onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-            />
-          )}
+          <InspectorRcdSection
+            nodeId={node.id}
+            sourceType="shorePower"
+            hasRcd={node.data?.hasRcd === true}
+            rcdType={node.data?.rcdType}
+            onUpdate={(patch) => onUpdateNodeData?.(node.id, patch)}
+          />
           {/*
             ELEC-003: `rating` ist die modellierte Absicherung des
             Landstromanschlusses (CEE 16 A / 32 A …). `sizeAcEdges` liest den
@@ -533,7 +552,9 @@ export function SolarInspector({
             min="0"
             value={node.data?.watts || 0}
             rules={buildSchemaRules('solar', 'watts', 'W', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'watts', val))
+            }
           />
           <InspectorNumberField
             id={`${node.id}-voltage`}
@@ -543,7 +564,9 @@ export function SolarInspector({
             isFloat={true}
             value={node.data?.vmp ?? node.data?.voltage ?? 0}
             rules={buildSchemaRules('solar', 'vmp', 'V', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'vmp', val))
+            }
           />
           <InspectorNumberField
             id={`${node.id}-ampsSolar`}
@@ -553,7 +576,9 @@ export function SolarInspector({
             isFloat={true}
             value={node.data?.amps || 0}
             rules={buildSchemaRules('solar', 'amps', 'A', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'amps', val))
+            }
           />
           {/* ELE-007: Datenblattwerte für Isc/Voc — ohne sie schätzt/kappt der Planer
           konservativ bzw. fordert den Wert für die Voc-Fensterprüfung an. */}

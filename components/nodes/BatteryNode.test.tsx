@@ -185,4 +185,78 @@ describe('BatteryNode Component', () => {
     expect(screen.queryByTestId('battery-bms-discharge')).not.toBeInTheDocument();
     expect(screen.queryByTestId('battery-bms-charge')).not.toBeInTheDocument();
   });
+
+  it('infers starter role badge from label when role is unset and omits badge for non-starter or blank labels', () => {
+    const { rerender } = render(<BatteryNode id="bat-inferred" data={{ label: 'Starterbatterie' }} />);
+    const inferredBadge = screen.getByTestId('battery-role-badge');
+    expect(inferredBadge).toHaveTextContent('Starterbatterie');
+    expect(inferredBadge).toHaveAttribute('data-battery-role', 'starter');
+
+    rerender(<BatteryNode id="bat-inferred" data={{ label: '   ' }} />);
+    expect(screen.queryByTestId('battery-role-badge')).not.toBeInTheDocument();
+
+    rerender(<BatteryNode id="bat-inferred" data={{ label: 123 as unknown as string }} />);
+    expect(screen.queryByTestId('battery-role-badge')).not.toBeInTheDocument();
+
+    rerender(<BatteryNode id="bat-inferred" data={{ label: 'Aufbaubatterie' }} />);
+    expect(screen.queryByTestId('battery-role-badge')).not.toBeInTheDocument();
+  });
+
+  it('gives explicit house role precedence over a starter-like label and keeps bank metadata visible', () => {
+    render(
+      <BatteryNode
+        id="bat-explicit-house"
+        data={{
+          label: 'Starterbatterie',
+          role: 'house',
+          bankId: 'house-main',
+          bankTopology: 'parallel',
+        }}
+      />
+    );
+    const badge = screen.getByTestId('battery-role-badge');
+    expect(badge).toHaveTextContent('Aufbaubatterie');
+    expect(badge).toHaveAttribute('data-battery-role', 'house');
+    expect(screen.getByTestId('battery-bank-id')).toHaveTextContent('Bank: house-main');
+    expect(screen.getByTestId('battery-bank-topology')).toHaveTextContent('Verschaltung: Parallel');
+  });
+
+  it('hides stale bank metadata on explicit and label-inferred starter batteries while keeping BMS limits', () => {
+    const { rerender } = render(
+      <BatteryNode
+        id="bat-starter-bank"
+        data={{
+          label: 'Fahrzeugbatterie',
+          role: 'starter',
+          bankId: 'house-main',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+          bmsContinuousDischarge: 120,
+          bmsContinuousCharge: 80,
+        }}
+      />
+    );
+    expect(screen.getByTestId('battery-role-badge')).toHaveAttribute('data-battery-role', 'starter');
+    expect(screen.queryByTestId('battery-bank-id')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('battery-bank-topology')).not.toBeInTheDocument();
+    expect(screen.getByTestId('battery-bms-discharge')).toHaveTextContent('BMS Entladen: 120 A');
+    expect(screen.getByTestId('battery-bms-charge')).toHaveTextContent('BMS Laden: 80 A');
+
+    rerender(
+      <BatteryNode
+        id="bat-starter-bank"
+        data={{
+          label: 'Startbatterie',
+          bankId: 'house-main',
+          bankTopology: 'parallel',
+          bmsContinuousDischarge: 120,
+        }}
+      />
+    );
+    expect(screen.getByTestId('battery-role-badge')).toHaveAttribute('data-battery-role', 'starter');
+    expect(screen.queryByTestId('battery-bank-id')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('battery-bank-topology')).not.toBeInTheDocument();
+    expect(screen.getByTestId('battery-bms-discharge')).toHaveTextContent('BMS Entladen: 120 A');
+  });
 });

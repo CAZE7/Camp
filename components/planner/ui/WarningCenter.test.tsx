@@ -161,11 +161,21 @@ describe('WarningCenter — Wert/Einheit und Lösungshinweis (AUDIT UX-001)', ()
     expect(screen.getByText(/Ist:/)).toHaveTextContent('Ist: 306 A');
   });
 
-  it('hängt die Einheit nicht an beschreibende Texte („maxPvVoltage fehlt V“)', () => {
-    openPanel([warning({ measuredValue: 'maxPvVoltage fehlt', unit: 'V' })]);
+  it('hängt die Einheit nicht an beschreibende Texte und bereinigt Roh-Feldnamen („maxPvVoltage fehlt“)', () => {
+    openPanel([
+      warning({
+        measuredValue: 'maxPvVoltage fehlt',
+        expectedValue: 'maxPvIsc laut Datenblatt',
+        unit: 'V',
+      }),
+    ]);
 
     const line = screen.getByText(/Ist:/);
-    expect(line).toHaveTextContent('Ist: maxPvVoltage fehlt');
+    expect(line).toHaveTextContent(
+      'Ist: max. PV-Eingangsspannung fehlt · Soll: max. PV-Kurzschlussstrom laut Datenblatt'
+    );
+    expect(line.textContent).not.toContain('maxPvVoltage');
+    expect(line.textContent).not.toContain('maxPvIsc');
     expect(line.textContent).not.toContain('fehlt V');
   });
 
@@ -696,5 +706,82 @@ describe('WarningCenter — Klartext-Titel & AutoFix-Fokus-Rückgabe', () => {
 
     expect(screen.queryByTestId('auto-fix-review-dialog')).toBeNull();
     expect(screen.getByText('Keine Hinweise')).toHaveFocus();
+  });
+
+  it('bereinigt warning.source in „Warum? Technische Details“ und löst Betroffene Leitungen zu lesbaren Bauteilpaaren auf', () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Aufbaubatterie' } },
+        { id: 'bus-1', type: 'busbar', position: { x: 100, y: 0 }, data: { label: 'Plus-Verteiler' } },
+        { id: 'load-1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Kühlbox' } },
+      ] as unknown as ReturnType<typeof usePlannerStore.getState>['nodes'],
+      edges: [
+        { id: 'rf-edge-101', source: 'bat-1', target: 'bus-1', data: {} },
+        { id: 'rf-edge-202', source: 'bus-1', target: 'load-1', data: {} },
+      ] as unknown as ReturnType<typeof usePlannerStore.getState>['edges'],
+      viewMode: 'electric',
+    });
+
+    openPanel([
+      warning({
+        id: 'w-rc-1',
+        type: 'warning',
+        focusId: 'rf-edge-101',
+        focusType: 'edge',
+        rootCauseId: 'rc-drop-1',
+        title: 'Spannungsfall überschritten',
+        message: 'Spannungsfall überschreitet das Budget der Lastklasse „charging“.',
+        remedy:
+          'Bitte `fuseType`, `fuseMaxVoltageV`, `fuseBreakingCapacity`, `preArcingI2tA2s`, `clearingI2tA2s` und `assignedEdges` prüfen.',
+        source:
+          'Regel M: fehlende Eingabe ⇒ UNKNOWN; Regel E2: Pfadprüfung (VDE_AMPACITY) nach VDE 0100-410 für Class T / MRBF bei Isc = 12 A',
+      }),
+      warning({
+        id: 'w-rc-2',
+        type: 'warning',
+        focusId: 'rf-edge-202',
+        focusType: 'edge',
+        rootCauseId: 'rc-drop-1',
+        title: 'Spannungsfall überschritten (Folgeleitung)',
+        message: 'Spannungsfall auf zweiter Leitung.',
+      }),
+      warning({
+        id: 'w-rc-3',
+        type: 'warning',
+        focusId: 'auto-node:fuse:Haupt%201',
+        focusType: 'edge',
+        rootCauseId: 'rc-drop-1',
+        title: 'Spannungsfall (fehlende Kante)',
+        message: 'Spannungsfall auf nicht mehr vorhandener Kante.',
+      }),
+    ]);
+
+    const expandButtons = screen.getAllByRole('button', { name: /Warum\? Technische Details/ });
+    fireEvent.click(expandButtons[0]!);
+
+    const dialogText = screen.getByRole('dialog', { name: 'Planungsprüfung' }).textContent ?? '';
+    expect(dialogText).toContain('Lastklasse „Ladekreis“');
+    expect(dialogText).toContain('Sicherungsbauform');
+    expect(dialogText).toContain('max. Sicherungsspannung');
+    expect(dialogText).toContain('Abschaltvermögen');
+    expect(dialogText).toContain('Schmelzintegral');
+    expect(dialogText).toContain('Ausschaltintegral');
+    expect(dialogText).toContain('zugeordnete Leitungen');
+    expect(dialogText).toContain('VDE 0100-410');
+    expect(dialogText).toContain('Class T');
+    expect(dialogText).toContain('MRBF');
+    expect(dialogText).toContain('Isc = 12 A');
+    expect(dialogText).toContain('Aufbaubatterie → Plus-Verteiler');
+    expect(dialogText).toContain('Plus-Verteiler → Kühlbox');
+    expect(dialogText).toContain('Sicherung „Haupt 1“');
+
+    expect(dialogText).not.toMatch(
+      /fuseType|fuseMaxVoltageV|fuseBreakingCapacity|preArcingI2tA2s|clearingI2tA2s|assignedEdges/
+    );
+    expect(dialogText).not.toMatch(/\b(charging|sensitive|standard|safety)\b/);
+    expect(dialogText).not.toMatch(/Regel\s+M:|Regel\s+E2:|\bUNKNOWN\b|VDE_AMPACITY/);
+    expect(dialogText).not.toContain('rf-edge-101');
+    expect(dialogText).not.toContain('rf-edge-202');
+    expect(dialogText).not.toContain('auto-node:');
   });
 });

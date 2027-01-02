@@ -29,7 +29,7 @@ const TONE: Record<
   },
   bad: {
     wrap: 'border-error/50 bg-error/10',
-    icon: <Repeat2 className="text-error h-4 w-4 shrink-0" aria-hidden="true" />,
+    icon: <Repeat2 className="h-4 w-4 shrink-0 text-error" aria-hidden="true" />,
     labelClass: 'text-error',
     heading: 'Kabeltrassen',
   },
@@ -41,18 +41,27 @@ const TONE: Record<
   },
 };
 
-export function RoutingStatusSummary({ view }: { view: RoutingStatusView }) {
+export function RoutingStatusSummary({
+  view,
+  headingAs = 'h4',
+}: {
+  view: RoutingStatusView;
+  headingAs?: 'h3' | 'h4';
+}) {
   const tone = TONE[view.tone];
+  const Heading = headingAs;
   return (
     <section
       data-testid={view.testId}
       aria-label={view.label}
       title={view.details.join(' — ')}
-      className={`rounded border border-l-4 p-3 text-sm ${tone.wrap}`}
+      className={`rounded border p-3 text-sm ${tone.wrap}`}
     >
       <div className="flex items-center gap-2">
         {tone.icon}
-        <h4 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{tone.heading}</h4>
+        <Heading className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+          {tone.heading}
+        </Heading>
       </div>
       <p className={`mt-1 font-bold ${tone.labelClass}`}>{view.label}</p>
       <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 text-xs text-foreground">

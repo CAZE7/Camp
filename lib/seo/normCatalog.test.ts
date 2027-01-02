@@ -12,9 +12,19 @@ import {
 } from './normCatalog';
 
 describe('normCatalog', () => {
-  it('stores valid HTTPS primary URLs matching NORM_PUBLISHER_ORIGINS for every catalog entry', () => {
+  it('stores valid HTTPS primary URLs matching expected publisher paths for every catalog entry', () => {
     const entries = Object.entries(NORM_CATALOG) as Array<[NormId, (typeof NORM_CATALOG)[NormId]]>;
     expect(entries.length).toBeGreaterThanOrEqual(14);
+
+    const expectedPathPrefixByOrigin: Readonly<Record<string, string>> = {
+      'https://www.vde-verlag.de': '/suche',
+      'https://www.dinmedia.de': '/de/erweiterte-suche',
+      'https://webstore.iec.ch': '/en/iec-search/result',
+      'https://www.iso.org': '/standard/',
+      'https://www.nfpa.org': '/codes-and-standards/',
+      'https://www.gesetze-im-internet.de': '/stvzo_2012/',
+    };
+    const retiredPathPrefixes = ['/normen/suchergebnis.html', '/de/suche', '/en/search/'];
 
     for (const [key, entry] of entries) {
       expect(entry.id).toBe(key);
@@ -24,6 +34,23 @@ describe('normCatalog', () => {
       const parsed = new URL(entry.url);
       expect(parsed.protocol).toBe('https:');
       expect(NORM_PUBLISHER_ORIGINS).toContain(parsed.origin);
+
+      const expectedPrefix = expectedPathPrefixByOrigin[parsed.origin];
+      expect(expectedPrefix, `Unexpected publisher origin for ${key}: ${parsed.origin}`).toBeDefined();
+      expect(parsed.pathname.startsWith(expectedPrefix!)).toBe(true);
+
+      for (const retiredPrefix of retiredPathPrefixes) {
+        expect(parsed.pathname.startsWith(retiredPrefix)).toBe(false);
+      }
+
+      if (parsed.origin === 'https://www.vde-verlag.de') {
+        expect(parsed.searchParams.get('q')?.trim().length).toBeGreaterThan(0);
+        expect(parsed.searchParams.get('tab')).toBe('norms');
+      } else if (parsed.origin === 'https://www.dinmedia.de') {
+        expect(parsed.searchParams.get('query')?.trim().length).toBeGreaterThan(0);
+      } else if (parsed.origin === 'https://webstore.iec.ch') {
+        expect(parsed.searchParams.get('q')?.trim().length).toBeGreaterThan(0);
+      }
     }
   });
 

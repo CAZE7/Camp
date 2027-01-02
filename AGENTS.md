@@ -92,7 +92,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   `npm run typecheck:tests` · `npm run lint` · `npm run format:check`
 - Datenschutz-Gate (CI-Parität): `PRIVACY_NOTICE_GATE=block npm run ci:verify-privacy-notice`
 - LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich aller 7 `public/llms*.txt`-Pakete: `llms.txt`, `llms-full.txt` und 5 Themenpakete; Teil von `npm run check` und `quality.yml`) · bei Drift neu erzeugen mit `npm run seo:llms`
-- Pin-Sync-Gate (CI-Parität): `npm run design:pins:check` (bei Drift: `npm run design:pins`); bei Änderungen an Pin-Pipeline oder Pin-Design zusätzlich `python3 -m unittest scripts/design/test_buildPinImages.py`
+- Pin-Sync-Gate (CI-Parität): Python-Venv exakt wie in CI anlegen (`python3 -m venv .venv-pins && .venv-pins/bin/pip install --require-hashes --no-deps -r scripts/design/requirements-pins.txt`), dann `PATH="$PWD/.venv-pins/bin:$PATH" npm run design:pins:check` (bei Drift: `npm run design:pins`); bei Änderungen an Pin-Pipeline oder Pin-Design zusätzlich `python3 -m unittest scripts/design/test_buildPinImages.py`
 - Workflow-/Shell-Lint (CI-Parität): `actionlint .github/workflows/*.yml` · `shellcheck scripts/git-hooks/pre-commit scripts/git-hooks/pre-push scripts/maintenance/cleanup-merged-branches.sh`
 - Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts scripts/maintenance/syncMainRuleset.test.ts`
 - Ruleset-/Merge-Queue-Drift-Check (lokal, Repo-Admin/`gh`): `npm run maintenance:sync-main-ruleset -- --dry-run` (Anwenden: `--execute`)

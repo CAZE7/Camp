@@ -15,6 +15,7 @@ import type { PlannerError } from '../../../lib/planner/plannerError';
 import { nodeLabelOf } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designators';
+import { formatDeNumber } from '../../nodes/formatNumber';
 import { traceCircuit } from './circuitTrace';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -69,6 +70,8 @@ const FUSE_TYPE_LABELS: Record<string, string> = {
   mrbf: 'MRBF',
   classT: 'Class T',
   'ul248-classT': 'Class T',
+  gpv: 'gPV',
+  'iec60269-gpv': 'gPV',
   mcb: 'LS',
   rcbo: 'FI/LS',
 };
@@ -444,11 +447,6 @@ function escapeCsvCell(value: string | number | null | undefined): string {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
-}
-
-function formatDeNumber(value: number | null, decimals = 1): string {
-  if (value === null || !Number.isFinite(value)) return '';
-  return Number.isInteger(value) ? String(value) : value.toFixed(decimals).replace('.', ',');
 }
 
 /**

@@ -114,4 +114,31 @@ describe('PinPreviewSection', () => {
     expect(heading).toHaveAttribute('id', 'merkkarte-titel');
     expect(heading).toHaveClass('h2');
   });
+
+  it('rendert Einzel-Pins als horizontalen Desktop-Split mit Eyebrow, Titel, Untertitel, Bildunterschrift und Format', () => {
+    const { container } = render(<PinPreviewSection pins={[SINGLE_PIN]} />);
+
+    const figure = container.querySelector('figure');
+    expect(figure).not.toBeNull();
+    expect(figure?.className).toContain('md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]');
+    expect(figure?.parentElement?.className).not.toContain('max-w-xs');
+
+    expect(screen.getByText(SINGLE_PIN.eyebrow)).toBeInTheDocument();
+    expect(screen.getByText(SINGLE_PIN.title)).toBeInTheDocument();
+    expect(screen.getByText(SINGLE_PIN.subtitle)).toBeInTheDocument();
+    expect(screen.getByText(SINGLE_PIN.caption)).toBeInTheDocument();
+    expect(screen.getByText('1000 × 1500 px PNG')).toBeInTheDocument();
+  });
+
+  it('behält bei mehreren Pins das mehrspaltige vertikale Kartenraster bei', () => {
+    const { container } = render(<PinPreviewSection pins={[SINGLE_PIN, SECOND_PIN]} />);
+
+    const figures = container.querySelectorAll('figure');
+    expect(figures).toHaveLength(2);
+    for (const figure of figures) {
+      expect(figure.className).toContain('flex-col');
+      expect(figure.className).not.toContain('md:grid-cols-');
+    }
+    expect(figures[0]?.parentElement?.className).toContain('sm:grid-cols-2');
+  });
 });

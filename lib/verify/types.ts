@@ -31,6 +31,7 @@ import type { AcSystemModel } from '../electricalGraph/acSystem';
 import type { BankRole, BatteryBankModel } from '../electricalGraph/batteryBank';
 import type { CableCurrentExplanation } from '../electricalGraph/currentFlow';
 import type { DcIslandReason, DcVoltageIslandModel } from '../electricalGraph/dcVoltageIslands';
+import type { SolarEdgeFuseContext } from '../solar';
 import type { RootCause } from './rootCauses';
 
 // ============================================================================
@@ -282,6 +283,14 @@ export type LoadClass =
   /** Sicherheitsrelevante Last (Kühlung Medikamente, Warnanlage): 1 % Budget. */
   | 'safety';
 
+/** Deutsche Klartext-Bezeichnung je Lastklasse (abgestimmt mit dem Verbraucher-Inspektor). */
+export const LOAD_CLASS_LABELS: Readonly<Record<LoadClass, string>> = {
+  charging: 'Ladekreis',
+  sensitive: 'Sensibel / Mess- & Funktechnik',
+  standard: 'Standard',
+  safety: 'Sicherheitsrelevant',
+};
+
 /** Rolle einer DC-Quelle. */
 export type SourceRole = 'house-battery' | 'starter-battery' | 'shore-entry' | 'pv-array';
 
@@ -365,6 +374,8 @@ export type ComponentBehavior =
 export type FuseProductClass =
   /** gG/gL nach IEC 60269-1 (NH/Sicherungseinsatz, konventionelle Ströme genormt). */
   | 'iec60269-gg'
+  /** PV-Zylindersicherung (gPV 10×38 mm) nach IEC 60269-6 (I_f = 1,45 × I_n innerhalb 1 h für I_n ≤ 63 A). */
+  | 'iec60269-gpv'
   /** Kfz-Flachsicherung (ATO/Mini/Maxi) nach ISO 8820-3. */
   | 'iso8820-blade'
   /** Bolzen-/Streifensicherung (MIDI/MEGA/ANL/MRBF) — Produktdatenblatt nötig. */
@@ -389,7 +400,7 @@ export interface FuseDevice {
    * um Tabellenwerte (Abschaltvermögen) zuzuordnen. Fehlt sie, bleibt der
    * Tabellenwert unbelegt: kein stiller Rückgriff auf die kleinste Bauform.
    */
-  variant?: 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | null;
+  variant?: 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | 'gpv' | null;
   /** Bemessungsstrom In in A. */
   ratedCurrentA: number;
   /** Konventioneller Auslösestrom I2 (A) — explizit aus Datenblatt. */
@@ -465,6 +476,8 @@ export interface CableModel {
   carrier: 'dc' | 'ac' | 'solar' | 'water';
   /** Aufgelöste String-Vmp für Solar-Kabel (V); fehlt bei nicht-Solar-Kabeln. */
   solarBasisVoltageV?: number;
+  /** Aufgelöster PV-Sicherungskontext (Kalt-Voc und I_sc) für Solar-Kabel; fehlt bei nicht-Solar-Kabeln. */
+  solarFuseContext?: SolarEdgeFuseContext;
   /**
    * Aufgelöste Nennspannung der DC-Spannungsinsel (V); `null` bei Spannungskonflikt
    * oder unentschiedener Banktopologie; `undefined` für AC/Solar/Wasser oder

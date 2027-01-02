@@ -121,7 +121,8 @@ describe('Card Component Suite', () => {
       const footer = screen.getByTestId('footer');
       expect(footer).toBeInTheDocument();
       expect(footer).toHaveAttribute('data-slot', 'card-footer');
-      expect(footer).toHaveClass('border-t', 'bg-muted/50', 'custom-footer');
+      expect(footer).toHaveClass('rounded-b', 'border-t', 'bg-muted/50', 'custom-footer');
+      expect(footer).not.toHaveClass('rounded-b-xl');
       expect(footer).toHaveTextContent('Footer Content');
     });
   });

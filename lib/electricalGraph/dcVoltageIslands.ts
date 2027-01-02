@@ -33,6 +33,7 @@ import { compareIds } from '../sortOrder';
 import { parseQuantity, toNumber, volts } from '../units';
 import { DEFAULT_SYSTEM_VOLTAGE, LEAD_SYSTEM_VOLTAGE } from '../vde-standards';
 import { deriveBatteryBanks, type BankRole, type BatteryBank, type BatteryBankModel } from './batteryBank';
+import { classifySystemVoltage } from './powerSystem';
 
 /** Wandler, die DC-Spannungsinseln auf der Plus-Seite voneinander entkoppeln. */
 export const DC_ISOLATING_CONVERTER_TYPES: ReadonlySet<string> = new Set([
@@ -77,6 +78,24 @@ const ELECTRICAL_NODE_TYPES: ReadonlySet<string> = new Set([
 
 const VOLTAGE_UNIFORM_EPSILON = 0.01;
 const SHARED_NEGATIVE_SENTINEL = '__shared__';
+
+/**
+ * Prüft, ob zwei DC-Nennspannungen derselben Bordnetz-Spannungsebene
+ * (12 V / 24 V / 48 V) angehören. Außerhalb der bekannten Klassen greift
+ * der strenge Epsilon-Vergleich (`VOLTAGE_UNIFORM_EPSILON`), sodass zwei
+ * verschiedene unbekannte Spannungen (z. B. 6 V vs. 80 V) nicht matchen.
+ */
+function areCompatibleDcVoltages(a: number, b: number): boolean {
+  const classA = classifySystemVoltage(volts(a));
+  const classB = classifySystemVoltage(volts(b));
+  if (classA !== 'unknown' && classB !== 'unknown') {
+    return classA === classB;
+  }
+  return Math.abs(a - b) <= VOLTAGE_UNIFORM_EPSILON;
+}
+
+/** Knoten-Typen, die als gemeinsame Minus-Sammelpunkte (Sammelschiene / Masse) dienen können. */
+const SHARED_NEGATIVE_COLLECTOR_TYPES: ReadonlySet<string> = new Set(['busbar', 'fusedBusbar', 'ground']);
 
 /** Ergebnisstatus der Spannungsauflösung einer DC-Insel. */
 export type DcIslandReason = 'resolved' | 'voltage-conflict' | 'unassigned-bank-topology' | 'no-battery';
@@ -292,15 +311,22 @@ export function resolveDcVoltageIslands(
     const domain = edgeDomainForIsland(edge, src.type, tgt.type);
     if (domain !== 'DC_12V') continue;
 
-    // Batterie↔Batterie (inkl. Serien-Kabel plus↔minus) verbindet beide
-    // Batterien in derselben positiven Spannungsinsel.
+    const srcPol = handlePolarityOf(edge.sourceHandle);
+    const tgtPol = handlePolarityOf(edge.targetHandle);
+
+    // Batterie↔Batterie (inkl. Serien-Kabel plus↔minus und parallele Plus-Brücken)
+    // verbindet beide Batterien in derselben positiven Spannungsinsel — reine
+    // Minus-zu-Minus-Verbindungen (z. B. gemeinsame Masse zwischen Starter- und
+    // Aufbaubatterie hinter einem DC-DC-Wandler) bleiben negative Leitungen.
     if (src.type === 'battery' && tgt.type === 'battery') {
-      positiveEdges.push(edge);
+      if (srcPol === 'minus' && tgtPol === 'minus') {
+        negativeEdges.push(edge);
+      } else {
+        positiveEdges.push(edge);
+      }
       continue;
     }
 
-    const srcPol = handlePolarityOf(edge.sourceHandle);
-    const tgtPol = handlePolarityOf(edge.targetHandle);
     if (srcPol === 'minus' || tgtPol === 'minus') {
       negativeEdges.push(edge);
     } else {
@@ -462,10 +488,16 @@ export function resolveDcVoltageIslands(
   }
 
   // ── 5. Minus-Rückleitungen & reine Minus-Knoten zuordnen ───────────────
-  // Multi-Source-BFS ab allen Knoten mit eindeutiger Plus-Insel. Ein Knoten,
-  // der aus ≥2 verschiedenen Plus-Inseln erreichbar ist (gemeinsame
-  // Minus-Sammelschiene / Fahrzeugmasse), bleibt geteilt (`SHARED_NEGATIVE_SENTINEL`)
-  // und verschmilzt NIEMALS die positiven Inseln.
+  // Zwei-Pass-Erreichbarkeit über `negAdj` ab allen Knoten mit eindeutiger
+  // Plus-Insel sowie expliziten Wandler-Minus-Handles (`dc_in_minus` /
+  // `dc_out_minus`):
+  //   Pass 1 (ungeblockt, O(V + E) mit max. 2 Zuständen pro Knoten): findet
+  //     alle gemeinsamen Minus-Sammelpunkte (`busbar`, `fusedBusbar`, `ground`),
+  //     die unabhängig von der Hop-Tiefe aus ≥2 Plus-Inseln erreichbar sind.
+  //   Pass 2 (geblockt an gemeinsamen Sammelpunkten): ordnet eindeutige
+  //     Serienelemente wie einen Aufbau-Shunt ihrer einzigen Insel zu; treffen
+  //     zwei Inseln direkt an einem Nicht-Sammelpunkt aufeinander, bleibt auch
+  //     dieser geteilt (`SHARED_NEGATIVE_SENTINEL`).
   const negAdj = new Map<string, Array<{ edge: Edge<CableEdgeData>; other: string }>>();
   const addNegAdj = (nodeId: string, edge: Edge<CableEdgeData>, other: string): void => {
     const list = negAdj.get(nodeId);
@@ -477,54 +509,107 @@ export function resolveDcVoltageIslands(
     addNegAdj(edge.target, edge, edge.source);
   }
 
-  const nodeDist = new Map<string, number>();
-  const nodeIslands = new Map<string, Set<string>>();
-  const queue: string[] = [];
+  const isUnassignedIsolatingConverter = (nodeId: string): boolean => {
+    const node = nodeById.get(nodeId);
+    return Boolean(
+      node && DC_ISOLATING_CONVERTER_TYPES.has(node.type ?? '') && !islandIdByNodeId.has(nodeId)
+    );
+  };
 
+  const resolveExplicitConverterNegativeIsland = (
+    nodeId: string,
+    handle: string | null | undefined
+  ): string | undefined => {
+    const node = nodeById.get(nodeId);
+    if (!node || !DC_ISOLATING_CONVERTER_TYPES.has(node.type ?? '')) return undefined;
+    if (handle === 'dc_in_minus') return converterInputIslandId.get(nodeId);
+    if (handle === 'dc_out_minus') return converterOutputIslandId.get(nodeId);
+    return undefined;
+  };
+
+  const negativeSeeds: Array<{ nodeId: string; islandId: string }> = [];
   const seededNodes = [...islandIdByNodeId.keys()].sort(compareIds);
   for (const nodeId of seededNodes) {
-    nodeDist.set(nodeId, 0);
-    nodeIslands.set(nodeId, new Set([islandIdByNodeId.get(nodeId)!]));
-    queue.push(nodeId);
+    negativeSeeds.push({ nodeId, islandId: islandIdByNodeId.get(nodeId)! });
   }
-
-  for (let head = 0; head < queue.length; head += 1) {
-    const u = queue[head]!;
-    const dist = nodeDist.get(u)!;
-    const uSet = nodeIslands.get(u)!;
-    const propagated: readonly string[] =
-      uSet.size > 1 || uSet.has(SHARED_NEGATIVE_SENTINEL) ? [SHARED_NEGATIVE_SENTINEL] : [...uSet];
-
-    for (const { other: v } of negAdj.get(u) ?? []) {
-      const vNode = nodeById.get(v);
-      // Zweisseitige DC-Wandler (z. B. dcdcCharger) nicht über Minus als Brücke nutzen
-      if (vNode && DC_ISOLATING_CONVERTER_TYPES.has(vNode.type ?? '') && !islandIdByNodeId.has(v)) {
-        continue;
-      }
-      const existingDist = nodeDist.get(v);
-      if (existingDist === undefined) {
-        nodeDist.set(v, dist + 1);
-        nodeIslands.set(v, new Set(propagated));
-        queue.push(v);
-      } else if (existingDist === dist + 1) {
-        const vSet = nodeIslands.get(v)!;
-        for (const tag of propagated) vSet.add(tag);
-      }
+  for (const edge of negativeEdges) {
+    const srcConverterIsland = resolveExplicitConverterNegativeIsland(edge.source, edge.sourceHandle);
+    if (srcConverterIsland !== undefined && !isUnassignedIsolatingConverter(edge.target)) {
+      negativeSeeds.push({ nodeId: edge.target, islandId: srcConverterIsland });
+    }
+    const tgtConverterIsland = resolveExplicitConverterNegativeIsland(edge.target, edge.targetHandle);
+    if (tgtConverterIsland !== undefined && !isUnassignedIsolatingConverter(edge.source)) {
+      negativeSeeds.push({ nodeId: edge.source, islandId: tgtConverterIsland });
     }
   }
 
-  for (const [nodeId, tags] of nodeIslands) {
-    if (islandIdByNodeId.has(nodeId)) continue;
-    if (tags.size === 1 && !tags.has(SHARED_NEGATIVE_SENTINEL)) {
-      const onlyId = [...tags][0]!;
-      islandIdByNodeId.set(nodeId, onlyId);
-      draftById.get(onlyId)?.nodeIds.add(nodeId);
+  const runNegativeReachability = (blockedNodes?: ReadonlySet<string>): Map<string, string> => {
+    const nodeTag = new Map<string, string>();
+    const queue: string[] = [];
+
+    const applyTag = (nodeId: string, incomingTag: string): void => {
+      if (blockedNodes?.has(nodeId)) return;
+      const current = nodeTag.get(nodeId);
+      if (current === undefined) {
+        nodeTag.set(nodeId, incomingTag);
+        queue.push(nodeId);
+      } else if (current !== SHARED_NEGATIVE_SENTINEL && current !== incomingTag) {
+        nodeTag.set(nodeId, SHARED_NEGATIVE_SENTINEL);
+        queue.push(nodeId);
+      }
+    };
+
+    for (const { nodeId, islandId } of negativeSeeds) {
+      applyTag(nodeId, islandId);
+    }
+
+    for (let head = 0; head < queue.length; head += 1) {
+      const u = queue[head]!;
+      const uTag = nodeTag.get(u)!;
+      for (const { other: v } of negAdj.get(u) ?? []) {
+        // Zweiseitige DC-Wandler (z. B. dcdcCharger) nicht über Minus als Brücke nutzen
+        if (isUnassignedIsolatingConverter(v)) continue;
+        applyTag(v, uTag);
+      }
+    }
+
+    return nodeTag;
+  };
+
+  // Pass 1: Gemeinsame Minus-Sammelpunkte über alle Hop-Tiefen erkennen
+  const pass1Tags = runNegativeReachability();
+  const sharedNegativeCollectors = new Set<string>();
+  for (const [nodeId, tag] of pass1Tags) {
+    if (tag !== SHARED_NEGATIVE_SENTINEL) continue;
+    const nodeType = nodeById.get(nodeId)?.type ?? '';
+    if (SHARED_NEGATIVE_COLLECTOR_TYPES.has(nodeType)) {
+      sharedNegativeCollectors.add(nodeId);
     }
   }
+
+  // Pass 2: Erreichbarkeit ohne Traversierung durch gemeinsame Sammelpunkte
+  const pass2Tags = runNegativeReachability(sharedNegativeCollectors);
+  for (const [nodeId, tag] of pass2Tags) {
+    if (islandIdByNodeId.has(nodeId) || sharedNegativeCollectors.has(nodeId)) continue;
+    if (tag !== SHARED_NEGATIVE_SENTINEL) {
+      islandIdByNodeId.set(nodeId, tag);
+      draftById.get(tag)?.nodeIds.add(nodeId);
+    }
+  }
+
+  const resolveNegativeEndpointIsland = (
+    nodeId: string,
+    handle: string | null | undefined
+  ): string | undefined => {
+    const explicit = resolveExplicitConverterNegativeIsland(nodeId, handle);
+    if (explicit !== undefined) return explicit;
+    if (sharedNegativeCollectors.has(nodeId)) return undefined;
+    return islandIdByNodeId.get(nodeId);
+  };
 
   for (const edge of negativeEdges) {
-    const srcIsland = islandIdByNodeId.get(edge.source);
-    const tgtIsland = islandIdByNodeId.get(edge.target);
+    const srcIsland = resolveNegativeEndpointIsland(edge.source, edge.sourceHandle);
+    const tgtIsland = resolveNegativeEndpointIsland(edge.target, edge.targetHandle);
     let assigned: string | undefined;
     if (srcIsland && tgtIsland) {
       if (srcIsland === tgtIsland) assigned = srcIsland;
@@ -540,6 +625,24 @@ export function resolveDcVoltageIslands(
   }
 
   // ── 6. Insel-Spannung, Bank und Rolle auflösen ─────────────────────────
+  const feedingDcdcByIslandId = new Map<string, Node[]>();
+  for (const [converterId, targetIslandId] of converterOutputIslandId) {
+    const converterNode = nodeById.get(converterId);
+    if (converterNode?.type !== 'dcdcCharger') continue;
+    const list = feedingDcdcByIslandId.get(targetIslandId);
+    if (list) list.push(converterNode);
+    else feedingDcdcByIslandId.set(targetIslandId, [converterNode]);
+  }
+
+  const fedPowerstationByIslandId = new Map<string, Node[]>();
+  for (const [converterId, inputIslandId] of converterInputIslandId) {
+    const converterNode = nodeById.get(converterId);
+    if (converterNode?.type !== 'powerstation') continue;
+    const list = fedPowerstationByIslandId.get(inputIslandId);
+    if (list) list.push(converterNode);
+    else fedPowerstationByIslandId.set(inputIslandId, [converterNode]);
+  }
+
   const islands: DcVoltageIsland[] = [];
   const islandById = new Map<string, DcVoltageIsland>();
 
@@ -548,15 +651,53 @@ export function resolveDcVoltageIslands(
     const nodeIds = [...draft.nodeIds].sort(compareIds);
 
     if (draft.batteryIds.length === 0) {
+      const feedingDcdcs = feedingDcdcByIslandId.get(id);
+      const powerstationVoltages = (fedPowerstationByIslandId.get(id) ?? [])
+        .map(explicitNominalVoltageOf)
+        .filter((v): v is number => v !== null);
+      let status: DcIslandReason = 'no-battery';
+      let nominalVoltageV: number | null = overrideV ?? fallbackV;
+      let cellVoltageV: number | null = overrideV ?? fallbackV;
+
+      if (feedingDcdcs && feedingDcdcs.length > 0) {
+        const declaredVoltages = feedingDcdcs.map(explicitOutputVoltageOf);
+        const validVoltages = declaredVoltages.filter((v): v is number => v !== null);
+        const combinedVoltages = [...validVoltages, ...powerstationVoltages];
+        const hasConflict =
+          combinedVoltages.length > 1 &&
+          combinedVoltages.some((v) => !areCompatibleDcVoltages(v, combinedVoltages[0]!));
+        const allDeclared = validVoltages.length === feedingDcdcs.length;
+
+        if (hasConflict) {
+          status = 'voltage-conflict';
+          nominalVoltageV = null;
+          cellVoltageV = null;
+        } else if (allDeclared) {
+          nominalVoltageV = overrideV ?? powerstationVoltages[0] ?? validVoltages[0]!;
+          cellVoltageV = nominalVoltageV;
+        } else if (powerstationVoltages.length > 0) {
+          // Powerstation auf der Ausgangsinsel bringt ihre eigene DC-Nennspannung mit
+          // (z. B. variabler Lichtmaschinen-Lader ohne festes outputVoltageV -> Powerstation).
+          nominalVoltageV = overrideV ?? powerstationVoltages[0]!;
+          cellVoltageV = nominalVoltageV;
+        } else {
+          // Regel M (kein stiller Fallback): Fehlt `outputVoltageV` an einem speisenden
+          // DC-DC-Wandler einer batterielosen Ausgangsinsel und es gibt keinen
+          // expliziten `systemVoltageOverrideV`, darf NICHT die Hausspannung geerbt werden.
+          nominalVoltageV = overrideV ?? null;
+          cellVoltageV = overrideV ?? null;
+        }
+      }
+
       const island: DcVoltageIsland = {
         id,
         batteryIds: [],
         banks: [],
         supplyingBank: null,
         role: null,
-        nominalVoltageV: overrideV ?? fallbackV,
-        cellVoltageV: overrideV ?? fallbackV,
-        status: 'no-battery',
+        nominalVoltageV,
+        cellVoltageV,
+        status,
         positiveEdgeIds: draft.positiveEdgeIds,
         negativeEdgeIds: draft.negativeEdgeIds,
         nodeIds,
@@ -583,6 +724,14 @@ export function resolveDcVoltageIslands(
     const hasCrossBankVoltageConflict =
       validVoltages.length > 1 &&
       validVoltages.some((v) => Math.abs(v - validVoltages[0]!) > VOLTAGE_UNIFORM_EPSILON);
+    const feedingDcdcVoltages = (feedingDcdcByIslandId.get(id) ?? [])
+      .map(explicitOutputVoltageOf)
+      .filter((v): v is number => v !== null);
+    const hasDcdcOutputVoltageConflict =
+      feedingDcdcVoltages.length > 0 &&
+      (feedingDcdcVoltages.some((v) => !areCompatibleDcVoltages(v, feedingDcdcVoltages[0]!)) ||
+        (validVoltages.length > 0 &&
+          feedingDcdcVoltages.some((v) => !areCompatibleDcVoltages(v, validVoltages[0]!))));
 
     let status: DcIslandReason;
     let nominalVoltageV: number | null;
@@ -590,7 +739,7 @@ export function resolveDcVoltageIslands(
     let supplyingBank: BatteryBank | null;
     let role: BankRole | null;
 
-    if (hasInternalBankVoltageConflict || hasCrossBankVoltageConflict) {
+    if (hasInternalBankVoltageConflict || hasCrossBankVoltageConflict || hasDcdcOutputVoltageConflict) {
       status = 'voltage-conflict';
       nominalVoltageV = null;
       cellVoltageV = null;
@@ -647,6 +796,12 @@ const isStarterBattery = (node: Node): boolean => {
 
 const explicitNominalVoltageOf = (node: Node): number | null => {
   const raw = (node.data as Record<string, unknown> | undefined)?.nominalVoltage;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
+  return raw;
+};
+
+const explicitOutputVoltageOf = (node: Node): number | null => {
+  const raw = (node.data as Record<string, unknown> | undefined)?.outputVoltageV;
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
   return raw;
 };
@@ -766,6 +921,16 @@ export function resolveDcdcSideVoltages(
         );
         const hasExplicit = hasSeriesBank || hasExplicitNominal;
         return { voltage: island.nominalVoltageV, hasExplicit };
+      }
+      if (side === 'output' && island && island.batteryIds.length === 0) {
+        if (
+          island.status === 'voltage-conflict' ||
+          island.status === 'unassigned-bank-topology' ||
+          island.nominalVoltageV === null
+        ) {
+          return undefined;
+        }
+        return { voltage: island.nominalVoltageV, hasExplicit: true };
       }
     }
 

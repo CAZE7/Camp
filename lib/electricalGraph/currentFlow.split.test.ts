@@ -16,7 +16,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 
-import { computeCableCurrents, type CableCurrentModel } from './currentFlow';
+import { computeCableCurrents, getCableCurrents, type CableCurrentModel } from './currentFlow';
+import { verifyPlan } from '../verify/pipeline';
 
 type PlanNode = Node;
 type PlanEdge = Edge;
@@ -414,5 +415,331 @@ describe('DC-DC Ladebooster — Step-Up-Physik & Prozent-Wirkungsgrad', () => {
       expect(currentOf(model, 'e-in')).toBeCloseTo(c.expectedIn, 1);
       expect(currentOf(model, 'e-out')).toBeCloseTo(c.amps, 1);
     }
+  });
+});
+
+describe('Parallele Batteriebänke — Daisy-Chain, Diagonal, KCL & verifyPlan', () => {
+  const twoBatteryBankNodes = (opts?: {
+    withCharger?: boolean;
+    b1Data?: Record<string, unknown>;
+    b2Data?: Record<string, unknown>;
+  }): PlanNode[] => {
+    const base: PlanNode[] = [
+      battery('b1', {
+        label: 'Batterie 1',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house-bank',
+        bankTopology: 'parallel',
+        bmsContinuousDischarge: 100,
+        bmsContinuousCharge: 50,
+        ...opts?.b1Data,
+      }),
+      battery('b2', {
+        label: 'Batterie 2',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house-bank',
+        bankTopology: 'parallel',
+        bmsContinuousDischarge: 100,
+        bmsContinuousCharge: 50,
+        ...opts?.b2Data,
+      }),
+      // 1500 W / 12.0 V Entladeschlussspannung = 125 A
+      node('load', 'consumer', { label: 'Wechselrichter-Last', watts: 1500 }),
+    ];
+    if (opts?.withCharger) {
+      base.push(node('chg', 'acBatteryCharger', { label: 'Ladegerät 60 A', amps: 60 }));
+    }
+    return base;
+  };
+
+  const daisyChainEdges = (
+    jumperData: Record<string, unknown> = {
+      edgeDomain: 'DC_12V',
+      crossSection: 1.5,
+      length: 0.3,
+      fuseSize: 10,
+      fuseType: 'ato',
+    },
+    withCharger = false
+  ): PlanEdge[] => {
+    const edges: PlanEdge[] = [
+      edge('e-jp', 'b1', 'b2', 'plus', 'plus', jumperData),
+      edge('e-jn', 'b1', 'b2', 'minus', 'minus', jumperData),
+      edge('e-lp', 'b2', 'load', 'plus', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 70,
+        length: 1,
+        fuseSize: 150,
+        fuseType: 'classT',
+      }),
+      edge('e-ln', 'b2', 'load', 'minus', 'minus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 70,
+        length: 1,
+      }),
+    ];
+    if (withCharger) {
+      edges.push(
+        edge('e-cp', 'chg', 'b2', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          crossSection: 25,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+        edge('e-cn', 'chg', 'b2', 'minus', 'minus', {
+          edgeDomain: 'DC_12V',
+          crossSection: 25,
+          length: 1,
+        })
+      );
+    }
+    return edges;
+  };
+
+  const diagonalEdges = (
+    jumperData: Record<string, unknown> = {
+      edgeDomain: 'DC_12V',
+      crossSection: 1.5,
+      length: 0.3,
+      fuseSize: 10,
+      fuseType: 'ato',
+    },
+    withCharger = false
+  ): PlanEdge[] => {
+    const edges: PlanEdge[] = [
+      edge('e-jp', 'b1', 'b2', 'plus', 'plus', jumperData),
+      edge('e-jn', 'b1', 'b2', 'minus', 'minus', jumperData),
+      // Diagonal: Plus an b2, Minus an b1
+      edge('e-lp', 'b2', 'load', 'plus', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 70,
+        length: 1,
+        fuseSize: 150,
+        fuseType: 'classT',
+      }),
+      edge('e-ln', 'b1', 'load', 'minus', 'minus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 70,
+        length: 1,
+      }),
+    ];
+    if (withCharger) {
+      edges.push(
+        edge('e-cp', 'chg', 'b2', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          crossSection: 25,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+        edge('e-cn', 'chg', 'b1', 'minus', 'minus', {
+          edgeDomain: 'DC_12V',
+          crossSection: 25,
+          length: 1,
+        })
+      );
+    }
+    return edges;
+  };
+
+  it('Daisy-Chain 2P (1500 W / 125 A): Jumper tragen ~62,5 A, Hauptabgang 125 A, KCL je Batterie ~62,5 A', () => {
+    const nodes = twoBatteryBankNodes();
+    const edges = daisyChainEdges();
+    const model = getCableCurrents(nodes as never, edges as never);
+
+    expect(model.byEdgeId.get('e-jp')?.calculationMethod).toBe('flow-model');
+    expect(model.byEdgeId.get('e-jn')?.calculationMethod).toBe('flow-model');
+    expect(currentOf(model, 'e-jp')).toBeCloseTo(62.5, 1);
+    expect(currentOf(model, 'e-jn')).toBeCloseTo(62.5, 1);
+    expect(currentOf(model, 'e-lp')).toBeCloseTo(125, 1);
+    expect(currentOf(model, 'e-ln')).toBeCloseTo(125, 1);
+    expect(model.byBatteryId.get('b1')?.dischargeA).toBeCloseTo(62.5, 1);
+    expect(model.byBatteryId.get('b2')?.dischargeA).toBeCloseTo(62.5, 1);
+  });
+
+  it('Diagonal 2P (1500 W / 125 A + 60 A Ladegerät): Jumper ~62,5 A Entladung / ~30 A Ladung, Hauptabgang 125 A', () => {
+    const nodes = twoBatteryBankNodes({ withCharger: true });
+    const edges = diagonalEdges(undefined, true);
+    const model = getCableCurrents(nodes as never, edges as never);
+
+    expect(model.byEdgeId.get('e-jp')?.calculationMethod).toBe('flow-model');
+    expect(model.byEdgeId.get('e-jn')?.calculationMethod).toBe('flow-model');
+    expect(currentOf(model, 'e-jp')).toBeCloseTo(62.5, 1);
+    expect(currentOf(model, 'e-jn')).toBeCloseTo(62.5, 1);
+    expect(model.byEdgeId.get('e-jp')?.chargeFlow).toBeCloseTo(30, 1);
+    expect(model.byEdgeId.get('e-jn')?.chargeFlow).toBeCloseTo(30, 1);
+    expect(currentOf(model, 'e-lp')).toBeCloseTo(125, 1);
+    expect(currentOf(model, 'e-ln')).toBeCloseTo(125, 1);
+    expect(model.byBatteryId.get('b1')?.dischargeA).toBeCloseTo(62.5, 1);
+    expect(model.byBatteryId.get('b2')?.dischargeA).toBeCloseTo(62.5, 1);
+    expect(model.byBatteryId.get('b1')?.chargeA).toBeCloseTo(30, 1);
+    expect(model.byBatteryId.get('b2')?.chargeA).toBeCloseTo(30, 1);
+  });
+
+  it('verifyPlan: unterdimensionierte 1,5-mm²-/10-A-Jumper in Daisy-Chain & Diagonal sind NON_COMPLIANT', () => {
+    for (const [label, edges] of [
+      ['daisy-chain', daisyChainEdges()],
+      ['diagonal', diagonalEdges()],
+    ] as const) {
+      const nodes = twoBatteryBankNodes();
+      const result = verifyPlan({ nodes, edges } as Parameters<typeof verifyPlan>[0]);
+      expect(result.verdict, `${label} muss NON_COMPLIANT sein`).toBe('NON_COMPLIANT');
+      const jpEvents = result.events.filter(
+        (e) => e.entity.id === 'e-jp' && e.severity === 'CRITICAL_SAFETY'
+      );
+      const jnEvents = result.events.filter(
+        (e) => e.entity.id === 'e-jn' && e.severity === 'CRITICAL_SAFETY'
+      );
+      expect(jpEvents.length, `${label} e-jp braucht kritische Ampacity-/Schutz-Events`).toBeGreaterThan(0);
+      expect(jnEvents.length, `${label} e-jn braucht kritische Ampacity-/Schutz-Events`).toBeGreaterThan(0);
+    }
+  });
+
+  it('Dreier-Daisy-Chain (b1-b2-b3-load, gleiche Batterien): 1/3 auf b1-b2, 2/3 auf b2-b3, 100 % auf b3-load', () => {
+    const nodes: PlanNode[] = [
+      battery('b1', { label: 'Batterie 1', nominalVoltage: 12.8 }),
+      battery('b2', { label: 'Batterie 2', nominalVoltage: 12.8 }),
+      battery('b3', { label: 'Batterie 3', nominalVoltage: 12.8 }),
+      node('load', 'consumer', { label: 'Last', watts: 1440 }), // 120 A bei 12.0 V
+    ];
+    const jumper = { edgeDomain: 'DC_12V', crossSection: 35, length: 0.3 };
+    const edges: PlanEdge[] = [
+      edge('e-12p', 'b1', 'b2', 'plus', 'plus', jumper),
+      edge('e-23p', 'b2', 'b3', 'plus', 'plus', jumper),
+      edge('e-3lp', 'b3', 'load', 'plus', 'plus', { edgeDomain: 'DC_12V', crossSection: 70, length: 1 }),
+      edge('e-12n', 'b1', 'b2', 'minus', 'minus', jumper),
+      edge('e-23n', 'b2', 'b3', 'minus', 'minus', jumper),
+      edge('e-3ln', 'b3', 'load', 'minus', 'minus', { edgeDomain: 'DC_12V', crossSection: 70, length: 1 }),
+    ];
+    const model = modelOf(nodes, edges);
+
+    expect(currentOf(model, 'e-12p')).toBeCloseTo(40, 1);
+    expect(currentOf(model, 'e-23p')).toBeCloseTo(80, 1);
+    expect(currentOf(model, 'e-3lp')).toBeCloseTo(120, 1);
+    expect(currentOf(model, 'e-12n')).toBeCloseTo(40, 1);
+    expect(currentOf(model, 'e-23n')).toBeCloseTo(80, 1);
+    expect(currentOf(model, 'e-3ln')).toBeCloseTo(120, 1);
+    expect(model.byBatteryId.get('b1')?.dischargeA).toBeCloseTo(40, 1);
+    expect(model.byBatteryId.get('b2')?.dischargeA).toBeCloseTo(40, 1);
+    expect(model.byBatteryId.get('b3')?.dischargeA).toBeCloseTo(40, 1);
+  });
+
+  it('Leitwert-Gewichtung mit vollständigen Parametern (internalResistance + Jumper R = ρ·L/A)', () => {
+    // b1: Ri = 10 mΩ, b2: Ri = 10 mΩ, Jumper e-jp: 10 m / 17.5 mm² → R = 0.0175 * 10 / 17.5 = 10 mΩ
+    // R(b2) = 10 mΩ, R(b1) = 10 + 10 = 20 mΩ → b2 trägt 2/3 (80 A), b1 trägt 1/3 (40 A).
+    const nodes: PlanNode[] = [
+      battery('b1', { label: 'Batterie 1', nominalVoltage: 12.8, internalResistance: 10 }),
+      battery('b2', { label: 'Batterie 2', nominalVoltage: 12.8, internalResistance: 10 }),
+      node('load', 'consumer', { label: 'Last', watts: 1440 }), // 120 A
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-jp', 'b1', 'b2', 'plus', 'plus', { edgeDomain: 'DC_12V', crossSection: 17.5, length: 10 }),
+      edge('e-lp', 'b2', 'load', 'plus', 'plus', { edgeDomain: 'DC_12V', crossSection: 50, length: 1 }),
+    ];
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-jp')?.splitMethod).toBe('conductance-weighted');
+    expect(model.byEdgeId.get('e-jp')?.splitConfidence).toBe('computed');
+    expect(currentOf(model, 'e-jp')).toBeCloseTo(40, 1);
+    expect(currentOf(model, 'e-lp')).toBeCloseTo(120, 1);
+    expect(model.byBatteryId.get('b1')?.dischargeA).toBeCloseTo(40, 1);
+    expect(model.byBatteryId.get('b2')?.dischargeA).toBeCloseTo(80, 1);
+  });
+
+  it('Regel M bei asymmetrisch fehlendem Innenwiderstand: volle Zweigannahme, Trunk nie doppelt gezählt', () => {
+    const nodes: PlanNode[] = [
+      battery('b1', { label: 'Batterie 1', nominalVoltage: 12.8, internalResistance: 15 }),
+      battery('b2', { label: 'Batterie 2', nominalVoltage: 12.8 }), // internalResistance fehlt!
+      node('load', 'consumer', { label: 'Last', watts: 1500 }), // 125 A
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-jp', 'b1', 'b2', 'plus', 'plus', { edgeDomain: 'DC_12V', crossSection: 35, length: 0.3 }),
+      edge('e-lp', 'b2', 'load', 'plus', 'plus', { edgeDomain: 'DC_12V', crossSection: 70, length: 1 }),
+    ];
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-jp')?.splitMethod).toBe('full-per-path-unknown');
+    expect(model.byEdgeId.get('e-jp')?.splitConfidence).toBe('unknown');
+    expect(currentOf(model, 'e-jp')).toBeCloseTo(125, 1);
+    // Gemeinsamer Hauptstrang e-lp bleibt exakt 125 A — KEINE Verdopplung auf 250 A!
+    expect(currentOf(model, 'e-lp')).toBeCloseTo(125, 1);
+    expect(model.byEdgeId.get('e-jp')?.assumptions.join(' ')).toContain('Regel M');
+  });
+
+  it('2S2P Daisy-Chain: Serienkabel je String tragen halbe Last (kein Durchgangsstrom doppelt)', () => {
+    const nodes: PlanNode[] = [
+      battery('b1', { label: 'B1', nominalVoltage: 12.8 }),
+      battery('b2', { label: 'B2', nominalVoltage: 12.8 }),
+      battery('b3', { label: 'B3', nominalVoltage: 12.8 }),
+      battery('b4', { label: 'B4', nominalVoltage: 12.8 }),
+      node('load', 'consumer', { label: 'Last', watts: 240 }), // 20 A @ 12 V floor
+    ];
+    const data = { edgeDomain: 'DC_12V', crossSection: 16, length: 0.3 };
+    const edges: PlanEdge[] = [
+      edge('e-s1', 'b1', 'b2', 'plus', 'minus', data),
+      edge('e-s2', 'b3', 'b4', 'plus', 'minus', data),
+      edge('e-jp', 'b2', 'b4', 'plus', 'plus', data),
+      edge('e-lp', 'b4', 'load', 'plus', 'plus', { edgeDomain: 'DC_12V', crossSection: 16, length: 1 }),
+    ];
+    const model = modelOf(nodes, edges);
+
+    expect(currentOf(model, 'e-jp')).toBeCloseTo(10, 1);
+    expect(currentOf(model, 'e-lp')).toBeCloseTo(20, 1);
+    expect(currentOf(model, 'e-s1')).toBeCloseTo(10, 1);
+    expect(currentOf(model, 'e-s2')).toBeCloseTo(10, 1);
+  });
+
+  it('DC-Spannungsinseln bleiben getrennt: gemeinsame Masse zwischen Starter- und Aufbaubatterie überbrückt nicht', () => {
+    const nodes: PlanNode[] = [
+      battery('starter', { label: 'Starterbatterie', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 }),
+      node('booster', 'dcdcCharger', { label: 'Booster', amps: 30, efficiency: 90 }),
+      battery('house', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('load', 'consumer', { label: 'Aufbaulast', watts: 600 }), // 50 A @ 12.0 V
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-st-b-p', 'starter', 'booster', 'plus', 'dc_in_plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 16,
+        length: 2,
+      }),
+      edge('e-b-h-p', 'booster', 'house', 'dc_out_plus', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 16,
+        length: 2,
+      }),
+      edge('e-h-l-p', 'house', 'load', 'plus', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 16,
+        length: 1,
+      }),
+      edge('e-h-l-n', 'house', 'load', 'minus', 'minus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 16,
+        length: 1,
+      }),
+      // Direkte Minus-Verbindung zwischen Starter- und Aufbaubatterie (getrennte Plus-Inseln!)
+      edge('e-st-h-n', 'starter', 'house', 'minus', 'minus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 16,
+        length: 2,
+      }),
+    ];
+    const model = modelOf(nodes, edges);
+
+    // Die Aufbaulast darf NICHT über die Starter-Masse geteilt werden:
+    // house trägt 100 % der Aufbaulast (50 A), starter 0 A davon.
+    expect(currentOf(model, 'e-h-l-p')).toBeCloseTo(50, 1);
+    expect(currentOf(model, 'e-h-l-n')).toBeCloseTo(50, 1);
+    expect(model.byBatteryId.get('house')?.dischargeA).toBeCloseTo(50, 1);
   });
 });

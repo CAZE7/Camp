@@ -78,6 +78,23 @@ export const WATER_NODE_TYPES: readonly string[] = [
   'shower',
 ];
 
+/** Wasser-Bauteiltypen, deren Ausgang Abwasser (Grauwasser) führt. */
+export const WATER_GRAY_SOURCE_TYPES: readonly string[] = ['grayWaterTank', 'sink', 'shower'];
+
+/** Wasser-Bauteiltypen, deren Eingang Abwasser (Grauwasser) aufnehmen darf. */
+export const WATER_GRAY_TARGET_TYPES: readonly string[] = ['grayWaterTank'];
+
+/**
+ * Prüft, ob eine Wasserverbindung Abwasser aus einem Grauwasser-Ausgang
+ * (`grayWaterTank`, `sink`, `shower`) in ein Nicht-Grauwasser-Bauteil
+ * zurückführen würde.
+ */
+export function isGrayWaterBackflow(sourceType: string | undefined, targetType: string | undefined): boolean {
+  if (typeof sourceType !== 'string' || sourceType === '') return false;
+  if (typeof targetType !== 'string' || targetType === '') return false;
+  return WATER_GRAY_SOURCE_TYPES.includes(sourceType) && !WATER_GRAY_TARGET_TYPES.includes(targetType);
+}
+
 /**
  * Bekannte, aber bewusst NICHT verbindbare Typen: Dachelemente ohne
  * Anschluss sowie Leerrohre (reine Kabelbündel-Container über
@@ -156,6 +173,55 @@ export function busbarRoleOf(data: Record<string, unknown> | undefined): BusbarR
   if (/minus|negativ/i.test(label)) return 'negative';
   if (/plus|positiv/i.test(label)) return 'positive';
   return 'unknown';
+}
+
+/**
+ * Abhängige Sicherungsfelder einer `busbar`-Sammelschiene, die nur bei
+ * aktiven integrierten Sicherungen (`isBusbarFused(data) === true`) gültig sind.
+ */
+export const BUSBAR_FUSE_DEPENDENT_KEYS = [
+  'fuseSlots',
+  'branchFuseRating',
+  'fuseType',
+  'fuseMaxVoltageV',
+  'fuseBreakingCapacity',
+] as const;
+
+export type BusbarFuseDependentKey = (typeof BUSBAR_FUSE_DEPENDENT_KEYS)[number];
+export type BusbarFuseClearKey = 'fused' | BusbarFuseDependentKey;
+
+/**
+ * Hat eine Sammelschiene wirksame integrierte Sicherungen?
+ *
+ * Minus-Sammelschienen führen ausschließlich den Rückleiter und können
+ * elektrisch keine integrierten Abgangssicherungen tragen — selbst dann nicht,
+ * wenn ein Alt- oder geteilter Plan noch `fused: true` in `node.data` enthält.
+ */
+export function isBusbarFused(data: Record<string, unknown> | undefined): boolean {
+  return data?.fused === true && busbarRoleOf(data) !== 'negative';
+}
+
+/**
+ * Liefert alle Sicherungsschlüssel einer Sammelschiene, die nach einer Änderung
+ * aus `nextData` entfernt werden müssen:
+ * - Bei `busbarRoleOf(nextData) === 'negative'`: `fused` (sofern vorhanden) und
+ *   alle vorhandenen abhängigen Sicherungsfelder.
+ * - Bei `nextData.fused !== true`: alle vorhandenen abhängigen Sicherungsfelder.
+ */
+export function busbarFuseKeysToClear(nextData: Record<string, unknown> | undefined): BusbarFuseClearKey[] {
+  if (!nextData) return [];
+  const role = busbarRoleOf(nextData);
+  if (role !== 'negative' && nextData.fused === true) return [];
+  const keys: BusbarFuseClearKey[] = [];
+  if (role === 'negative' && Object.prototype.hasOwnProperty.call(nextData, 'fused')) {
+    keys.push('fused');
+  }
+  for (const key of BUSBAR_FUSE_DEPENDENT_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(nextData, key)) {
+      keys.push(key);
+    }
+  }
+  return keys;
 }
 
 /**

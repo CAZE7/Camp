@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ROUTING_TOKENS } from '../tokens';
 import {
+  bundleCorridor,
   isPortBundleOverlap,
   isPortBundleProximity,
   overlapInterval,
+  portBundleSizes,
+  portKeyOf,
   routedPathGeometry,
   sharesPort,
 } from './portBundle';
@@ -198,5 +201,96 @@ describe('isPortBundleProximity — ADR 0031, Locus-Regel', () => {
     const a = path([0, 0], [100, 0], [100, 80]);
     const b = path([20, 8], [90, 8], [90, 60]);
     expect(isPortBundleProximity(a, b, a.segments[0]!, b.segments[0]!, MAXArc)).toBe(false);
+  });
+
+  it('indizierter O(1)-Pfad stimmt über alle Geometrie-Fälle exakt mit dem unindizierten Scan überein', () => {
+    const cases: { name: string; a: ReturnType<typeof path>; b: ReturnType<typeof path> }[] = [
+      {
+        name: 'parallel overlapping within & beyond corridor',
+        a: path([0, 0], [200, 0], [200, 100]),
+        b: path([0, 0], [20, 0], [20, 8], [60, 8], [60, 40], [180, 40]),
+      },
+      {
+        name: 'parallel disjoint',
+        a: path([0, 0], [40, 0], [40, 60]),
+        b: path([0, 0], [0, 30], [50, 30], [50, 0], [100, 0]),
+      },
+      {
+        name: 'perpendicular endpoint projection (s1 vertical, s2 horizontal)',
+        a: path([872, 236], [912, 236], [912, 96], [980, 96]),
+        b: path([872, 236], [910, 236], [910, 268], [950.5, 268], [950.5, 416], [980, 416]),
+      },
+      {
+        name: 'fan-in shared end port',
+        a: path([0, 200], [52, 200], [52, 100], [100, 100]),
+        b: path([0, 0], [44, 0], [44, 100], [100, 100]),
+      },
+      {
+        name: 'self-intersecting path falls back cleanly to exact unindexed parity',
+        a: path([852, 516], [880, 516]),
+        b: path(
+          [880, 516],
+          [856, 516],
+          [856, 478],
+          [880, 478],
+          [880, 774],
+          [216, 774],
+          [216, 676],
+          [192, 676]
+        ),
+      },
+    ];
+
+    for (const { a, b } of cases) {
+      const sizes = portBundleSizes([
+        { id: 'a', waypoints: a.points },
+        { id: 'b', waypoints: b.points },
+      ]);
+      const startSizeA = sizes.get(portKeyOf(a.points[0]!)) ?? 1;
+      const endSizeA = sizes.get(portKeyOf(a.points[a.points.length - 1]!)) ?? 1;
+
+      for (let si = 0; si < a.segments.length; si++) {
+        for (let sj = 0; sj < b.segments.length; sj++) {
+          const unindexed = isPortBundleProximity(a, b, a.segments[si]!, b.segments[sj]!, MAXArc, sizes);
+          const indexed = isPortBundleProximity(
+            a,
+            b,
+            a.segments[si]!,
+            b.segments[sj]!,
+            MAXArc,
+            undefined,
+            si,
+            sj,
+            startSizeA,
+            endSizeA
+          );
+          expect(indexed).toBe(unindexed);
+        }
+      }
+    }
+  });
+
+  it('vorberechnete Bündelgrößen erweitern den Korridor identisch zu portBundleSizes-Map', () => {
+    // 6 Kanten teilen sich den Startport (0, 0) → bundleCorridor(6) > portFacingClearance (68).
+    const bundledPaths = [
+      { id: 'e0', waypoints: [p(0, 0), p(96, 0), p(96, 120)] },
+      { id: 'e1', waypoints: [p(0, 0), p(84, 0), p(84, 8), p(200, 8)] },
+      { id: 'e2', waypoints: [p(0, 0), p(30, 0), p(30, 40)] },
+      { id: 'e3', waypoints: [p(0, 0), p(40, 0), p(40, 50)] },
+      { id: 'e4', waypoints: [p(0, 0), p(50, 0), p(50, 60)] },
+      { id: 'e5', waypoints: [p(0, 0), p(60, 0), p(60, 70)] },
+    ];
+    const sizes = portBundleSizes(bundledPaths);
+    const a = routedPathGeometry(bundledPaths[0]!.waypoints);
+    const b = routedPathGeometry(bundledPaths[1]!.waypoints);
+
+    expect(bundleCorridor(6)).toBeGreaterThan(MAXArc);
+    // Ohne Bündelgröße (Korridor 68) liegt Locus 84 außerhalb → false.
+    expect(isPortBundleProximity(a, b, a.segments[0]!, b.segments[1]!, MAXArc)).toBe(false);
+    // Mit Map oder vorberechneter Bündelgröße 6 → true.
+    expect(isPortBundleProximity(a, b, a.segments[0]!, b.segments[1]!, MAXArc, sizes)).toBe(true);
+    expect(isPortBundleProximity(a, b, a.segments[0]!, b.segments[1]!, MAXArc, undefined, 0, 1, 6, 1)).toBe(
+      true
+    );
   });
 });

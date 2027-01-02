@@ -4,6 +4,7 @@ import {
   bauteilTabelle,
   hydrateBeispielPage,
   leitungsTabelle,
+  vorlagenKennwerte,
   type BeispielVorlageId,
 } from '../../components/seo/beispielAusVorlage';
 import {
@@ -17,11 +18,13 @@ import { HEATER_CATALOG } from '../heaterCatalog';
 import { LADEBOOSTER_DEVICE_CLASS_THRESHOLDS } from '../ladeboosterSizing';
 import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { siteUrl } from '../site';
+import { SOLAR_REGIONS } from '../solarIrradiance';
 import { vehicleTemplates } from '../vehicleTemplates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../verify/acScope';
 import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
 import { WATER_RULE_IDS } from '../water/rules';
 import { CONTENT_PAGES } from './content';
+import { AUSAUS_DOKUMENTATION_CONTENT } from './content/ausbau-dokumentation';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
 import { UEBER_12V_PLANER_CONTENT } from './content/ueber-12v-planer';
 import {
@@ -758,21 +761,22 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       }
     }
 
-    const dcIslandsCapability = PLANNER_CAPABILITIES.find((entry) => entry.id === 'dc-voltage-islands');
-    const regionalSolarCapability = PLANNER_CAPABILITIES.find(
-      (entry) => entry.id === 'regional-solar-energy-balance'
-    );
-    expect(dcIslandsCapability, 'dc-voltage-islands fehlt in PLANNER_CAPABILITIES').toBeDefined();
-    expect(
-      regionalSolarCapability,
-      'regional-solar-energy-balance fehlt in PLANNER_CAPABILITIES'
-    ).toBeDefined();
+    const requiredCapabilityIds = [
+      'dc-voltage-islands',
+      'regional-solar-energy-balance',
+      'readonly-forum-sharing',
+      'project-library-recovery',
+      'circuit-table-view',
+      'guided-autofix-review',
+    ] as const;
 
-    for (const capability of [dcIslandsCapability!, regionalSolarCapability!]) {
-      expect(planerInventory!.webApplication!.features).toContain(capability.manifestLabel);
-      expect(planerMd!.content).toContain(capability.staticDescription);
-      expect(llmsFull).toContain(capability.staticDescription);
-      expect(llms).toContain(capability.intentKeyword!);
+    for (const id of requiredCapabilityIds) {
+      const capability = PLANNER_CAPABILITIES.find((entry) => entry.id === id);
+      expect(capability, `${id} fehlt in PLANNER_CAPABILITIES`).toBeDefined();
+      expect(planerInventory!.webApplication!.features).toContain(capability!.manifestLabel);
+      expect(planerMd!.content).toContain(capability!.staticDescription);
+      expect(llmsFull).toContain(capability!.staticDescription);
+      expect(llms).toContain(capability!.intentKeyword!);
     }
 
     expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
@@ -1042,6 +1046,48 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     expect(totalWiringRows).toBe(105);
   });
 
+  it('hydriert die Vergleichstabelle im /beispiele/-Hub für /beispiele.md, llms-beispiele.txt und llms-full.txt inklusive basePath-Auflösung', () => {
+    const expectedHeader =
+      '| Vorlage | Spannung | Batterie | Solar | 230 V / WR | Tagesbedarf | Bauteile / Leitungen | Planer |';
+
+    for (const basePath of ['', '/Camp'] as const) {
+      const fullHydrated = generateLlmsFullTxt(basePath, hydrateBeispielPage);
+      const beispieleHydrated = generateLlmsBeispieleTxt(basePath, hydrateBeispielPage);
+      const markdownHydrated = generatePageMarkdownFiles(basePath, hydrateBeispielPage);
+      const hubMd = markdownHydrated.find((entry) => entry.routePath === '/beispiele/');
+
+      expect(hubMd, `Markdown-Datei fehlt für /beispiele/ (basePath="${basePath}")`).toBeDefined();
+      expect(checkUnexpandedTemplateTokens(hubMd!.markdownPath, hubMd!.content)).toEqual([]);
+      expect(checkEmptyMarkdownTables(hubMd!.markdownPath, hubMd!.content)).toEqual([]);
+
+      for (const [label, output] of [
+        ['/beispiele.md', hubMd!.content],
+        ['llms-beispiele.txt', beispieleHydrated],
+        ['llms-full.txt', fullHydrated],
+      ] as const) {
+        expect(output, `${label} vermisst Tabellenkopf (basePath="${basePath}")`).toContain(expectedHeader);
+        expect(output, `${label} vermisst 2.400 W WR (basePath="${basePath}")`).toContain('2.400 W WR');
+        expect(output, `${label} vermisst 2.400 W AC-Wechselrichter (basePath="${basePath}")`).toContain(
+          '2.400 W AC-Wechselrichter'
+        );
+
+        for (const template of PLANNER_TEMPLATES) {
+          const templateId = template.id as BeispielVorlageId;
+          const k = vorlagenKennwerte(templateId);
+          const dailyDemand = `${k.dailyEnergyWh.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Wh/Tag`;
+          const counts = `${k.componentCount} Bauteile / ${k.cableCount} Leitungen`;
+          const detailLink = `[${template.label}](${siteUrl(template.detailPath!, basePath)})`;
+          const plannerLink = `[Öffnen](${siteUrl(template.href, basePath)})`;
+
+          expect(output, `${label} vermisst Detail-Link für ${template.id}`).toContain(detailLink);
+          expect(output, `${label} vermisst Planer-Link für ${template.id}`).toContain(plannerLink);
+          expect(output, `${label} vermisst Tagesbedarf für ${template.id}`).toContain(dailyDemand);
+          expect(output, `${label} vermisst Bauteil-/Leitungsanzahl für ${template.id}`).toContain(counts);
+        }
+      }
+    }
+  });
+
   it('enthält in keinem LLMs-Paket oder per-Route-Markdown leere Überschriften ohne Inhalt', () => {
     const findEmptyMarkdownHeadings = (markdown: string): string[] => {
       const issues: string[] = [];
@@ -1140,6 +1186,13 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     expect(ladeboosterFeatures).toContain('60–70 A');
     expect(ladeboosterFeatures).toContain('100–120 A');
 
+    // 3b. WebApplication-Fähigkeiten des Solar-Rechners spiegeln alle 5 SOLAR_REGIONS und 12-Monats-Flachdachkurven
+    const solarFeatures = webApplicationForCalculator('solaranlage').features.join('\n');
+    for (const region of SOLAR_REGIONS) {
+      expect(solarFeatures, `Solarregion "${region.label}" fehlt in inventory.ts`).toContain(region.label);
+    }
+    expect(solarFeatures).toContain('12-Monats-Flachdach');
+
     // 4. Startseiten-Toolkarte deckt 12 V, 24 V, 48 V und 230 V ab; /rechner/-Zusammenfassung nennt alle 8 Rechner
     const schaltplanCard = HOME_TOOLS[0];
     expect(schaltplanCard).toBeDefined();
@@ -1156,5 +1209,34 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       expect(target).toContain('Wechselrichter');
       expect(target).toContain('Ladebooster');
     }
+  });
+
+  it('hält Autoren-Fahrzeugangaben in kabelquerschnitt.ts, ausbau-dokumentation.ts und llms*.txt frei von widersprüchlichen Ducato-Zuschreibungen', () => {
+    const kabelAssumptions = (KABELQUERSCHNITT_CONTENT.assumptions ?? []).join('\n');
+    expect(kabelAssumptions).toContain('VW T6');
+    expect(kabelAssumptions).not.toMatch(/ducato/i);
+
+    const ausbauText = JSON.stringify(AUSAUS_DOKUMENTATION_CONTENT);
+    expect(ausbauText).toContain('Mercedes Sprinter');
+    expect(ausbauText).not.toMatch(/ducato/i);
+
+    const elektrikBundle = generateLlmsElektrikTxt('');
+    const ausbauBundle = generateLlmsAusbauTxt('');
+    const fullHydrated = generateLlmsFullTxt('', hydrateBeispielPage);
+
+    expect(elektrikBundle).toContain('Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²)');
+    expect(elektrikBundle).not.toContain('Die Praxis-Entscheidung (Ducato, Kühlbox, 2,5 mm²)');
+
+    expect(ausbauBundle).toContain('Fahrzeug: Kastenwagen (Mercedes Sprinter)');
+    expect(ausbauBundle).toContain('für den eigenen Fahrzeugtyp (Kastenwagen, Mercedes Sprinter)');
+    expect(ausbauBundle).not.toContain('Ducato-Basis');
+
+    expect(fullHydrated).toContain('Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²)');
+    expect(fullHydrated).not.toContain('Die Praxis-Entscheidung (Ducato, Kühlbox, 2,5 mm²)');
+    expect(fullHydrated).toContain('Fahrzeug: Kastenwagen (Mercedes Sprinter)');
+    expect(fullHydrated).toContain('für den eigenen Fahrzeugtyp (Kastenwagen, Mercedes Sprinter)');
+    expect(fullHydrated).not.toContain('Fahrzeug: Kastenwagen (Ducato-Basis)');
+    expect(fullHydrated).not.toContain('für den eigenen Fahrzeugtyp (Kastenwagen, Ducato-Basis)');
+    expect(fullHydrated).not.toContain('Fahrzeug: Kastenwagen auf Ducato-Basis.');
   });
 });

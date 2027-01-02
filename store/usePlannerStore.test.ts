@@ -275,6 +275,160 @@ describe('usePlannerStore', () => {
       expect(result.current.selectedNodes).toEqual(mockNodes);
       expect(result.current.selectedEdges).toEqual(mockEdges);
     });
+
+    it('syncs .selected flags on electric and water arrays in setSelectedNodes and setSelectedEdges without cloning untouched items', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const n1 = { id: 'n1', type: 'battery', position: { x: 0, y: 0 }, data: {} };
+      const n2 = { id: 'n2', type: 'consumer', position: { x: 100, y: 0 }, data: {} };
+      const w1 = { id: 'w1', type: 'waterTank', position: { x: 0, y: 0 }, data: {} };
+      const e1 = { id: 'e1', source: 'n1', target: 'n2', type: 'cableEdge', data: {} };
+      const e2 = { id: 'e2', source: 'n2', target: 'n1', type: 'cableEdge', data: {} };
+      const we1 = { id: 'we1', source: 'w1', target: 'w1', type: 'waterPipeEdge', data: {} };
+
+      act(() => {
+        result.current.setNodes([n1, n2]);
+        result.current.setWaterNodes([w1]);
+        result.current.setEdges([e1, e2]);
+        result.current.setWaterEdges([we1]);
+      });
+
+      const beforeWaterNodes = result.current.waterNodes;
+      const beforeWaterEdges = result.current.waterEdges;
+      const beforeN2 = result.current.nodes[1];
+      const beforeE2 = result.current.edges[1];
+
+      act(() => {
+        result.current.setSelectedNodes([n1]);
+        result.current.setSelectedEdges([e1]);
+      });
+
+      expect(result.current.nodes[0]?.selected).toBe(true);
+      expect(result.current.nodes[1]).toBe(beforeN2);
+      expect(result.current.waterNodes).toBe(beforeWaterNodes);
+      expect(result.current.edges[0]?.selected).toBe(true);
+      expect(result.current.edges[1]).toBe(beforeE2);
+      expect(result.current.waterEdges).toBe(beforeWaterEdges);
+
+      // Switching selection to water elements deselects electric ones and selects water ones.
+      const beforeN2AfterFirst = result.current.nodes[1];
+      act(() => {
+        result.current.setSelectedNodes([w1]);
+        result.current.setSelectedEdges([we1]);
+      });
+
+      expect(result.current.nodes[0]?.selected).toBe(false);
+      expect(result.current.nodes[1]).toBe(beforeN2AfterFirst);
+      expect(result.current.waterNodes[0]?.selected).toBe(true);
+      expect(result.current.edges[0]?.selected).toBe(false);
+      expect(result.current.waterEdges[0]?.selected).toBe(true);
+    });
+
+    it('clearSelection clears mirror arrays and .selected across electric and water graphs while preserving untouched references', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const n1 = { id: 'n1', type: 'battery', position: { x: 0, y: 0 }, data: {}, selected: true };
+      const n2 = { id: 'n2', type: 'consumer', position: { x: 100, y: 0 }, data: {}, selected: false };
+      const w1 = { id: 'w1', type: 'waterTank', position: { x: 0, y: 0 }, data: {}, selected: true };
+      const e1 = { id: 'e1', source: 'n1', target: 'n2', type: 'cableEdge', data: {}, selected: true };
+      const we1 = { id: 'we1', source: 'w1', target: 'w1', type: 'waterPipeEdge', data: {}, selected: false };
+
+      act(() => {
+        usePlannerStore.setState({
+          nodes: [n1, n2],
+          edges: [e1],
+          waterNodes: [w1],
+          waterEdges: [we1],
+          selectedNodes: [n1, w1],
+          selectedEdges: [e1],
+        });
+      });
+
+      const untouchedNode = result.current.nodes[1];
+      const untouchedWaterEdges = result.current.waterEdges;
+
+      act(() => {
+        result.current.clearSelection();
+      });
+
+      expect(result.current.selectedNodes).toEqual([]);
+      expect(result.current.selectedEdges).toEqual([]);
+      expect(result.current.nodes[0]?.selected).toBe(false);
+      expect(result.current.nodes[1]).toBe(untouchedNode);
+      expect(result.current.edges[0]?.selected).toBe(false);
+      expect(result.current.waterNodes[0]?.selected).toBe(false);
+      expect(result.current.waterEdges).toBe(untouchedWaterEdges);
+
+      // Calling clearSelection again when nothing is selected preserves all array references.
+      const nodesAfterClear = result.current.nodes;
+      const edgesAfterClear = result.current.edges;
+      const waterNodesAfterClear = result.current.waterNodes;
+      const waterEdgesAfterClear = result.current.waterEdges;
+      const selectedNodesAfterClear = result.current.selectedNodes;
+      const selectedEdgesAfterClear = result.current.selectedEdges;
+
+      act(() => {
+        result.current.clearSelection();
+      });
+
+      expect(result.current.nodes).toBe(nodesAfterClear);
+      expect(result.current.edges).toBe(edgesAfterClear);
+      expect(result.current.waterNodes).toBe(waterNodesAfterClear);
+      expect(result.current.waterEdges).toBe(waterEdgesAfterClear);
+      expect(result.current.selectedNodes).toBe(selectedNodesAfterClear);
+      expect(result.current.selectedEdges).toBe(selectedEdgesAfterClear);
+    });
+
+    it('setViewMode clears .selected flags on electric and water arrays when switching modes', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const n1 = { id: 'n1', type: 'battery', position: { x: 0, y: 0 }, data: {}, selected: true };
+      const n2 = { id: 'n2', type: 'consumer', position: { x: 100, y: 0 }, data: {} };
+      const e1 = { id: 'e1', source: 'n1', target: 'n2', type: 'cableEdge', data: {}, selected: true };
+      const w1 = { id: 'w1', type: 'waterTank', position: { x: 0, y: 0 }, data: {}, selected: true };
+      const we1 = { id: 'we1', source: 'w1', target: 'w1', type: 'waterPipeEdge', data: {} };
+
+      act(() => {
+        usePlannerStore.setState({
+          viewMode: 'electric',
+          nodes: [n1, n2],
+          edges: [e1],
+          waterNodes: [w1],
+          waterEdges: [we1],
+          selectedNodes: [n1],
+          selectedEdges: [e1],
+        });
+      });
+
+      const untouchedN2 = result.current.nodes[1];
+      const untouchedWaterEdges = result.current.waterEdges;
+
+      act(() => {
+        result.current.setViewMode('water');
+      });
+
+      expect(result.current.viewMode).toBe('water');
+      expect(result.current.selectedNodes).toEqual([]);
+      expect(result.current.selectedEdges).toEqual([]);
+      expect(result.current.nodes[0]?.selected).toBe(false);
+      expect(result.current.nodes[1]).toBe(untouchedN2);
+      expect(result.current.edges[0]?.selected).toBe(false);
+      expect(result.current.waterNodes[0]?.selected).toBe(false);
+      expect(result.current.waterEdges).toBe(untouchedWaterEdges);
+
+      // Switching back to electric with nothing selected preserves graph array references.
+      const nodesBeforeReturn = result.current.nodes;
+      const edgesBeforeReturn = result.current.edges;
+      const waterNodesBeforeReturn = result.current.waterNodes;
+      const waterEdgesBeforeReturn = result.current.waterEdges;
+
+      act(() => {
+        result.current.setViewMode('electric');
+      });
+
+      expect(result.current.viewMode).toBe('electric');
+      expect(result.current.nodes).toBe(nodesBeforeReturn);
+      expect(result.current.edges).toBe(edgesBeforeReturn);
+      expect(result.current.waterNodes).toBe(waterNodesBeforeReturn);
+      expect(result.current.waterEdges).toBe(waterEdgesBeforeReturn);
+    });
   });
 
   describe('Hover Highlighting', () => {

@@ -169,7 +169,7 @@ describe('components/nodes/types', () => {
       'always' | 'dynamic' | 'never' | undefined
     >();
     expectTypeOf<FuseNodeData['fuseType']>().toEqualTypeOf<
-      'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | undefined
+      'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | 'gpv' | undefined
     >();
     expectTypeOf<FuseNodeData['i2A']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<FuseNodeData['fuseBreakingCapacity']>().toEqualTypeOf<number | undefined>();

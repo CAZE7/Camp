@@ -98,4 +98,18 @@ describe('/beispiele/ Galerie', () => {
       expect(downloadLink).toHaveAttribute('download', pin.filename);
     }
   });
+
+  it('rendert Weiter im Thema als flache Haarlinien-Zeilen ohne node-card-Boxen', () => {
+    render(<BeispielePage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: 'Weiter im Thema' });
+    const section = heading.closest('section')!;
+    expect(section.querySelectorAll('.node-card')).toHaveLength(0);
+
+    const items = within(section).getAllByRole('listitem');
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item).toHaveClass('border-t', 'border-rule');
+    }
+  });
 });

@@ -1,19 +1,19 @@
 'use client';
 
-import { findFirstFocusableElement } from './ui/AccessibleDialog';
+import { findFirstFocusableElement, restoreFallbackFocus } from './ui/AccessibleDialog';
 import { requestConfirm } from './ui/ConfirmDialog';
+import { InlineFeedbackBanner } from './planner/ui/InlineFeedbackBanner';
 import {
   formatDeleteBundledEdgeConfirmMessage,
   formatDeleteSelectionConfirmMessage,
 } from './planner/utils/editCommands';
 import type React from 'react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import {
   BookmarkPlus,
   Car,
-  CheckCircle2,
   CopyPlus,
   Layers,
   Lock,
@@ -57,7 +57,7 @@ import {
 } from './inspector/useDcIslandVoltage';
 import { vehicleTemplates } from '../lib/vehicleTemplates';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
-import { EdgeInspector } from './inspector/EdgeInspector';
+import { EdgeInspector, type EdgeEndpointsOpenRequest } from './inspector/EdgeInspector';
 import { InspectorReadOnlyContext } from './inspector/InspectorSection';
 import {
   BatteryInspector,
@@ -142,6 +142,10 @@ interface InspectorProps {
   onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
   /** Blendet „Verlauf zurücksetzen“ im EdgeInspector aus (z. B. im Einlinienplan). */
   allowRouteReset?: boolean;
+  /** Öffnet die Sektion „Anschlüsse“ für die Zielkante (z. B. via Kontextmenü). */
+  edgeEndpointsOpenRequest?: EdgeEndpointsOpenRequest | null;
+  /** Markiert eine verarbeitete `edgeEndpointsOpenRequest`-Anfrage als konsumiert. */
+  onConsumeEdgeEndpointsOpenRequest?: (nonce: number) => void;
 
   // data props
   edges?: Edge[];
@@ -210,7 +214,7 @@ function VehicleProfileCard({
             type="button"
             data-testid="inspector-vehicle-clear"
             onClick={() => onChangeVehicleTemplateId?.(null)}
-            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             <span>Zurücksetzen</span>
@@ -224,7 +228,7 @@ function VehicleProfileCard({
             ? `${activeVehicle.brand} ${activeVehicle.model} ${activeVehicle.version}`
             : 'Kein Fahrzeug (Standardlängen)'}
         </p>
-        <p className="font-mono text-[11px] text-muted-foreground">
+        <p className="font-mono text-xs text-muted-foreground">
           {activeVehicle
             ? `${formatVehicleMetersDe(activeVehicle.length)} m innen · ${formatVehicleMetersDe(activeVehicle.roofLength)} m Dach`
             : 'Konservative Standardlängen für Auto-Wire'}
@@ -446,7 +450,7 @@ const MultiSelectionSummary = ({
 
       {showArrange && onAlign && (
         <section className="space-y-2 border-t border-border pt-3" aria-label="Ausrichten">
-          <h3 className="font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+          <h3 className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
             Ausrichten
           </h3>
           <div className="grid grid-cols-3 gap-1.5">
@@ -459,7 +463,7 @@ const MultiSelectionSummary = ({
                 aria-label={label}
                 disabled={!canAlign}
                 onClick={() => onAlign(mode)}
-                className="flex min-h-9 items-center justify-center rounded border border-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-9 items-center justify-center rounded border border-control-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -470,7 +474,7 @@ const MultiSelectionSummary = ({
 
       {showArrange && onDistribute && (
         <section className="space-y-2 border-t border-border pt-3" aria-label="Verteilen">
-          <h3 className="font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+          <h3 className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
             Verteilen
           </h3>
           <div className="grid grid-cols-2 gap-1.5">
@@ -483,7 +487,7 @@ const MultiSelectionSummary = ({
                 aria-label={label}
                 disabled={!canDistribute}
                 onClick={() => onDistribute(mode)}
-                className="flex min-h-9 items-center justify-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-9 items-center justify-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{shortLabel}</span>
@@ -601,6 +605,8 @@ function TypeSpecificInspector({
           node={typedAs(node, 'inverter')}
           onUpdateNodeData={onUpdateNodeData}
           nodes={nodes}
+          edges={edges}
+          dcIslandModel={dcIslandModel}
         />
       );
     case 'consumer230v':
@@ -718,6 +724,32 @@ const NodeInspector = ({
   const [presetModel, setPresetModel] = useState(node.data?.model || '');
   const [presetVoltages, setPresetVoltages] = useState<CustomPresetVoltage[]>([...CUSTOM_PRESET_VOLTAGES]);
   const [presetSavedMessage, setPresetSavedMessage] = useState<string | null>(null);
+  const savePresetButtonRef = useRef<HTMLButtonElement>(null);
+  const presetLabelInputRef = useRef<HTMLInputElement>(null);
+  const pendingPresetFocusRef = useRef<'label-input' | 'save-button' | null>(null);
+
+  const resolveSavePresetFocusTarget = useCallback((): HTMLElement | null => {
+    const saveButton = savePresetButtonRef.current;
+    if (saveButton && saveButton.isConnected && !saveButton.disabled) {
+      return saveButton;
+    }
+    return returnFocusOnConfirm?.() ?? null;
+  }, [returnFocusOnConfirm]);
+
+  useEffect(() => {
+    const pendingTarget = pendingPresetFocusRef.current;
+    if (!pendingTarget) return;
+    if (pendingTarget === 'label-input' && savingPresetOpen) {
+      pendingPresetFocusRef.current = null;
+      presetLabelInputRef.current?.focus();
+    } else if (pendingTarget === 'save-button' && !savingPresetOpen) {
+      pendingPresetFocusRef.current = null;
+      restoreFallbackFocus({
+        resolveReturnFocus: resolveSavePresetFocusTarget,
+        preventScroll: true,
+      });
+    }
+  }, [savingPresetOpen, node.id, resolveSavePresetFocusTarget]);
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> Preset-UI-State
   // nur bei Knotenwechsel (`node.id`) zurücksetzen; externes Label separat
@@ -773,16 +805,29 @@ const NodeInspector = ({
   const presetMetaText = [node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ');
 
   const handleSelectPreset = (preset: ResolvableHardwarePreset) => {
-    if (!onUpdate) return;
+    if (!onUpdate || preset.type !== node.type) return;
     setPresetSavedMessage(null);
     onUpdate(
       node.id,
-      buildHardwarePresetPatch(preset, node.data as Record<string, unknown>, undefined, customPresets)
+      buildHardwarePresetPatch(
+        preset,
+        node.data as Record<string, unknown>,
+        undefined,
+        customPresets,
+        node.type
+      )
     );
   };
 
   const handleResetToPreset = () => {
-    if (!onUpdate || !presetComparison.preset) return;
+    if (
+      !onUpdate ||
+      presetComparison.isTypeMismatch ||
+      !presetComparison.preset ||
+      presetComparison.preset.type !== node.type
+    ) {
+      return;
+    }
     const presetLabelToRestore = presetComparison.preset.label;
     onUpdate(
       node.id,
@@ -790,7 +835,8 @@ const NodeInspector = ({
         presetComparison.preset,
         node.data as Record<string, unknown>,
         undefined,
-        customPresets
+        customPresets,
+        node.type
       )
     );
     setPresetSavedMessage(`Auf Modellwerte von „${presetLabelToRestore}“ zurückgesetzt.`);
@@ -813,7 +859,13 @@ const NodeInspector = ({
     setPresetModel(typeof node.data?.model === 'string' ? node.data.model : currentLabel);
     setPresetVoltages(baseDraft?.supportedVoltages ? [...baseDraft.supportedVoltages] : []);
     setPresetSavedMessage(null);
+    pendingPresetFocusRef.current = 'label-input';
     setSavingPresetOpen(true);
+  };
+
+  const cancelSavePresetForm = () => {
+    pendingPresetFocusRef.current = 'save-button';
+    setSavingPresetOpen(false);
   };
 
   const togglePresetVoltage = (voltage: CustomPresetVoltage) => {
@@ -847,6 +899,7 @@ const NodeInspector = ({
       manufacturer: saved.manufacturer,
       model: saved.model,
     });
+    pendingPresetFocusRef.current = 'save-button';
     setSavingPresetOpen(false);
     setPresetSavedMessage(`„${saved.label}“ unter Eigene Modelle gespeichert.`);
   };
@@ -874,7 +927,38 @@ const NodeInspector = ({
           placeholder="Bezeichnung"
         />
         {!hasAnyPresets &&
-          (presetComparison.isModified && presetComparison.preset ? (
+          (presetComparison.isTypeMismatch ? (
+            <div
+              data-testid="inspector-preset-type-mismatch"
+              className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+            >
+              <p className="leading-snug font-medium">
+                Modelltyp passt nicht zu diesem Bauteil
+                {presetMetaText || presetComparison.mismatchedPreset?.label ? (
+                  <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
+                    {presetMetaText || presetComparison.mismatchedPreset?.label}
+                  </span>
+                ) : null}
+              </p>
+              <p className="mt-1 leading-snug text-muted-foreground">
+                Das verknüpfte Modell gehört zu einem anderen Komponententyp und kann hier nicht zurückgesetzt
+                werden. Bitte vom Modell lösen.
+              </p>
+              {!readOnly && onUpdate && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="inspector-preset-detach"
+                    onClick={handleDetachPreset}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Vom Modell lösen</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : presetComparison.isModified && presetComparison.preset ? (
             <div
               data-testid="inspector-preset-modified"
               className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
@@ -882,7 +966,7 @@ const NodeInspector = ({
               <p className="leading-snug font-medium">
                 Abweichend vom Modell
                 {presetMetaText ? (
-                  <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                  <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
                     {presetMetaText}
                   </span>
                 ) : null}
@@ -896,7 +980,7 @@ const NodeInspector = ({
                     type="button"
                     data-testid="inspector-preset-reset"
                     onClick={handleResetToPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Auf Modellwerte zurücksetzen</span>
@@ -905,7 +989,7 @@ const NodeInspector = ({
                     type="button"
                     data-testid="inspector-preset-detach"
                     onClick={handleDetachPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Vom Modell lösen</span>
@@ -940,7 +1024,7 @@ const NodeInspector = ({
           onToggleIncompatible={() => setShowIncompatiblePresets((previous) => !previous)}
           readOnly={readOnly}
           onSelectPreset={onUpdate ? handleSelectPreset : undefined}
-          onResetPreset={onUpdate ? handleResetToPreset : undefined}
+          onResetPreset={onUpdate && !presetComparison.isTypeMismatch ? handleResetToPreset : undefined}
           onDetachPreset={onUpdate ? handleDetachPreset : undefined}
         />
       )}
@@ -961,6 +1045,7 @@ const NodeInspector = ({
           {canSaveAsCustomPreset &&
             (!savingPresetOpen ? (
               <Button
+                ref={savePresetButtonRef}
                 type="button"
                 variant="outline"
                 size="sm"
@@ -983,6 +1068,7 @@ const NodeInspector = ({
                     Modellname
                   </label>
                   <input
+                    ref={presetLabelInputRef}
                     id={`${node.id}-preset-label`}
                     type="text"
                     required
@@ -1035,7 +1121,7 @@ const NodeInspector = ({
                               'flex min-h-11 items-center justify-center rounded border px-2 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                               active
                                 ? 'border-primary bg-primary/10 text-primary'
-                                : 'border-border bg-surface-raised text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                : 'border-control-border bg-surface-raised text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                             )}
                           >
                             {voltage} V
@@ -1055,36 +1141,23 @@ const NodeInspector = ({
                   >
                     Speichern
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSavingPresetOpen(false)}
-                  >
+                  <Button type="button" variant="outline" size="sm" onClick={cancelSavePresetForm}>
                     Abbrechen
                   </Button>
                 </div>
               </form>
             ))}
-          {presetSavedMessage && (
-            <div
-              role="status"
-              data-testid="inspector-save-custom-preset-status"
-              className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-2 text-xs text-foreground"
-            >
-              <CheckCircle2 size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
-              <p className="min-w-0 flex-1 leading-snug font-medium break-words">{presetSavedMessage}</p>
-              <button
-                type="button"
-                data-testid="inspector-save-custom-preset-status-dismiss"
-                aria-label="Hinweis schließen"
-                onClick={() => setPresetSavedMessage(null)}
-                className="-mt-0.5 -mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-          )}
+          <InlineFeedbackBanner
+            variant="compact"
+            tone="success"
+            message={presetSavedMessage}
+            testId="inspector-save-custom-preset-live-region"
+            bannerTestId="inspector-save-custom-preset-status"
+            dismissTestId="inspector-save-custom-preset-status-dismiss"
+            dismissLabel="Hinweis schließen"
+            onDismiss={() => setPresetSavedMessage(null)}
+            resolveDismissFocus={resolveSavePresetFocusTarget}
+          />
           {onDelete && (
             <Button
               variant="outline"
@@ -1136,6 +1209,8 @@ export default function Inspector({
   onChangeAcProtection,
   onReconnectEdge,
   allowRouteReset = true,
+  edgeEndpointsOpenRequest,
+  onConsumeEdgeEndpointsOpenRequest,
   edges,
   nodes,
   chargingTimeStr,
@@ -1198,7 +1273,7 @@ export default function Inspector({
             <h2 className="panel-title de-label-eyebrow">Details</h2>
             {readOnly && (
               <span
-                className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
                 data-testid="inspector-readonly-badge"
               >
                 <Lock className="h-3 w-3" aria-hidden="true" />
@@ -1282,6 +1357,8 @@ export default function Inspector({
                 edges={edges}
                 bundledConductorCount={effectiveBundledCount > 1 ? effectiveBundledCount : undefined}
                 allowRouteReset={allowRouteReset}
+                endpointsOpenRequest={edgeEndpointsOpenRequest}
+                onConsumeEndpointsOpenRequest={onConsumeEdgeEndpointsOpenRequest}
               />
             )}
             {!readOnly && onDelete && (

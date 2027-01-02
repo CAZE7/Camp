@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
 import {
+  findNonTrailingSlashSiteUrls,
   generateLlmsFullTxt,
   generateLlmsTopicBundles,
   generateLlmsTxt,
@@ -30,7 +31,8 @@ const DEFAULT_PINS_DIR = join(PUBLIC_DIR, 'pins');
 
 export type LlmsArtifactIssue = {
   path: string;
-  reason: 'missing' | 'drifted';
+  reason: 'missing' | 'drifted' | 'trailing-slash';
+  details?: string;
 };
 
 export type LlmsCheckResult = {
@@ -104,6 +106,15 @@ export function checkLlmsArtifacts(publicDir: string = PUBLIC_DIR): LlmsCheckRes
 
     if (normalizeLineEndings(actual) !== normalizeLineEndings(file.content)) {
       issues.push({ path: file.path, reason: 'drifted' });
+    }
+
+    const nonTrailingUrls = findNonTrailingSlashSiteUrls(file.content);
+    if (nonTrailingUrls.length > 0) {
+      issues.push({
+        path: file.path,
+        reason: 'trailing-slash',
+        details: nonTrailingUrls.join(', '),
+      });
     }
   }
 
@@ -193,7 +204,15 @@ export function runGenerateLlms(
     const result = checkLlmsArtifacts(publicDir);
     if (!result.ok) {
       const details = result.issues
-        .map((issue) => `  - ${issue.path} (${issue.reason === 'missing' ? 'fehlt' : 'weicht ab'})`)
+        .map((issue) => {
+          const reasonLabel =
+            issue.reason === 'missing'
+              ? 'fehlt'
+              : issue.reason === 'trailing-slash'
+                ? `Seiten-URL ohne Trailing Slash: ${issue.details ?? ''}`
+                : 'weicht ab';
+          return `  - ${issue.path} (${reasonLabel})`;
+        })
         .join('\n');
       stderr(
         `llms:check fehlgeschlagen — eingecheckte LLMs-Artefakte sind nicht synchron:\n${details}\nBitte lokal \`npm run seo:llms\` ausführen und die aktualisierten Dateien committen.\n`

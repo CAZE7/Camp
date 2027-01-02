@@ -24,7 +24,7 @@
  *     Maschinenfassung etwas anderes als die Seite.
  */
 
-import { ORGANIZATION_SAME_AS, SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
+import { ORGANIZATION_SAME_AS, SITE_AUTHOR_PROFILE_PATH, SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
 import { SITE_LEGAL, isPlaceholderText, type SiteLegal } from '@/lib/siteLegal';
 
 import { normalizeContentRevision } from './contentRevision';
@@ -90,8 +90,8 @@ export function organizationNode(input?: { legal?: SiteLegal; basePath?: string 
     '@type': 'Organization',
     '@id': siteNodeId('organization', basePath),
     name: SITE_NAME,
-    // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
-    alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
+    // Varianten der Marke/Domain sowie frühere Bezeichnung (Namensbrücke für Suchmaschinen).
+    alternateName: ['12v-planer.de', '12V Planer', 'Elektroplaner Camper', 'elektroplaner-camper.de'],
     description:
       'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
     url: siteUrl('/', basePath),
@@ -161,10 +161,10 @@ export function personNode(input?: { legal?: SiteLegal; basePath?: string }): Js
     '@type': 'Person',
     '@id': siteNodeId('author', basePath),
     name: legal.providerName,
-    url: siteUrl('/ueber-12v-planer/#autor', basePath),
+    url: siteUrl(SITE_AUTHOR_PROFILE_PATH, basePath),
     jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
     description:
-      'Selbstausbauer und Betreiber von 12v-planer.de; Praxiserfahrung aus dem eigenen Ausbau eines Ducato L2H2 mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
+      'Selbstausbauer und Betreiber von 12v-planer.de; nach dem gemeinsamen Ausbau eines VW T6 mit seinem Vater baut er aktuell einen Mercedes Sprinter aus – mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
     knowsLanguage: 'de',
     knowsAbout: [
       'Camper-Selbstausbau',
@@ -180,8 +180,11 @@ export function personNode(input?: { legal?: SiteLegal; basePath?: string }): Js
 
 /**
  * Beschreibung einer Seite. `mainEntity` ist das, was der Nutzer auf dieser
- * Seite eigentlich vorhat (Rechner, Anwendung), `hasPart` sind Teile des
- * Inhalts (Fragenblock, Brotkrumen).
+ * Seite eigentlich vorhat (Rechner, Anwendung oder Sammlungsliste). `hasPartIds`
+ * darf nach Schema.org ausschließlich `CreativeWork`-Untertypen referenzieren
+ * (z. B. `WebApplication`, `TechArticle`, `HowTo`, `FAQPage`) — niemals
+ * `BreadcrumbList` (gehört in `breadcrumbId` / `WebPage.breadcrumb`) oder
+ * `ItemList` (gehört auf Übersichtsseiten in `mainEntityId` / `WebPage.mainEntity`).
  */
 export function webPageNode(input: {
   path: string;
@@ -431,7 +434,7 @@ function topicTermSetNode(topic: Topic): JsonLdNode {
   const parent = topic.parent ? topicOf(topic.parent) : undefined;
   return {
     '@type': 'DefinedTermSet',
-    '@id': siteNodeId(`topic-${topic.id}`),
+    '@id': siteNodeId(`topic-set-${topic.id}`),
     name: topic.label,
     description: topic.summary,
     ...(topic.path ? { url: siteUrl(topic.path) } : {}),

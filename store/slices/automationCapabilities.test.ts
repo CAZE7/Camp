@@ -173,4 +173,141 @@ describe('store — zentrale Automations-Fähigkeiten (Auto-Wire, Auto-Fix, setP
       expect(usePlannerStore.getState().autoWirePreview).toBeNull();
     }
   });
+
+  it('blockiert addNode, onDrop und onCustomDrop in single-line, circuits und readOnlyShare', () => {
+    const blockedPatches = [
+      {
+        name: 'single-line',
+        patch: { viewMode: 'electric' as const, planView: 'single-line' as const, readOnlyShare: false },
+      },
+      {
+        name: 'circuits',
+        patch: { viewMode: 'electric' as const, planView: 'circuits' as const, readOnlyShare: false },
+      },
+      {
+        name: 'readOnlyShare-detail',
+        patch: { viewMode: 'electric' as const, planView: 'detail' as const, readOnlyShare: true },
+      },
+      {
+        name: 'readOnlyShare-water',
+        patch: { viewMode: 'water' as const, planView: 'detail' as const, readOnlyShare: true },
+      },
+    ];
+
+    for (const { name, patch } of blockedPatches) {
+      usePlannerStore.setState({
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+        historyPast: [],
+        electricalRevision: 1,
+        ...patch,
+      });
+
+      const store = usePlannerStore.getState();
+      store.addNode('battery', 'Batterie', { x: 100, y: 100 });
+
+      let prevented = false;
+      const dropEvent = {
+        preventDefault: () => {
+          prevented = true;
+        },
+        clientX: 120,
+        clientY: 140,
+        dataTransfer: {
+          getData: (key: string) => {
+            if (key === 'application/reactflow') return 'battery';
+            if (key === 'application/reactflow-label') return 'Batterie';
+            return '';
+          },
+        },
+      } as unknown as React.DragEvent;
+      store.onDrop(dropEvent, (p) => p);
+      expect(prevented, `${name}: onDrop calls preventDefault`).toBe(true);
+
+      const customDropEvent = new CustomEvent('custom-node-drop', {
+        detail: { clientX: 120, clientY: 140, type: 'battery', label: 'Batterie' },
+      });
+      store.onCustomDrop(customDropEvent, (p) => p);
+
+      const after = usePlannerStore.getState();
+      expect(after.nodes, `${name}: nodes unchanged`).toHaveLength(0);
+      expect(after.waterNodes, `${name}: waterNodes unchanged`).toHaveLength(0);
+      expect(after.historyPast, `${name}: historyPast unchanged`).toHaveLength(0);
+      expect(after.electricalRevision, `${name}: electricalRevision unchanged`).toBe(1);
+    }
+  });
+
+  it('erlaubt addNode, onDrop und onCustomDrop im bearbeitbaren Detailplan und im Wasserplan (auch bei planView single-line/circuits)', () => {
+    const allowedScenarios = [
+      {
+        name: 'electric-detail',
+        patch: { viewMode: 'electric' as const, planView: 'detail' as const, readOnlyShare: false },
+        type: 'battery',
+        label: 'Batterie',
+        isWater: false,
+      },
+      {
+        name: 'water-detail',
+        patch: { viewMode: 'water' as const, planView: 'detail' as const, readOnlyShare: false },
+        type: 'freshWaterTank',
+        label: 'Frischwassertank',
+        isWater: true,
+      },
+      {
+        name: 'water-with-single-line-planView',
+        patch: { viewMode: 'water' as const, planView: 'single-line' as const, readOnlyShare: false },
+        type: 'freshWaterTank',
+        label: 'Frischwassertank',
+        isWater: true,
+      },
+      {
+        name: 'water-with-circuits-planView',
+        patch: { viewMode: 'water' as const, planView: 'circuits' as const, readOnlyShare: false },
+        type: 'freshWaterTank',
+        label: 'Frischwassertank',
+        isWater: true,
+      },
+    ];
+
+    for (const { name, patch, type, label, isWater } of allowedScenarios) {
+      usePlannerStore.setState({
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+        historyPast: [],
+        ...patch,
+      });
+
+      const store = usePlannerStore.getState();
+      store.addNode(type, label, { x: 0, y: 0 });
+      store.onDrop(
+        {
+          preventDefault: () => {},
+          clientX: 300,
+          clientY: 0,
+          dataTransfer: {
+            getData: (key: string) => {
+              if (key === 'application/reactflow') return type;
+              if (key === 'application/reactflow-label') return label;
+              return '';
+            },
+          },
+        } as unknown as React.DragEvent,
+        (p) => p
+      );
+      store.onCustomDrop(
+        new CustomEvent('custom-node-drop', {
+          detail: { clientX: 600, clientY: 0, type, label },
+        }),
+        (p) => p
+      );
+
+      const after = usePlannerStore.getState();
+      const targetNodes = isWater ? after.waterNodes : after.nodes;
+      expect(targetNodes, `${name}: all 3 placement actions insert nodes`).toHaveLength(3);
+    }
+  });
 });

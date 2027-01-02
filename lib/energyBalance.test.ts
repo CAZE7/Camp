@@ -1,15 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateEnergyBalance,
+  computeBatteryStats,
   defaultPresetForSeason,
   getSolarYieldPreset,
+  MANUAL_YIELD_MAX_KWH_PER_KWP_DAY,
+  MANUAL_YIELD_MIN_KWH_PER_KWP_DAY,
   SOLAR_YIELD_PRESETS,
   solarFactorForPreset,
 } from './energyBalance';
 import { getMonthlyFlatRoofYield, SOLAR_MONTHS, SOLAR_REGIONS } from './solarIrradiance';
 import { sizeSolarArray } from './solarSizing';
 import type { Edge, Node } from './domain/graph';
-import { VDE_CHARGE_DERATING_FACTOR, VDE_INVERTER_EFFICIENCY } from './vde-standards';
+import {
+  VDE_BATTERY_DOD,
+  VDE_CHARGE_DERATING_FACTOR,
+  VDE_DOD_REFERENCE,
+  VDE_INVERTER_EFFICIENCY,
+} from './vde-standards';
 
 const pos = { x: 0, y: 0 };
 const emptyEdges: Edge[] = [];
@@ -209,6 +217,41 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.assumptions.isManualYield).toBe(true);
     expect(result.assumptions.yieldKwhPerKwpDay).toBe(3.5);
     expect(result.recharge.solarWh).toBeCloseTo(332.5, 2);
+  });
+
+  it('akzeptiert manuelle Erträge im Bereich 0–10 und ignoriert Werte außerhalb der Grenzen', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 20, hours: 5 } },
+    ];
+
+    expect(MANUAL_YIELD_MIN_KWH_PER_KWP_DAY).toBe(0);
+    expect(MANUAL_YIELD_MAX_KWH_PER_KWP_DAY).toBe(10);
+
+    for (const validYield of [MANUAL_YIELD_MIN_KWH_PER_KWP_DAY, MANUAL_YIELD_MAX_KWH_PER_KWP_DAY]) {
+      const result = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        calculatedSolarWatts: 100,
+        scenario: { regionId: 'central_europe', month: 6, manualYieldKwhPerKwpDay: validYield },
+      });
+      expect(result.assumptions.isManualYield).toBe(true);
+      expect(result.assumptions.yieldKwhPerKwpDay).toBe(validYield);
+    }
+
+    const fallbackYield = getMonthlyFlatRoofYield('central_europe', 6);
+    for (const invalidYield of [-0.1, 10.1, 15, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        calculatedSolarWatts: 100,
+        scenario: { regionId: 'central_europe', month: 6, manualYieldKwhPerKwpDay: invalidYield },
+      });
+      expect(result.assumptions.isManualYield).toBe(false);
+      expect(result.assumptions.yieldKwhPerKwpDay).toBe(fallbackYield);
+    }
   });
 
   it('liefert no_consumption statt unendlicher Autarkie bei Tagesverbrauch 0', () => {
@@ -1060,5 +1103,102 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.nominalCapacityAh).toBeCloseTo(300, 4); // 3840 Wh / 12.8 V (nicht roh 200 Ah)
     expect(result.usableEnergyWh).toBeGreaterThan(3400);
     expect(result.netAutonomyDays).toBeCloseTo(result.usableEnergyWh / 1280, 3);
+  });
+
+  it('normalisiert kleingeschriebene und aliased Powerstation-Chemien in computeBatteryStats und calculateEnergyBalance', () => {
+    const cases: Array<{ raw: string; canonical: 'AGM' | 'Gel' | 'Blei' | 'LiFePO4'; expectedDod: number }> =
+      [
+        { raw: 'agm', canonical: 'AGM', expectedDod: VDE_BATTERY_DOD.AGM! },
+        { raw: 'gel', canonical: 'Gel', expectedDod: VDE_BATTERY_DOD.Gel! },
+        { raw: 'blei', canonical: 'Blei', expectedDod: VDE_BATTERY_DOD.Blei! },
+        { raw: 'lead-acid', canonical: 'Blei', expectedDod: VDE_BATTERY_DOD.Blei! },
+        { raw: 'lfp', canonical: 'LiFePO4', expectedDod: VDE_BATTERY_DOD.LiFePO4! },
+        { raw: 'li-ion', canonical: 'LiFePO4', expectedDod: VDE_BATTERY_DOD.LiFePO4! },
+      ];
+
+    for (const { raw, canonical, expectedDod } of cases) {
+      const nodes: Node[] = [
+        { id: `ps-${raw}`, type: 'powerstation', position: pos, data: { capacityWh: 1000, chemistry: raw } },
+        { id: 'c1', type: 'consumer', position: pos, data: { watts: 100, hours: 2 } }, // 200 Wh/Tag
+      ];
+
+      const stats = computeBatteryStats(nodes, 200 / 12.8, 12.8);
+      expect(stats.effectiveDod).toBeCloseTo(expectedDod, 6);
+      expect(stats.usableEnergyWh).toBeCloseTo(1000 * expectedDod, 4);
+      expect(stats.usableCapacityAh).toBeCloseTo((1000 * expectedDod) / 12.8, 4);
+      expect(stats.batterySummary).toBe(`1000 Wh ${canonical} (Powerstation)`);
+
+      const balance = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        scenario: { solarPresetId: 'winter_flat_roof' },
+      });
+      expect(balance.usableEnergyWh).toBeCloseTo(1000 * expectedDod, 4);
+      expect(balance.netAutonomyDays).toBeCloseTo((1000 * expectedDod) / 200, 4);
+      expect(balance.assumptions.dodFloorPercent).toBe(Math.round((1 - expectedDod) * 100));
+      expect(balance.batterySummary).toBe(`1000 Wh ${canonical} (Powerstation)`);
+    }
+  });
+
+  it('dedupliziert gemischte Schreibweisen derselben Powerstation-Chemie in batterySummary und meldet Mix nur bei verschiedenen Chemien', () => {
+    const sameChemistryNodes: Node[] = [
+      { id: 'ps1', type: 'powerstation', position: pos, data: { capacityWh: 1000, chemistry: 'AGM' } },
+      { id: 'ps2', type: 'powerstation', position: pos, data: { capacityWh: 500, chemistry: 'agm' } },
+    ];
+    const sameStats = computeBatteryStats(sameChemistryNodes, 0, 12.8);
+    expect(sameStats.effectiveDod).toBeCloseTo(VDE_BATTERY_DOD.AGM!, 6);
+    expect(sameStats.usableEnergyWh).toBeCloseTo(750, 4);
+    expect(sameStats.batterySummary).toBe('1500 Wh AGM (Powerstation)');
+
+    const mixedChemistryNodes: Node[] = [
+      { id: 'ps1', type: 'powerstation', position: pos, data: { capacityWh: 1000, chemistry: 'agm' } },
+      { id: 'ps2', type: 'powerstation', position: pos, data: { capacityWh: 1000, chemistry: 'lfp' } },
+    ];
+    const mixedStats = computeBatteryStats(mixedChemistryNodes, 0, 12.8);
+    expect(mixedStats.effectiveDod).toBeCloseTo((VDE_BATTERY_DOD.AGM! + VDE_BATTERY_DOD.LiFePO4!) / 2, 6);
+    expect(mixedStats.usableEnergyWh).toBeCloseTo(1000 * 0.5 + 1000 * 0.9, 4);
+    expect(mixedStats.batterySummary).toBe('2000 Wh Mix (Powerstation)');
+  });
+
+  it('ignoriert geerbte Object.prototype-Schlüssel und ungültige Powerstation-Chemien sicher mit LiFePO4-Fallback ohne NaN', () => {
+    const invalidChemistries: unknown[] = [
+      'toString',
+      'constructor',
+      'valueOf',
+      '__proto__',
+      '',
+      '   ',
+      'unknown-chem',
+      undefined,
+      null,
+      42,
+    ];
+
+    for (const chemistry of invalidChemistries) {
+      const nodes: Node[] = [
+        { id: 'ps1', type: 'powerstation', position: pos, data: { capacityWh: 1000, chemistry } },
+        { id: 'c1', type: 'consumer', position: pos, data: { watts: 100, hours: 2 } },
+      ];
+
+      const stats = computeBatteryStats(nodes, 200 / 12.8, 12.8);
+      expect(Number.isFinite(stats.effectiveDod)).toBe(true);
+      expect(Number.isFinite(stats.usableEnergyWh)).toBe(true);
+      expect(Number.isFinite(stats.usableCapacityAh)).toBe(true);
+      expect(stats.effectiveDod).toBeCloseTo(VDE_DOD_REFERENCE, 6);
+      expect(stats.usableEnergyWh).toBeCloseTo(1000 * VDE_DOD_REFERENCE, 4);
+      expect(stats.batterySummary).toBe('1000 Wh LiFePO4 (Powerstation)');
+
+      const balance = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        scenario: { solarPresetId: 'winter_flat_roof' },
+      });
+      expect(Number.isFinite(balance.usableEnergyWh)).toBe(true);
+      expect(balance.netAutonomyDays).not.toBeNull();
+      expect(Number.isFinite(balance.netAutonomyDays!)).toBe(true);
+      expect(balance.assumptions.dodFloorPercent).toBe(Math.round((1 - VDE_DOD_REFERENCE) * 100));
+    }
   });
 });

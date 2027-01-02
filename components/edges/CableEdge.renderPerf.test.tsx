@@ -459,7 +459,7 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
         target: 'sh',
         sourceHandle: 'plus',
         targetHandle: 'plus',
-        data: { length: 2, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
+        data: { length: 1.5, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
       },
       {
         id: 'e2',
@@ -696,5 +696,83 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     const snapAfter = getElectricalSnapshot(usePlannerStore.getState());
     expect(snapAfter).not.toBe(snapBefore);
     expect(snapAfter.waterNodesMap.get('w-tank')?.data.label).toBe('Frischwasser B');
+  });
+
+  it('renders a healthy 230 V AC inverter output without false voltage drop error despite heavy 48 V DC upstream drop', () => {
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '48V Bank', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4', role: 'house' },
+      },
+      {
+        id: 'inv-48',
+        type: 'inverter',
+        position: { x: 250, y: 0 },
+        data: { label: 'WR 3000W', watts: 3000, continuousPower: 3000 },
+      },
+      {
+        id: 'ac-load',
+        type: 'consumer230v',
+        position: { x: 500, y: 0 },
+        data: { label: 'Steckdose', watts: 2000 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-dc-heavy',
+        source: 'bat-48',
+        target: 'inv-48',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 12, crossSection: 6, fuseSize: 80, fuseType: 'mega' },
+      },
+      {
+        id: 'e-ac-healthy',
+        source: 'inv-48',
+        target: 'ac-load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        type: 'cableEdge',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 10,
+          crossSection: 2.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+        },
+      },
+    ];
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges, waterNodes: [], electricalRevision: 10 });
+    });
+
+    const snapshot = getElectricalSnapshot(usePlannerStore.getState());
+    expect(Number(getSnapshotCumulativeDrop(snapshot, 'inv-48', 'DC_12V'))).toBeGreaterThan(2);
+    expect(Number(getSnapshotCumulativeDrop(snapshot, 'inv-48', 'AC_230V'))).toBe(0);
+
+    const { container } = render(
+      <svg>
+        <CableEdge
+          id="e-ac-healthy"
+          source="inv-48"
+          target="ac-load"
+          sourceX={250}
+          sourceY={0}
+          targetX={500}
+          targetY={0}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          sourceHandleId="ac_out"
+          targetHandleId="ac_in"
+          data={edges[1]!.data}
+        />
+      </svg>
+    );
+
+    expect(container.textContent).not.toContain('Spannungsfall');
   });
 });

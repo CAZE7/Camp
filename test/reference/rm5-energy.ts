@@ -360,7 +360,7 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
 
   const seasonFactor = baseYieldKwhPerKwpDay / 4.2;
   const effectiveYieldKwhPerKwpDay = baseYieldKwhPerKwpDay * (1 - deratePercent / 100);
-  const yieldWhPerKwpDay = effectiveYieldKwhPerKwpDay * 1000;
+  const yieldWhPerKwpDay = effectiveYieldKwhPerKwpDay * 1000 * mpptEfficiency;
   const requiredPeakWatts = (dailyEnergyWh / yieldWhPerKwpDay) * REF_KWP_WATTS * REF_CHARGE_DERATING_FACTOR;
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
   const recommendedPeakWatts = panelCount * panelWatts;

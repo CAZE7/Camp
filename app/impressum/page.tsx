@@ -70,6 +70,22 @@ export default function ImpressumPage() {
           </p>
         </section>
 
+        <section className="mt-6 space-y-2 text-sm text-ink-soft">
+          <h2 className="text-base font-semibold text-ink">Eingesetzte Open-Source-Bibliotheken</h2>
+          <p>
+            Die interaktive Schaltplan-Ansicht im Planer nutzt{' '}
+            <a
+              href="https://reactflow.dev/"
+              className="underline underline-offset-2 hover:text-ink"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              React Flow
+            </a>{' '}
+            (<code>@xyflow/react</code>, MIT-Lizenz).
+          </p>
+        </section>
+
         <ContentRevisionStamp path="/impressum/" className="mt-8 border-t border-rule pt-4" />
       </PageShell>
     </>

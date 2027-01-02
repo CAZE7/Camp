@@ -94,14 +94,14 @@ function cloneNodeForClipboard(node: PlannerFlowNode): PlannerFlowNode {
   return clone;
 }
 
-function clearEdgeSelection<T extends { selected?: boolean }>(edges: T[]): T[] {
+function clearSelection<T extends { selected?: boolean }>(items: T[]): T[] {
   let changed = false;
-  const next = edges.map((edge) => {
-    if (!edge.selected) return edge;
+  const next = items.map((item) => {
+    if (!item.selected) return item;
     changed = true;
-    return { ...edge, selected: false };
+    return { ...item, selected: false };
   });
-  return changed ? next : edges;
+  return changed ? next : items;
 }
 
 function commitClonedNodes(state: PlannerState, sources: readonly PlannerFlowNode[]): Partial<PlannerState> {
@@ -135,7 +135,7 @@ function commitClonedNodes(state: PlannerState, sources: readonly PlannerFlowNod
   if (isWater) {
     return withHistory(state, {
       waterNodes: normalized,
-      waterEdges: clearEdgeSelection(state.waterEdges),
+      waterEdges: clearSelection(state.waterEdges),
       selectedNodes: createdNodes,
       selectedEdges: [],
       contentRevision: (state.contentRevision ?? 0) + 1,
@@ -143,7 +143,7 @@ function commitClonedNodes(state: PlannerState, sources: readonly PlannerFlowNod
   }
   return withHistory(state, {
     nodes: normalized,
-    edges: clearEdgeSelection(state.edges),
+    edges: clearSelection(state.edges),
     selectedNodes: createdNodes,
     selectedEdges: [],
     electricalRevision: state.electricalRevision + 1,
@@ -285,7 +285,8 @@ export const createSelectionClipboardSlice: PlannerSlice<SelectionClipboardSlice
       if (elementType === 'edge') {
         const edges = withSelection(state.edges, id);
         const waterEdges = withSelection(state.waterEdges, id);
-        const nodes = state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n));
+        const nodes = clearSelection(state.nodes);
+        const waterNodes = clearSelection(state.waterNodes);
         const target = edges.find((e) => e.id === id) || waterEdges.find((e) => e.id === id) || null;
         const selectedEdges = target ? [target] : [];
         const selectedNodes = state.selectedNodes.length === 0 ? state.selectedNodes : [];
@@ -296,6 +297,7 @@ export const createSelectionClipboardSlice: PlannerSlice<SelectionClipboardSlice
           sameElements(state.edges, edges) &&
           sameElements(state.waterEdges, waterEdges) &&
           sameElements(state.nodes, nodes) &&
+          sameElements(state.waterNodes, waterNodes) &&
           sameElements(state.selectedEdges, selectedEdges) &&
           selectedNodes === state.selectedNodes
         ) {
@@ -306,13 +308,15 @@ export const createSelectionClipboardSlice: PlannerSlice<SelectionClipboardSlice
           edges: keepIfSame(state.edges, edges),
           waterEdges: keepIfSame(state.waterEdges, waterEdges),
           nodes: keepIfSame(state.nodes, nodes),
+          waterNodes: keepIfSame(state.waterNodes, waterNodes),
           selectedEdges: keepIfSame(state.selectedEdges, selectedEdges),
           selectedNodes,
         };
       }
       const nodes = withSelection(state.nodes, id);
       const waterNodes = withSelection(state.waterNodes, id);
-      const edges = state.edges.map((e) => (e.selected ? { ...e, selected: false } : e));
+      const edges = clearSelection(state.edges);
+      const waterEdges = clearSelection(state.waterEdges);
       const target = nodes.find((n) => n.id === id) || waterNodes.find((n) => n.id === id) || null;
       const selectedNodes = target ? [target] : [];
       const selectedEdges = state.selectedEdges.length === 0 ? state.selectedEdges : [];
@@ -321,6 +325,7 @@ export const createSelectionClipboardSlice: PlannerSlice<SelectionClipboardSlice
         sameElements(state.nodes, nodes) &&
         sameElements(state.waterNodes, waterNodes) &&
         sameElements(state.edges, edges) &&
+        sameElements(state.waterEdges, waterEdges) &&
         sameElements(state.selectedNodes, selectedNodes) &&
         selectedEdges === state.selectedEdges
       ) {
@@ -331,7 +336,8 @@ export const createSelectionClipboardSlice: PlannerSlice<SelectionClipboardSlice
         nodes: keepIfSame(state.nodes, nodes),
         waterNodes: keepIfSame(state.waterNodes, waterNodes),
         edges: keepIfSame(state.edges, edges),
-        selectedNodes,
+        waterEdges: keepIfSame(state.waterEdges, waterEdges),
+        selectedNodes: keepIfSame(state.selectedNodes, selectedNodes),
         selectedEdges,
       };
     });

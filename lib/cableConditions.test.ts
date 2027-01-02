@@ -6,11 +6,14 @@ import {
   CABLE_INSTALLATION_CONDITIONS,
   cableIzFor,
   cableSizingFor,
+  clearDatasheetOnCrossSectionChange,
   isFuseFeasibleForConditions,
   isReferenceConditions,
   maxFuseForConditions,
+  maximumModeledCurrentFor,
   resolveCableConditions,
   selectFuseForConditions,
+  tableCableIzFor,
   thermalCrossSectionForConditions,
 } from './cableConditions';
 import {
@@ -262,5 +265,119 @@ describe('Regressionen: Derating unter 5 A, Isolierstoff-Vorrang und 7,5-A-Siche
     const conditions = resolveCableConditions({ installationCondition: 'engine-bay' });
     expect(() => selectFuseForConditions(Number.NaN, 1.5, conditions)).toThrow(RangeError);
     expect(() => selectFuseForConditions(-1, 1.5, conditions)).toThrow(RangeError);
+  });
+});
+
+describe('Datenblatt-I_z gilt nur für den eigenen Querschnitt, nie für Kandidaten', () => {
+  it('120 A mit datasheet manufacturerIzA = 150 nutzt VDE-Tabelle für Thermik und Modellgrenze', () => {
+    const conditions = resolveCableConditions({
+      installationCondition: 'datasheet',
+      manufacturerIzA: 150,
+    });
+
+    // Eigener Querschnitt behält die Herstellerangabe
+    expect(cableIzFor(2.5, conditions).correctedIz).toBe(150);
+    // Tabellen-Helfer liefert dagegen den abgewerteten VDE-Tabellenwert
+    expect(tableCableIzFor(2.5, conditions).correctedIz).toBeCloseTo(designAmpacity(2.5), 6);
+    expect(tableCableIzFor(70, conditions).correctedIz).toBeCloseTo(designAmpacity(70), 6);
+
+    // Thermische Querschnittswahl nutzt die VDE-Tabelle (70 mm², nicht 1,5 mm²)
+    const choice = thermalCrossSectionForConditions(120, conditions);
+    expect(choice.status).toBe('within-model');
+    expect(choice.crossSectionMm2).toBe(70);
+    expect(choice.maximumModeledCurrentA).toBeCloseTo(VDE_AMPACITY[185]! * DERATE_FACTOR, 6);
+    expect(maximumModeledCurrentFor(conditions)).toBeCloseTo(VDE_AMPACITY[185]! * DERATE_FACTOR, 6);
+  });
+
+  it('custom mit Umwelt-Derating + manufacturerIzA behält Temperatur/Häufung/Isolierung für Kandidaten', () => {
+    const conditions = resolveCableConditions({
+      installationCondition: 'custom',
+      ambientC: 60,
+      bundledCircuits: 2,
+      cableInsulation: 'FLRY-B',
+      manufacturerIzA: 150,
+    });
+
+    // f₁(60 °C, PVC) = 0,50; f₂(2) = 0,80 ⇒ Gesamtfaktor 0,40
+    expect(cableIzFor(10, conditions).correctedIz).toBe(150);
+    expect(tableCableIzFor(10, conditions).correctedIz).toBeCloseTo(VDE_AMPACITY[10]! * 0.4, 6);
+    expect(maximumModeledCurrentFor(conditions)).toBeCloseTo(VDE_AMPACITY[185]! * 0.4, 6);
+
+    // 120 A überschreitet 185 mm² × 0,40 = 117,6 A → outside-model
+    const choice120 = thermalCrossSectionForConditions(120, conditions);
+    expect(choice120.status).toBe('outside-model');
+    // 40 A: 50 mm² × 0,40 = 53,6 A ≥ 40 A, 35 mm² × 0,40 = 44,4 A ≥ 40 A, 25 mm² × 0,40 = 36 A < 40 A → 35 mm²
+    const choice40 = thermalCrossSectionForConditions(40, conditions);
+    expect(choice40.status).toBe('within-model');
+    expect(choice40.crossSectionMm2).toBe(35);
+  });
+});
+
+describe('clearDatasheetOnCrossSectionChange', () => {
+  it('behält Datenblatt-Iz bei unverändertem Querschnitt unverändert bei', () => {
+    const input = {
+      installationCondition: 'datasheet',
+      manufacturerIzA: 25,
+    };
+    const result = clearDatasheetOnCrossSectionChange(input, 2.5, 2.5);
+    expect(result.cleared).toBe(false);
+    expect(result.data).toBe(input);
+    expect(result.data.installationCondition).toBe('datasheet');
+    expect(result.data.manufacturerIzA).toBe(25);
+  });
+
+  it('entfernt manufacturerIzA und setzt datasheet auf Referenz zurück, wenn sich der Querschnitt ändert', () => {
+    const input = {
+      installationCondition: 'datasheet',
+      manufacturerIzA: 15,
+    };
+    const result = clearDatasheetOnCrossSectionChange(input, 2.5, 16);
+    expect(result.cleared).toBe(true);
+    expect(result.data).not.toBe(input);
+    expect(result.data.manufacturerIzA).toBeUndefined();
+    expect(result.data.installationCondition).toBeUndefined();
+    expect('manufacturerIzA' in result.data).toBe(false);
+    expect('installationCondition' in result.data).toBe(false);
+    // Eingabe bleibt unverändert (rein funktional)
+    expect(input.manufacturerIzA).toBe(15);
+    expect(input.installationCondition).toBe('datasheet');
+    // Ergebnis bleibt für resolveCableConditions gültig (kein RangeError)
+    expect(resolveCableConditions(result.data).kind).toBe('reference');
+  });
+
+  it('erhält custom-Umweltbedingungen (ambientC, bundledCircuits, cableInsulation) beim Entfernen von manufacturerIzA', () => {
+    const input = {
+      installationCondition: 'custom',
+      ambientC: 60,
+      bundledCircuits: 3,
+      cableInsulation: 'FLR2X-B',
+      manufacturerIzA: 45,
+    };
+    const result = clearDatasheetOnCrossSectionChange(input, 10, 25);
+    expect(result.cleared).toBe(true);
+    expect(result.data.manufacturerIzA).toBeUndefined();
+    expect('manufacturerIzA' in result.data).toBe(false);
+    expect(result.data.installationCondition).toBe('custom');
+    expect(result.data.ambientC).toBe(60);
+    expect(result.data.bundledCircuits).toBe(3);
+    expect(result.data.cableInsulation).toBe('FLR2X-B');
+    const resolved = resolveCableConditions(result.data);
+    expect(resolved.kind).toBe('custom');
+    expect(resolved.ambientC).toBe(60);
+    expect(resolved.bundledCircuits).toBe(3);
+    expect(resolved.insulationId).toBe('FLR2X-B');
+  });
+
+  it('lässt Presets ohne Datenblatt-Iz unverändert und bereinigt verwaistes datasheet', () => {
+    const preset = { installationCondition: 'engine-bay' };
+    const presetResult = clearDatasheetOnCrossSectionChange(preset, 6, 16);
+    expect(presetResult.cleared).toBe(false);
+    expect(presetResult.data).toBe(preset);
+
+    const danglingDatasheet = { installationCondition: 'datasheet' };
+    const cleaned = clearDatasheetOnCrossSectionChange(danglingDatasheet, 2.5, 6);
+    expect(cleaned.cleared).toBe(true);
+    expect(cleaned.data.installationCondition).toBeUndefined();
+    expect(() => resolveCableConditions(cleaned.data)).not.toThrow();
   });
 });
