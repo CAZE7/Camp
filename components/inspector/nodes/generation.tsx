@@ -7,7 +7,7 @@ import {
 import { buildSchemaRules, COMMON_RULES, type ValidationRule } from '../../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
-import { RcdTypeSelectField } from '../ProtectionControls';
+import { InspectorRcdSection } from '../ProtectionControls';
 import {
   calculateBoosterInputCurrent,
   isDcdcControlSignal,
@@ -306,30 +306,13 @@ export function ShorePowerInspector({
     <div className="flex flex-col gap-2">
       <InspectorSection title="Anschluss" defaultOpen>
         <div className="flex flex-col gap-3">
-          <label className="flex items-center gap-2 text-sm text-foreground">
-            <input
-              type="checkbox"
-              checked={node.data?.hasRcd || false}
-              onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-              className="rounded border-control-border text-primary focus:ring-ring"
-            />
-            RCD (FI-Schalter) 30mA installiert
-          </label>
-          {!node.data?.hasRcd && (
-            <div className="warn-card warn-card-critical p-2 text-xs">
-              Ein FI-Schutzschalter (max. 30mA) ist bei Landstromanschlüssen vorgeschrieben (DIN VDE
-              0100-721).
-            </div>
-          )}
-          {node.data?.hasRcd && (
-            <RcdTypeSelectField
-              controlId={`${node.id}-rcdType`}
-              label="FI-Typ (RCD)"
-              help="Fehlerstromtyp des 30-mA-RCD am Landstromanschluss (z. B. Typ A als Standard oder Typ B bei möglichen glatten Gleichfehlerströmen)."
-              value={node.data?.rcdType}
-              onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-            />
-          )}
+          <InspectorRcdSection
+            nodeId={node.id}
+            sourceType="shorePower"
+            hasRcd={node.data?.hasRcd === true}
+            rcdType={node.data?.rcdType}
+            onUpdate={(patch) => onUpdateNodeData?.(node.id, patch)}
+          />
           {/*
             ELEC-003: `rating` ist die modellierte Absicherung des
             Landstromanschlusses (CEE 16 A / 32 A …). `sizeAcEdges` liest den

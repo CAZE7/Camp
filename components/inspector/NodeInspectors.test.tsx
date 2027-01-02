@@ -686,6 +686,131 @@ describe('InverterInspector — FI-Typ und Herstellernachweis', () => {
     fireEvent.click(screen.getByLabelText(/Herstellernachweis/i));
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { rcdProofNoSmoothDc: true });
   });
+
+  it('löscht rcdType und rcdProofNoSmoothDc beim Abwählen von hasRcd und stellt Nachweis beim Wiedereinschalten nicht her', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const invNode: InspectorNode<'inverter'> = {
+      id: 'inv-1',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Wechselrichter',
+        continuousPower: 1200,
+        hasRcd: true,
+        rcdType: 'A',
+        rcdProofNoSmoothDc: true,
+      },
+    };
+    const { rerender } = render(<InverterInspector node={invNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    fireEvent.click(screen.getByLabelText(/FI\/LS \(RCBO\) im AC-Ausgang installiert/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', {
+      hasRcd: false,
+      rcdType: undefined,
+      rcdProofNoSmoothDc: undefined,
+    });
+
+    // Nach Anwenden des Patches (Store löscht undefined-Keys) und erneutem Aktivieren
+    const disabledNode: InspectorNode<'inverter'> = {
+      ...invNode,
+      data: { label: 'Wechselrichter', continuousPower: 1200, hasRcd: false },
+    };
+    rerender(<InverterInspector node={disabledNode} onUpdateNodeData={onUpdateNodeData} />);
+    onUpdateNodeData.mockClear();
+
+    fireEvent.click(screen.getByLabelText(/FI\/LS \(RCBO\) im AC-Ausgang installiert/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', { hasRcd: true });
+
+    const reenabledNode: InspectorNode<'inverter'> = {
+      ...invNode,
+      data: { label: 'Wechselrichter', continuousPower: 1200, hasRcd: true },
+    };
+    rerender(<InverterInspector node={reenabledNode} onUpdateNodeData={onUpdateNodeData} />);
+    expect(screen.getByLabelText(/FI-Typ des integrierten/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Herstellernachweis/i)).not.toBeChecked();
+  });
+
+  it('empfiehlt bei fehlendem RCD einen 30-mA-FI Typ B (oder Typ A/F nur mit Herstellernachweis) statt Typ A pauschal', () => {
+    const invNode: InspectorNode<'inverter'> = {
+      id: 'inv-1',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'Wechselrichter', continuousPower: 1200, hasRcd: false },
+    };
+    render(<InverterInspector node={invNode} />);
+
+    const warning = screen.getByText(/muss der Ausgangskreis einen FI-Schutzschalter/i);
+    expect(warning).toHaveTextContent(/30 mA, Typ B/i);
+    expect(warning).toHaveTextContent(/Typ A\/F nur mit Herstellernachweis/i);
+    expect(warning).toHaveTextContent(/keine glatten Gleichfehlerströme/i);
+    expect(warning).not.toHaveTextContent(/30 mA, Typ A\)/i);
+  });
+});
+
+describe('PowerstationInspector — FI-Schutzschalter abwählen und reaktivieren', () => {
+  it('löscht rcdType und rcdProofNoSmoothDc beim Abwählen von hasRcd und behält min-h-11 Touch-Ziele', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const psNode: InspectorNode<'powerstation'> = {
+      id: 'ps-rcd',
+      type: 'powerstation',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Powerstation 2000',
+        capacityWh: 2048,
+        continuousPower: 2400,
+        hasRcd: true,
+        rcdType: 'A',
+        rcdProofNoSmoothDc: true,
+      },
+    };
+    const { rerender } = render(
+      <PowerstationInspector node={psNode} nodes={[psNode]} edges={[]} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const toggle = screen.getByLabelText(/Integrierter FI-Schutzschalter \(RCD\)/i);
+    expect(toggle.closest('label')).toHaveClass('min-h-11');
+    const proofCheckbox = screen.getByLabelText(/Herstellernachweis: keine glatten Gleichfehlerströme/i);
+    expect(proofCheckbox.closest('label')).toHaveClass('min-h-11');
+
+    fireEvent.click(toggle);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-rcd', {
+      hasRcd: false,
+      rcdType: undefined,
+      rcdProofNoSmoothDc: undefined,
+    });
+
+    const disabledNode: InspectorNode<'powerstation'> = {
+      ...psNode,
+      data: { label: 'Powerstation 2000', capacityWh: 2048, continuousPower: 2400, hasRcd: false },
+    };
+    rerender(
+      <PowerstationInspector
+        node={disabledNode}
+        nodes={[disabledNode]}
+        edges={[]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    onUpdateNodeData.mockClear();
+
+    fireEvent.click(screen.getByLabelText(/Integrierter FI-Schutzschalter \(RCD\)/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-rcd', { hasRcd: true });
+
+    const reenabledNode: InspectorNode<'powerstation'> = {
+      ...psNode,
+      data: { label: 'Powerstation 2000', capacityWh: 2048, continuousPower: 2400, hasRcd: true },
+    };
+    rerender(
+      <PowerstationInspector
+        node={reenabledNode}
+        nodes={[reenabledNode]}
+        edges={[]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.getByLabelText(/FI-Typ des integrierten/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Herstellernachweis: keine glatten Gleichfehlerströme/i)).not.toBeChecked();
+  });
 });
 
 describe('ShorePowerInspector — Netzform der Einspeisung', () => {
@@ -713,6 +838,22 @@ describe('ShorePowerInspector — Netzform der Einspeisung', () => {
 
     fireEvent.change(select, { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { rcdType: undefined });
+  });
+
+  it('löscht rcdType beim Abwählen von hasRcd ohne rcdProofNoSmoothDc', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(
+      <ShorePowerInspector
+        node={shorePowerNode({ hasRcd: true, rcdType: 'B' })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    fireEvent.click(screen.getByLabelText(/RCD \(FI-Schalter\) 30mA installiert/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', {
+      hasRcd: false,
+      rcdType: undefined,
+    });
   });
 });
 
