@@ -105,6 +105,7 @@ type CableEdge = Parameters<typeof markInfeasibleSizing>[0][number];
 import {
   REF_CONDUCTIVITY_DESIGN,
   REF_RHO_CU_20,
+  REF_T_OPERATING_C,
   refConductivity,
   refCopperResistivity,
   refCrossSectionForDrop,
@@ -515,18 +516,28 @@ describe('RM-1 — Spannungsfall: Produktiv ↔ Referenz', () => {
     expect(() => refCopperResistivity(Number.NaN)).toThrow(RangeError);
   });
 
-  it('Querschnittsumkehrung: RM-1 und die Produktivformel stimmen bis auf die κ-Rundung', () => {
+  it('Querschnittsumkehrung: RM-1 (70 °C) und calculateCrossSection stimmen exakt überein', () => {
     const required = refCrossSectionForDrop({
       currentA: 20,
       lengthM: 10,
       allowedDropV: 0.36,
-      temperatureC: 20,
+      temperatureC: REF_T_OPERATING_C,
     });
-    // A = 20 · 2 · 10 · 0,0175 / 0,36 = 19,44 mm²
-    expect(required).toBeCloseTo(19.444, 3);
+    // A = 20 · 2 · 10 · 0,02093875 / 0,36 = 23,265 mm²
+    expect(required).toBeCloseTo(23.265, 3);
     const viaProductive = calculateCrossSection(20, 10);
     // Die Empfehlung rundet auf die Normreihe — 25 mm².
     expect(viaProductive).toBe(25);
+
+    // Grenzfall 12 V, 10 A, 5,5 m: bei 70 °C 6,40 mm² → 10 mm² (nicht 6 mm² wie bei 20 °C)
+    const borderlineRequired = refCrossSectionForDrop({
+      currentA: 10,
+      lengthM: 5.5,
+      allowedDropV: 0.36,
+      temperatureC: REF_T_OPERATING_C,
+    });
+    expect(borderlineRequired).toBeCloseTo(6.398, 3);
+    expect(calculateCrossSection(10, 5.5)).toBe(10);
   });
 });
 

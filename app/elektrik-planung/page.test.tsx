@@ -88,7 +88,7 @@ describe('ElektrikPlanung', () => {
 
     const result = screen.getByRole('status');
     expect(result).toHaveTextContent('6,0 mm²');
-    expect(result).toHaveTextContent('0,29 V');
+    expect(result).toHaveTextContent('0,35 V');
     expect(result).toHaveTextContent('10 A');
   });
 

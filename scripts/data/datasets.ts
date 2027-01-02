@@ -73,7 +73,13 @@ import {
   LADEBOOSTER_CV_PHASE_FACTOR,
   LADEBOOSTER_DEFAULTS,
 } from '../../lib/ladeboosterSizing';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
+import {
+  COPPER_CONDUCTIVITY_70C_MS_PER_MM2,
+  COPPER_CONDUCTIVITY_MS_PER_MM2,
+  COPPER_OPERATING_TEMPERATURE_C,
+  COPPER_RESISTIVITY_70C_OHM_MM2_PER_M,
+  COPPER_RESISTIVITY_OHM_MM2_PER_M,
+} from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
 import { DATA_SCHEMA_VERSION } from '../../lib/seo/datasetMeta';
 import { pageByPath } from '../../lib/seo/inventory';
@@ -352,9 +358,9 @@ export function buildCapabilitiesDataset(buildId: string) {
         ],
         formulas: {
           allowedVoltageDropV: `ΔU_zul = systemVoltageV * (${VOLTAGE_DROP_PCT_PLAN_LIMIT} / 100)`,
-          requiredCrossSectionVoltageDrop: `A_drop = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * ΔU_zul)`,
+          requiredCrossSectionVoltageDrop: `A_drop = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2)} * ΔU_zul)`,
           designAmpacity: `I_z,design = VDE_AMPACITY[A] * ${DERATE_FACTOR}`,
-          actualVoltageDrop: `ΔU = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * A)`,
+          actualVoltageDrop: `ΔU = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2)} * A)`,
           fuseCoordination:
             'I_B <= I_n <= I_z,design (kleinste Norm-Sicherung >= ceil(I_B) und <= FUSE_MAP[A])',
         },
@@ -415,12 +421,12 @@ export function buildCapabilitiesDataset(buildId: string) {
           { name: 'recommendedCrossSectionMm2', unit: 'mm²|null' },
         ],
         formulas: {
-          voltageDropV: `ΔU = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * crossSectionMm2)`,
+          voltageDropV: `ΔU = (currentA * 2 * lengthM) / (${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2)} * crossSectionMm2)`,
           voltageDropPercent: 'ΔU_% = (ΔU / systemVoltageV) * 100',
           verdictThresholds: `<= ${VOLTAGE_DROP_PCT_TARGET}% ziel, <= ${VOLTAGE_DROP_PCT_PLAN_LIMIT}% planungsgrenze, <= ${VOLTAGE_DROP_PCT_CRITICAL}% verstoss, > ${VOLTAGE_DROP_PCT_CRITICAL}% kritisch`,
         },
         modelLimits: [
-          `Kupferleitfähigkeit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C ohne Temperaturzuschlag.`,
+          `Kupferleitfähigkeit κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C Leiter-Betriebstemperatur (ρ = ${COPPER_RESISTIVITY_70C_OHM_MM2_PER_M} Ω·mm²/m).`,
           'Bewertet Hin- und Rückleitung gemeinsam (Faktor 2).',
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
@@ -1109,7 +1115,10 @@ export function buildCableSizingTablesDataset(buildId: string) {
       VDE_GROUP_FACTORS: { ...VDE_GROUP_FACTORS },
       VDE_GROUP_FACTORS_MAX_N,
       COPPER_CONDUCTIVITY_MS_PER_MM2,
+      COPPER_CONDUCTIVITY_70C_MS_PER_MM2,
+      COPPER_OPERATING_TEMPERATURE_C,
       COPPER_RESISTIVITY_OHM_MM2_PER_M,
+      COPPER_RESISTIVITY_70C_OHM_MM2_PER_M,
       SYSTEM_VOLTAGES: [...SYSTEM_VOLTAGES],
       VOLTAGE_DROP_PCT_TARGET,
       VOLTAGE_DROP_PCT_PLAN_LIMIT,
@@ -1122,9 +1131,9 @@ export function buildCableSizingTablesDataset(buildId: string) {
       allowedVoltageDropV,
     },
     formulas: {
-      voltageDropV: `ΔU = (2 * L * I) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * A)`,
+      voltageDropV: `ΔU = (2 * L * I) / (${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2)} * A)`,
       voltageDropPercent: 'ΔU_% = (ΔU / U_sys) * 100',
-      requiredCrossSectionVoltageDropMm2: `A_drop = (2 * L * I) / (${COPPER_CONDUCTIVITY_MS_PER_MM2} * ΔU_zul)`,
+      requiredCrossSectionVoltageDropMm2: `A_drop = (2 * L * I) / (${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2)} * ΔU_zul)`,
       designAmpacityA: `I_z,design = VDE_AMPACITY[A] * ${DERATE_FACTOR}`,
       fuseCoordination: 'I_B <= I_n <= I_z,design mit I_n aus STANDARD_FUSE_SIZES und I_n <= FUSE_MAP[A]',
     },

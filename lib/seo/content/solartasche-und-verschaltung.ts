@@ -12,7 +12,7 @@
 
 import { DC_NOMINAL_VOLTAGE_V, sizeCable } from '@/lib/cableSizing';
 import type { Edge, Node } from '@/lib/domain/graph';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '@/lib/materials';
 import {
   SOLAR_CABLE_ISC_FACTOR,
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
@@ -169,7 +169,7 @@ const PORTABLE_LEAD_ROWS: readonly (readonly string[])[] = PORTABLE_LEAD_SCENARI
     amps(scenario.currentA),
     meters(scenario.lengthM),
     mm2(2.5),
-    COPPER_CONDUCTIVITY_MS_PER_MM2
+    COPPER_CONDUCTIVITY_70C_MS_PER_MM2
   );
   const thinPct = dropPercent(thinDrop, volts(scenario.voltageV));
   return [
@@ -198,7 +198,7 @@ export const SOLARTASCHE_UND_VERSCHALTUNG_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.7,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'reihe-oder-parallel',
@@ -267,7 +267,7 @@ export const SOLARTASCHE_UND_VERSCHALTUNG_CONTENT: SeoPageContent = {
           'Zum Vergleich: 2,5 mm²',
         ],
         rows: PORTABLE_LEAD_ROWS,
-        note: `Berechnet mit dem Leitungsmodell des 12V-Planers (Kupfer κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²), Hin- und Rückleitung 2 × L, 3-%-Planungsgrenze). Dünne Beipackkabel mit 2,5 mm² verlieren bei 200 Wp auf 10 m spürbar Leistung und erwärmen sich unnötig.`,
+        note: `Berechnet mit dem Leitungsmodell des 12V-Planers (Kupfer κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C, Hin- und Rückleitung 2 × L, 3-%-Planungsgrenze). Dünne Beipackkabel mit 2,5 mm² verlieren bei 200 Wp auf 10 m spürbar Leistung und erwärmen sich unnötig.`,
       },
       links: [
         {
@@ -388,7 +388,7 @@ export const SOLARTASCHE_UND_VERSCHALTUNG_CONTENT: SeoPageContent = {
     },
     {
       label: 'Leitungsbemessung für Solartaschen',
-      detail: `Querschnitte und Spannungsfälle aus dem Leitungsmodell im 12V-Planer bei Kupfer κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²), 3-%-Planungsgrenze und einfacher Leitungslänge L (Hin- und Rückleitung 2 × L).`,
+      detail: `Querschnitte und Spannungsfälle aus dem Leitungsmodell im 12V-Planer bei Kupfer κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) (${COPPER_OPERATING_TEMPERATURE_C} °C), 3-%-Planungsgrenze und einfacher Leitungslänge L (Hin- und Rückleitung 2 × L).`,
     },
   ],
   assumptions: [

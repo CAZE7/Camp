@@ -2886,4 +2886,66 @@ describe('PlannerInner — Tablet-Inspector-Overlay (768–1279 px)', () => {
     });
     expect(document.activeElement).toBe(document.getElementById('main'));
   });
+
+  it('wiederholt die Fokusübergabe für planner-open-edge-endpoints bis das Select nachgeladen ist', () => {
+    const queuedFrames: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      queuedFrames.push(cb);
+      return queuedFrames.length;
+    });
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    try {
+      plannerState.isInspectorOpen = false;
+      setInspectorOpen.mockImplementation((next: boolean) => {
+        plannerState.isInspectorOpen = next;
+      });
+      render(<PlannerInner />);
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent('planner-open-edge-endpoints', { detail: { edgeId: 'e-1' } }));
+      });
+      expect(setInspectorOpen).toHaveBeenCalledWith(true);
+      expect(queuedFrames.length).toBeGreaterThanOrEqual(1);
+
+      // Erster Frame: Lazy-Inspector ist noch nicht gemountet -> erneuter Versuch wird eingeplant.
+      const firstFrame = queuedFrames.shift()!;
+      act(() => {
+        firstFrame(16);
+      });
+      expect(queuedFrames.length).toBeGreaterThanOrEqual(1);
+
+      // Zweiter Frame: Select erscheint nach Chunk-Laden und erhält Fokus.
+      const select = document.createElement('select');
+      select.id = 'edge-target-endpoint';
+      const scrollIntoView = vi.fn();
+      select.scrollIntoView = scrollIntoView;
+      document.body.appendChild(select);
+      try {
+        const secondFrame = queuedFrames.shift()!;
+        act(() => {
+          secondFrame(32);
+        });
+        expect(document.activeElement).toBe(select);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      } finally {
+        select.remove();
+      }
+
+      // Wenn der Inspector vor dem Mount geschlossen wird, bricht die Wiederholung ab.
+      queuedFrames.length = 0;
+      act(() => {
+        window.dispatchEvent(new CustomEvent('planner-open-edge-endpoints', { detail: { edgeId: 'e-1' } }));
+      });
+      plannerState.isInspectorOpen = false;
+      const frameAfterClose = queuedFrames.shift()!;
+      act(() => {
+        frameAfterClose(48);
+      });
+      expect(queuedFrames).toHaveLength(0);
+    } finally {
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
 });

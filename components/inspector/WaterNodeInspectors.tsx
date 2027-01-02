@@ -221,7 +221,7 @@ export function WaterPumpInspector({
 
           <div
             data-testid="pump-energy-sync-badge"
-            className={`flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs ${
+            className={`flex items-center justify-between rounded border border-border bg-muted/40 px-3 py-2 text-xs ${
               syncEnabled ? '' : 'opacity-60'
             }`}
           >
@@ -399,7 +399,7 @@ export function BoilerInspector({
 
             <div
               data-testid="boiler-energy-sync-badge"
-              className={`flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs ${
+              className={`flex items-center justify-between rounded border border-border bg-muted/40 px-3 py-2 text-xs ${
                 syncEnabled ? '' : 'opacity-60'
               }`}
             >

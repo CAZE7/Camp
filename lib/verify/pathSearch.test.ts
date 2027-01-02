@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkSelectivity } from './ampacity';
 import { computeAutoFixPlan } from './autoFixPlan';
 import { verificationOptions, type PassContext } from './context';
-import { buildConductionGraph, neighborsOf, type PlanEdge } from './graph';
+import { buildConductionGraph, labelOfNode, neighborsOf, type PlanEdge } from './graph';
 import { verifyPlan } from './pipeline';
-import type { ConductionGraph } from './types';
+import type { CableModel, CircuitComponent, ConductionGraph, PortKey, PortRef } from './types';
 import {
   cachedUpstreamChain,
   effectiveOvercurrentDevice,
@@ -16,7 +16,9 @@ import {
   sortedCables,
   sortedPorts,
   upstreamChain,
+  type ReachedSupply,
   type UpstreamChain,
+  type UpstreamDevice,
 } from './pathSearch';
 import {
   fixtureEdge,
@@ -26,7 +28,7 @@ import {
   islandPlan,
   type FixturePlan,
 } from './planFixtures';
-import { buildPortGraph } from './topology';
+import { buildPortGraph, type PortGraph } from './topology';
 
 function contextOf(plan: FixturePlan): PassContext {
   return {
@@ -1111,5 +1113,708 @@ describe('lib/verify/pathSearch — richtungsunabhängige Aufwärtssuche', () =>
     const unknownChain = upstreamChain(unknownGraph, unknownPortGraph, cableOf(unknownGraph, 'e-bus-load1'));
     expect(unknownChain.reachedSupplies).toEqual([{ nodeId: 'shore1', distanceFromStartM: null }]);
     expect(unknownChain.lengthUnknown).toBe(true);
+  });
+
+  it('isoliert parallele Batteriezweige an mainSwitch und busbar vor Geschwister-Zweigsicherungen (richtungsunabhängig)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'Batterie 1',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        fixtureNode('b2', 'battery', {
+          label: 'Batterie 2',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        fixtureNode('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        fixtureNode('bus', 'busbar', { label: 'Plus-Busbar', role: 'plus', rating: 300 }),
+        fixtureNode('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+      ],
+      edges: [
+        fixtureEdge('e-b1-ms', 'b1', 'plus', 'ms', 'plus', {
+          crossSection: 70,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'classT',
+        }),
+        fixtureEdge('e-b2-ms', 'b2', 'plus', 'ms', 'plus', {
+          crossSection: 70,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'classT',
+        }),
+        fixtureEdge('e-ms-bus', 'ms', 'plus', 'bus', 'plus', {
+          crossSection: 120,
+          length: 0.2,
+          fuseSize: 160,
+          fuseType: 'mrbf',
+        }),
+        fixtureEdge('e-bus-inv', 'bus', 'plus', 'inv', 'plus', {
+          crossSection: 120,
+          length: 1,
+          fuseSize: 160,
+          fuseType: 'anl',
+        }),
+      ],
+    };
+
+    for (const candidate of [plan, withReversedEdges(plan, ['e-b1-ms', 'e-b2-ms'])]) {
+      const graph = buildConductionGraph(candidate.nodes, candidate.edges);
+      const portGraph = buildPortGraph(graph);
+
+      const chain1 = upstreamChain(graph, portGraph, cableOf(graph, 'e-b1-ms'));
+      expect(chain1.devices).toEqual([]);
+      expect(chain1.sourceNodeIds).toEqual(['b1']);
+      expect(chain1.lengthToSourceM).toBe(0);
+
+      const chain2 = upstreamChain(graph, portGraph, cableOf(graph, 'e-b2-ms'));
+      expect(chain2.devices).toEqual([]);
+      expect(chain2.sourceNodeIds).toEqual(['b2']);
+      expect(chain2.lengthToSourceM).toBe(0);
+
+      // Der Abgang Plus-Busbar -> WR sieht weiterhin die Hauptstrang-Sicherung als nächstes Organ.
+      const invChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-bus-inv'));
+      expect(invChain.devices[0]?.hostId).toBe('e-ms-bus');
+    }
+  });
+});
+
+/**
+ * Unbeschnittene Vollkomponenten-Referenzimplementierung von `upstreamChain`
+ * (ohne Block-Cut-Index), um exakte Ausgabegleichheit der beschnittenen Suche
+ * differentiell über alle Topologien zu belegen.
+ */
+function unprunedUpstreamChainReference(
+  graph: ConductionGraph,
+  portGraph: PortGraph,
+  cable: CableModel
+): UpstreamChain {
+  type GoalKind = 'source' | 'converter-ac-output' | 'converter-dc-output';
+  const goalKindOf = (component: CircuitComponent, port: PortRef): GoalKind | null => {
+    if (component.behavior.kind === 'SOURCE') return 'source';
+    if (
+      cable.domain === 'AC_LV' &&
+      component.behavior.kind === 'CONVERTER' &&
+      component.behavior.outputDomain === 'AC_LV' &&
+      port.handleId !== 'ac_in' &&
+      (port.domain === 'AC_LV' || port.handleId === 'ac_out')
+    ) {
+      return 'converter-ac-output';
+    }
+    if (
+      cable.domain === 'DC_ELV' &&
+      component.behavior.kind === 'CONVERTER' &&
+      component.behavior.dcOutputSource === true &&
+      (port.handleId === 'dc_out_plus' || port.handleId === 'dc_out_minus')
+    ) {
+      return 'converter-dc-output';
+    }
+    return null;
+  };
+  const sortDevices = (devices: readonly UpstreamDevice[]): UpstreamDevice[] =>
+    [...devices].sort((a, b) => {
+      const byDistance =
+        (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) -
+        (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
+      if (byDistance !== 0) return byDistance;
+      return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
+    });
+  const sortDevicesByHost = (devices: readonly UpstreamDevice[]): UpstreamDevice[] =>
+    [...devices].sort((a, b) =>
+      `${a.placement.host}:${a.hostId}:${a.label}`.localeCompare(`${b.placement.host}:${b.hostId}:${b.label}`)
+    );
+  const nodeDevice = (
+    component: CircuitComponent,
+    distanceFromStartM: number | null
+  ): UpstreamDevice | null => {
+    if (component.behavior.kind !== 'PROTECTION') return null;
+    return {
+      placement: {
+        device: component.behavior.device,
+        host: 'node',
+        hostId: component.nodeId,
+        positionFromSourceM: null,
+        assumedAtSource: false,
+      },
+      hostId: component.nodeId,
+      distanceFromStartM,
+      label: labelOfNode(graph, component.nodeId),
+    };
+  };
+
+  const rawSeedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
+    .filter((key) => {
+      const port = portGraph.ports.get(key);
+      return Boolean(port && graph.components.has(port.nodeId));
+    })
+    .sort();
+  const directSourceSeedKeys = rawSeedKeys.filter((key) => {
+    const port = portGraph.ports.get(key);
+    return port ? graph.components.get(port.nodeId)?.behavior.kind === 'SOURCE' : false;
+  });
+  const seedKeys = directSourceSeedKeys.length > 0 ? directSourceSeedKeys : rawSeedKeys;
+
+  interface ForwardEdge {
+    from: PortKey;
+    to: PortKey;
+    kind: 'series' | 'cable';
+    cableId: string | null;
+  }
+
+  const seedSet = new Set<PortKey>(seedKeys);
+  const hops = new Map<PortKey, number>();
+  const goalKindByPort = new Map<PortKey, GoalKind>();
+  const incomingForward = new Map<PortKey, ForwardEdge[]>();
+  const queue: PortKey[] = [];
+
+  const addForwardEdge = (edge: ForwardEdge): void => {
+    const list = incomingForward.get(edge.to);
+    if (list) list.push(edge);
+    else incomingForward.set(edge.to, [edge]);
+  };
+
+  for (const key of seedKeys) {
+    hops.set(key, 0);
+    queue.push(key);
+  }
+
+  for (const currentKey of queue) {
+    const currentPort = portGraph.ports.get(currentKey);
+    const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
+    if (!currentPort || !currentComponent) continue;
+
+    const currentGoal = goalKindOf(currentComponent, currentPort);
+    if (currentGoal !== null) {
+      goalKindByPort.set(currentKey, currentGoal);
+      continue;
+    }
+
+    const currentHop = hops.get(currentKey) ?? 0;
+    const currentCanTakeSeries =
+      seedSet.has(currentKey) ||
+      (incomingForward.get(currentKey)?.some((edge) => edge.kind === 'cable') ?? false);
+    for (const edge of portGraph.adjacency.get(currentKey) ?? []) {
+      if (edge.kind === 'chassis') continue;
+      if (edge.kind === 'series' && !currentCanTakeSeries) continue;
+      if (edge.kind === 'cable') {
+        if (!edge.cableId || edge.cableId === cable.edgeId || !graph.cableById.has(edge.cableId)) continue;
+      }
+      const nextPort = portGraph.ports.get(edge.to);
+      const nextComponent = nextPort ? graph.components.get(nextPort.nodeId) : undefined;
+      if (!nextPort || !nextComponent) continue;
+
+      const nextGoal = goalKindOf(nextComponent, nextPort);
+      const knownHop = hops.get(edge.to);
+      if (knownHop === undefined) {
+        hops.set(edge.to, currentHop + 1);
+        queue.push(edge.to);
+        addForwardEdge({ from: currentKey, to: edge.to, kind: edge.kind, cableId: edge.cableId });
+      } else if (nextGoal !== null || currentHop < knownHop) {
+        addForwardEdge({ from: currentKey, to: edge.to, kind: edge.kind, cableId: edge.cableId });
+      }
+    }
+  }
+
+  if (goalKindByPort.size === 0) {
+    const fallbackByNode = new Map<string, UpstreamDevice>();
+    for (const endpoint of [cable.from, cable.to]) {
+      const component = graph.components.get(endpoint.nodeId);
+      if (!component || component.behavior.kind === 'LOAD') continue;
+      const entry = nodeDevice(component, 0);
+      if (entry && !fallbackByNode.has(component.nodeId)) {
+        fallbackByNode.set(component.nodeId, entry);
+      }
+    }
+    const fallbackDevices = sortDevices([...fallbackByNode.values()]);
+    return {
+      devices: fallbackDevices,
+      immediateUpstreamRcdDevices: sortDevicesByHost(
+        fallbackDevices.filter((entry) => entry.placement.device.type === 'rcd')
+      ),
+      sourceNodeIds: [],
+      reachedSupplies: [],
+      unshieldedSupplyNodeIds: [],
+      lengthToSourceM: 0,
+      lengthUnknown: false,
+      reachedPorts: [],
+      upstreamEndpointKeys: [],
+    };
+  }
+
+  const keptPorts = new Set<PortKey>();
+  const backQueue: PortKey[] = [...goalKindByPort.keys()].sort();
+  for (const goalKey of backQueue) keptPorts.add(goalKey);
+  for (const targetKey of backQueue) {
+    for (const edge of incomingForward.get(targetKey) ?? []) {
+      if (!keptPorts.has(edge.from)) {
+        keptPorts.add(edge.from);
+        backQueue.push(edge.from);
+      }
+    }
+  }
+
+  const keptOutgoing = new Map<PortKey, ForwardEdge[]>();
+  for (const targetKey of keptPorts) {
+    for (const edge of incomingForward.get(targetKey) ?? []) {
+      const list = keptOutgoing.get(edge.from);
+      if (list) list.push(edge);
+      else keptOutgoing.set(edge.from, [edge]);
+    }
+  }
+
+  const topoOrder = [...keptPorts].sort((a, b) => {
+    const aGoal = goalKindByPort.has(a) ? 1 : 0;
+    const bGoal = goalKindByPort.has(b) ? 1 : 0;
+    if (aGoal !== bGoal) return aGoal - bGoal;
+    const hopDiff = (hops.get(a) ?? 0) - (hops.get(b) ?? 0);
+    if (hopDiff !== 0) return hopDiff;
+    return a.localeCompare(b);
+  });
+
+  const minDistM = new Map<PortKey, number>();
+  const hasUnknown = new Map<PortKey, boolean>();
+  for (const key of seedKeys) {
+    if (!keptPorts.has(key)) continue;
+    minDistM.set(key, 0);
+    hasUnknown.set(key, false);
+  }
+
+  const protectionByNodeId = new Map<
+    string,
+    { component: CircuitComponent; distM: number; unknown: boolean }
+  >();
+  const cableProtectionByEdgeId = new Map<
+    string,
+    { traversed: CableModel; distM: number; unknown: boolean }
+  >();
+
+  for (const currentKey of topoOrder) {
+    const currentDist = minDistM.get(currentKey);
+    if (currentDist === undefined) continue;
+    const currentUnknown = hasUnknown.get(currentKey) ?? false;
+    const currentPort = portGraph.ports.get(currentKey);
+    const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
+    if (currentComponent?.behavior.kind === 'PROTECTION') {
+      const existing = protectionByNodeId.get(currentComponent.nodeId);
+      if (!existing || (!currentUnknown && (existing.unknown || currentDist < existing.distM))) {
+        protectionByNodeId.set(currentComponent.nodeId, {
+          component: currentComponent,
+          distM: currentDist,
+          unknown: currentUnknown,
+        });
+      }
+    }
+    for (const edge of keptOutgoing.get(currentKey) ?? []) {
+      let nextDist = currentDist;
+      let nextUnknown = currentUnknown;
+      if (edge.kind === 'cable' && edge.cableId) {
+        const traversed = graph.cableById.get(edge.cableId);
+        if (!traversed) continue;
+        const step = traversed.lengthM === null ? 0 : traversed.lengthM;
+        nextDist = currentDist + step;
+        nextUnknown = currentUnknown || traversed.lengthM === null;
+        if (traversed.protections.length > 0 && !cableProtectionByEdgeId.has(traversed.edgeId)) {
+          cableProtectionByEdgeId.set(traversed.edgeId, {
+            traversed,
+            distM: nextDist,
+            unknown: nextUnknown,
+          });
+        }
+      }
+      const prevDist = minDistM.get(edge.to);
+      if (prevDist === undefined || nextDist < prevDist) {
+        minDistM.set(edge.to, nextDist);
+      }
+      hasUnknown.set(edge.to, (hasUnknown.get(edge.to) ?? false) || nextUnknown);
+    }
+  }
+
+  const devices: UpstreamDevice[] = [];
+  for (const { component, distM, unknown } of protectionByNodeId.values()) {
+    const entry = nodeDevice(component, unknown ? null : distM);
+    if (entry) devices.push(entry);
+  }
+  for (const { traversed, distM, unknown } of cableProtectionByEdgeId.values()) {
+    const label = `${labelOfNode(graph, traversed.from.nodeId)} → ${labelOfNode(graph, traversed.to.nodeId)}`;
+    for (const placement of traversed.protections) {
+      devices.push({
+        placement,
+        hostId: traversed.edgeId,
+        distanceFromStartM: unknown ? null : distM,
+        label,
+      });
+    }
+  }
+
+  const sourceNodeIds = new Set<string>();
+  const reachedPorts: PortKey[] = [];
+  const supplyDistByNodeId = new Map<string, number>();
+  const supplyUnknownByNodeId = new Map<string, boolean>();
+  let lengthUnknown = false;
+
+  for (const [goalKey, kind] of goalKindByPort.entries()) {
+    const dist = minDistM.get(goalKey);
+    const port = portGraph.ports.get(goalKey);
+    if (dist === undefined || !port) continue;
+    const goalUnknown = hasUnknown.get(goalKey) === true;
+    if (goalUnknown) lengthUnknown = true;
+    if (kind === 'source') {
+      sourceNodeIds.add(port.nodeId);
+      reachedPorts.push(goalKey);
+    }
+    const prevSupplyDist = supplyDistByNodeId.get(port.nodeId);
+    if (prevSupplyDist === undefined || dist < prevSupplyDist) {
+      supplyDistByNodeId.set(port.nodeId, dist);
+    }
+    supplyUnknownByNodeId.set(port.nodeId, (supplyUnknownByNodeId.get(port.nodeId) ?? false) || goalUnknown);
+  }
+
+  const reachedSupplies: ReachedSupply[] = [...supplyDistByNodeId.entries()]
+    .map(([nodeId, dist]) => ({
+      nodeId,
+      distanceFromStartM: supplyUnknownByNodeId.get(nodeId) ? null : dist,
+    }))
+    .sort((a, b) => {
+      const byDistance =
+        (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) -
+        (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
+      if (byDistance !== 0) return byDistance;
+      return a.nodeId.localeCompare(b.nodeId);
+    });
+
+  let lengthToSourceM: number | null = 0;
+  if (lengthUnknown) {
+    lengthToSourceM = null;
+  } else {
+    for (const dist of supplyDistByNodeId.values()) {
+      lengthToSourceM = Math.max(lengthToSourceM, dist);
+    }
+  }
+
+  const upstreamEndpointKeys = seedKeys.filter((key) => keptPorts.has(key));
+
+  const immediateRcdNodeIds = new Set<string>();
+  const immediateRcdCableIds = new Set<string>();
+  const unshieldedSupplyNodeIds = new Set<string>();
+  const frontierVisited = new Set<PortKey>(upstreamEndpointKeys);
+  const frontierQueue: PortKey[] = [...upstreamEndpointKeys];
+
+  for (const currentKey of frontierQueue) {
+    const currentPort = portGraph.ports.get(currentKey);
+    const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
+    if (!currentPort || !currentComponent) continue;
+
+    if (currentComponent.behavior.kind === 'PROTECTION' && currentComponent.behavior.device.type === 'rcd') {
+      immediateRcdNodeIds.add(currentComponent.nodeId);
+      continue;
+    }
+
+    if (goalKindByPort.has(currentKey)) {
+      unshieldedSupplyNodeIds.add(currentPort.nodeId);
+      continue;
+    }
+
+    for (const edge of keptOutgoing.get(currentKey) ?? []) {
+      if (edge.kind === 'cable' && edge.cableId) {
+        const traversed = graph.cableById.get(edge.cableId);
+        if (!traversed) continue;
+        if (traversed.protections.some((placement) => placement.device.type === 'rcd')) {
+          immediateRcdCableIds.add(traversed.edgeId);
+          continue;
+        }
+      }
+
+      if (!frontierVisited.has(edge.to)) {
+        frontierVisited.add(edge.to);
+        frontierQueue.push(edge.to);
+      }
+    }
+  }
+
+  const immediateUpstreamRcdDevices = sortDevicesByHost(
+    devices.filter(
+      (entry) =>
+        entry.placement.device.type === 'rcd' &&
+        ((entry.placement.host === 'node' && immediateRcdNodeIds.has(entry.hostId)) ||
+          (entry.placement.host === 'edge-data' && immediateRcdCableIds.has(entry.hostId)))
+    )
+  );
+
+  return {
+    devices: sortDevices(devices),
+    immediateUpstreamRcdDevices,
+    sourceNodeIds: [...sourceNodeIds].sort(),
+    reachedSupplies,
+    unshieldedSupplyNodeIds: [...unshieldedSupplyNodeIds].sort(),
+    lengthToSourceM,
+    lengthUnknown,
+    reachedPorts: [...reachedPorts].sort(),
+    upstreamEndpointKeys,
+  };
+}
+
+describe('lib/verify/pathSearch — Versorgungskern-Index (Äquivalenz & Skalierung)', () => {
+  it('liefert exakt identische UpstreamChain-Ergebnisse wie die unbeschnittene Vollkomponenten-Suche über komplexe Topologien', () => {
+    const multiBranchBusbar: FixturePlan = {
+      nodes: [
+        houseBattery('bat1', 200, 10),
+        fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        fixtureNode('busPos', 'busbar', { label: 'Plus-Schiene', role: 'positive', rating: 300 }),
+        fixtureNode('busNeg', 'busbar', { label: 'Minus-Schiene', role: 'negative', rating: 300 }),
+        fixtureNode('fuseA', 'fuse', { label: 'Sicherung A', rating: 30, fuseType: 'ato' }),
+        fixtureNode('fuseB', 'fuse', { label: 'Sicherung B', rating: 15, fuseType: 'ato' }),
+        fixtureNode('loadA', 'consumer', { label: 'Last A', watts: 120, hours: 2 }),
+        fixtureNode('loadB', 'consumer', { label: 'Last B', watts: 60, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat1', 'plus', 'sw1', 'plus', {
+          crossSection: 25,
+          length: 0.5,
+          fuseSize: 100,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-sw-bus', 'sw1', 'plus', 'busPos', 'plus', { crossSection: 25, length: 0.5 }),
+        fixtureEdge('e-bus-fa', 'busPos', 'plus', 'fuseA', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 30,
+        }),
+        fixtureEdge('e-fa-la', 'fuseA', 'plus', 'loadA', 'plus', { crossSection: 4, length: 2 }),
+        fixtureEdge('e-bus-fb', 'busPos', 'plus', 'fuseB', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 15,
+        }),
+        fixtureEdge('e-fb-lb', 'fuseB', 'plus', 'loadB', 'plus', { crossSection: 2.5, length: 2.5 }),
+        fixtureEdge('e-la-neg', 'loadA', 'minus', 'busNeg', 'minus', { crossSection: 4, length: 2 }),
+        fixtureEdge('e-lb-neg', 'loadB', 'minus', 'busNeg', 'minus', { crossSection: 2.5, length: 2.5 }),
+        fixtureEdge('e-neg-bat', 'busNeg', 'minus', 'bat1', 'minus', { crossSection: 25, length: 1 }),
+      ],
+    };
+
+    const fusedBusbarClique: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation',
+          capacityWh: 1280,
+          maxDcOutAmps: 30,
+          continuousPower: 2000,
+        }),
+        fixtureNode('lynx1', 'fusedBusbar', {
+          label: 'Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 20,
+          slot2Rating: 15,
+          slot4Rating: 30,
+        }),
+        fixtureNode('fuse1', 'fuse', { label: 'Sicherung 1', rating: 20, fuseType: 'ato' }),
+        fixtureNode('fuse2', 'fuse', { label: 'Sicherung 2', rating: 15, fuseType: 'ato' }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+        fixtureNode('load2', 'consumer', { label: 'Licht', watts: 24, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-ps-lynx', 'ps1', 'dc_out_plus', 'lynx1', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 50,
+        }),
+        fixtureEdge('e-lynx-f1', 'lynx1', 'slot-1-plus', 'fuse1', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 20,
+        }),
+        fixtureEdge('e-f1-l1', 'fuse1', 'plus', 'load1', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+        }),
+        fixtureEdge('e-lynx-f2', 'lynx1', 'slot-2-plus', 'fuse2', 'plus', {
+          crossSection: 4,
+          length: 1.5,
+          fuseSize: 15,
+        }),
+        fixtureEdge('e-f2-l2', 'fuse2', 'plus', 'load2', 'plus', { crossSection: 2.5, length: 2 }),
+        fixtureEdge('e-ret-1', 'load1', 'minus', 'ps1', 'dc_out_minus', { crossSection: 10, length: 3 }),
+      ],
+    };
+
+    const nvsInterlocked: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', hasRcd: true, rating: 16 }),
+        fixtureNode('inv1', 'inverter', { label: 'WR', continuousPower: 2000, neutralEarthBond: 'always' }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'NVS', interlocked: true }),
+        fixtureNode('acbus', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose 1', watts: 800 }),
+        fixtureNode('load2', 'consumer230v', { label: 'Steckdose 2', watts: 600 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-ats-bus', 'ats1', 'ac_out', 'acbus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-bus-l1', 'acbus', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-bus-l2', 'acbus', 'plus', 'load2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 3,
+        }),
+      ],
+    };
+
+    const disconnectedIslandsAndSupplied: FixturePlan = {
+      nodes: [
+        houseBattery('bat1', 100, 12),
+        fixtureNode('fuseSup', 'fuse', { label: 'Versorgte Sicherung', rating: 20, fuseType: 'ato' }),
+        fixtureNode('loadSup', 'consumer', { label: 'Versorgte Last', watts: 60, hours: 2 }),
+        // Isolierte Komponente 1 (ohne Quelle)
+        fixtureNode('fuseIso1', 'fuse', { label: 'Insel-Sicherung 1', rating: 15, fuseType: 'ato' }),
+        fixtureNode('loadIso1', 'consumer', { label: 'Insel-Last 1', watts: 40, hours: 1 }),
+        // Isolierte Komponente 2 mit mehreren Blöcken (ohne Quelle)
+        fixtureNode('fuseIso2', 'fuse', { label: 'Insel-Sicherung 2', rating: 25, fuseType: 'ato' }),
+        fixtureNode('busIso', 'busbar', { label: 'Insel-Schiene' }),
+        fixtureNode('loadIso2a', 'consumer', { label: 'Insel-Last 2a', watts: 30, hours: 1 }),
+        fixtureNode('loadIso2b', 'consumer', { label: 'Insel-Last 2b', watts: 30, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-fsup', 'bat1', 'plus', 'fuseSup', 'plus', { crossSection: 10, length: 1 }),
+        fixtureEdge('e-fsup-lsup', 'fuseSup', 'plus', 'loadSup', 'plus', { crossSection: 4, length: 2 }),
+        fixtureEdge('e-iso1', 'fuseIso1', 'plus', 'loadIso1', 'plus', { crossSection: 4, length: 1.5 }),
+        fixtureEdge('e-iso2-a', 'fuseIso2', 'plus', 'busIso', 'plus', { crossSection: 6, length: 1 }),
+        fixtureEdge('e-iso2-b', 'busIso', 'plus', 'loadIso2a', 'plus', { crossSection: 2.5, length: 2 }),
+        fixtureEdge('e-iso2-c', 'busIso', 'plus', 'loadIso2b', 'plus', { crossSection: 2.5, length: 2 }),
+      ],
+    };
+
+    const pureZeroGoalIsland: FixturePlan = {
+      nodes: [
+        fixtureNode('fuseOnly', 'fuse', { label: 'Insel-Sicherung', rating: 20, fuseType: 'ato' }),
+        fixtureNode('loadOnly', 'consumer', { label: 'Insel-Last', watts: 50, hours: 1 }),
+      ],
+      edges: [fixtureEdge('e-only', 'fuseOnly', 'plus', 'loadOnly', 'plus', { crossSection: 4, length: 2 })],
+    };
+
+    const cases: Array<{ name: string; plan: FixturePlan }> = [
+      { name: 'multiBranchBusbar', plan: multiBranchBusbar },
+      {
+        name: 'multiBranchBusbar (reversed)',
+        plan: withReversedEdges(multiBranchBusbar, ['e-bat-sw', 'e-bus-fa', 'e-fb-lb']),
+      },
+      { name: 'fusedBusbarClique', plan: fusedBusbarClique },
+      {
+        name: 'fusedBusbarClique (reversed)',
+        plan: withReversedEdges(fusedBusbarClique, ['e-ps-lynx', 'e-lynx-f1', 'e-f2-l2']),
+      },
+      { name: 'parallelFeedPlan', plan: parallelFeedPlan() },
+      {
+        name: 'parallelFeedPlan (reversed)',
+        plan: withReversedEdges(parallelFeedPlan(), ['e-bat-fuse-b', 'e-fuse-load']),
+      },
+      { name: 'nvsInterlocked', plan: nvsInterlocked },
+      {
+        name: 'nvsInterlocked (reversed)',
+        plan: withReversedEdges(nvsInterlocked, ['e-shore-ats', 'e-ats-bus', 'e-bus-l1']),
+      },
+      { name: 'islandPlan', plan: islandPlan() },
+      { name: 'disconnectedIslandsAndSupplied', plan: disconnectedIslandsAndSupplied },
+      { name: 'pureZeroGoalIsland', plan: pureZeroGoalIsland },
+    ];
+
+    for (const { name, plan } of cases) {
+      const graph = buildConductionGraph(plan.nodes, plan.edges);
+      const portGraph = buildPortGraph(graph);
+      for (const cable of graph.cables) {
+        const actual = upstreamChain(graph, portGraph, cable);
+        const expected = unprunedUpstreamChainReference(graph, portGraph, cable);
+        expect(actual, `${name} / ${cable.edgeId}`).toEqual(expected);
+      }
+    }
+  });
+
+  it('besucht auf einem breiten Mehr-Abzweig-Plan pro Endleitung nur begrenzt viele Ports statt aller Geschwisterabzweige', () => {
+    const branchCount = 20;
+    const nodes = [
+      houseBattery('bat1', 200, 10),
+      fixtureNode('bus1', 'busbar', { label: 'Plus-Schiene', role: 'positive', rating: 300 }),
+    ];
+    const edges = [
+      fixtureEdge('e-feed', 'bat1', 'plus', 'bus1', 'plus', {
+        crossSection: 25,
+        length: 1,
+        fuseSize: 100,
+        fuseType: 'mega',
+      }),
+    ];
+
+    for (let i = 1; i <= branchCount; i += 1) {
+      const fuseId = `fuse-${i}`;
+      const loadId = `load-${i}`;
+      nodes.push(
+        fixtureNode(fuseId, 'fuse', { label: `Sicherung ${i}`, rating: 15, fuseType: 'ato' }),
+        fixtureNode(loadId, 'consumer', { label: `Last ${i}`, watts: 48, hours: 2 })
+      );
+      edges.push(
+        fixtureEdge(`e-bus-f-${i}`, 'bus1', 'plus', fuseId, 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge(`e-f-l-${i}`, fuseId, 'plus', loadId, 'plus', {
+          crossSection: 2.5,
+          length: 2,
+        })
+      );
+    }
+
+    const graph = buildConductionGraph(nodes, edges);
+    const portGraph = buildPortGraph(graph);
+
+    // Erster Aufruf wärmt den gemeinsamen Domänen-Index einmalig auf.
+    const warmupChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-f-l-2'));
+    expect(warmupChain.sourceNodeIds).toEqual(['bat1']);
+
+    // Nachgelagerte Suche für eine andere Endleitung darf die 19 Geschwisterabzweige nicht betreten.
+    const adjacencyGetSpy = vi.spyOn(portGraph.adjacency, 'get');
+    const leafChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-f-l-1'));
+
+    expect(leafChain.sourceNodeIds).toEqual(['bat1']);
+    expect(leafChain.devices.map((entry) => entry.hostId)).toEqual(['fuse-1', 'e-bus-f-1', 'e-feed']);
+    // Nur die Ports auf dem eigenen Pfad (load-1, fuse-1, bus1) — unabhängig von den 19 Geschwisterzweigen.
+    expect(adjacencyGetSpy.mock.calls.length).toBeLessThanOrEqual(6);
+
+    adjacencyGetSpy.mockRestore();
   });
 });

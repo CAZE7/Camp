@@ -249,6 +249,8 @@ export interface ElectricalSnapshot {
   readonly waterNodes: Node[];
   readonly nodesLength: number;
   readonly nodesMap: Map<string, Node>;
+  readonly edgesMap: Map<string, Edge>;
+  readonly acInConnectedTargetIds: ReadonlySet<string>;
   readonly waterNodesMap: Map<string, Node>;
   readonly totalWatts: number;
   readonly electricalVersion: string;
@@ -304,10 +306,16 @@ export function getElectricalSnapshot(state: ElectricalSnapshotInput): Electrica
   const currentModel = getCableCurrents(state.nodes, state.edges);
   const dcVoltageIslands = currentModel.dcVoltageIslands;
   const wireIdByEdgeId = new Map<string, string>();
+  const edgesMap = new Map<string, Edge>();
+  const acInConnectedTargetIds = new Set<string>();
   for (let i = 0; i < state.edges.length; i++) {
     const edge = state.edges[i];
     if (edge) {
       wireIdByEdgeId.set(edge.id, formatWireId(i));
+      edgesMap.set(edge.id, edge);
+      if (edge.targetHandle === 'ac_in') {
+        acInConnectedTargetIds.add(edge.target);
+      }
     }
   }
 
@@ -318,6 +326,8 @@ export function getElectricalSnapshot(state: ElectricalSnapshotInput): Electrica
     waterNodes: state.waterNodes,
     nodesLength: state.nodes.length,
     nodesMap,
+    edgesMap,
+    acInConnectedTargetIds,
     waterNodesMap,
     totalWatts,
     electricalVersion,

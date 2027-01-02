@@ -40,6 +40,7 @@ import type {
   CableModel,
   CircuitComponent,
   ConductionGraph,
+  DomainClass,
   PortKey,
   PortRef,
   ProtectionPlacement,
@@ -106,11 +107,11 @@ type SupplyGoalKind = 'source' | 'converter-ac-output' | 'converter-dc-output';
 function supplyGoalKindOf(
   component: CircuitComponent,
   port: PortRef,
-  cable: CableModel
+  domain: DomainClass
 ): SupplyGoalKind | null {
   if (component.behavior.kind === 'SOURCE') return 'source';
   if (
-    cable.domain === 'AC_LV' &&
+    domain === 'AC_LV' &&
     component.behavior.kind === 'CONVERTER' &&
     component.behavior.outputDomain === 'AC_LV' &&
     port.handleId !== 'ac_in' &&
@@ -119,7 +120,7 @@ function supplyGoalKindOf(
     return 'converter-ac-output';
   }
   if (
-    cable.domain === 'DC_ELV' &&
+    domain === 'DC_ELV' &&
     component.behavior.kind === 'CONVERTER' &&
     component.behavior.dcOutputSource === true &&
     (port.handleId === 'dc_out_plus' || port.handleId === 'dc_out_minus')
@@ -127,6 +128,354 @@ function supplyGoalKindOf(
     return 'converter-dc-output';
   }
   return null;
+}
+
+/**
+ * Domänenspezifischer Versorgungskern-Index für `(PortGraph, ConductionGraph)`:
+ *
+ * Zerlegt den gültigen ungerichteten Port-Graphen (ohne `chassis` und ungültige
+ * Leitungen) per iterativem Tarjan-Algorithmus in zweifach zusammenhängende
+ * Blöcke (Block-Cut-Baum) und schält iterativ alle Blattblöcke ohne
+ * Versorgungsziel ab.
+ *
+ * Jeder abgeschälte Port speichert genau eine `peeledBlockId` (`>= 0`), und
+ * jeder abgeschälte Block speichert einen `parentBlock`-Zeiger Richtung Kern
+ * (`-1`, sobald der Kern oder die Wurzel einer quellfreien Komponente erreicht
+ * ist). Pro `upstreamChain`-Aufruf werden ab `seedKeys` nur die Vorfahrenblöcke
+ * bis zum Kern freigeschaltet — Geschwisterabzweige und nachgelagerte Last-
+ * Teilbäume werden niemals betreten.
+ */
+interface UpstreamDomainIndex {
+  goalKindByPort: ReadonlyMap<PortKey, SupplyGoalKind>;
+  peeledBlockByPort: ReadonlyMap<PortKey, number>;
+  parentBlockByBlock: Int32Array;
+}
+
+const EMPTY_PEELED_BLOCKS: ReadonlyMap<PortKey, number> = new Map<PortKey, number>();
+const EMPTY_INT32_ARRAY = new Int32Array(0);
+
+const upstreamDomainIndexCache = new WeakMap<
+  PortGraph,
+  WeakMap<ConductionGraph, Map<DomainClass, UpstreamDomainIndex>>
+>();
+
+function buildUpstreamDomainIndex(
+  graph: ConductionGraph,
+  portGraph: PortGraph,
+  domain: DomainClass
+): UpstreamDomainIndex {
+  const goalKindByPort = new Map<PortKey, SupplyGoalKind>();
+  const portKeys: PortKey[] = [];
+  const portIndexByKey = new Map<PortKey, number>();
+  const isGoalFlags: number[] = [];
+
+  for (const [portKey, port] of portGraph.ports.entries()) {
+    const component = graph.components.get(port.nodeId);
+    if (!component) continue;
+    const idx = portKeys.length;
+    portKeys.push(portKey);
+    portIndexByKey.set(portKey, idx);
+    const goalKind = supplyGoalKindOf(component, port, domain);
+    if (goalKind !== null) {
+      goalKindByPort.set(portKey, goalKind);
+      isGoalFlags.push(1);
+    } else {
+      isGoalFlags.push(0);
+    }
+  }
+
+  const n = portKeys.length;
+  if (goalKindByPort.size === 0 || n === 0) {
+    return {
+      goalKindByPort,
+      peeledBlockByPort: EMPTY_PEELED_BLOCKS,
+      parentBlockByBlock: EMPTY_INT32_ARRAY,
+    };
+  }
+
+  // 1. Ungerichtete, einfache Adjazenzliste (ohne `chassis`, ungültige Kabel
+  // und Selbstschleifen; Mehrfachkanten werden zu einer Kante zusammengefasst,
+  // da sie den Block-Cut-Baum nicht verändern).
+  const rawAdj: number[][] = Array.from({ length: n }, () => []);
+  for (const [u, portKey] of portKeys.entries()) {
+    const edges = portGraph.adjacency.get(portKey);
+    if (!edges) continue;
+    const rawU = rawAdj[u] as number[];
+    for (const edge of edges) {
+      if (edge.kind === 'chassis') continue;
+      if (edge.kind === 'cable') {
+        if (!edge.cableId || !graph.cableById.has(edge.cableId)) continue;
+      }
+      const v = portIndexByKey.get(edge.to);
+      if (v === undefined || v === u) continue;
+      rawU.push(v);
+      (rawAdj[v] as number[]).push(u);
+    }
+  }
+
+  const adj: number[][] = Array.from({ length: n }, () => []);
+  const dedupStamp = new Int32Array(n);
+  for (const [u, neighbors] of rawAdj.entries()) {
+    const stamp = u + 1;
+    const target = adj[u] as number[];
+    for (const v of neighbors) {
+      if (dedupStamp[v] !== stamp) {
+        dedupStamp[v] = stamp;
+        target.push(v);
+      }
+    }
+  }
+
+  // 2. Iterativer Tarjan-Algorithmus für zweifach zusammenhängende Blöcke (O(V + E)).
+  const disc = new Int32Array(n).fill(-1);
+  const low = new Int32Array(n);
+  const parent = new Int32Array(n).fill(-1);
+  const edgeStackU: number[] = [];
+  const edgeStackV: number[] = [];
+  const blocks: number[][] = [];
+  const vertexStamp = new Int32Array(n);
+  let currentStamp = 0;
+  let timer = 0;
+
+  const stackU: number[] = [];
+  const stackIdx: number[] = [];
+
+  for (let root = 0; root < n; root += 1) {
+    if (disc[root] !== -1) continue;
+    if ((adj[root] as number[]).length === 0) continue;
+
+    disc[root] = timer;
+    low[root] = timer;
+    timer += 1;
+    stackU.push(root);
+    stackIdx.push(0);
+
+    while (stackU.length > 0) {
+      const top = stackU.length - 1;
+      const u = stackU[top] as number;
+      const idx = stackIdx[top] as number;
+      const neighbors = adj[u] as number[];
+
+      if (idx < neighbors.length) {
+        stackIdx[top] = idx + 1;
+        const v = neighbors[idx] as number;
+        const discV = disc[v] as number;
+        const discU = disc[u] as number;
+        if (discV === -1) {
+          parent[v] = u;
+          disc[v] = timer;
+          low[v] = timer;
+          timer += 1;
+          edgeStackU.push(u);
+          edgeStackV.push(v);
+          stackU.push(v);
+          stackIdx.push(0);
+        } else if (v !== parent[u] && discV < discU) {
+          edgeStackU.push(u);
+          edgeStackV.push(v);
+          if (discV < (low[u] as number)) {
+            low[u] = discV;
+          }
+        }
+      } else {
+        stackU.pop();
+        stackIdx.pop();
+        const p = parent[u] as number;
+        if (p !== -1) {
+          const lowU = low[u] as number;
+          if (lowU < (low[p] as number)) {
+            low[p] = lowU;
+          }
+          if (lowU >= (disc[p] as number)) {
+            currentStamp += 1;
+            const block: number[] = [];
+            while (edgeStackU.length > 0) {
+              const eu = edgeStackU.pop() as number;
+              const ev = edgeStackV.pop() as number;
+              if (vertexStamp[eu] !== currentStamp) {
+                vertexStamp[eu] = currentStamp;
+                block.push(eu);
+              }
+              if (vertexStamp[ev] !== currentStamp) {
+                vertexStamp[ev] = currentStamp;
+                block.push(ev);
+              }
+              if (eu === p && ev === u) break;
+            }
+            blocks.push(block);
+          }
+        }
+      }
+    }
+  }
+
+  const blockCount = blocks.length;
+  if (blockCount === 0) {
+    return {
+      goalKindByPort,
+      peeledBlockByPort: EMPTY_PEELED_BLOCKS,
+      parentBlockByBlock: EMPTY_INT32_ARRAY,
+    };
+  }
+
+  // 3. Block-Cut-Baum aufbauen und quellfreie Blattblöcke iterativ abschälen.
+  const remainingBlocksOfPort = new Int32Array(n);
+  const blocksByPort: number[][] = Array.from({ length: n }, () => []);
+  const goalCountByBlock = new Int32Array(blockCount);
+
+  for (const [b, block] of blocks.entries()) {
+    let goals = 0;
+    for (const u of block) {
+      remainingBlocksOfPort[u] = (remainingBlocksOfPort[u] as number) + 1;
+      (blocksByPort[u] as number[]).push(b);
+      if (isGoalFlags[u] === 1) goals += 1;
+    }
+    goalCountByBlock[b] = goals;
+  }
+
+  const activeCutVerticesInBlock = new Int32Array(blockCount);
+  const enqueued = new Uint8Array(blockCount);
+  const peelQueue: number[] = [];
+
+  for (const [b, block] of blocks.entries()) {
+    let activeCuts = 0;
+    for (const u of block) {
+      if ((remainingBlocksOfPort[u] as number) >= 2) {
+        activeCuts += 1;
+      }
+    }
+    activeCutVerticesInBlock[b] = activeCuts;
+    if (activeCuts <= 1) {
+      enqueued[b] = 1;
+      peelQueue.push(b);
+    }
+  }
+
+  const peeled = new Uint8Array(blockCount);
+  const attachPortByBlock = new Int32Array(blockCount).fill(-1);
+  const peeledBlockByPortIdx = new Int32Array(n).fill(-1);
+
+  for (let head = 0; head < peelQueue.length; head += 1) {
+    const b = peelQueue[head] as number;
+    if (peeled[b] === 1) continue;
+    const block = blocks[b] as number[];
+    const activeCuts = activeCutVerticesInBlock[b] as number;
+
+    if (activeCuts === 1) {
+      let attachPort = -1;
+      for (const u of block) {
+        if ((remainingBlocksOfPort[u] as number) >= 2) {
+          attachPort = u;
+          break;
+        }
+      }
+      const allowedGoalCount = isGoalFlags[attachPort] === 1 ? 1 : 0;
+      if (goalCountByBlock[b] !== allowedGoalCount) continue;
+
+      peeled[b] = 1;
+      attachPortByBlock[b] = attachPort;
+      for (const u of block) {
+        if (u === attachPort) continue;
+        peeledBlockByPortIdx[u] = b;
+        remainingBlocksOfPort[u] = 0;
+      }
+
+      const nextRem = (remainingBlocksOfPort[attachPort] as number) - 1;
+      remainingBlocksOfPort[attachPort] = nextRem;
+      if (nextRem === 1) {
+        for (const parentB of blocksByPort[attachPort] as number[]) {
+          if (peeled[parentB] === 1) continue;
+          const nextCuts = (activeCutVerticesInBlock[parentB] as number) - 1;
+          activeCutVerticesInBlock[parentB] = nextCuts;
+          if (nextCuts <= 1 && enqueued[parentB] === 0) {
+            enqueued[parentB] = 1;
+            peelQueue.push(parentB);
+          }
+          break;
+        }
+      }
+    } else if (activeCuts === 0) {
+      if (goalCountByBlock[b] !== 0) continue;
+      peeled[b] = 1;
+      attachPortByBlock[b] = -1;
+      for (const u of block) {
+        peeledBlockByPortIdx[u] = b;
+        remainingBlocksOfPort[u] = 0;
+      }
+    }
+  }
+
+  const parentBlockByBlock = new Int32Array(blockCount).fill(-1);
+  for (let b = 0; b < blockCount; b += 1) {
+    if (peeled[b] !== 1) continue;
+    const attachPort = attachPortByBlock[b] as number;
+    if (attachPort !== -1) {
+      parentBlockByBlock[b] = peeledBlockByPortIdx[attachPort] as number;
+    }
+  }
+
+  const peeledBlockByPort = new Map<PortKey, number>();
+  for (const [u, portKey] of portKeys.entries()) {
+    const blockId = peeledBlockByPortIdx[u] as number;
+    if (blockId !== -1) {
+      peeledBlockByPort.set(portKey, blockId);
+    }
+  }
+
+  return {
+    goalKindByPort,
+    peeledBlockByPort,
+    parentBlockByBlock,
+  };
+}
+
+function getUpstreamDomainIndex(
+  graph: ConductionGraph,
+  portGraph: PortGraph,
+  domain: DomainClass
+): UpstreamDomainIndex {
+  let byGraph = upstreamDomainIndexCache.get(portGraph);
+  if (!byGraph) {
+    byGraph = new WeakMap<ConductionGraph, Map<DomainClass, UpstreamDomainIndex>>();
+    upstreamDomainIndexCache.set(portGraph, byGraph);
+  }
+  let byDomain = byGraph.get(graph);
+  if (!byDomain) {
+    byDomain = new Map<DomainClass, UpstreamDomainIndex>();
+    byGraph.set(graph, byDomain);
+  }
+  let index = byDomain.get(domain);
+  if (!index) {
+    index = buildUpstreamDomainIndex(graph, portGraph, domain);
+    byDomain.set(domain, index);
+  }
+  return index;
+}
+
+function noSupplyGoalFallback(graph: ConductionGraph, cable: CableModel): UpstreamChain {
+  const fallbackByNode = new Map<string, UpstreamDevice>();
+  for (const endpoint of [cable.from, cable.to]) {
+    const component = graph.components.get(endpoint.nodeId);
+    if (!component || component.behavior.kind === 'LOAD') continue;
+    const entry = nodeProtectionDevice(graph, component, 0);
+    if (entry && !fallbackByNode.has(component.nodeId)) {
+      fallbackByNode.set(component.nodeId, entry);
+    }
+  }
+  const fallbackDevices = sortUpstreamDevices([...fallbackByNode.values()]);
+  return {
+    devices: fallbackDevices,
+    immediateUpstreamRcdDevices: sortUpstreamDevicesByHost(
+      fallbackDevices.filter((entry) => entry.placement.device.type === 'rcd')
+    ),
+    sourceNodeIds: [],
+    reachedSupplies: [],
+    unshieldedSupplyNodeIds: [],
+    lengthToSourceM: 0,
+    lengthUnknown: false,
+    reachedPorts: [],
+    upstreamEndpointKeys: [],
+  };
 }
 
 function sortUpstreamDevices(devices: readonly UpstreamDevice[]): UpstreamDevice[] {
@@ -176,12 +525,36 @@ export function upstreamChain(
   portGraph: PortGraph,
   cable: CableModel
 ): UpstreamChain {
-  const seedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
+  const index = getUpstreamDomainIndex(graph, portGraph, cable.domain);
+  if (index.goalKindByPort.size === 0) {
+    return noSupplyGoalFallback(graph, cable);
+  }
+
+  const rawSeedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
     .filter((key) => {
       const port = portGraph.ports.get(key);
       return Boolean(port && graph.components.has(port.nodeId));
     })
     .sort();
+  // Liegt die Leitung unmittelbar an mindestens einer Quelle (`SOURCE`), startet
+  // die Aufwärtssuche ausschließlich an diesem Quellen-Endpunkt. Andernfalls
+  // liefe die ungerichtete BFS bei parallelen Batteriebänken über Hauptschalter
+  // oder Sammelschiene in Geschwister-Batteriezweige zurück und meldete deren
+  // Zweigsicherungen fälschlich als vorgelagerte Reihenorgane (AMP-005).
+  const directSourceSeedKeys = rawSeedKeys.filter((key) => {
+    const port = portGraph.ports.get(key);
+    return port ? graph.components.get(port.nodeId)?.behavior.kind === 'SOURCE' : false;
+  });
+  const seedKeys = directSourceSeedKeys.length > 0 ? directSourceSeedKeys : rawSeedKeys;
+
+  const allowedBlocks = new Set<number>();
+  for (const key of seedKeys) {
+    let blockId = index.peeledBlockByPort.get(key) ?? -1;
+    while (blockId !== -1 && !allowedBlocks.has(blockId)) {
+      allowedBlocks.add(blockId);
+      blockId = index.parentBlockByBlock[blockId] ?? -1;
+    }
+  }
 
   interface ForwardEdge {
     from: PortKey;
@@ -207,13 +580,14 @@ export function upstreamChain(
     queue.push(key);
   }
 
-  // 1. Ungerichtete Vorwärts-BFS ab beiden Endpunkten (ohne `cable.edgeId` und `chassis`).
+  // 1. Ungerichtete Vorwärts-BFS ab beiden Endpunkten (ohne `cable.edgeId`,
+  // `chassis` und abgeschälte Geschwister-/Last-Teilbäume).
   for (const currentKey of queue) {
     const currentPort = portGraph.ports.get(currentKey);
     const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
     if (!currentPort || !currentComponent) continue;
 
-    const currentGoal = supplyGoalKindOf(currentComponent, currentPort, cable);
+    const currentGoal = index.goalKindByPort.get(currentKey) ?? null;
     if (currentGoal !== null) {
       goalKindByPort.set(currentKey, currentGoal);
       // An einer Versorgung endet die Suche — niemals durch eine Quelle in
@@ -237,11 +611,14 @@ export function upstreamChain(
       if (edge.kind === 'cable') {
         if (!edge.cableId || edge.cableId === cable.edgeId || !graph.cableById.has(edge.cableId)) continue;
       }
+      const nextPeeledBlock = index.peeledBlockByPort.get(edge.to) ?? -1;
+      if (nextPeeledBlock !== -1 && !allowedBlocks.has(nextPeeledBlock)) continue;
+
       const nextPort = portGraph.ports.get(edge.to);
       const nextComponent = nextPort ? graph.components.get(nextPort.nodeId) : undefined;
       if (!nextPort || !nextComponent) continue;
 
-      const nextGoal = supplyGoalKindOf(nextComponent, nextPort, cable);
+      const nextGoal = index.goalKindByPort.get(edge.to) ?? null;
       const knownHop = hops.get(edge.to);
       if (knownHop === undefined) {
         hops.set(edge.to, currentHop + 1);
@@ -257,29 +634,7 @@ export function upstreamChain(
   // Sicherung→Last-Paar ohne Batterie): melde `PROTECTION`-Knoten am Nicht-`LOAD`-Endpunkt,
   // ohne in `LOAD`-Knoten einzutauchen.
   if (goalKindByPort.size === 0) {
-    const fallbackByNode = new Map<string, UpstreamDevice>();
-    for (const endpoint of [cable.from, cable.to]) {
-      const component = graph.components.get(endpoint.nodeId);
-      if (!component || component.behavior.kind === 'LOAD') continue;
-      const entry = nodeProtectionDevice(graph, component, 0);
-      if (entry && !fallbackByNode.has(component.nodeId)) {
-        fallbackByNode.set(component.nodeId, entry);
-      }
-    }
-    const fallbackDevices = sortUpstreamDevices([...fallbackByNode.values()]);
-    return {
-      devices: fallbackDevices,
-      immediateUpstreamRcdDevices: sortUpstreamDevicesByHost(
-        fallbackDevices.filter((entry) => entry.placement.device.type === 'rcd')
-      ),
-      sourceNodeIds: [],
-      reachedSupplies: [],
-      unshieldedSupplyNodeIds: [],
-      lengthToSourceM: 0,
-      lengthUnknown: false,
-      reachedPorts: [],
-      upstreamEndpointKeys: [],
-    };
+    return noSupplyGoalFallback(graph, cable);
   }
 
   // 3. Rückwärts-Beschneidung ab allen erreichten Versorgungszielen: behält genau
@@ -314,7 +669,7 @@ export function upstreamChain(
     if (aGoal !== bGoal) return aGoal - bGoal;
     const hopDiff = (hops.get(a) ?? 0) - (hops.get(b) ?? 0);
     if (hopDiff !== 0) return hopDiff;
-    return a.localeCompare(b);
+    return a < b ? -1 : a > b ? 1 : 0;
   });
 
   const minDistM = new Map<PortKey, number>();

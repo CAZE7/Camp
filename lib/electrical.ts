@@ -1,4 +1,4 @@
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2 } from './materials';
 import { edgeDomainOf, handleDomain, type HandleDomainValue } from './domain/handleDomains';
 import { cableSizingFor, type CableConditionFields } from './cableConditions';
 
@@ -589,7 +589,7 @@ export const calculateCrossSection = (
   //   Solar-Vmp wenn `nominalVoltage` übergeben wird).
   // AC 230V: 2 % von 230 V = 4,6 V (konservativer Planungswert).
   const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain, nominalVoltage);
-  const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_MS_PER_MM2 * maxAllowedVoltageDrop);
+  const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_70C_MS_PER_MM2 * maxAllowedVoltageDrop);
 
   // Schritt B: Mindestquerschnitt nach thermischer Belastbarkeit (inkl. Derating
   // über `cableSizingFor`, wenn Verlegebedingungen übergeben werden).
@@ -690,7 +690,7 @@ export const assessCableSelection = (
     // Referenz-Belastbarkeit als gültige Empfehlung ausgeben. Spannungsfall-
     // Bedarf bleibt berechenbar; der ungültige Zustand wird explizit gemeldet.
     const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain, nominalVoltage);
-    const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_MS_PER_MM2 * maxAllowedVoltageDrop);
+    const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_70C_MS_PER_MM2 * maxAllowedVoltageDrop);
     const rawDrop = Math.max(1.5, dropArea);
     const recommendedCrossSection =
       VDE_SIZES.find((size) => size >= rawDrop) || MAX_MODELED_CROSS_SECTION_MM2;

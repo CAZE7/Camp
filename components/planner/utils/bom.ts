@@ -32,6 +32,7 @@ import { getCableCurrents, type CableCurrentModel } from '../../../lib/electrica
 import type { DcVoltageIslandModel } from '../../../lib/electricalGraph/dcVoltageIslands';
 import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { calculateEnergyBalance } from '../../../lib/energyBalance';
+import { isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from '../../../lib/shortCircuit';
 import {
   DEFAULT_SOLAR_REGION_ID,
   defaultMonthForSeason,
@@ -282,20 +283,22 @@ const FUSE_TYPE_LABELS: Readonly<Record<string, { label: string; order: number }
   'iec60269-gpv': { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
   gpv: { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
   ato: { label: 'ATO-Flachsicherung', order: 7 },
-  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 8 },
-  mcb: { label: 'LS-Schalter (2-polig)', order: 9 },
+  'dc-unspecified': { label: 'DC-Sicherung (Bauform nach Datenblatt)', order: 8 },
+  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 9 },
+  mcb: { label: 'LS-Schalter (2-polig)', order: 10 },
 };
 
 function fuseTypeMeta(fuseType: string): { label: string; order: number } {
-  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 10 };
+  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 11 };
 }
 
 /**
  * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
  * oder an der Kante keine explizite `fuseType` gepflegt ist:
- * - Solar-Zweig mit 1–30 A: gPV (`gpv`, 10×38 mm PV-Zylindersicherung bis 1 000 V DC)
- * - ≥ 125 A: Class T (`ul248-classT`)
- * - Systemspannung > 32 V: MRBF (`mrbf`, bis 58 V) bzw. Class T (`ul248-classT`, > 58 V)
+ * - Solar-Zweig mit 1–30 A (und passender Spannung): gPV (`gpv`, 10×38 mm PV-Zylindersicherung bis 1 000 V DC)
+ * - ≥ 125 A: Class T (`ul248-classT`), sofern Katalog-Strom- (100–400 A) und Spannungsgrenze (≤ 160 V DC) passen
+ * - Systemspannung > 32 V: MRBF (`mrbf`, 30–300 A, ≤ 58 V DC) bzw. Class T (`ul248-classT`, 100–400 A, ≤ 160 V DC);
+ *   passt keine Standard-Bauform für Spannung und Nennstrom, folgt neutral `dc-unspecified`
  * - ≤ 32 V und > 40 A: MIDI (`midi`)
  * - ≤ 32 V und ≤ 40 A: ATO (`ato`)
  */
@@ -308,12 +311,30 @@ export function resolveDefaultDcFuseType(
   if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
     return explicitFuseType;
   }
-  if (isSolar && ratingA >= 1 && ratingA <= 30) {
+  const hasSystemVoltage =
+    typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 0;
+  const classTFits =
+    isFuseTypeRatedForCurrent('classT', ratingA) &&
+    (!hasSystemVoltage || isFuseTypeRatedForVoltage('classT', systemVoltageV));
+
+  if (
+    isSolar &&
+    isFuseTypeRatedForCurrent('gpv', ratingA) &&
+    (!hasSystemVoltage || isFuseTypeRatedForVoltage('gpv', systemVoltageV))
+  ) {
     return 'gpv';
   }
-  if (ratingA >= 125) return 'ul248-classT';
-  if (typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 32) {
-    return systemVoltageV <= 58 ? 'mrbf' : 'ul248-classT';
+  if (ratingA >= 125) {
+    return classTFits ? 'ul248-classT' : 'dc-unspecified';
+  }
+  if (hasSystemVoltage && systemVoltageV > 32) {
+    if (isFuseTypeRatedForVoltage('mrbf', systemVoltageV) && isFuseTypeRatedForCurrent('mrbf', ratingA)) {
+      return 'mrbf';
+    }
+    if (classTFits) {
+      return 'ul248-classT';
+    }
+    return 'dc-unspecified';
   }
   if (ratingA > 40) return 'midi';
   return 'ato';
