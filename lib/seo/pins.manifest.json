@@ -349,7 +349,7 @@
       "subtitle": "Nötige Ah aus Tagesverbrauch, Autarkietagen und Batteriechemie sicher bestimmen.",
       "badge": "LIFEPO4 · AGM · GEL",
       "metrics": [
-        ["LiFePO4 DoD", "ca. 80 % nutzbar"],
+        ["LiFePO4 DoD", "ca. 90 % nutzbar"],
         ["AGM / Gel DoD", "ca. 50 % nutzbar"],
         ["Systemspannung", "12 V · 24 V · 48 V"],
         ["Reserve", "Kälte & Puffer inkl."]
@@ -357,7 +357,7 @@
       "exampleTitle": "RECHENBEISPIEL: 500 WH/TAG · 3 TAGE AUTARK",
       "exampleLines": [
         "Energiebedarf: 1.500 Wh -> ca. 125 Ah nutzbar bei 12 V",
-        "Nennkapazität: ca. 160 Ah LiFePO4 (80 %) oder 250 Ah AGM (50 %)"
+        "Nennkapazität: 140 Ah LiFePO4 (90 %) oder 250 Ah AGM (50 %)"
       ],
       "bullets": [
         "Vergleicht nutzbare Kapazität und Nennkapazität direkt je Chemie",
@@ -365,7 +365,7 @@
         "Direkter Übergang in den 12V-Schaltplan-Planer"
       ],
       "ctaLabel": "Jetzt rechnen auf 12v-planer.de/rechner/batteriekapazitaet/",
-      "alt": "Batteriekapazität-Rechner für Camper: vergleicht LiFePO4 (80 % DoD) und AGM/Gel (50 % DoD) nach Tagesverbrauch und Autarkietagen",
+      "alt": "Batteriekapazität-Rechner für Camper: vergleicht LiFePO4 (90 % DoD) und AGM/Gel (50 % DoD) nach Tagesverbrauch und Autarkietagen",
       "caption": "Schnellübersicht zur Batterieauslegung (LiFePO4 vs. AGM) im Camper.",
       "pinDescription": "Camper-Batteriekapazität berechnen: Tagesverbrauch, Autarkietage, LiFePO4 vs. AGM Entladetiefe und Kältereserve — kostenloser Rechner auf 12v-planer.de."
     },
@@ -409,14 +409,14 @@
       "subtitle": "230-V-Dauerleistung, Anlaufstrom, DC-Eingangsstrom und Batteriezuleitung gemeinsam prüfen.",
       "badge": "230 V AC AUS 12/24/48 V",
       "metrics": [
-        ["Wirkungsgrad", "typ. 85–90 % einrechnen"],
-        ["Anlaufstrom", "Kaffeemaschine · Föhn"],
-        ["DC-Strom", "P / (U × Wirkungsgrad)"],
+        ["Wirkungsgrad", "85 % (konservativ)"],
+        ["Anlaufstrom", "Kompressor · Pumpe"],
+        ["DC-Strom", "P / (U_min × 85 %)"],
         ["Zuleitung", "Querschnitt & Class T"]
       ],
-      "exampleTitle": "RECHENBEISPIEL: 1000 W AC BEI 12 V (88 % ETA)",
+      "exampleTitle": "RECHENBEISPIEL: 1000 W AC BEI 12 V (11,25 V · 85 % ETA)",
       "exampleLines": [
-        "DC-Eingangsstrom: rund 95 A auf der Batteriezuleitung",
+        "DC-Eingangsstrom: 104,6 A auf der Batteriezuleitung",
         "Konsequenz: kurze Leitung, hoher Querschnitt, hohe Class-T-Sicherung"
       ],
       "bullets": [
@@ -441,7 +441,7 @@
       "metrics": [
         ["Spannungsfall", "max. 3 % planen"],
         ["Stromprüfung", "DIN VDE 0298-4"],
-        ["Normreihe", "1,5 bis 120 mm²"],
+        ["Normreihe", "1,5 bis 185 mm²"],
         ["Absicherung", "I_B <= I_n <= I_z"]
       ],
       "exampleTitle": "BEISPIEL: 30 A LADEBOOSTER ÜBER 4 M (12 V)",
