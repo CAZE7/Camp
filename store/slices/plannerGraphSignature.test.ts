@@ -551,7 +551,7 @@ describe('calculatePathVoltageDrop cache invalidation on Inspector edits', () =>
         target: 'sh',
         sourceHandle: 'plus',
         targetHandle: 'plus',
-        data: { length: 2, crossSection: 16, edgeDomain: 'DC_12V' },
+        data: { length: 1.5, crossSection: 16, edgeDomain: 'DC_12V' },
       },
       {
         id: 'e2',

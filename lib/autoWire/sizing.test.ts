@@ -12,7 +12,7 @@ import {
 import { performAutoWiring } from '../autoWire';
 import { edgeCrossSection, edgeVoltageDrop, type CableEdge } from './primitives';
 import { VDE_SIZES } from '../electrical';
-import { meters, volts } from '../units';
+import { amps, meters, mm2, volts } from '../units';
 import { verifyPlan } from '../verify/pipeline';
 import type { Node } from '../domain/graph';
 
@@ -39,24 +39,24 @@ const solarEdge = (id: string, length: number): CableEdge => ({
  * ausfällt.
  */
 describe('AUDIT ELE-007 — Solar-Dimensionierung auf MPP-Basis', () => {
-  it('8 m Panelleitung 200 W: 16 mm² auf 18-V-Basis (12,8 V hätte 25 mm² erzwungen)', () => {
+  it('8 m Panelleitung 200 W: 25 mm² auf 18-V-Basis bei 70 °C (12,8 V hätte 35 mm² erzwungen)', () => {
     const nodes = [n('s1', 'solar', { watts: 200 }), n('m1', 'mpptController', { amps: 30 })];
     const edges = [solarEdge('e1', 8)];
     // Auslegungsstrom 1,56 × Isc ≈ 17,4 A; erlaubter Kanten-Drop
-    // 2 % × 18 V = 0,36 V → A = 17,4 × 16 m / (58 × 0,36) ≈ 13,3 mm² → 16 mm².
+    // 2 % × 18 V = 0,36 V → A = 17,4 × 16 m / (47,76 × 0,36) ≈ 16,2 mm² → 25 mm².
     sizeDcEdges(edges, nodes, edges, volts(12.8));
-    expect(edges[0]!.data?.crossSection).toBe(16);
+    expect(edges[0]!.data?.crossSection).toBe(25);
     expect(edges[0]!.data?.dropWarning).toBe(false);
   });
 
-  it('30 m Panelleitung: 50 mm² auf 18-V-Basis (12,8 V läge über der 70-mm²-Decke)', () => {
+  it('30 m Panelleitung: 70 mm² auf 18-V-Basis bei 70 °C (12,8 V läge über der 70-mm²-Decke)', () => {
     const nodes = [n('s1', 'solar', { watts: 200 }), n('m1', 'mpptController', { amps: 30 })];
     const edges = [solarEdge('e1', 30)];
-    // A = 17,4 × 60 m / (58 × 0,36 V) ≈ 49,9 mm² → 50 mm².
-    // Auf 12,8-V-Basis wäre A ≈ 70,2 mm² → Deckel gerissen: dieser Fall
+    // A = 17,4 × 60 m / (47,76 × 0,36 V) ≈ 60,7 mm² → 70 mm².
+    // Auf 12,8-V-Basis wäre A ≈ 85,4 mm² → Deckel gerissen: dieser Fall
     // diskriminiert also direkt die Bewertungsbasis.
     sizeDcEdges(edges, nodes, edges, volts(12.8));
-    expect(edges[0]!.data?.crossSection).toBe(50);
+    expect(edges[0]!.data?.crossSection).toBe(70);
     // dropWarning markiert nur Lastketten (Verbraucher/Wechselrichter) — ein
     // reiner Panel-Plan setzt das Flag zurück statt es zu missbrauchen.
     expect(edges[0]!.data?.dropWarning).toBe(false);
@@ -2193,6 +2193,61 @@ describe('Multi-String-PV-Dimensionierung und Sicherungsboden in AutoWire', () =
       expect(customDc.data?.bundledCircuits).toBe(2);
       expect(customDc.data?.cableInsulation).toBe('PVC-70');
       expect(customDc.data?.fuseSize).toBeGreaterThanOrEqual(30);
+    });
+  });
+
+  describe('70-°C-Parität zwischen AutoWire und verifyPlan', () => {
+    it('dimensioniert einen 12-V-Grenzfall (120 W, 5 m) auf 70-°C-Basis ohne VDR-Verstöße in verifyPlan', () => {
+      const nodes: Node[] = [
+        n('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        n('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+      ];
+      const edges: CableEdge[] = [
+        {
+          id: 'e-p',
+          source: 'bat1',
+          target: 'load1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 5 },
+        },
+        {
+          id: 'e-m',
+          source: 'load1',
+          target: 'bat1',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 5 },
+        },
+      ];
+      sizeDcEdges(edges, nodes, edges, volts(12.8));
+      applyFuseSizes(edges, nodes, volts(12.8), undefined, edges);
+
+      // 10 A × 10 m / (47,76 × 0,384 V) ≈ 5,45 mm² → 6 mm² bei 70 °C
+      expect(edges[0]!.data?.crossSection).toBeGreaterThanOrEqual(6);
+      expect(edges[1]!.data?.crossSection).toBe(edges[0]!.data?.crossSection);
+
+      const dropV = edgeVoltageDrop(amps(10), meters(5), mm2(edges[0]!.data!.crossSection!));
+      const dropPct = (dropV / 12.8) * 100;
+      expect(dropPct).toBeLessThanOrEqual(3);
+
+      const report = verifyPlan({
+        nodes,
+        edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const vdrViolations = report.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      );
+      expect(vdrViolations).toEqual([]);
     });
   });
 });

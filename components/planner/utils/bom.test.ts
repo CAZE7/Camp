@@ -2725,9 +2725,9 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(bomDcRow?.hasDropError).toBe(true);
 
     expect(acRow?.hasDropError).toBe(false);
-    expect(acRow?.voltageDropPercent).toBeCloseTo(0.1, 2);
+    expect(acRow?.voltageDropPercent).toBeCloseTo(0.13, 2);
     expect(bomAcRow?.hasDropError).toBe(false);
-    expect(bomAcRow?.voltageDropPercent).toBeCloseTo(0.1, 2);
+    expect(bomAcRow?.voltageDropPercent).toBeCloseTo(0.13, 2);
 
     // Auch bei injiziertem pathDropVoltsOf darf kein DC-Drop auf AC_230V landen
     const withCustomDrop = buildCableSchedule(nodes, edges, {
@@ -2736,7 +2736,7 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     });
     const acRowCustom = withCustomDrop.find((r) => r.edgeId === 'e-ac-out');
     expect(acRowCustom?.hasDropError).toBe(false);
-    expect(acRowCustom?.voltageDropPercent).toBeCloseTo(0.1, 2);
+    expect(acRowCustom?.voltageDropPercent).toBeCloseTo(0.13, 2);
   });
 
   it('akkumuliert DC-Spannungsfall weiterhin über mehrstufige DC_12V-Ketten und übergibt 0 V an Solar-Kanten', () => {
@@ -3022,6 +3022,14 @@ describe('buildCableSchedule — per-island DC voltage and unverifiable islands'
         data: { edgeDomain: 'DC_12V', length: 3, crossSection: 16 },
       },
       {
+        id: 'e-starter-ret',
+        source: 'dcdc',
+        target: 'starter',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 16 },
+      },
+      {
         id: 'e-house',
         source: 'dcdc',
         target: 'house',
@@ -3092,6 +3100,14 @@ describe('buildCableSchedule — per-island DC voltage and unverifiable islands'
         target: 'dcdc',
         sourceHandle: 'plus',
         targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 16 },
+      },
+      {
+        id: 'e-starter-48-ret',
+        source: 'dcdc',
+        target: 'starter',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
         data: { edgeDomain: 'DC_12V', length: 3, crossSection: 16 },
       },
       {

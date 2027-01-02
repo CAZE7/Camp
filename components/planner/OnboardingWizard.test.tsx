@@ -6,6 +6,7 @@ import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../../lib/verify/acScope';
+import * as verificationAdapter from './utils/verificationWarnings';
 import { ConfirmDialogHost } from '../ui/ConfirmDialog';
 import { hasPendingAutoFit, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
 
@@ -574,29 +575,43 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       expect(successEvent?.message).toContain('DIN VDE 0100-721');
       unmount();
 
-      // 12V plan with solar + booster + 3 consumers without vehicle template triggers VDR-002 -> warning toast
-      useAppStore.setState({ hasOnboarded: false });
-      usePlannerStore.setState({
-        nodes: [],
-        edges: [],
-        waterNodes: [],
-        waterEdges: [],
-        vehicleTemplateId: null,
-      });
-      render(<OnboardingWizard />);
-      fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
-      fireEvent.click(screen.getByLabelText('Solar'));
-      fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
-      fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
-      fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
-      fireEvent.click(screen.getByLabelText('Standheizung'));
-      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+      // 12V plan with solar + booster + 3 consumers is now VDR-002-clean at 70 °C;
+      // simulate a NON_COMPLIANT verification report to verify the warning toast branch.
+      const spy = vi.spyOn(verificationAdapter, 'verificationReportFor').mockReturnValue({
+        verdict: 'NON_COMPLIANT',
+        events: [
+          {
+            kind: 'VIOLATION',
+            ruleId: 'VDR-002-voltage-drop-path',
+          },
+        ],
+      } as unknown as ReturnType<typeof verificationAdapter.verificationReportFor>);
+      try {
+        useAppStore.setState({ hasOnboarded: false });
+        usePlannerStore.setState({
+          nodes: [],
+          edges: [],
+          waterNodes: [],
+          waterEdges: [],
+          vehicleTemplateId: null,
+        });
+        render(<OnboardingWizard />);
+        fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
+        fireEvent.click(screen.getByLabelText('Solar'));
+        fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
+        fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+        fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
+        fireEvent.click(screen.getByLabelText('Standheizung'));
+        fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
 
-      await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
-      const warningEvent = events[events.length - 1];
-      expect(warningEvent?.type).toBe('warning');
-      expect(warningEvent?.message).toContain('Warnzentrum');
+        await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+        const warningEvent = events[events.length - 1];
+        expect(warningEvent?.type).toBe('warning');
+        expect(warningEvent?.message).toContain('Warnzentrum');
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       window.removeEventListener('planner-action-feedback', listener);
     }

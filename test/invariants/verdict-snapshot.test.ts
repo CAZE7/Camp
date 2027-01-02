@@ -57,10 +57,13 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   // Rückleiter (simple: 5 → 9, solar: 6 → 10, inverter: 5 → 9, acdc: 6 → 11,
   // complex: 2 → 4; camper: unveränderte Befundzahl, höheres evaluatedEntities).
   simple: {
-    verdict: 'NON_COMPLIANT',
-    certificateHash: 'f83ee2cd6b025cbe',
+    // 70-°C-Abgleich zwischen AutoWire und verifyPlan: AutoWire dimensioniert nun
+    // direkt mit 70 °C Betriebsleitfähigkeit, sodass VDR-002 nicht mehr verletzt
+    // wird (failed 1 → 0, passed 17 → 18, verdict NON_COMPLIANT → INCOMPLETE).
+    verdict: 'INCOMPLETE',
+    certificateHash: '927a994b4624e496',
     decisionRatio: 0.8181818181818182,
-    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
+    coverage: { passed: 18, failed: 0, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 9,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/7,5-A-Zweige erhalten
@@ -68,15 +71,15 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       'AMP-004-breaking-capacity|UNVERIFIABLE': 7,
       'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
-      'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },
   camper: {
     // Nach Korrektur der 25-A-Hauptsicherung in TEMPLATE_MINIMALIST auf explizite
     // Datenblattwerte (statt unzulässiger 25-A-Class-T-Bauform) ist AMP-004 wieder
     // erfüllt; ohne hinterlegtes I₂ bleibt AMP-002 ehrlich UNVERIFIABLE (INCOMPLETE).
+    // 70-°C-Abgleich + Vollkreis-DC-Rückleiterprüfung aktualisieren den Zertifikat-Hash.
     verdict: 'INCOMPLETE',
-    certificateHash: 'de750141d034eb22',
+    certificateHash: '2e88616ad8dfe7f9',
     decisionRatio: 0.9166666666666666,
     coverage: { passed: 22, failed: 0, unprovable: 2, notApplicable: 16 },
     eventCounts: {
@@ -92,10 +95,12 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // 15-A/15-A-Kaskade zusätzlich als UNVERIFIABLE bewertet (2 → 3).
     // AMP-004 prüft nun auch geschützte PV-Leitungen gegen Kalt-Voc & I_sc: auf `e-auto-8`
     // (200W Solar → MPPT) fehlt Modul-Voc → ehrlich UNVERIFIABLE (6 → 7).
-    verdict: 'NON_COMPLIANT',
-    certificateHash: '8d8166fd3dd82704',
+    // 70-°C-Abgleich zwischen AutoWire und verifyPlan behebt VDR-002 (failed 1 → 0,
+    // passed 17 → 18, verdict NON_COMPLIANT → INCOMPLETE).
+    verdict: 'INCOMPLETE',
+    certificateHash: '34331dc0926ef5c3',
     decisionRatio: 0.8181818181818182,
-    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
+    coverage: { passed: 18, failed: 0, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 10,
       // Katalog-Nennstromgrenzen & PV-Kalt-Voc: 5/15/25-A-Kanten ohne Bauform +
@@ -103,7 +108,6 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       'AMP-004-breaking-capacity|UNVERIFIABLE': 7,
       'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
-      'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },
   inverter: {
@@ -115,8 +119,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade.
     // DC-Rückleiter-Resolver: Shunt-Rückleiter auf 120 mm² synchronisiert;
     // AMP-002 prüft gepaarte DC-Minus-Rückleiter (UNVERIFIABLE: 5 → 9).
+    // 70-°C-Abgleich + Vollkreis-DC-Rückleiterprüfung aktualisieren den Zertifikat-Hash.
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'b9a8df1ca6e505d1',
+    certificateHash: '095c7e6251f312ff',
     decisionRatio: 0.7777777777777778,
     coverage: { passed: 19, failed: 2, unprovable: 6, notApplicable: 13 },
     eventCounts: {
@@ -143,10 +148,12 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
     // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
     // Verdikt, Abdeckung und Befunde unverändert).
+    // 70-°C-Abgleich zwischen AutoWire und verifyPlan behebt VDR-002 (failed 4 → 3,
+    // passed 18 → 19).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '085ea5556ba8f0bc',
+    certificateHash: '5bc9cc965e32e2b7',
     decisionRatio: 0.7586206896551724,
-    coverage: { passed: 18, failed: 4, unprovable: 7, notApplicable: 11 },
+    coverage: { passed: 19, failed: 3, unprovable: 7, notApplicable: 11 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 11,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/25-A-Zweige erhalten
@@ -163,7 +170,6 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       // Fehlende AC-Schutzorgan-Datenblätter (descriptorAssumed: true) werden in
       // RCD-005 nicht mehr still übersprungen, sondern ehrlich UNVERIFIABLE gemeldet (1 → 2).
       'RCD-005-loop-impedance|UNVERIFIABLE': 2,
-      'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },
   complex: {
@@ -185,8 +191,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // analyseAcProtectionChains prüft nun auch angeschlossene `ac_in`-Zuleitungen
     // an AC-Ausgangswandlern (`e-shore-inv` → `inverter-1:ac_in`, durch RCBO geschützt;
     // evaluatedEntities in RCD-001/RCD-003 steigt, Verdikt, Abdeckung und Befunde unverändert).
+    // 70-°C-Abgleich + Vollkreis-DC-Rückleiterprüfung aktualisieren den Zertifikat-Hash.
     verdict: 'NON_COMPLIANT',
-    certificateHash: '6829357d3fca68f4',
+    certificateHash: '8e8d924551cd8cb2',
     decisionRatio: 0.9032258064516129,
     coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {

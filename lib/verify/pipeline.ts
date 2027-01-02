@@ -34,7 +34,7 @@ import {
   type PassContext,
   type VerificationOptions,
 } from './context';
-import { buildConductionGraph, type PlanEdge } from './graph';
+import { buildConductionGraph, type PlanEdge, type RouteLengthPxByEdgeId } from './graph';
 import { buildPortGraph, runPass1, runPass2 } from './topology';
 import { runPass3 } from './ampacity';
 import { runPass4 } from './powerPath';
@@ -62,6 +62,8 @@ export interface VerificationInput {
   nodes: readonly Node[];
   edges: readonly PlanEdge[];
   options?: Partial<VerificationOptions>;
+  /** Optionale geroutete Kabellängen in Canvas-Pixeln (`edgeId` → px aus `routeAllCables()`). */
+  routeLengthPxByEdgeId?: RouteLengthPxByEdgeId;
 }
 
 /**
@@ -134,7 +136,23 @@ export function planFingerprintHash(input: VerificationInput): string {
       targetHandle: edge.targetHandle ?? null,
       data: edge.data ?? {},
     }));
-  return fingerprint(canonical({ nodes, edges, options: input.options ?? {} }));
+  const routeLengthEntries: Array<[string, number]> | undefined =
+    input.routeLengthPxByEdgeId !== undefined
+      ? (input.routeLengthPxByEdgeId instanceof Map
+          ? Array.from((input.routeLengthPxByEdgeId as ReadonlyMap<string, number>).entries())
+          : Object.entries(input.routeLengthPxByEdgeId)
+        ).sort(([a], [b]) => a.localeCompare(b))
+      : undefined;
+  const routeLengths: Record<string, number> | undefined =
+    routeLengthEntries !== undefined ? Object.fromEntries(routeLengthEntries) : undefined;
+  return fingerprint(
+    canonical({
+      nodes,
+      edges,
+      options: input.options ?? {},
+      ...(routeLengths !== undefined ? { routeLengthPxByEdgeId: routeLengths } : {}),
+    })
+  );
 }
 
 interface PassDefinition {
@@ -201,7 +219,12 @@ function coverageOf(checks: readonly CheckResult[], rulesApplied: number, rulesS
  */
 export function verifyPlan(input: VerificationInput): VerificationReport {
   const options = verificationOptions(input.options ?? {});
-  const graph = buildConductionGraph(input.nodes, input.edges, { context: options.context });
+  const graph = buildConductionGraph(input.nodes, input.edges, {
+    context: options.context,
+    ...(input.routeLengthPxByEdgeId !== undefined
+      ? { routeLengthPxByEdgeId: input.routeLengthPxByEdgeId }
+      : {}),
+  });
   const context: PassContext = {
     ...createPassContext(input.nodes, input.edges, graph, options),
     portGraph: buildPortGraph(graph),

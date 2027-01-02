@@ -284,15 +284,15 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:plus-schiene": 0.011,
-      "auto:1:minus-schiene": 0.02,
-      "auto:2:12v-sicherungskasten": 0.05,
-      "auto:3:smart-shunt": 0.006,
-      "auto:4:batterie-hauptschalter": 0.006,
+      "auto:0:plus-schiene": 0.014,
+      "auto:1:minus-schiene": 0.024,
+      "auto:2:12v-sicherungskasten": 0.061,
+      "auto:3:smart-shunt": 0.007,
+      "auto:4:batterie-hauptschalter": 0.007,
       "battery-1": 0,
       "cons-230v": 0,
-      "cons-light": 0.165,
-      "inverter-1": 0.068
+      "cons-light": 0.2,
+      "inverter-1": 0.083
     },
     "edgeCurrents": {
       "e-auto-1": 99.71,

@@ -1087,10 +1087,10 @@ describe('useLiveValidation', () => {
     });
 
     it('ohne Querschnitt und Länge bleibt die ungeschützte Länge „nicht entscheidbar“', () => {
-      // Die Engine erfindet keine Länge: Ohne Eingaben ist der 0,2-m-Vergleich
-      // nicht führbar — der Befund ist ein Hinweis auf die Lücke, keine
-      // Behauptung über eine Verletzung.
-      const { result } = renderHook(() => useLiveValidation([battery, consumer], cable({})));
+      // Die Engine erfindet keine Länge: Ohne Eingaben und ohne verschiedene Knotenpositionen
+      // ist der 0,2-m-Vergleich nicht führbar — der Befund ist ein Hinweis auf die Lücke.
+      const stackedConsumer = { ...consumer, position: { ...battery.position } };
+      const { result } = renderHook(() => useLiveValidation([battery, stackedConsumer], cable({})));
       const gap = result.current.find(
         (w) => w.ruleId === 'AMP-003-source-protection-position' && w.type === 'info'
       );
@@ -2158,7 +2158,15 @@ describe('Autark-Vorlage — großer Standardplan', () => {
     expect(result.current.filter((warning) => warning.type !== 'info')).toEqual([]);
     expect(result.current.some((warning) => warning.ruleId === 'AMP-002-i2-vs-iz')).toBe(false);
     expect(result.current.some((warning) => warning.ruleId === 'ELE-008-voltage-unknown')).toBe(false);
-    expect(result.current).toHaveLength(4);
+    // 4 AC-Modellgrenzen (RCD-005 + 3× NET-003) + 8 ehrliche Regel-M-Hinweise (VDR-001/002)
+    // für die 4 einpolig gezeichneten DC-Zweige der Vorlage ohne Minus-Rückleiter.
+    expect(result.current).toHaveLength(12);
+    const vdrGaps = result.current.filter(
+      (warning) =>
+        warning.ruleId === 'VDR-001-voltage-drop-edge' || warning.ruleId === 'VDR-002-voltage-drop-path'
+    );
+    expect(vdrGaps).toHaveLength(8);
+    expect(vdrGaps.every((warning) => warning.unverified === true && warning.type === 'info')).toBe(true);
     const inverter = result.current.filter((warning) => warning.ruleId === 'RCD-005-loop-impedance');
     expect(inverter).toHaveLength(1);
     expect(inverter[0]?.title).toBe('Wechselrichter-Ausgang: Modellgrenze');

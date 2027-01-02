@@ -297,7 +297,7 @@ export function assumptionStatements(
   const hasConduitGrouping = conduitEntries.length > 0;
   const statements = [
     `Umgebungstemperatur ${options.ampacity.ambientC} °C, Isolierstoff ${options.ampacity.insulation}, Häufung ${options.ampacity.bundledCircuits} Stromkreis(e) — Vorgabe des Laufs, nicht je Kabel gemessen.`,
-    `Spannungsfall mit Leiter-Betriebstemperatur ${options.voltageDropTemperatureC} °C (konservativ gegen den kalten 20-°C-Wert der Dimensionierung).`,
+    `Spannungsfall mit Leiter-Betriebstemperatur ${options.voltageDropTemperatureC} °C (einheitlich für Dimensionierung, Live-Anzeige und Prüfung; 20 °C nur für Kurzschluss- und Nachschlageformeln).`,
     'Leitungen mit eigener Verlegebedingung (Kabel-Inspektor) werden gegen ihre eigene I_z geprüft; Datenblatt-I_z übersteuert die Tabellenrechnung. Preset-Temperaturen und f₃ = 1,0 sind Annahmen, keine Messwerte oder Normzitate (docs/KABEL-VERLEGEBEDINGUNGEN.md).',
   ];
   if (

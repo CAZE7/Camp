@@ -23,7 +23,7 @@
  * wird NICHT mit 0 m oder einem Tabellen-Ersatzwert »weitergerechnet«.
  */
 
-import type { PassContext } from './context';
+import { dcReturnPairsFor, type PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { behaviorOf, labelOfNode } from './graph';
 import { summarizeHouseBankCapacity } from '../electricalGraph/houseBankCapacity';
@@ -109,28 +109,52 @@ interface DropTrace {
   };
 }
 
-function dropOfCable(context: PassContext, cable: CableModel): DropTrace | null {
+export function dropOfCable(
+  context: PassContext,
+  cable: CableModel,
+  currentPathFactor: 1 | 2 = cable.carrier === 'dc' ? 1 : 2,
+  minCurrentA?: number,
+  fallbackNominalV?: number
+): DropTrace | null {
+  const rawCurrentA =
+    cable.currentA !== null
+      ? cable.currentA
+      : typeof minCurrentA === 'number' && Number.isFinite(minCurrentA) && minCurrentA > 0
+        ? minCurrentA
+        : null;
   if (
     cable.lengthM === null ||
     cable.crossSectionMm2 === null ||
-    cable.currentA === null ||
+    rawCurrentA === null ||
     !Number.isFinite(cable.lengthM) ||
     cable.lengthM < 0 ||
     !Number.isFinite(cable.crossSectionMm2) ||
     cable.crossSectionMm2 <= 0 ||
-    !Number.isFinite(cable.currentA) ||
-    cable.currentA < 0
+    !Number.isFinite(rawCurrentA) ||
+    rawCurrentA < 0
   ) {
     return null;
   }
-  const nominalV = nominalVoltageOfCable(cable, context.graph.systemVoltageV);
+  const effectiveCurrentA =
+    typeof minCurrentA === 'number' && Number.isFinite(minCurrentA) && minCurrentA > rawCurrentA
+      ? minCurrentA
+      : rawCurrentA;
+  const nominalV =
+    cable.carrier === 'solar' &&
+    cable.from.polarity === 'negative' &&
+    cable.to.polarity === 'negative' &&
+    typeof fallbackNominalV === 'number' &&
+    Number.isFinite(fallbackNominalV) &&
+    fallbackNominalV > 0
+      ? fallbackNominalV
+      : nominalVoltageOfCable(cable, context.graph.systemVoltageV);
   if (!Number.isFinite(nominalV) || nominalV <= 0) return null;
   const dropV = voltageDropVolts({
     lengthM: cable.lengthM,
     crossSectionMm2: cable.crossSectionMm2,
-    currentA: cable.currentA,
+    currentA: effectiveCurrentA,
     temperatureC: context.options.voltageDropTemperatureC,
-    currentPathFactor: 2,
+    currentPathFactor,
   });
   const temperatureC = context.options.voltageDropTemperatureC;
   return {
@@ -140,10 +164,10 @@ function dropOfCable(context: PassContext, cable: CableModel): DropTrace | null 
     // BEFUND T-2: der Rechenweg wird mitgeliefert, nicht rekonstruierbar
     // versteckt. Jede Zahl ist die, die oben tatsächlich eingesetzt wurde.
     trace: {
-      currentA: cable.currentA,
+      currentA: effectiveCurrentA,
       lengthM: cable.lengthM,
       crossSectionMm2: cable.crossSectionMm2,
-      currentPathFactor: 2,
+      currentPathFactor,
       resistivityOhmMm2PerM: copperResistivityAt(temperatureC),
       conductorTemperatureC: temperatureC,
       dropV,
@@ -195,6 +219,11 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
         targetBehavior.kind === 'PROTECTION'
       );
     }
+    if (cable.carrier === 'dc') {
+      // DC-Spannungsfall wird als Vollkreis (Plus-Hinleiter + gepaarter Minus-Rückleiter)
+      // je positiver Last-/Wandler-Eingangsleitung bewertet.
+      if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') return false;
+    }
     return (
       targetBehavior.kind === 'LOAD' || (targetBehavior.kind === 'CONVERTER' && cable.to.role === 'target')
     );
@@ -204,14 +233,137 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
     return passedCheck(ruleId, 0);
   }
 
+  const returnPairs = dcReturnPairsFor(context);
+
   for (const cable of loadCables) {
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = `${labelOfNode(context.graph, cable.from.nodeId)} → ${labelOfNode(context.graph, cable.to.nodeId)}`;
     const targetKind = behaviorOf(context.graph, cable.to.nodeId).kind;
-    const drop = dropOfCable(context, cable);
+    const targetSubject =
+      targetKind === 'CONVERTER' ? 'Wandlers' : targetKind === 'LOAD' ? 'Verbrauchers' : 'AC-Stromkreises';
+
+    if (cable.carrier === 'dc') {
+      const plusDrop = dropOfCable(context, cable, 1);
+      if (plusDrop === null) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Leitung ${label}: ${missingDatum(cable)} fehlt — der Spannungsfall ist nicht bestimmbar.`,
+            autoFixRemedy: `Länge (m), Querschnitt (mm²) und Leistung/Strom des ${targetSubject} eintragen, damit ΔU = (L_+·I/A_+ + L_-·I/A_-)·ρ(T) gerechnet werden kann.`,
+          })
+        );
+        continue;
+      }
+
+      const negativeIds = returnPairs.negativeEdgeIdsByPositiveEdgeId.get(cable.edgeId) ?? [];
+      const hasAmbiguousReturn = negativeIds.some(
+        (negId) => returnPairs.byNegativeEdgeId.get(negId)?.reason === 'ambiguous'
+      );
+      if (negativeIds.length === 0 || hasAmbiguousReturn) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: hasAmbiguousReturn
+              ? `Leitung ${label}: der zugeordnete DC-Minus-Rückleiter ist mehrdeutig — der Vollkreis-Spannungsfall ist nicht eindeutig bestimmbar.`
+              : `Leitung ${label}: kein zugeordneter DC-Minus-Rückleiter gefunden — der Vollkreis-Spannungsfall ist nicht bestimmbar.`,
+            autoFixRemedy:
+              'DC-Minus-Rückleitung eindeutig mit demselben Stromkreis verbinden, damit Hin- und Rückleiter gemeinsam geprüft werden können.',
+          })
+        );
+        continue;
+      }
+
+      const negPairs: Array<{ cable: CableModel; drop: DropTrace }> = [];
+      let missingReturnMessage: string | null = null;
+      for (const negId of negativeIds) {
+        const negCable = context.graph.cableById.get(negId);
+        if (!negCable) {
+          missingReturnMessage = `Leitung ${label}: zugeordneter DC-Minus-Rückleiter (${negId}) fehlt im Leitungsmodell — der Vollkreis-Spannungsfall ist nicht bestimmbar.`;
+          break;
+        }
+        const negDrop = dropOfCable(context, negCable, 1, plusDrop.trace.currentA, plusDrop.nominalV);
+        if (negDrop === null) {
+          const negLabel = `${labelOfNode(context.graph, negCable.from.nodeId)} → ${labelOfNode(context.graph, negCable.to.nodeId)}`;
+          missingReturnMessage = `Leitung ${label}: im zugeordneten DC-Minus-Rückleiter (${negLabel}) fehlt ${missingDatum(negCable)} — der Vollkreis-Spannungsfall ist nicht bestimmbar.`;
+          break;
+        }
+        negPairs.push({ cable: negCable, drop: negDrop });
+      }
+
+      if (missingReturnMessage !== null) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: missingReturnMessage,
+            autoFixRemedy: `Länge (m), Querschnitt (mm²) und Leistung/Strom auf Hin- und Rückleiter des ${targetSubject} vervollständigen.`,
+          })
+        );
+        continue;
+      }
+
+      evaluated += 1;
+      const totalDropV = plusDrop.dropV + negPairs.reduce((sum, entry) => sum + entry.drop.dropV, 0);
+      const totalPercent = plusDrop.percent + negPairs.reduce((sum, entry) => sum + entry.drop.percent, 0);
+      const totalLengthM =
+        plusDrop.trace.lengthM + negPairs.reduce((sum, entry) => sum + entry.drop.trace.lengthM, 0);
+      const minCrossSectionMm2 = Math.min(
+        plusDrop.trace.crossSectionMm2,
+        ...negPairs.map((entry) => entry.drop.trace.crossSectionMm2)
+      );
+      const lengthIsAssumption =
+        plusDrop.trace.lengthIsAssumption || negPairs.some((entry) => entry.drop.trace.lengthIsAssumption);
+
+      const loadClass = loadClassAt(context.graph, cable.to.nodeId);
+      const budget = voltageDropBudgetPercent(loadClass, 'dc');
+      if (totalPercent > budget + 1e-9) {
+        const bottleneck = [{ cable, drop: plusDrop }, ...negPairs].sort((a, b) => {
+          const diff = b.drop.percent - a.drop.percent;
+          if (Math.abs(diff) > 1e-12) return diff;
+          return a.cable.edgeId.localeCompare(b.cable.edgeId);
+        })[0]!;
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            severity: severityForDrop(totalPercent),
+            calculatedValue: totalPercent,
+            allowedLimit: budget,
+            unit: '%',
+            details: {
+              voltageDropTrace: {
+                currentA: plusDrop.trace.currentA,
+                lengthM: totalLengthM,
+                crossSectionMm2: minCrossSectionMm2,
+                currentPathFactor: 1,
+                resistivityOhmMm2PerM: plusDrop.trace.resistivityOhmMm2PerM,
+                conductorTemperatureC: plusDrop.trace.conductorTemperatureC,
+                dropV: totalDropV,
+                nominalV: plusDrop.nominalV,
+                lengthIsAssumption,
+              },
+            },
+            message: `Leitung ${label} (inkl. Rückleiter): ΔU = ${formatDeFixed(totalPercent, 2)} % (${formatDeFixed(totalDropV, 2)} V von ${formatDeDecimal(plusDrop.nominalV)} V) überschreitet das Budget ${formatDeDecimal(budget)} % der Lastklasse „${LOAD_CLASS_LABELS[loadClass]}“${lengthIsAssumption ? ' — mindestens eine Länge ist eine Planungsannahme' : ''}.`,
+            autoFixRemedy: remedyForDrop(
+              totalPercent,
+              budget,
+              bottleneck.cable.crossSectionMm2,
+              bottleneck.cable.currentA,
+              totalLengthM
+            ),
+          })
+        );
+      }
+      continue;
+    }
+
+    const drop = dropOfCable(context, cable, 2);
     if (drop === null) {
-      const targetSubject =
-        targetKind === 'CONVERTER' ? 'Wandlers' : targetKind === 'LOAD' ? 'Verbrauchers' : 'AC-Stromkreises';
       events.push(
         auditEvent({
           ruleId,
@@ -490,7 +642,8 @@ function bestPathTo(
           if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
           if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
         }
-        const drop = dropOfCable(context, cable);
+        const pathFactor: 1 | 2 = isAcSegment || cable.carrier === 'solar' ? 2 : 1;
+        const drop = dropOfCable(context, cable, pathFactor);
         if (drop === null) continue; // Datenlücke: Kante ist nicht traversierbar
         nextKey = edge.to;
         nextLastWasSeries = false;
@@ -519,6 +672,176 @@ function bestPathTo(
     cursor = step.fromState;
   }
   return { steps, totalPercent: best.get(targetState) ?? 0 };
+}
+
+function matchingNegativePortsOnComponent(
+  component: CircuitComponent | undefined,
+  positivePort: PortRef | undefined
+): PortRef[] {
+  if (!component) return [];
+  const allNeg = [...component.ports]
+    .filter((port) => port.domain === 'DC_ELV' && port.polarity === 'negative')
+    .sort((a, b) => a.key.localeCompare(b.key));
+  if (allNeg.length <= 1 || !positivePort) return allNeg;
+  if (positivePort.handleId === 'dc_in_plus') {
+    const matched = allNeg.filter((port) => port.handleId === 'dc_in_minus');
+    if (matched.length > 0) return matched;
+  } else if (positivePort.handleId === 'dc_out_plus') {
+    const matched = allNeg.filter((port) => port.handleId === 'dc_out_minus');
+    if (matched.length > 0) return matched;
+  }
+  return allNeg;
+}
+
+/**
+ * Günstigster DC-Minus-Rückpfad (kleinster ΔU mit `currentPathFactor: 1` je
+ * negativer DC-Leitung über Shunts, Minus-Sammelschienen und Durchführungen)
+ * von den negativen Quell-Ports zum negativen Ziel-Port.
+ */
+function bestDcNegativeReturnPathTo(
+  context: PassContext,
+  portGraph: PortGraph,
+  targetNegPortKey: string,
+  sourceNegPortKeys: ReadonlySet<string>,
+  minReturnCurrentA?: number,
+  fallbackNominalV?: number
+): VoltageDropPathResult | null {
+  if (sourceNegPortKeys.size === 0) return null;
+
+  const best = new Map<string, number>();
+  const previous = new Map<string, { fromState: string; cable: CableModel | null; percent: number }>();
+  const done = new Set<string>();
+  const frontier: Array<{ key: string; lastWasSeries: boolean; state: string; cost: number }> = [];
+  for (const key of [...sourceNegPortKeys].sort((a, b) => a.localeCompare(b))) {
+    const state = traversalStateKey(key, false);
+    best.set(state, 0);
+    frontier.push({ key, lastWasSeries: false, state, cost: 0 });
+  }
+
+  let targetState: string | null = null;
+
+  while (frontier.length > 0) {
+    frontier.sort((a, b) => (a.cost === b.cost ? a.state.localeCompare(b.state) : a.cost - b.cost));
+    const current = frontier.shift();
+    if (!current || done.has(current.state)) continue;
+    done.add(current.state);
+    if (current.key === targetNegPortKey) {
+      targetState = current.state;
+      break;
+    }
+
+    for (const edge of portGraph.adjacency.get(current.key) ?? []) {
+      let nextKey: string;
+      let nextLastWasSeries: boolean;
+      let added = 0;
+      let usedCable: CableModel | null = null;
+      if (edge.kind === 'series') {
+        if (current.lastWasSeries) continue;
+        nextKey = edge.to;
+        nextLastWasSeries = true;
+      } else {
+        if (edge.kind !== 'cable' || !edge.cableId) continue;
+        const cable = context.graph.cableById.get(edge.cableId);
+        if (!cable) continue;
+        if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
+        if (cable.from.polarity !== 'negative' || cable.to.polarity !== 'negative') continue;
+        const drop = dropOfCable(context, cable, 1, minReturnCurrentA, fallbackNominalV);
+        if (drop === null) continue; // Datenlücke: Kante ist nicht traversierbar
+        nextKey = edge.to;
+        nextLastWasSeries = false;
+        added = drop.percent;
+        usedCable = cable;
+      }
+      const nextState = traversalStateKey(nextKey, nextLastWasSeries);
+      if (done.has(nextState)) continue;
+      const candidate = current.cost + added;
+      const known = best.get(nextState);
+      if (known === undefined || candidate < known - 1e-12) {
+        best.set(nextState, candidate);
+        previous.set(nextState, { fromState: current.state, cable: usedCable, percent: added });
+        frontier.push({ key: nextKey, lastWasSeries: nextLastWasSeries, state: nextState, cost: candidate });
+      }
+    }
+  }
+
+  if (targetState === null) return null;
+  const steps: VoltageDropPathStep[] = [];
+  let cursor = targetState;
+  while (previous.has(cursor)) {
+    const step = previous.get(cursor);
+    if (!step) break;
+    if (step.cable) steps.unshift({ cable: step.cable, dropPercent: step.percent });
+    cursor = step.fromState;
+  }
+  return { steps, totalPercent: best.get(targetState) ?? 0 };
+}
+
+/**
+ * Vollkreis-Spannungsfall für DC-Komponenten: summiert den günstigsten positiven
+ * Versorgungspfad und den günstigsten negativen Rückpfad derselben Segmentquellen.
+ * Reine Solar-Pfade (einleiterig mit `currentPathFactor: 2`) bleiben unverändert.
+ */
+function findLowestDropDcFullLoopForPorts(
+  context: PassContext,
+  portGraph: PortGraph,
+  component: CircuitComponent,
+  positiveTargetPorts: readonly PortRef[]
+): VoltageDropPathResult | null {
+  let best: VoltageDropPathResult | null = null;
+  for (const posPort of positiveTargetPorts) {
+    const posSources = selectSegmentSources(context, portGraph, posPort.key);
+    if (posSources.size === 0) continue;
+    const posPath = bestPathTo(context, portGraph, posPort.key, posSources);
+    if (!posPath) continue;
+
+    let candidate: VoltageDropPathResult;
+    if (posPath.steps.length === 0 || posPath.steps.every((step) => step.cable.carrier === 'solar')) {
+      candidate = posPath;
+    } else {
+      const negSources = new Set<string>();
+      for (const srcPortKey of posSources) {
+        const srcPort = portGraph.ports.get(srcPortKey);
+        if (!srcPort) continue;
+        const srcComp = context.graph.components.get(srcPort.nodeId);
+        for (const negPort of matchingNegativePortsOnComponent(srcComp, srcPort)) {
+          negSources.add(negPort.key);
+        }
+      }
+      const negTargetPorts = matchingNegativePortsOnComponent(component, posPort);
+      if (negSources.size === 0 || negTargetPorts.length === 0) continue;
+
+      const terminalPosCable = posPath.steps[posPath.steps.length - 1]?.cable;
+      const terminalPosCurrentA = terminalPosCable?.currentA ?? undefined;
+      const terminalPosNominalV = terminalPosCable
+        ? nominalVoltageOfCable(terminalPosCable, context.graph.systemVoltageV)
+        : undefined;
+      let bestNeg: VoltageDropPathResult | null = null;
+      for (const negTargetPort of negTargetPorts) {
+        const negCandidate = bestDcNegativeReturnPathTo(
+          context,
+          portGraph,
+          negTargetPort.key,
+          negSources,
+          terminalPosCurrentA,
+          terminalPosNominalV
+        );
+        if (!negCandidate) continue;
+        if (!bestNeg || negCandidate.totalPercent < bestNeg.totalPercent - 1e-12) {
+          bestNeg = negCandidate;
+        }
+      }
+      if (!bestNeg) continue;
+      candidate = {
+        steps: [...posPath.steps, ...bestNeg.steps],
+        totalPercent: posPath.totalPercent + bestNeg.totalPercent,
+      };
+    }
+
+    if (!best || candidate.totalPercent < best.totalPercent - 1e-12) {
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 function findLowestDropPathForPorts(
@@ -611,15 +934,25 @@ export function findLowestDropPathToComponent(
 ): VoltageDropPathResult | null {
   const component = context.graph.components.get(nodeId);
   if (!component) return null;
-  const targetPorts =
-    domain === 'DC_ELV'
-      ? dcPositiveTargetPorts(component)
-      : domain === 'AC_LV'
-        ? acLineTargetPorts(component)
-        : [...dcPositiveTargetPorts(component), ...acLineTargetPorts(component)];
-  if (targetPorts.length === 0) return null;
-
-  return findLowestDropPathForPorts(context, portGraph, targetPorts);
+  if (domain === 'DC_ELV') {
+    const dcPorts = dcPositiveTargetPorts(component);
+    if (dcPorts.length === 0) return null;
+    return findLowestDropDcFullLoopForPorts(context, portGraph, component, dcPorts);
+  }
+  if (domain === 'AC_LV') {
+    const acPorts = acLineTargetPorts(component);
+    if (acPorts.length === 0) return null;
+    return findLowestDropPathForPorts(context, portGraph, acPorts);
+  }
+  const dcPorts = dcPositiveTargetPorts(component);
+  const acPorts = acLineTargetPorts(component);
+  const bestDc =
+    dcPorts.length > 0 ? findLowestDropDcFullLoopForPorts(context, portGraph, component, dcPorts) : null;
+  const bestAc = acPorts.length > 0 ? findLowestDropPathForPorts(context, portGraph, acPorts) : null;
+  if (bestDc && bestAc) {
+    return bestDc.totalPercent <= bestAc.totalPercent + 1e-12 ? bestDc : bestAc;
+  }
+  return bestDc ?? bestAc;
 }
 
 function sourceLabelsForPortKeys(
@@ -717,7 +1050,8 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
                 (min, step) => Math.min(min, step.cable.crossSectionMm2 ?? Number.POSITIVE_INFINITY),
                 Number.POSITIVE_INFINITY
               ),
-              currentPathFactor: 2,
+              currentPathFactor:
+                carrier === 'ac' || best.steps.every((step) => step.cable.carrier === 'solar') ? 2 : 1,
               resistivityOhmMm2PerM: copperResistivityAt(context.options.voltageDropTemperatureC),
               conductorTemperatureC: context.options.voltageDropTemperatureC,
               dropV:
@@ -740,7 +1074,7 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
     // getrennt mit ihrem eigenen Budget geprüft, ohne DC- und AC-Kanten zu mischen.
     const dcPorts = dcPositiveTargetPorts(load);
     if (dcPorts.length > 0) {
-      const bestDc = findLowestDropPathForPorts(context, portGraph, dcPorts);
+      const bestDc = findLowestDropDcFullLoopForPorts(context, portGraph, load, dcPorts);
       emitPathFindings(load, undefined, bestDc, '');
     }
 

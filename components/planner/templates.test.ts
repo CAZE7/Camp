@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { verifyPlan } from '../../lib/verify';
+import { computeAutoFixPlan, verifyPlan } from '../../lib/verify';
+import { performAutoWiring } from '../../lib/autoWire';
 import { buildAcSystem } from '../../lib/electricalGraph/acSystem';
 import { classifySystemVoltage } from '../../lib/electricalGraph/powerSystem';
 import { volts } from '../../lib/units';
@@ -727,5 +728,167 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
       }
     }
     expect(checkedPresetNodes).toBeGreaterThan(0);
+  });
+
+  it('alle 9 eingebauten Vorlagen haben nach AutoWire und AutoFix keine VDR-001/VDR-002-Verstöße bei 70 °C Vollkreisprüfung', () => {
+    const templateIds = Object.keys(TEMPLATES_DICT);
+    expect(templateIds.length).toBeGreaterThanOrEqual(9);
+    for (const [templateId, template] of Object.entries(TEMPLATES_DICT)) {
+      const wired = performAutoWiring(template.nodes, template.edges);
+      expect(wired, `${templateId}: performAutoWiring darf nicht null sein`).not.toBeNull();
+      if (!wired) continue;
+      const afterWire = verifyPlan({
+        nodes: template.nodes,
+        edges: wired.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const vdrAfterWire = afterWire.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      );
+      expect(vdrAfterWire, `${templateId}: VDR-Verstöße nach AutoWire`).toEqual([]);
+
+      const autoFix = computeAutoFixPlan(template.nodes, wired.edges, {
+        profile: 'PRACTICE',
+        context: 'VEHICLE',
+      });
+      const vdrAfterFix = autoFix.simulatedReport.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      );
+      expect(vdrAfterFix, `${templateId}: VDR-Verstöße nach AutoFix`).toEqual([]);
+    }
+  });
+
+  it('realistischer 200-Ah-LiFePO4-Campervan-Ausbau besteht verifyPlan nach AutoWire und AutoFix ohne kritische Befunde oder VDR-Verstöße', () => {
+    // 200 Ah LiFePO4 + Starterbatterie, Haupt-Sicherung, Plus-/Minus-Sammelschiene,
+    // SmartShunt, ATO-Sicherungsverteiler, 30-A-Ladebooster, MPPT + 200-W-Solar,
+    // 230-V-Ladegerät und typische Verbraucher (Kühlbox, Licht, Standheizung).
+    const nodes = [
+      {
+        id: 'bat-house',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Aufbaubatterie 200 Ah LiFePO4',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 5,
+        },
+      },
+      {
+        id: 'bat-starter',
+        type: 'battery',
+        position: { x: 0, y: 360 },
+        data: {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 95,
+          chemistry: 'AGM',
+          nominalVoltage: 12.6,
+          internalResistance: 15,
+        },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 220, y: 0 },
+        data: { label: 'Plus-Sammelschiene', role: 'plus', rating: 250 },
+      },
+      {
+        id: 'shunt',
+        type: 'shunt',
+        position: { x: 140, y: 160 },
+        data: { label: 'SmartShunt 500 A', rating: 500 },
+      },
+      {
+        id: 'bus-minus',
+        type: 'busbar',
+        position: { x: 260, y: 160 },
+        data: { label: 'Minus-Sammelschiene', role: 'minus', rating: 250 },
+      },
+      {
+        id: 'gnd',
+        type: 'ground',
+        position: { x: 260, y: 280 },
+        data: { label: 'Fahrzeugmasse' },
+      },
+      {
+        id: 'fusebox',
+        type: 'fuseBox',
+        position: { x: 400, y: 0 },
+        data: { label: 'ATO-Sicherungsverteiler', rating: 100 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 180, y: 360 },
+        data: { label: 'Ladebooster 30 A', amps: 30, outputVoltageV: 12.8 },
+      },
+      {
+        id: 'pv',
+        type: 'solar',
+        position: { x: 440, y: 340 },
+        data: { label: '200 W Solarmodul', watts: 200, vmp: 19.4, voc: 23.2, isc: 11.2 },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController',
+        position: { x: 440, y: 200 },
+        data: { label: 'MPPT 75/15', amps: 15, maxPvVoltage: 75, maxPvIsc: 15 },
+      },
+      {
+        id: 'fridge',
+        type: 'consumer',
+        position: { x: 560, y: -60 },
+        data: { label: 'Kompressor-Kühlbox', watts: 60, hours: 10 },
+      },
+      {
+        id: 'lights',
+        type: 'consumer',
+        position: { x: 560, y: 20 },
+        data: { label: 'LED-Beleuchtung', watts: 24, hours: 5 },
+      },
+      {
+        id: 'heater',
+        type: 'consumer',
+        position: { x: 560, y: 100 },
+        data: { label: 'Diesel-Standheizung', watts: 40, hours: 6 },
+      },
+    ];
+
+    const wired = performAutoWiring(nodes, []);
+    expect(wired).not.toBeNull();
+    if (!wired) return;
+    const afterWire = verifyPlan({
+      nodes: wired.nodes,
+      edges: wired.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      afterWire.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      )
+    ).toEqual([]);
+
+    const autoFix = computeAutoFixPlan(wired.nodes, wired.edges, {
+      profile: 'PRACTICE',
+      context: 'VEHICLE',
+    });
+    expect(
+      autoFix.simulatedReport.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.severity === 'CRITICAL_SAFETY' ||
+            ev.ruleId === 'VDR-001-voltage-drop-edge' ||
+            ev.ruleId === 'VDR-002-voltage-drop-path')
+      )
+    ).toEqual([]);
   });
 });
