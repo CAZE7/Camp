@@ -9,7 +9,10 @@ import {
   PINTEREST_PIN_WIDTH,
   PLAN_WATERMARK_SUBTEXT,
   PLAN_WATERMARK_TEXT,
+  resolveExportLabelPositions,
   resolvePinterestPlanTitle,
+  WATERMARK_STRIP_GAP,
+  WATERMARK_STRIP_HEIGHT,
   watermarkBadgeLayout,
 } from './exportPlanImage';
 import { PINTEREST_ELECTRIC_SUMMARY_NODE_TYPES, PINTEREST_WATER_SUMMARY_NODE_TYPES } from './planSummary';
@@ -97,12 +100,81 @@ describe('exportPlanImage — Foren-Export mit Wasserzeichen', () => {
     storeState.waterEdges = [];
   });
 
-  it('legt das Badge unten rechts in die Plan-Bounds', () => {
-    expect(watermarkBadgeLayout({ x: 100, y: 50, width: 900, height: 600 })).toEqual({
-      left: 660,
-      top: 598,
-      width: 340,
+  it('legt das Wasserzeichen in einen eigenen unteren Randstreifen unterhalb der Plan-Bounds', () => {
+    const bounds = { x: 100, y: 50, width: 900, height: 600 };
+    const layout = watermarkBadgeLayout(bounds);
+    expect(layout).toEqual({
+      left: 100,
+      top: bounds.y + bounds.height + WATERMARK_STRIP_GAP,
+      width: 900,
+      height: WATERMARK_STRIP_HEIGHT,
     });
+    // Streng unterhalb der Zeichenfläche — kein Bauteil wird verdeckt.
+    expect(layout.top).toBeGreaterThanOrEqual(bounds.y + bounds.height + WATERMARK_STRIP_GAP);
+  });
+
+  it('löst überlappende Kabelbeschriftungen im Export ohne paarweise Bounding-Box-Überlappungen auf', () => {
+    const labels = [
+      { id: 'w1', x: 500, y: 300, width: 140, height: 24 },
+      { id: 'w2', x: 510, y: 304, width: 140, height: 24 },
+      { id: 'w3', x: 505, y: 298, width: 140, height: 24 },
+      { id: 'w4', x: 515, y: 308, width: 140, height: 24 },
+    ];
+    const obstacles = [{ left: 420, top: 200, right: 612, bottom: 280 }];
+    const resolved = resolveExportLabelPositions(labels, obstacles);
+
+    const rects = labels.map((l) => {
+      const pos = resolved.get(l.id)!;
+      return {
+        id: l.id,
+        left: pos.x - l.width / 2,
+        top: pos.y - l.height / 2,
+        right: pos.x + l.width / 2,
+        bottom: pos.y + l.height / 2,
+      };
+    });
+
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i]!;
+        const b = rects[j]!;
+        const overlaps = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        expect(overlaps, `${a.id} und ${b.id} dürfen sich nicht überlappen`).toBe(false);
+      }
+    }
+  });
+
+  it('versetzt überlappende .edge-label Elemente während des PNG-Exports und stellt sie danach wieder her', async () => {
+    const { viewport } = mountCanvasDom();
+    const labelA = document.createElement('div');
+    labelA.className = 'edge-label';
+    labelA.style.transform = 'translate(-50%, -50%) translate(300px,200px)';
+    Object.defineProperty(labelA, 'offsetWidth', { value: 120 });
+    Object.defineProperty(labelA, 'offsetHeight', { value: 24 });
+
+    const labelB = document.createElement('div');
+    labelB.className = 'edge-label';
+    labelB.style.transform = 'translate(-50%, -50%) translate(305px,202px)';
+    Object.defineProperty(labelB, 'offsetWidth', { value: 120 });
+    Object.defineProperty(labelB, 'offsetHeight', { value: 24 });
+
+    viewport.append(labelA, labelB);
+
+    let transformADuringCapture = '';
+    let transformBDuringCapture = '';
+    toPngMock.mockImplementation(() => {
+      transformADuringCapture = labelA.style.transform;
+      transformBDuringCapture = labelB.style.transform;
+      return Promise.resolve('data:image/png;base64,mocked');
+    });
+    spyAnchorDownloads();
+
+    const result = await exportPlanImage('png');
+    expect(result.type).toBe('success');
+    expect(transformADuringCapture).not.toBe(transformBDuringCapture);
+    // Nach dem Export müssen die Original-Transforms wiederhergestellt sein.
+    expect(labelA.style.transform).toBe('translate(-50%, -50%) translate(300px,200px)');
+    expect(labelB.style.transform).toBe('translate(-50%, -50%) translate(305px,202px)');
   });
 
   it('zeigt das Wasserzeichen nur während der Aufnahme und entfernt es danach', async () => {

@@ -206,21 +206,199 @@ export function buildPinterestSummaryItems(
   return items.slice(0, 4);
 }
 
-/** Badge-Geometrie in Fluss-Koordinaten (unten rechts in den Plan-Bounds). */
+/** Abstand zwischen Zeichenfläche und Wasserzeichen-Randstreifen (Fluss-px). */
+export const WATERMARK_STRIP_GAP = 32;
+/** Höhe des dedizierten Wasserzeichen-Randstreifens unter der Zeichnung (Fluss-px). */
+export const WATERMARK_STRIP_HEIGHT = 48;
+
+export interface ExportRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface ExportLabelBox {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function rectsOverlap(a: ExportRect, b: ExportRect, pad = 0): boolean {
+  return a.left < b.right + pad && a.right + pad > b.left && a.top < b.bottom + pad && a.bottom + pad > b.top;
+}
+
+function labelRectAt(x: number, y: number, width: number, height: number): ExportRect {
+  const hw = width / 2;
+  const hh = height / 2;
+  return { left: x - hw, top: y - hh, right: x + hw, bottom: y + hh };
+}
+
+/**
+ * Löst paarweise Bounding-Box-Überlappungen von Kabelbeschriftungen für den
+ * Bild-Export deterministisch auf. Jede Beschriftung bleibt so nah wie möglich
+ * an ihrer Originalposition; Knoten-Rechtecke werden nach Möglichkeit gemieden.
+ */
+export function resolveExportLabelPositions(
+  labels: readonly ExportLabelBox[],
+  obstacles: readonly ExportRect[] = [],
+  gapPx = 6
+): Map<string, { x: number; y: number }> {
+  const result = new Map<string, { x: number; y: number }>();
+  const placed: ExportRect[] = [];
+  const ordered = [...labels].sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
+
+  for (const item of ordered) {
+    const baseRect = labelRectAt(item.x, item.y, item.width, item.height);
+    const hitsLabel = (r: ExportRect) => placed.some((p) => rectsOverlap(r, p, gapPx));
+    const hitsObstacle = (r: ExportRect) => obstacles.some((o) => rectsOverlap(r, o, 4));
+
+    if (!hitsLabel(baseRect) && !hitsObstacle(baseRect)) {
+      result.set(item.id, { x: item.x, y: item.y });
+      placed.push(baseRect);
+      continue;
+    }
+
+    const stepY = Math.max(18, Math.ceil(item.height + gapPx));
+    const stepX = Math.max(24, Math.ceil(item.width * 0.55 + gapPx));
+    let bestFree: { x: number; y: number; dist: number; rect: ExportRect } | null = null;
+    let bestNoLabelOverlap: { x: number; y: number; dist: number; rect: ExportRect } | null = null;
+
+    // Deterministische Ringsuche um die Ursprungsposition (erst kleiner Versatz
+    // senkrecht/waagerecht zur Leitung, dann größere Ringe).
+    for (let ring = 1; ring <= 8; ring += 1) {
+      const candidates: Array<[number, number]> = [
+        [0, -ring * stepY],
+        [0, ring * stepY],
+        [ring * stepX, 0],
+        [-ring * stepX, 0],
+      ];
+      for (let dx = -ring; dx <= ring; dx += 1) {
+        for (let dy = -ring; dy <= ring; dy += 1) {
+          if (Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
+          if (dx === 0 || dy === 0) continue;
+          candidates.push([dx * stepX * 0.75, dy * stepY]);
+        }
+      }
+      for (const [ox, oy] of candidates) {
+        const cx = item.x + ox;
+        const cy = item.y + oy;
+        const rect = labelRectAt(cx, cy, item.width, item.height);
+        if (hitsLabel(rect)) continue;
+        const dist = Math.hypot(ox, oy);
+        if (!bestNoLabelOverlap || dist < bestNoLabelOverlap.dist) {
+          bestNoLabelOverlap = { x: cx, y: cy, dist, rect };
+        }
+        if (!hitsObstacle(rect) && (!bestFree || dist < bestFree.dist)) {
+          bestFree = { x: cx, y: cy, dist, rect };
+        }
+      }
+      if (bestFree) break;
+    }
+
+    const chosen = bestFree ?? bestNoLabelOverlap;
+    if (chosen) {
+      result.set(item.id, { x: chosen.x, y: chosen.y });
+      placed.push(chosen.rect);
+    } else {
+      result.set(item.id, { x: item.x, y: item.y });
+      placed.push(baseRect);
+    }
+  }
+
+  return result;
+}
+
+const EDGE_LABEL_TRANSLATE_RE =
+  /translate\(\s*-50%\s*,\s*-50%\s*\)\s*translate\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px\s*\)/;
+
+function deoverlapExportEdgeLabels(container: HTMLElement, nodes: readonly Node[]): () => void {
+  const labelEls = Array.from(container.querySelectorAll<HTMLElement>('.edge-label'));
+  if (labelEls.length < 2) return () => {};
+
+  const originals: Array<{ el: HTMLElement; transform: string }> = [];
+  const entries: Array<{ el: HTMLElement; box: ExportLabelBox }> = [];
+
+  for (let i = 0; i < labelEls.length; i += 1) {
+    const el = labelEls[i]!;
+    if (getComputedStyle(el).display === 'none' || getComputedStyle(el).visibility === 'hidden') continue;
+    const match = EDGE_LABEL_TRANSLATE_RE.exec(el.style.transform);
+    if (!match) continue;
+    const x = Number(match[1]);
+    const y = Number(match[2]);
+    const width = el.offsetWidth || el.getBoundingClientRect().width;
+    const height = el.offsetHeight || el.getBoundingClientRect().height;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !(width > 0) || !(height > 0)) continue;
+    originals.push({ el, transform: el.style.transform });
+    entries.push({
+      el,
+      // Sicherheitszuschlag für Subpixel-Rundung / Zeilenumbruch im SVG-foreignObject von html-to-image
+      box: { id: `lbl-${i}`, x, y, width: width + 8, height: height + 10 },
+    });
+  }
+
+  if (entries.length < 2) return () => {};
+
+  const obstacles: ExportRect[] = [];
+  for (const node of nodes) {
+    const nodeEl = container.querySelector<HTMLElement>(
+      `.react-flow__node[data-id="${CSS.escape(node.id)}"]`
+    );
+    const w = nodeEl?.offsetWidth || node.measured?.width || node.width || 192;
+    const h = nodeEl?.offsetHeight || node.measured?.height || node.height || 100;
+    obstacles.push({
+      left: node.position.x,
+      top: node.position.y,
+      right: node.position.x + w,
+      bottom: node.position.y + h,
+    });
+  }
+
+  const resolved = resolveExportLabelPositions(
+    entries.map((entry) => entry.box),
+    obstacles,
+    10
+  );
+  for (const entry of entries) {
+    const next = resolved.get(entry.box.id);
+    if (!next) continue;
+    if (Math.abs(next.x - entry.box.x) > 0.5 || Math.abs(next.y - entry.box.y) > 0.5) {
+      entry.el.style.transform = `translate(-50%, -50%) translate(${Math.round(next.x * 10) / 10}px,${Math.round(next.y * 10) / 10}px)`;
+    }
+  }
+
+  return () => {
+    for (const { el, transform } of originals) {
+      el.style.transform = transform;
+    }
+  };
+}
+
+/**
+ * Geometrie des Wasserzeichen-Randstreifens in Fluss-Koordinaten:
+ * steht in einem eigenen Randstreifen unterhalb der Zeichnung (`bounds.y + bounds.height + GAP`),
+ * damit kein Bauteil oder Kabel verdeckt wird.
+ */
 export function watermarkBadgeLayout(bounds: { x: number; y: number; width: number; height: number }): {
   left: number;
   top: number;
   width: number;
+  height: number;
 } {
-  const width = 340;
-  return { left: bounds.x + bounds.width - width, top: bounds.y + bounds.height - 52, width };
+  const width = Math.max(340, Math.ceil(bounds.width));
+  return {
+    left: bounds.x,
+    top: bounds.y + bounds.height + WATERMARK_STRIP_GAP,
+    width,
+    height: WATERMARK_STRIP_HEIGHT,
+  };
 }
 
 /**
- * Baut das Badge als DOM-Knoten in die Zeichenfläche ein (nur für die Dauer
- * der Aufnahme) und liefert das Aufräumen. Als DOM statt als Nachzeichnen auf
- * ein Canvas: `html-to-image` übernimmt den Knoten exakt wie Bauteile und
- * Leitungen, und der Export bleibt ohne Canvas-Taint-Grenzen testbar.
+ * Baut den Wasserzeichen-Randstreifen als DOM-Knoten unterhalb der Zeichnung
+ * ein (nur für die Dauer der Aufnahme) und liefert das Aufräumen.
  */
 function mountWatermark(
   target: HTMLElement,
@@ -235,13 +413,20 @@ function mountWatermark(
     left: `${layout.left}px`,
     top: `${layout.top}px`,
     width: `${layout.width}px`,
-    padding: '8px 10px',
+    height: `${layout.height}px`,
+    boxSizing: 'border-box',
+    padding: '0 14px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
     // Farben nur als Token-Verweise: Farbwerte gehören ausschließlich in
     // app/globals.css (Wächter lib/designTokens.test.ts).
     background: 'var(--surface-panel)',
+    borderTop: '1px solid var(--border)',
     border: '1px solid var(--border)',
+    borderRadius: '6px',
     color: 'var(--foreground)',
-    opacity: '0.95',
+    opacity: '0.96',
     font: '600 13px system-ui, sans-serif',
     lineHeight: '1.35',
     textAlign: 'right',
@@ -697,10 +882,19 @@ async function renderToDataUrl(
     nodes.length > 0
       ? getNodesBounds(nodes)
       : { x: 0, y: 0, width: reactFlowWrapper.clientWidth, height: reactFlowWrapper.clientHeight };
-  const imageWidth = Math.max(640, Math.ceil(bounds.width + 160));
-  const imageHeight = Math.max(480, Math.ceil(bounds.height + 160));
-  const transform = getViewportForBounds(bounds, imageWidth, imageHeight, 0.5, 2, 0.12);
+  const exportBounds = watermark
+    ? {
+        x: bounds.x,
+        y: bounds.y,
+        width: Math.max(bounds.width, 340),
+        height: bounds.height + WATERMARK_STRIP_GAP + WATERMARK_STRIP_HEIGHT,
+      }
+    : bounds;
+  const imageWidth = Math.max(640, Math.ceil(exportBounds.width + 160));
+  const imageHeight = Math.max(480, Math.ceil(exportBounds.height + 160));
+  const transform = getViewportForBounds(exportBounds, imageWidth, imageHeight, 0.5, 2, 0.12);
   const removeWatermark = watermark ? mountWatermark(viewport || reactFlowWrapper, bounds) : () => {};
+  const restoreLabels = deoverlapExportEdgeLabels(viewport || reactFlowWrapper, nodes);
   reactFlowWrapper.classList.add('planner-exporting');
   await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
   try {
@@ -727,6 +921,7 @@ async function renderToDataUrl(
     return { dataUrl, width: imageWidth, height: imageHeight };
   } finally {
     reactFlowWrapper.classList.remove('planner-exporting');
+    restoreLabels();
     removeWatermark();
   }
 }

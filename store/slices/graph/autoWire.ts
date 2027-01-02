@@ -4,6 +4,7 @@ import {
   stampStarterAutoLayoutAnchor,
 } from '../../../components/planner/templates';
 import { performAutoWiring } from '../../../lib/autoWire';
+import { routeAllCables } from '../../../components/edges/utils/routeAll';
 import { pruneConduitNodes } from '../../../lib/conduitAssignments';
 import { createPlannerError } from '../../../lib/planner/plannerError';
 import { applyAdvancedLayout } from '../../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
@@ -95,7 +96,7 @@ export const createAutoWireSlice: PlannerSlice<AutoWireSlice> = (set, get) => ({
     // ── DIAGNOSTIC: State A (initialer Plan vor AutoWire) ──
     recordInitialState(nodes, edges);
 
-    const result = performAutoWiring(nodes, edges, {
+    let result = performAutoWiring(nodes, edges, {
       vehicleTemplateId: get().vehicleTemplateId,
     });
     if (!result) {
@@ -112,6 +113,26 @@ export const createAutoWireSlice: PlannerSlice<AutoWireSlice> = (set, get) => ({
       );
       set({ autoWirePreview: null });
       return;
+    }
+
+    // Bug-1-Fix: Leitungen mit Planungsannahme (`lengthIsAssumption === true`) werden
+    // anhand der tatsächlich gerouteten Weglänge nachdimensioniert, damit nach
+    // „Automatisch verbinden“ keine Leitung über dem 3-%-Limit landet.
+    if (result.edges.some((e) => e.data?.lengthIsAssumption === true)) {
+      const routed = routeAllCables(result.nodes, result.edges);
+      const routeLengthPxByEdgeId: Record<string, number> = {};
+      for (const [edgeId, path] of routed.entries()) {
+        if (Number.isFinite(path.length) && path.length > 0) {
+          routeLengthPxByEdgeId[edgeId] = path.length;
+        }
+      }
+      if (Object.keys(routeLengthPxByEdgeId).length > 0) {
+        const refined = performAutoWiring(nodes, edges, {
+          vehicleTemplateId: get().vehicleTemplateId,
+          routeLengthPxByEdgeId,
+        });
+        if (refined) result = refined;
+      }
     }
     // Der Bericht bleibt im Vorschlag. Erst „Anwenden“ schreibt ihn ins
     // Warn-Center. Abbrechen lässt Plan und Befunde unverändert.

@@ -1,5 +1,23 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2027-01-02 — Spannungsfall-Single-Source-of-Truth, Schutz von Nutzer-Sicherungen in AutoWire, Vorlagen-Routing & lesbarer PNG-Export
+
+**Anlass:** Vier Nutzer-gemeldete Fehler im Camper-Elektrikplaner (`/planer/`):
+
+1. Widerspruch beim Spannungsfall zwischen Prüfbericht (`lib/verify/graph.ts` ignorierte geroutete Längen bei `lengthIsAssumption: true`), Kabelplan (`bom.ts`) und Schaltbild (`CableEdge.tsx`), sowie fehlende Nachdimensionierung gerouteter Planungsannahmen in AutoWire.
+2. AutoWire überschrieb vom Nutzer gesetzte gültige Sicherungen, Bauformen (z. B. `100 A Class T`) und Hauptleitungsquerschnitte (`70 mm²`) beim Einfädeln über den Hauptschalter (`AUTO-MAIN-SWITCH-BYPASS`) sowie in `applyFuseSizes` auf kleinere Werte (z. B. `80 A MEGA` auf `50 mm²`).
+3. Mitgelieferte Vorlagen (`kastenwagen`, `autark-24v`, `autark-48v`, `nvs-230v`, `ebl-retrofit`) meldeten Routing-Verstöße (`ROUTE-OWN-NODE` durch sich berührende `shunt-1`/`busbar-minus` sowie `I3`-Abstandsunterschreitungen nach AutoWire).
+4. Im PNG-Export überlappten sich Kabelbeschriftungen (`.edge-label`), und das Wasserzeichen überdeckte Bauteile unten rechts.
+
+**Verhalten:**
+
+- `lib/verify/physics.ts` stellt `resolveEffectiveCableLengthM` und `calculateEdgeVoltageDrop` (70 °C, Hin- und Rückleiter `k = 2`, 3 % DC / 2 % AC) als gemeinsame Single-Source-of-Truth für `lib/verify/graph.ts`, `components/edges/utils/voltageDrop.ts`, `components/planner/utils/bom.ts` und `lib/autoWire/sizing.ts` bereit; `store/slices/graph/autoWire.ts` übergibt geroutete Längen an `performAutoWiring`.
+- `lib/autoWire.ts` und `lib/autoWire/sizing.ts` übertragen Nutzer-Hauptsicherung/Querschnitt/Bauform/Polabstand beim Hauptschalter-Healing auf `battery → mainSwitch`, behalten gültige Nutzer-Sicherungen (`I_b ≤ I_n ≤ I_z`) und melden erzwungene automatische Vergrößerungen über den neuen Konflikttyp `upsized-user-edge`.
+- `components/planner/templates.ts` korrigiert die Knotenabstände in `kastenwagen`, `autark-24v`, `autark-48v`, `nvs-230v` und `ebl-retrofit`, sodass alle 8 Vorlagen direkt nach dem Laden und nach AutoWire `VALID` (0 Verstöße, 0 kritische Fehler) sind.
+- `components/planner/utils/exportPlanImage.ts` platziert das Wasserzeichen in einem dedizierten unteren Randstreifen unterhalb der Zeichnung (`WATERMARK_STRIP_GAP = 32`, `WATERMARK_STRIP_HEIGHT = 48`) und entzerrt überlappende `.edge-label`-Boxen deterministisch (`resolveExportLabelPositions`) für die Dauer des Exports.
+
+**Baseline-Diff (`knownPlans/camper.json`, `knownPlans/complex.json`):** Bewusst besser, weil AutoWire nun vom Nutzer eingetragene gültige Sicherungen und Bauformen (`classT` statt Herabstufung auf `mega`, sowie benutzerdefinierte Zweigsicherungen in `complex.json` und der `70 mm²`-Hauptstrang beim Hauptschalter-Healing in `camper.json`) nicht mehr still verkleinert.
+
 ## LEDGER 2027-01-02 — Gemeinsamer Schleifenimpedanz-Solver (`shortCircuitPath.ts`) & IEC 60364-4-43 §434.5.1 Back-up-Schutz
 
 **Anlass:** Sowohl `checkBreakingCapacity` (`lib/verify/ampacity.ts`) als auch `applyFuseTypes` (`lib/autoWire/sizing.ts`) berechneten `I_k` zuvor nur über die lokale Einzelkante (`shortCircuitAtFuseA`) ohne vorgelagerte Plus-/Minus-Schleifenimpedanz und ohne Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1. Realistische 200-Ah-LiFePO4-Verteilungen mit Class-T- oder MRBF-Hauptsicherung erzeugten dadurch falsche `CRITICAL_SAFETY`-`AMP-004`-Verstöße auf nachgelagerten MIDI- und ATO-Sicherungen, und AutoWire ließ `fuseType` auf nachgelagerten 12-V-/24-V-Zweigen ungesetzt.

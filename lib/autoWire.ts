@@ -160,6 +160,8 @@ export type AutoWireResult = { nodes: Node[]; edges: CableEdge[]; report: AutoWi
 export interface AutoWireOptions {
   /** Optionales Fahrzeugprofil aus dem Onboarding — bestimmt Standard-Leitungslängen. */
   vehicleTemplateId?: string | null;
+  /** Optionale geroutete Kabellängen in Canvas-Pixeln (`edgeId` → px) zur Spannungsfall-Dimensionierung. */
+  routeLengthPxByEdgeId?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -2101,10 +2103,90 @@ export function performAutoWiring(
     existingEdges
   );
 
+  // Bug-2-Fix: Wurde eine Nutzer-Hauptleitung Batterie(+) → Plus-Schiene über den
+  // Hauptschalter umgehängt (AUTO-MAIN-SWITCH-BYPASS), trägt die neue Auto-Kante
+  // Batterie(+) → Hauptschalter die vom Nutzer gewählte Hauptsicherung, Bauform
+  // (z. B. 100 A Class T), Polabstand (fuseOffset) und den Querschnitt (z. B. 70 mm²).
+  const preservedUserFuseEdgeIds = new Set<string>();
+  if (mainSwitchNode) {
+    const healedMainBranchSource = existingEdges.find(
+      (e) =>
+        !isAutoWiredEdge(e) &&
+        e.source === batteryNode.id &&
+        e.target === rails.plus.id &&
+        handlePolarity(e.sourceHandle) === 'plus'
+    );
+    if (healedMainBranchSource?.data) {
+      const battToSwitch = newEdges.find(
+        (e) =>
+          e.source === batteryNode.id &&
+          e.target === mainSwitchNode.id &&
+          handlePolarity(e.sourceHandle) === 'plus'
+      );
+      if (battToSwitch?.data) {
+        const srcData = healedMainBranchSource.data;
+        if (
+          typeof srcData.crossSection === 'number' &&
+          Number.isFinite(srcData.crossSection) &&
+          srcData.crossSection > 0 &&
+          !(Number(battToSwitch.data.crossSection) >= srcData.crossSection)
+        ) {
+          battToSwitch.data.crossSection = srcData.crossSection;
+        }
+        if (
+          typeof srcData.fuseSize === 'number' &&
+          Number.isFinite(srcData.fuseSize) &&
+          srcData.fuseSize > 0 &&
+          !(Number(battToSwitch.data.fuseSize) > 0)
+        ) {
+          battToSwitch.data.fuseSize = srcData.fuseSize;
+          preservedUserFuseEdgeIds.add(battToSwitch.id);
+        }
+        if (isFuseType(srcData.fuseType) && !isFuseType(battToSwitch.data.fuseType)) {
+          battToSwitch.data.fuseType = srcData.fuseType;
+        }
+        if (srcData.fuseOffset !== undefined && battToSwitch.data.fuseOffset === undefined) {
+          battToSwitch.data.fuseOffset = srcData.fuseOffset;
+        }
+        if (
+          Number(srcData.fuseBreakingCapacity) > 0 &&
+          !(Number(battToSwitch.data.fuseBreakingCapacity) > 0)
+        ) {
+          battToSwitch.data.fuseBreakingCapacity = srcData.fuseBreakingCapacity;
+        }
+        if (Number(srcData.fuseMaxVoltageV) > 0 && !(Number(battToSwitch.data.fuseMaxVoltageV) > 0)) {
+          battToSwitch.data.fuseMaxVoltageV = srcData.fuseMaxVoltageV;
+        }
+        if (
+          typeof srcData.i2A === 'number' &&
+          Number.isFinite(srcData.i2A) &&
+          srcData.i2A > 0 &&
+          !(Number(battToSwitch.data.i2A) > 0)
+        ) {
+          battToSwitch.data.i2A = srcData.i2A;
+        }
+      }
+    }
+  }
+
   // Nutzer-DC-Kanten mitdimensionieren (thermisch + Spannungsfall, Sicherungen korrigieren)
   const allEdges = [...userEdges, ...newEdges];
   const userDcEdges = userEdges.filter((e) => !isAcEdge(e, nodeMap));
   const allDcEdges = [...userDcEdges, ...dcEdges];
+
+  // Ursprüngliche Nutzervorgaben merken, um erzwungene automatische Vergrößerungen
+  // im AutoWire-Bericht als Hinweis zu dokumentieren.
+  const initialUserSpecs = new Map<string, { crossSection?: number; fuseSize?: number }>();
+  for (const edge of userEdges) {
+    const cs = Number(edge.data?.crossSection);
+    const fuse = Number(edge.data?.fuseSize);
+    if ((Number.isFinite(cs) && cs > 0) || (Number.isFinite(fuse) && fuse > 0)) {
+      initialUserSpecs.set(edge.id, {
+        crossSection: Number.isFinite(cs) && cs > 0 ? cs : undefined,
+        fuseSize: Number.isFinite(fuse) && fuse > 0 ? fuse : undefined,
+      });
+    }
+  }
 
   // Nutzer-Kanten ohne gespeicherte Domäne werden hier eindeutig markiert:
   // topologisch AC (Landstrom/230-V-Gerät/AC-Ladegerät) → 'AC_230V',
@@ -2113,7 +2195,15 @@ export function performAutoWiring(
   // AC-Dimensionierung durch (Property „jede Kante ist dimensioniert“).
   stampUserEdgeDomains(userEdges, nodeMap);
 
-  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap, previousCrossSectionsByEdgeId);
+  sizeDcEdges(
+    allDcEdges,
+    currentNodes,
+    allEdges,
+    sysVoltage,
+    nodeMap,
+    previousCrossSectionsByEdgeId,
+    options?.routeLengthPxByEdgeId
+  );
   applyFuseSizes(
     allDcEdges,
     currentNodes,
@@ -2121,7 +2211,8 @@ export function performAutoWiring(
     nodeMap,
     allEdges,
     previousFuseSizesByEdgeId,
-    previousCrossSectionsByEdgeId
+    previousCrossSectionsByEdgeId,
+    preservedUserFuseEdgeIds
   ); // ELE-005: Insel-BFS
   // ELE-002: Nicht ausführbare Dimensionierungen auf JEDER Leitung markieren
   // (auch der Minus-Rückleitung) — der Marker wird von der Live-Validierung
@@ -2131,7 +2222,36 @@ export function performAutoWiring(
   // Abschaltvermögen den Bank-Ik am Einbauort trägt) — sonst meldete Rule A7
   // in jedem Auto-Plan „Abschaltvermögen unbekannt".
   applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
-  sizeAcEdges(allEdges, currentNodes, previousCrossSectionsByEdgeId);
+  sizeAcEdges(allEdges, currentNodes, previousCrossSectionsByEdgeId, options?.routeLengthPxByEdgeId);
+
+  // Hinweis im AutoWire-Bericht, wenn eine Nutzer-Leitung oder -Sicherung durch
+  // eine Sicherheits- oder Spannungsfallregel automatisch vergrößert werden musste.
+  for (const edge of userEdges) {
+    const initial = initialUserSpecs.get(edge.id);
+    if (!initial) continue;
+    const nextCs = Number(edge.data?.crossSection);
+    const nextFuse = Number(edge.data?.fuseSize);
+    const csUpsized =
+      initial.crossSection !== undefined && Number.isFinite(nextCs) && nextCs > initial.crossSection;
+    const fuseUpsized =
+      initial.fuseSize !== undefined && Number.isFinite(nextFuse) && nextFuse > initial.fuseSize;
+    if (!csUpsized && !fuseUpsized) continue;
+    const rawSrcLabel = nodeMap.get(edge.source)?.data?.label;
+    const rawTgtLabel = nodeMap.get(edge.target)?.data?.label;
+    const srcLabel = typeof rawSrcLabel === 'string' && rawSrcLabel.length > 0 ? rawSrcLabel : edge.source;
+    const tgtLabel = typeof rawTgtLabel === 'string' && rawTgtLabel.length > 0 ? rawTgtLabel : edge.target;
+    const parts: string[] = [];
+    if (csUpsized) parts.push(`Querschnitt ${initial.crossSection} mm² → ${nextCs} mm²`);
+    if (fuseUpsized) parts.push(`Sicherung ${initial.fuseSize} A → ${nextFuse} A`);
+    conflicts.add({
+      kind: 'upsized-user-edge',
+      severity: 'info',
+      ruleId: 'AUTO-UPSIZE-USER-EDGE',
+      message: `Leitung ${srcLabel} → ${tgtLabel} wurde aus Sicherheits-/Spannungsfallgründen automatisch vergrößert (${parts.join(', ')}).`,
+      edgeIds: [edge.id],
+      nodeIds: [edge.source, edge.target],
+    });
+  }
 
   // P0 / V2-BMS-002: Das BMS ist eine DESIGN-CONSTRAINT, keine nachgelagerte
   // Warnung. Nach der Dimensionierung wird der tatsächliche Entladestrom der

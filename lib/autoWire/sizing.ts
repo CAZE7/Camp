@@ -46,6 +46,7 @@ import {
   isVoltageDropStopType,
 } from './validation';
 import { cableSizingFor, clearDatasheetOnCrossSectionChange } from '../cableConditions';
+import { resolveEffectiveCableLengthM } from '../verify/physics';
 import {
   resolveSolarEdgeFuseContext,
   solarArrayTopologyOf,
@@ -415,10 +416,30 @@ export function sizeDcEdges(
   sysVoltage: Volts,
   nodeMap: Map<string, Node> = new Map(nodes.map((n) => [n.id, n])),
   /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
-  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>,
+  /** Optionale geroutete Kabellängen in Canvas-Pixeln (für Planungsannahmen `lengthIsAssumption`). */
+  routeLengthPxByEdgeId?: Readonly<Record<string, number>>
 ): void {
   const priorCrossSectionByEdge = capturePriorCrossSections(dcEdges, previousCrossSectionsByEdgeId);
   const pointOf = (id: string) => nodeMap.get(id)?.position;
+  const sizingLengthOf = (edge: CableEdge): Meters => {
+    const base = planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH;
+    const routedPx = routeLengthPxByEdgeId?.[edge.id];
+    if (
+      edge.data?.lengthIsAssumption === true &&
+      typeof routedPx === 'number' &&
+      Number.isFinite(routedPx) &&
+      routedPx > 0
+    ) {
+      const resolved = resolveEffectiveCableLengthM({
+        rawLength: Number(base),
+        lengthIsAssumption: true,
+        routeLengthPx: routedPx,
+      });
+      if (resolved.lengthM !== null) return meters(resolved.lengthM);
+    }
+    return base;
+  };
   const incomingByTarget = buildIncomingDcEdges(allEdges, nodeMap);
   const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
   const dropMemo = new Map<string, PathDropResult>();
@@ -499,7 +520,7 @@ export function sizeDcEdges(
     // dimensioniert — nicht mit einem Einzelpanel-Wert.
     const pvDesignI = solarEdgeDesignCurrentOf(nodes, edge, topologyEdges, solarTopology);
     const sizingI = maxAmps(I, pvDesignI);
-    const length = planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH;
+    const length = sizingLengthOf(edge);
     const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
 
     let requiredCs: Mm2 = MIN_CROSS_SECTION;
@@ -546,7 +567,7 @@ export function sizeDcEdges(
       const I = currentFromMap(currentsByEdgeId, edge.id);
       const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
       const cumAtSource = dropAt(edge.source);
-      const ownDrop = edgeVoltageDrop(I, planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH, currentCs);
+      const ownDrop = edgeVoltageDrop(I, sizingLengthOf(edge), currentCs);
 
       const budget = dcEdgeDropBudgetOf(edge);
       if (budget === null) continue;
@@ -671,7 +692,10 @@ export function applyFuseSizes(
   previousFuseSizesByEdgeId?: ReadonlyMap<string, number>,
 
   /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
-  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>,
+
+  /** Auto-Kanten, die eine vom Nutzer gesetzte Hauptsicherung übernommen haben. */
+  preservedUserFuseEdgeIds?: ReadonlySet<string>
 ): void {
   const priorCrossSectionByEdge = capturePriorCrossSections(dcEdges, previousCrossSectionsByEdgeId);
   const priorFuseSizeByEdge = new Map<CableEdge, number | undefined>();
@@ -770,7 +794,19 @@ export function applyFuseSizes(
     if (cs > MAX_CROSS_SECTION) {
       // Kein Norm-Fuse-Map-Eintrag für >70 mm². Größte bekannte Normstufe ist
       // konservativ (kleiner als die tatsächliche Belastbarkeit des Leiters).
-      edge.data.fuseSize = sizing.selectFuse(fuseCurrent, MAX_CROSS_SECTION);
+      const canPreserveUserFuse = !isAutoWiredEdge(edge) || (preservedUserFuseEdgeIds?.has(edge.id) ?? false);
+      const existingFuse = Number(edge.data.fuseSize);
+      const maxFuse = sizing.maxFuse(MAX_CROSS_SECTION);
+      const keepExisting =
+        canPreserveUserFuse &&
+        Number.isFinite(existingFuse) &&
+        existingFuse > 0 &&
+        existingFuse >= fuseCurrent &&
+        existingFuse <= maxFuse &&
+        (!isFuseType(edge.data.fuseType) || isFuseTypeRatedForCurrent(edge.data.fuseType, existingFuse));
+      if (!keepExisting) {
+        edge.data.fuseSize = sizing.selectFuse(fuseCurrent, MAX_CROSS_SECTION);
+      }
       edge.data.fuseWarning = !sizing.isFuseFeasible(fuseCurrent, MAX_CROSS_SECTION);
       continue;
     }
@@ -793,7 +829,19 @@ export function applyFuseSizes(
         edge.data.fuseWarning = true;
       }
     }
-    edge.data.fuseSize = sizing.selectFuse(fuseCurrent, cs);
+    const canPreserveUserFuse = !isAutoWiredEdge(edge) || (preservedUserFuseEdgeIds?.has(edge.id) ?? false);
+    const existingFuse = Number(edge.data.fuseSize);
+    const maxAllowedFuse = sizing.maxFuse(cs);
+    const keepExistingFuse =
+      canPreserveUserFuse &&
+      Number.isFinite(existingFuse) &&
+      existingFuse > 0 &&
+      existingFuse >= fuseCurrent &&
+      existingFuse <= maxAllowedFuse &&
+      (!isFuseType(edge.data.fuseType) || isFuseTypeRatedForCurrent(edge.data.fuseType, existingFuse));
+    if (!keepExistingFuse) {
+      edge.data.fuseSize = sizing.selectFuse(fuseCurrent, cs);
+    }
   }
 
   // Nach Slot-Sizing und Sicherungs-Machbarkeits-Bumps gepaarte Rückleiter nachziehen.
@@ -989,13 +1037,33 @@ export function sizeAcEdges(
   edges: CableEdge[],
   nodes: Node[],
   /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
-  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>,
+  /** Optionale geroutete Kabellängen in Canvas-Pixeln (für Planungsannahmen `lengthIsAssumption`). */
+  routeLengthPxByEdgeId?: Readonly<Record<string, number>>
 ): void {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const acEdges = edges.filter((edge) => isAcEdge(edge, nodeMap));
   if (acEdges.length === 0) return;
 
   const pointOf = (id: string) => nodeMap.get(id)?.position;
+  const acSizingLengthOf = (edge: CableEdge): Meters => {
+    const base = planningLength(edge, pointOf) ?? DEFAULT_AC_LENGTH;
+    const routedPx = routeLengthPxByEdgeId?.[edge.id];
+    if (
+      edge.data?.lengthIsAssumption === true &&
+      typeof routedPx === 'number' &&
+      Number.isFinite(routedPx) &&
+      routedPx > 0
+    ) {
+      const resolved = resolveEffectiveCableLengthM({
+        rawLength: Number(base),
+        lengthIsAssumption: true,
+        routeLengthPx: routedPx,
+      });
+      if (resolved.lengthM !== null) return meters(resolved.lengthM);
+    }
+    return base;
+  };
   const priorCrossSectionByEdge = capturePriorCrossSections(acEdges, previousCrossSectionsByEdgeId);
   const currentsByEdgeId = getCableCurrents(nodes, edges).byEdgeId;
   const incomingAcByTarget = buildIncomingAcEdges(edges, nodeMap);
@@ -1044,7 +1112,7 @@ export function sizeAcEdges(
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     const I = currentFromMap(currentsByEdgeId, edge.id);
-    const length = planningLength(edge, pointOf) ?? DEFAULT_AC_LENGTH;
+    const length = acSizingLengthOf(edge);
 
     // AUDIT CRASH-001: unbekannte Querschnitte auf die Normreihe anheben (nie verkleinern),
     // > MAX_CROSS_SECTION auf die größte Normstufe absichern + Warnmarke.
@@ -1132,7 +1200,7 @@ export function sizeAcEdges(
   const upsizedEdges = new Set<CableEdge>();
   const totalAcDropOf = (edge: CableEdge): Volts => {
     const I = currentFromMap(currentsByEdgeId, edge.id);
-    const length = planningLength(edge, pointOf) ?? DEFAULT_AC_LENGTH;
+    const length = acSizingLengthOf(edge);
     const cs = edgeCrossSection(edge, MIN_CROSS_SECTION);
     return addVolts(acDropAt(edge.source), edgeVoltageDrop(I, length, cs));
   };
