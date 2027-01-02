@@ -30,6 +30,13 @@ function handleTopStyle(top: string): React.CSSProperties {
   return { '--multiport-handle-top': top } as React.CSSProperties;
 }
 
+/** 0 und negative Angaben sind fehlende Dauerströme, keine Schiene „0 A“ oder stiller 1000-A-Fallback. */
+function shownFusedBusbarRating(rating: unknown): number | null {
+  const numeric =
+    typeof rating === 'number' ? rating : typeof rating === 'string' ? Number(rating) : Number.NaN;
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
 const FusedBusbarNode = function ({
   id,
   data,
@@ -40,7 +47,7 @@ const FusedBusbarNode = function ({
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const slots = readFusedBusbarSlots(data);
-  const railRating = typeof data.rating === 'number' && data.rating > 0 ? data.rating : 1000;
+  const railRating = shownFusedBusbarRating(data.rating);
 
   return (
     <div
@@ -93,12 +100,12 @@ const FusedBusbarNode = function ({
           <span
             {...getEditableFieldProps(
               'rating',
-              railRating,
+              railRating ?? '',
               'measure rounded-[2px] border border-border px-2 py-0.5 font-semibold text-foreground'
             )}
             title={canEdit ? 'Doppelklick zum Bearbeiten der Sammelschienen-Belastbarkeit' : undefined}
           >
-            {railRating} A Bus
+            {railRating !== null ? `${railRating} A Bus` : 'Bus: nicht angegeben'}
           </span>
         )}
       </div>
