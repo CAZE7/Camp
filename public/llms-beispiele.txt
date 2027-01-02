@@ -406,7 +406,7 @@ Die Vorlage hält den Batterie-Hauptstrang unter der 100-A-Class-T-Sicherung. Au
 - Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen.
 
 ### Quellen
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -514,7 +514,7 @@ Ja, reine 12-V-Verbraucher benötigen einen 24-V-auf-12-V-DC-DC-Wandler, sofern 
 - Aufbau und Erstprüfung der 230-V-Seite gehören nach DIN VDE 0100-721 in die Hände einer Elektrofachkraft.
 
 ### Quellen
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -623,7 +623,7 @@ Ja. Über „Im Planer öffnen“ lädst du den Schaltplan kostenlos im 12V-Plan
 - DC-Schaltgeräte und Sicherungen müssen für die Ladeschlussspannung eines 48-V-Systems ausgelegt sein; die 230-V-Seite muss eine Elektrofachkraft errichten und prüfen.
 
 ### Quellen
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -720,7 +720,7 @@ Planung und Schaltplan-Entwurf kannst du im 12V-Planer vorbereiten. Errichtung, 
 - Der Planer modelliert 230-V-Kreise einleiterig als Planungsentwurf; Errichtung und Prüfung nach DIN VDE 0100-721 obliegen einer Elektrofachkraft.
 
 ### Quellen
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für 230-V-Landstrom, Schutzmaßnahmen und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für 230-V-Landstrom, Schutzmaßnahmen und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -825,7 +825,7 @@ Aus den Startwerten ergeben sich 780 Wh pro Tag. Im 12V-Planer kannst du dein ko
 - Je nach verbautem Elektroblock (Schaudt, CBE, Nordelettronica) weichen Klemmenbelegung und Trennrelais-Abschaltung ab; maßgeblich ist der Schaltplan des Fahrzeugherstellers.
 
 ### Quellen
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -920,7 +920,7 @@ Aus den Startwerten ergeben sich 810 Wh pro Tag. Im 12V-Planer kannst du dein ko
 - Je nach Powerstation-Modell unterscheiden sich PV-Eingangsspannung, 12-V-Ausgangsstrom und Netzform (IT-Netz vs. N-PE-Brücke). Maßgeblich ist das Datenblatt des Herstellers sowie bei 230-V-Festinstallationen die Prüfung durch eine Elektrofachkraft.
 
 ### Quellen
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstromeinspeisung, Schutztrennung und Abnahme durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstromeinspeisung, Schutztrennung und Abnahme durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)

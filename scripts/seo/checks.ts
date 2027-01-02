@@ -34,7 +34,7 @@ import {
   LLMS_STATIC_TOOLS_HEADING,
   LLMS_TOPIC_BUNDLE_MAX_BYTES,
 } from '../../lib/seo/llms';
-import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
+import { findUnlinkedSourceNorms, NORM_CATALOG } from '../../lib/seo/normCatalog';
 import { buildPinterestSaveUrl, type PinCard } from '../../lib/seo/pinCards';
 import type { CalculatorId, PageKind, SeoPageContent } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
@@ -737,7 +737,7 @@ export function checkStructuredData(
   });
   const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
-  const citationAllowedOrigins = new Set([options.origin, ...NORM_PUBLISHER_ORIGINS]);
+  const citationAllowedUrls = new Set(Object.values(NORM_CATALOG).map((entry) => new URL(entry.url).href));
   const licenseAllowedOrigins = new Set([options.origin, ...LICENSE_ALLOWED_ORIGINS]);
   const nodeTypesOf = (record: Record<string, unknown>): string[] => {
     const raw = record['@type'];
@@ -773,9 +773,9 @@ export function checkStructuredData(
       // sameAs nennt fremde Profile (GitHub, Reddit, Pinterest). Das sind
       // Identitäten, keine Seiten, die diese Auslieferung beansprucht.
       // Sie werden explizit auf Format, Eindeutigkeit und zulässige Hosts
-      // geprüft. TechArticle.citation darf kuratierte Norm-Herausgeber-Origins
-      // aus NORM_PUBLISHER_ORIGINS tragen; jede andere URL bleibt an die eigene
-      // Origin gebunden.
+      // geprüft. TechArticle.citation darf ausschließlich exakte kuratierte
+      // Norm-URLs aus NORM_CATALOG (oder die eigene Origin) tragen; jede andere
+      // URL bleibt an die eigene Origin gebunden.
       if (key === 'sameAs' && types.includes('Organization')) {
         if (!Array.isArray(value) || value.length === 0) {
           add(
@@ -854,13 +854,14 @@ export function checkStructuredData(
         }
         continue;
       }
-      const allowNormOrigins = key === 'citation' && types.includes('TechArticle');
+      const allowNormCitations = key === 'citation' && types.includes('TechArticle');
       const visit = (item: unknown, allowLicenseOrigin: boolean): void => {
         if (typeof item === 'string' && /^https?:\/\//i.test(item)) {
           try {
-            const origin = new URL(item).origin;
-            const allowed = allowNormOrigins
-              ? citationAllowedOrigins.has(origin)
+            const parsed = new URL(item);
+            const origin = parsed.origin;
+            const allowed = allowNormCitations
+              ? origin === options.origin || citationAllowedUrls.has(parsed.href)
               : allowLicenseOrigin
                 ? licenseAllowedOrigins.has(origin)
                 : origin === options.origin;

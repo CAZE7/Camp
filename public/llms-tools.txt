@@ -679,7 +679,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - Kein Rechner kennt das konkrete Bauteil: Datenblattwerte des Herstellers gehen den Modellwerten vor.
 
 ### Quellen
-- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung (DIN VDE 0298-4, Derating 0,7), Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung (DIN VDE 0298-4, Derating 0,7), Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0298-4&tab=norms)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
@@ -798,7 +798,7 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 ### Quellen
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
 - **Spannungsfall-Modell:** Die Grenzen 1 / 3 / 4 % und die Formel sind die Modellwerte, mit denen Rechner und Planer dieselbe Leitung bewerten.
-- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520)
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-520&tab=norms)
 
 ### Weiterführende Seiten
 - [Spannungsabfall verstehen](https://12v-planer.de/camper-elektrik/spannungsabfall/)
@@ -1340,7 +1340,7 @@ Weil ein automatisches Build-Datum pro Auslieferung nichts über eine inhaltlich
 ### Quellen
 - **Modellwerte in der Auslieferung:** Modellwerte im 12V-Planer: Kupfer-Kennwerte, Normreihe, Derating und Sicherungsgrenzen, Entladetiefen, Systemspannungen und Solarfaktoren, Abschaltvermögen der Sicherungsbauformen und das 230-V-Modell.
 - **Prüfungen der Auslieferung:** Der gebaute Export wird maschinell auf Kopfdaten, Verlinkung und strukturierte Daten geprüft; die elektrischen Invarianten laufen in der Test-Suite derselben Auslieferung.
-- **Zitierte Normen und Bezugsrahmen:** Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430) · [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721) · [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html) · [IEC 60364-5-54 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-5-54) · [IEC 60898-1 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60898-1) · [IEC 60364-4-41 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-4-41) · [NFPA 70 (NEC 690.8/690.9) (NFPA)](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70)
+- **Zitierte Normen und Bezugsrahmen:** Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0298-4&tab=norms) · [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-430&tab=norms) · [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-520&tab=norms) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms) · [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html) · [IEC 60364-5-54 (IEC Webstore)](https://webstore.iec.ch/en/iec-search/result?q=IEC+60364-5-54) · [IEC 60898-1 (IEC Webstore)](https://webstore.iec.ch/en/iec-search/result?q=IEC+60898-1) · [IEC 60364-4-41 (IEC Webstore)](https://webstore.iec.ch/en/iec-search/result?q=IEC+60364-4-41) · [NFPA 70 (NEC 690.8/690.9) (NFPA)](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70)
 
 ### Weiterführende Seiten
 - [Startseite](https://12v-planer.de/)
