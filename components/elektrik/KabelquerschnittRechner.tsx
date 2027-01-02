@@ -268,49 +268,24 @@ function SizingResult({
   // konkrete Forderung (z. B. 191,6 mm²) die nützlichere Aussage. Die
   // Modellgrenze der Belastbarkeitstabelle gilt nur, wenn der Querschnitt
   // ansonsten innerhalb der Reihe läge (z. B. 200 A auf 0,5 m).
-  if (sizing.exceedsStandardRange && !sizing.voltageDropRequiresBeyondStandard) {
-    return (
-      <div className="space-y-4">
-        {isStale && <CalculatorStaleBanner />}
-        <div className={cn('space-y-3', isStale && 'text-ink-soft')}>
-          <p className="panel-title text-signal">Außerhalb der Belastbarkeitstabelle</p>
-          <p className={cn('text-md', isStale ? 'text-ink-soft' : 'text-ink')}>
-            Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor. Die größte Modellstufe (
-            {formatMaxCrossSectionLabel()}) trägt im Modell {formatFixedDe(sizing.maximumModeledCurrentA, 1)}{' '}
-            A.
-          </p>
-          <p className="text-base text-ink-soft">
-            Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen, den Strom senken oder das System
-            auf eine höhere Spannungsebene umstellen. Eine Sicherungsempfehlung wird für diesen Strom nicht
-            ausgewiesen.
-          </p>
-        </div>
-        <SizingHandoffFooter
-          primaryLabel="Für Schaltplan-Kabel vormerken"
-          summary={outOfRangeSummary}
-          shareQuery={shareQuery}
-          transferDisabled={transferDisabled}
-          onTransfer={() => {}}
-        />
-      </div>
-    );
-  }
-
   if (sizing.exceedsStandardRange) {
+    const beyondVoltageDrop = sizing.voltageDropRequiresBeyondStandard;
     return (
       <div className="space-y-4">
         {isStale && <CalculatorStaleBanner />}
         <div className={cn('space-y-3', isStale && 'text-ink-soft')}>
-          <p className="panel-title text-signal">Außerhalb der Normreihe</p>
+          <p className="panel-title text-signal">
+            {beyondVoltageDrop ? 'Außerhalb der Normreihe' : 'Außerhalb der Belastbarkeitstabelle'}
+          </p>
           <p className={cn('text-md', isStale ? 'text-ink-soft' : 'text-ink')}>
-            Für diese Strecke fordert die Berechnung {formatFixedDe(sizing.requiredCrossSectionMm2, 1)} mm² —
-            die Reihe endet bei {formatMaxCrossSectionLabel()}.
+            {beyondVoltageDrop
+              ? `Für diese Strecke fordert die Berechnung ${formatFixedDe(sizing.requiredCrossSectionMm2, 1)} mm² — die Reihe endet bei ${formatMaxCrossSectionLabel()}.`
+              : `Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor. Die größte Modellstufe (${formatMaxCrossSectionLabel()}) trägt im Modell ${formatFixedDe(sizing.maximumModeledCurrentA, 1)} A.`}
           </p>
           <p className="text-base text-ink-soft">
-            Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere
-            Spannungsebene umstellen. Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
-            {formatFixedDe(sizing.voltageDropPercent, 1)} % ({formatFixedDe(sizing.systemVoltageV, 0)} V ·
-            Planungsgrenze {formatFixedDe(sizing.allowedVoltageDropV, 2)} V).
+            {beyondVoltageDrop
+              ? `Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere Spannungsebene umstellen. Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei ${formatFixedDe(sizing.voltageDropPercent, 1)} % (${formatFixedDe(sizing.systemVoltageV, 0)} V · Planungsgrenze ${formatFixedDe(sizing.allowedVoltageDropV, 2)} V).`
+              : 'Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen, den Strom senken oder das System auf eine höhere Spannungsebene umstellen. Eine Sicherungsempfehlung wird für diesen Strom nicht ausgewiesen.'}
           </p>
         </div>
         <SizingHandoffFooter
