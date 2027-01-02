@@ -497,12 +497,52 @@ describe('V2-BANK — explizites Batteriebank-Modell', () => {
     expect(model.questions).toEqual([]);
   });
 
-  it('eine Starterbatterie färbt ihre erklärte Bank auf „starter“', () => {
-    const model = deriveBatteryBanks([
+  it('trennt Starter- und Aufbaubatterien trotz gleicher bankId deterministisch und kollisionsfrei', () => {
+    const nodes = [
       battery('b1', { bankId: 'motor', bankTopology: 'parallel', label: 'Starterbatterie' }),
-      battery('b2', { bankId: 'motor', bankTopology: 'parallel' }),
+      battery('b2', { bankId: 'motor', bankTopology: 'parallel', capacity: 120 }),
+      battery('b3', { bankId: 'motor', bankTopology: 'parallel', capacity: 120 }),
+    ];
+    const model = deriveBatteryBanks(nodes);
+    const reversed = deriveBatteryBanks([...nodes].reverse());
+
+    const houseBank = model.banks.find((bank) => bank.role === 'house');
+    const starterBank = model.banks.find((bank) => bank.role === 'starter');
+    expect(houseBank).toMatchObject({
+      id: 'motor',
+      role: 'house',
+      batteryIds: ['b2', 'b3'],
+      topology: 'parallel',
+      capacityAh: 240,
+    });
+    expect(starterBank).toMatchObject({
+      id: 'starter:motor',
+      role: 'starter',
+      batteryIds: ['b1'],
+    });
+    expect(model.bankOfBattery.get('b1')).toBe('starter:motor');
+    expect(model.bankOfBattery.get('b2')).toBe('motor');
+    expect(model.bankOfBattery.get('b3')).toBe('motor');
+    expect(primaryHouseBank(model)?.id).toBe('motor');
+    expect(JSON.stringify(reversed.banks)).toBe(JSON.stringify(model.banks));
+  });
+
+  it('gruppiert eine reine Starter-Bank weiterhin unter ihrer erklärten bankId als role „starter“', () => {
+    const model = deriveBatteryBanks([
+      battery('s1', { bankId: 'starter-bank', bankTopology: 'parallel', role: 'starter', capacity: 80 }),
+      battery('s2', { bankId: 'starter-bank', bankTopology: 'parallel', role: 'starter', capacity: 80 }),
     ]);
-    expect(model.banks[0]!.role).toBe('starter');
+    expect(model.banks).toHaveLength(1);
+    expect(model.banks[0]).toMatchObject({
+      id: 'starter-bank',
+      role: 'starter',
+      batteryIds: ['s1', 's2'],
+      topology: 'parallel',
+      capacityAh: 160,
+    });
+    expect(model.bankOfBattery.get('s1')).toBe('starter-bank');
+    expect(model.bankOfBattery.get('s2')).toBe('starter-bank');
+    expect(primaryHouseBank(model)).toBeUndefined();
   });
 
   it('fehlende Nennspannung nutzt die übergebene Systemspannung, nicht 12 V aus dem Nichts', () => {
