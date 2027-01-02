@@ -1521,6 +1521,97 @@ export function checkStructuredData(
     }
   }
 
+  const hasPartCreativeWorkTypes = new Set([
+    'CreativeWork',
+    'WebPage',
+    'CollectionPage',
+    'FAQPage',
+    'TechArticle',
+    'Article',
+    'HowTo',
+    'WebApplication',
+    'SoftwareApplication',
+    'DataCatalog',
+    'Dataset',
+  ]);
+  const nodesById = new Map<string, Record<string, unknown>>();
+  for (const node of nodes) {
+    const id = typeof node['@id'] === 'string' ? node['@id'].trim() : '';
+    if (id.length > 0 && !nodesById.has(id)) {
+      nodesById.set(id, node);
+    }
+  }
+  for (const webPage of webPages) {
+    const pageType = webPage['@type'] === 'CollectionPage' ? 'CollectionPage' : 'WebPage';
+    const rawHasPart = webPage['hasPart'];
+    if (rawHasPart === undefined || rawHasPart === null) continue;
+    const hasPartEntries = Array.isArray(rawHasPart) ? rawHasPart : [rawHasPart];
+    for (const entry of hasPartEntries) {
+      if (typeof entry === 'string') {
+        const targetId = entry.trim();
+        if (targetId.length === 0) {
+          add('fehler', 'json-ld-haspart', `${pageType}.hasPart enthält einen leeren Verweis.`);
+          continue;
+        }
+        const target = nodesById.get(targetId);
+        if (!target) {
+          add('fehler', 'json-ld-haspart', `${pageType}.hasPart verweist auf unbekannte @id "${targetId}".`);
+          continue;
+        }
+        const targetTypes = nodeTypesOf(target);
+        if (!targetTypes.some((type) => hasPartCreativeWorkTypes.has(type))) {
+          add(
+            'fehler',
+            'json-ld-haspart',
+            `${pageType}.hasPart verweist auf "${targetId}" mit unzulässigem Typ ${targetTypes.join(', ') || 'unbekannt'} (Schema.org erwartet CreativeWork).`
+          );
+        }
+        continue;
+      }
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const record = entry as Record<string, unknown>;
+        const rawId = record['@id'];
+        const targetId = typeof rawId === 'string' ? rawId.trim() : '';
+        if (targetId.length > 0) {
+          const target = nodesById.get(targetId);
+          if (!target) {
+            add(
+              'fehler',
+              'json-ld-haspart',
+              `${pageType}.hasPart verweist auf unbekannte @id "${targetId}".`
+            );
+            continue;
+          }
+          const targetTypes = nodeTypesOf(target);
+          if (!targetTypes.some((type) => hasPartCreativeWorkTypes.has(type))) {
+            add(
+              'fehler',
+              'json-ld-haspart',
+              `${pageType}.hasPart verweist auf "${targetId}" mit unzulässigem Typ ${targetTypes.join(', ') || 'unbekannt'} (Schema.org erwartet CreativeWork).`
+            );
+          }
+          continue;
+        }
+        const inlineTypes = nodeTypesOf(record);
+        if (inlineTypes.length > 0) {
+          if (!inlineTypes.some((type) => hasPartCreativeWorkTypes.has(type))) {
+            add(
+              'fehler',
+              'json-ld-haspart',
+              `${pageType}.hasPart enthält Inline-Knoten mit unzulässigem Typ ${inlineTypes.join(', ')} (Schema.org erwartet CreativeWork).`
+            );
+          }
+          continue;
+        }
+      }
+      add(
+        'fehler',
+        'json-ld-haspart',
+        `${pageType}.hasPart enthält einen ungültigen Eintrag ohne auflösbare @id.`
+      );
+    }
+  }
+
   if (webPages.length > 0 && applications.length > 0) {
     const appIds = applications.map((app) =>
       typeof app['@id'] === 'string' && app['@id'].trim().length > 0 ? app['@id'].trim() : undefined

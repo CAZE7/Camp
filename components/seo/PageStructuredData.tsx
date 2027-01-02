@@ -86,8 +86,6 @@ export function PageStructuredData({
     ...(articleId ? [articleId] : []),
     ...(howToId ? [howToId] : []),
     ...(faqId ? [faqId] : []),
-    ...(collectionId ? [collectionId] : []),
-    ...(breadcrumbId ? [breadcrumbId] : []),
   ];
 
   const { webPageImages, media: articleImage } = structuredDataImagesForPage(page);

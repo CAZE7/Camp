@@ -908,7 +908,18 @@ describe('checkStructuredData', () => {
         name: 'Rechner',
         description: 'Beschreibung.',
         isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
-        hasPart: [{ '@id': `${ORIGIN}${BASE}/rechner/#breadcrumb` }],
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/rechner/#faq` }],
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${ORIGIN}${BASE}/rechner/#faq`,
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: 'Wie funktioniert der Rechner?',
+            acceptedAnswer: { '@type': 'Answer', text: 'Direkt im Browser.' },
+          },
+        ],
       },
       {
         '@type': 'WebApplication',
@@ -938,7 +949,127 @@ describe('checkStructuredData', () => {
     ]);
 
     const findings = checkStructuredData('f', missingHasPart, { origin: ORIGIN, basePath: BASE });
-    expect(findings.map((finding) => finding.rule)).toContain('json-ld-haspart');
+    const hasPartFindings = findings.filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(hasPartFindings).toHaveLength(1);
+    expect(hasPartFindings[0]?.message).toContain('WebApplication');
+  });
+
+  it('lehnt BreadcrumbList, ItemList und unbekannte @id in WebPage.hasPart / CollectionPage.hasPart ab und erlaubt CreativeWork-Untertypen', () => {
+    const withBreadcrumbInHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        breadcrumb: { '@id': `${ORIGIN}${BASE}/seite/#breadcrumb` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#breadcrumb` }],
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${ORIGIN}${BASE}/seite/#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Startseite', item: `${ORIGIN}${BASE}/` },
+        ],
+      },
+    ]);
+    const breadcrumbFindings = checkStructuredData('f', withBreadcrumbInHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(breadcrumbFindings).toHaveLength(1);
+    expect(breadcrumbFindings[0]?.severity).toBe('fehler');
+    expect(breadcrumbFindings[0]?.message).toContain('BreadcrumbList');
+
+    const withItemListInCollectionHasPart = graph([
+      {
+        '@type': 'CollectionPage',
+        '@id': `${ORIGIN}${BASE}/beispiele/#webpage`,
+        url: `${ORIGIN}${BASE}/beispiele/`,
+        name: 'Beispiele',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntity: { '@id': `${ORIGIN}${BASE}/beispiele/#itemlist` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/beispiele/#itemlist` }],
+      },
+      {
+        '@type': 'ItemList',
+        '@id': `${ORIGIN}${BASE}/beispiele/#itemlist`,
+        name: 'Beispiele',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Beispiel', url: `${ORIGIN}${BASE}/beispiele/` },
+        ],
+      },
+    ]);
+    const itemListFindings = checkStructuredData('f', withItemListInCollectionHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(itemListFindings).toHaveLength(1);
+    expect(itemListFindings[0]?.severity).toBe('fehler');
+    expect(itemListFindings[0]?.message).toContain('ItemList');
+
+    const withUnresolvedHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#fehlt` }],
+      },
+    ]);
+    const unresolvedFindings = checkStructuredData('f', withUnresolvedHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(unresolvedFindings).toHaveLength(1);
+    expect(unresolvedFindings[0]?.severity).toBe('fehler');
+    expect(unresolvedFindings[0]?.message).toContain('#fehlt');
+
+    const validCreativeWorkHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        breadcrumb: { '@id': `${ORIGIN}${BASE}/seite/#breadcrumb` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#faq` }, { '@id': `${ORIGIN}${BASE}/seite/#howto` }],
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${ORIGIN}${BASE}/seite/#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Startseite', item: `${ORIGIN}${BASE}/` },
+        ],
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${ORIGIN}${BASE}/seite/#faq`,
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: 'Frage?',
+            acceptedAnswer: { '@type': 'Answer', text: 'Antwort.' },
+          },
+        ],
+      },
+      {
+        '@type': 'HowTo',
+        '@id': `${ORIGIN}${BASE}/seite/#howto`,
+        name: 'Anleitung',
+        step: [{ '@type': 'HowToStep', position: 1, name: 'Schritt 1', text: 'Text.' }],
+      },
+    ]);
+    const validFindings = checkStructuredData('f', validCreativeWorkHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(validFindings).toEqual([]);
   });
 
   it('prüft DataCatalog auf Katalog-Routen inkl. Pflichtfelder und weist DataCatalog auf Nicht-Katalog-Routen zurück', () => {
