@@ -47,12 +47,32 @@ import { cancelAutoFit, requestAutoFit } from '../../../lib/planner/viewportInte
 
 export type EntryPlanNotice = { type: 'success' | 'error' | 'info'; message: string } | null;
 
+function hasPersistedSchematicPayload(raw: string | null): boolean {
+  if (raw === null) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return false;
+    }
+    const state = (parsed as { state?: unknown }).state;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      return false;
+    }
+    const persistedState = state as { nodes?: unknown; waterNodes?: unknown };
+    return Array.isArray(persistedState.nodes) || Array.isArray(persistedState.waterNodes);
+  } catch {
+    return true;
+  }
+}
+
 function hasPersistedPlan(): boolean {
   try {
+    if (window.localStorage.getItem(PROJECT_LIBRARY_MANIFEST_KEY) !== null) {
+      return true;
+    }
     return (
-      window.localStorage.getItem(PLANNER_STORAGE_KEY) !== null ||
-      window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY) !== null ||
-      window.localStorage.getItem(PROJECT_LIBRARY_MANIFEST_KEY) !== null
+      hasPersistedSchematicPayload(window.localStorage.getItem(PLANNER_STORAGE_KEY)) ||
+      hasPersistedSchematicPayload(window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY))
     );
   } catch {
     return false;
@@ -278,6 +298,20 @@ export function usePlannerEntryPlan(): {
       return applied;
     };
 
+    /**
+     * „Lag beim Öffnen schon ein Plan im Speicher?“ — VOR jedem `await`
+     * gemessen.
+     *
+     * Die Zustand-Persistenz schreibt den (noch leeren) Plan in derselben
+     * Mikrotask-Kette nach `localStorage`, sobald der erste `await` den
+     * Einstieg verlässt. Ein späteres `hasPersistedPlan()` sieht dann diesen
+     * frisch geschriebenen Leerstand und hält den Starter für „schon
+     * vorhanden“ — der Beispielplan lädt nie (Ist-Befund 2026-11-10, im
+     * Browser gemessen: `persisted: true, nodes: 0`). Der Wert wird deshalb
+     * hier einmal festgehalten und unten nur noch gelesen.
+     */
+    const persistedAtEntry = hasPersistedPlan();
+
     const loadSharedPlan = async (): Promise<boolean> => {
       if (!window.location.hash.includes('plan=')) return false;
       const result = await decodeSharePlan(window.location.hash);
@@ -285,11 +319,29 @@ export function usePlannerEntryPlan(): {
       // und kein Aufräumen der Adresse — das entscheidet der aktuelle Lauf.
       if (!alive) return true;
       if (!result.ok) {
-        setNotice({
-          type: 'error',
-          message: `Geteilter Plan konnte nicht geladen werden: ${result.errors.join(' ')} Dein aktueller Plan bleibt unverändert.`,
-        });
         clearEntryFromUrl();
+        const current = usePlannerStore.getState();
+        if (
+          shouldLoadStarterPlan({
+            hasPersistedPlan: persistedAtEntry,
+            nodeCount: current.nodes.length,
+            waterNodeCount: current.waterNodes.length,
+            hasEntryPlan: false,
+          })
+        ) {
+          if (applyTemplateOrNotify(STARTER_TEMPLATE_ID)) {
+            scheduleFit();
+            setNotice({
+              type: 'error',
+              message: `Geteilter Plan konnte nicht geladen werden: ${result.errors.join(' ')} Stattdessen wurde das Standard-Beispiel geladen.`,
+            });
+          }
+        } else {
+          setNotice({
+            type: 'error',
+            message: `Geteilter Plan konnte nicht geladen werden: ${result.errors.join(' ')} Dein aktueller Plan bleibt unverändert.`,
+          });
+        }
         return true;
       }
       if (isReadOnlyShareHash(window.location.hash)) {
@@ -358,20 +410,6 @@ export function usePlannerEntryPlan(): {
       });
       return true;
     };
-
-    /**
-     * „Lag beim Öffnen schon ein Plan im Speicher?“ — VOR jedem `await`
-     * gemessen.
-     *
-     * Die Zustand-Persistenz schreibt den (noch leeren) Plan in derselben
-     * Mikrotask-Kette nach `localStorage`, sobald der erste `await` den
-     * Einstieg verlässt. Ein späteres `hasPersistedPlan()` sieht dann diesen
-     * frisch geschriebenen Leerstand und hält den Starter für „schon
-     * vorhanden“ — der Beispielplan lädt nie (Ist-Befund 2026-11-10, im
-     * Browser gemessen: `persisted: true, nodes: 0`). Der Wert wird deshalb
-     * hier einmal festgehalten und unten nur noch gelesen.
-     */
-    const persistedAtEntry = hasPersistedPlan();
 
     /**
      * Einstieg entschieden — ab hier zeigt die Fläche ihren endgültigen Plan.

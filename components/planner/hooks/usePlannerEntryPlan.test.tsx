@@ -2,7 +2,12 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PLANNER_STORAGE_KEY } from '../../../lib/storageKeys';
+import {
+  LEGACY_PLANNER_STORAGE_KEY,
+  PLANNER_STORAGE_KEY,
+  PROJECT_LIBRARY_MANIFEST_KEY,
+} from '../../../lib/storageKeys';
+import { writeSavedVehicleTemplateId } from '../../../lib/onboardingPlan';
 import { performAutoWiring } from '../../../lib/autoWire';
 import { getNodeLayoutSize } from '../utils/layout';
 import { applyAdvancedLayout } from '../../../lib/planner/routingV2Adapter';
@@ -223,13 +228,112 @@ describe('usePlannerEntryPlan — Einstieg in den Planer', () => {
     expect(window.location.hash).toBe('');
   });
 
-  it('meldet einen beschädigten Teilen-Link sichtbar und lässt den Plan unverändert', async () => {
+  it('lädt das Beispiel-Setup auch dann, wenn im Speicher nur ein Fahrzeug-Stub aus den Rechnern liegt', async () => {
+    writeSavedVehicleTemplateId('ducato-l2h2');
+    render(<Probe />);
+
+    await waitFor(() => expect(applyTemplate).toHaveBeenCalledWith('kastenwagen'));
+    expect(requestAutoFitSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Beispiel geladen/)).toBeInTheDocument();
+  });
+
+  it('lässt einen bewusst geleerten Plan (nodes/waterNodes-Arrays) unangetastet', async () => {
+    window.localStorage.setItem(
+      PLANNER_STORAGE_KEY,
+      JSON.stringify({ state: { nodes: [], waterNodes: [] }, version: 2 })
+    );
+    render(<Probe />);
+
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    expect(applyTemplate).not.toHaveBeenCalled();
+    expect(importProject).not.toHaveBeenCalled();
+  });
+
+  it('wertet einen gespeicherten Wasser-Plan (waterNodes-Array), unlesbares JSON oder eine Projektbibliothek als bestehenden Plan', async () => {
+    for (const seed of [
+      () =>
+        window.localStorage.setItem(
+          PLANNER_STORAGE_KEY,
+          JSON.stringify({ state: { waterNodes: [] }, version: 2 })
+        ),
+      () => window.localStorage.setItem(PLANNER_STORAGE_KEY, '{kaputtes-json'),
+      () =>
+        window.localStorage.setItem(
+          LEGACY_PLANNER_STORAGE_KEY,
+          JSON.stringify({ state: { nodes: [] }, version: 1 })
+        ),
+      () => window.localStorage.setItem(PROJECT_LIBRARY_MANIFEST_KEY, '{"entries":[]}'),
+    ]) {
+      vi.clearAllMocks();
+      window.localStorage.clear();
+      seed();
+      const { unmount } = render(<Probe />);
+      await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+      expect(applyTemplate).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it('lädt beim Erstbesuch das Beispiel-Setup als Fallback, wenn ein Teilen-Link beschädigt ist', async () => {
     window.history.pushState({}, '', '/planer/#plan=z.kaputt');
     render(<Probe />);
 
-    expect(await screen.findByText(/konnte nicht geladen werden/)).toBeInTheDocument();
+    await waitFor(() => expect(applyTemplate).toHaveBeenCalledWith('kastenwagen'));
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    const notice = screen.getByTestId('entry-notice');
+    expect(notice).toHaveAttribute('data-notice-type', 'error');
+    expect(notice).toHaveTextContent(/konnte nicht geladen werden/);
+    expect(notice).toHaveTextContent(/Stattdessen wurde das Standard-Beispiel geladen/);
+    expect(importProject).not.toHaveBeenCalled();
+    expect(requestAutoFitSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('');
+  });
+
+  it('lädt bei beschädigtem Teilen-Link und Fahrzeug-Stub ebenfalls das Beispiel-Setup', async () => {
+    writeSavedVehicleTemplateId('ducato-l2h2');
+    window.history.pushState({}, '', '/planer/#plan=z.kaputt');
+    render(<Probe />);
+
+    await waitFor(() => expect(applyTemplate).toHaveBeenCalledWith('kastenwagen'));
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    const notice = screen.getByTestId('entry-notice');
+    expect(notice).toHaveAttribute('data-notice-type', 'error');
+    expect(notice).toHaveTextContent(/Stattdessen wurde das Standard-Beispiel geladen/);
+    expect(requestAutoFitSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('');
+  });
+
+  it('meldet einen beschädigten Teilen-Link bei bestehendem Plan sichtbar und lässt den Plan unverändert', async () => {
+    window.localStorage.setItem(
+      PLANNER_STORAGE_KEY,
+      JSON.stringify({ state: { nodes: [], waterNodes: [] }, version: 2 })
+    );
+    window.history.pushState({}, '', '/planer/#plan=z.kaputt');
+    render(<Probe />);
+
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    const notice = screen.getByTestId('entry-notice');
+    expect(notice).toHaveAttribute('data-notice-type', 'error');
+    expect(notice).toHaveTextContent(/konnte nicht geladen werden/);
+    expect(notice).toHaveTextContent(/Dein aktueller Plan bleibt unverändert/);
     expect(importProject).not.toHaveBeenCalled();
     expect(applyTemplate).not.toHaveBeenCalled();
+    expect(requestAutoFitSpy).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('überschreibt die Fehlermeldung nicht, wenn der Starter-Fallback bei beschädigtem Teilen-Link blockiert ist', async () => {
+    applyTemplate.mockReturnValue(false);
+    window.history.pushState({}, '', '/planer/#plan=z.kaputt');
+    render(<Probe />);
+
+    await waitFor(() => expect(applyTemplate).toHaveBeenCalledWith('kastenwagen'));
+    await waitFor(() => expect(screen.getByTestId('entry-pending')).toHaveTextContent('false'));
+    const notice = screen.getByTestId('entry-notice');
+    expect(notice).toHaveAttribute('data-notice-type', 'error');
+    expect(notice).toHaveTextContent(/Die Vorlage wurde nicht geladen/);
+    expect(requestAutoFitSpy).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('');
   });
 
   it('H5: fragt um Bestätigung, bevor ein #plan=-Link ein bearbeitetes Starter-Setup (300 Ah) überschreibt', async () => {
