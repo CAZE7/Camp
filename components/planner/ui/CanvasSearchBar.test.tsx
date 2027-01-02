@@ -300,6 +300,35 @@ describe('searchCanvasElements', () => {
     expect(searchCanvasElements('EBL 227', extendedSource).map((m) => m.id)).toEqual(['n-ebl']);
     expect(searchCanvasElements('Schaudt', extendedSource).map((m) => m.id)).toEqual(['n-ebl']);
   });
+
+  it('ignoriert veraltete fuseType-Angaben auf ungesicherten oder negativen Sammelschienen', () => {
+    const busbarNodes: PlannerFlowNode[] = [
+      {
+        id: 'bus-pos-fused',
+        type: 'busbar',
+        position: { x: 0, y: 0 },
+        data: { label: 'Plus-Verteiler', role: 'positive', fused: true, fuseType: 'mega' },
+      },
+      {
+        id: 'bus-pos-unfused',
+        type: 'busbar',
+        position: { x: 100, y: 0 },
+        data: { label: 'Plus-Schiene offen', role: 'positive', fused: false, fuseType: 'mega' },
+      },
+      {
+        id: 'bus-neg-legacy',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Minus-Schiene', role: 'negative', fused: true, fuseType: 'anl' },
+      },
+    ];
+    const source = { ...baseSource, nodes: busbarNodes, edges: [] };
+
+    expect(searchCanvasElements('mega', source).map((m) => m.id)).toEqual(['bus-pos-fused']);
+    expect(searchCanvasElements('MEGA-Sicherung', source).map((m) => m.id)).toEqual(['bus-pos-fused']);
+    expect(searchCanvasElements('anl', source)).toEqual([]);
+    expect(searchCanvasElements('ANL-Sicherung', source)).toEqual([]);
+  });
 });
 
 describe('CanvasSearchBar', () => {

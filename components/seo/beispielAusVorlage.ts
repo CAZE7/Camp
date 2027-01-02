@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
+import { isBusbarFused } from '@/lib/domain/connectionPolicy';
 import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
 import type { ContentTable, SeoPageContent } from '@/lib/seo/types';
 
@@ -220,7 +221,7 @@ function bauteilWert(node: Node): string {
       return `${de(reqNum(data, 'rating', where))} A${rcd}${form}`;
     }
     case 'busbar': {
-      if (data.fused === true && typeof data.rating === 'number' && typeof data.fuseType === 'string') {
+      if (isBusbarFused(data) && typeof data.rating === 'number' && typeof data.fuseType === 'string') {
         return `${de(data.rating)} A ${fuseTypeLabel(data.fuseType)}`;
       }
       return 'Sammelschiene';
