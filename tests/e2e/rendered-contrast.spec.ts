@@ -755,6 +755,8 @@ test.describe('WCAG 1.4.11 & G195 — Formularfeld-Kontrast und Fokusring', () =
 
 interface RouteControlGroups {
   route: string;
+  /** Optionale `<details>`-Container, die vor der Kontrastprüfung geöffnet werden (z. B. standardmäßig eingeklappte Sektionen). */
+  openDisclosures?: readonly string[];
   groups: readonly {
     label: string;
     selector: string;
@@ -773,6 +775,7 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
   },
   {
     route: '/tools/heizung/',
+    openDisclosures: ['[data-testid="heizung-advanced-disclosure"]'],
     groups: [
       {
         label: 'Heizung-Dämmstärke-Schalter (inaktiv)',
@@ -781,11 +784,7 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
       {
         label: 'Heizung-Info-Trigger',
         selector: 'details > summary[aria-label^="Erklärung zu "]',
-        borderTargetSelector: 'span.rounded-full',
-      },
-      {
-        label: 'Heizung-Abschnittsanker',
-        selector: 'nav[aria-label="Abschnitte"] a',
+        borderTargetSelector: 'span.rounded-sm',
       },
       {
         label: 'Heizung-Details-Klappfeld',
@@ -800,6 +799,24 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
         label: 'Wechselrichter-Preset-Chips',
         selector:
           '#wechselrichter-geraet-hinzufuegen >> xpath=ancestor::div[1]/following-sibling::div[1]//button',
+      },
+    ],
+  },
+  {
+    route: '/elektrik-planung/',
+    groups: [
+      {
+        label: 'Elektrik-Planung sekundäre CTA-Links',
+        selector: '.node-card a.border',
+      },
+    ],
+  },
+  {
+    route: '/',
+    groups: [
+      {
+        label: 'Startseite interaktive Link-Karten (a.node-card)',
+        selector: 'a.node-card',
       },
     ],
   },
@@ -823,7 +840,7 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
         locator: import('@playwright/test').Locator,
         borderTargetSelector?: string
       ) =>
-        locator.evaluate((el, innerSelector) => {
+        locator.evaluate(async (el, innerSelector) => {
           const toHex = (value: string): string | null => {
             const m = value.match(/rgba?\(([^)]+)\)/);
             if (!m) return null;
@@ -852,6 +869,15 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
             return colors;
           };
           const borderEl = innerSelector ? (el.querySelector(innerSelector) ?? el) : el;
+          // Under prefers-reduced-motion: reduce, globals.css sets transition-duration: 0.01ms,
+          // so box-shadow/border-color transitions still start at t=0 until the next frame ticks.
+          // Force style recalc and await any active transitions before reading computed styles.
+          void getComputedStyle(el).boxShadow;
+          void getComputedStyle(borderEl).borderTopColor;
+          const animations = [...el.getAnimations(), ...(borderEl !== el ? borderEl.getAnimations() : [])];
+          if (animations.length > 0) {
+            await Promise.allSettled(animations.map((animation) => animation.finished));
+          }
           const borderStyle = getComputedStyle(borderEl);
           const focusStyle = getComputedStyle(el);
           const outlineWidth =
@@ -875,8 +901,19 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
           };
         }, borderTargetSelector);
 
-      for (const { route, groups } of INTERACTIVE_BUTTON_CONTRAST_ROUTES) {
+      for (const { route, openDisclosures, groups } of INTERACTIVE_BUTTON_CONTRAST_ROUTES) {
         await page.goto(route);
+
+        for (const disclosureSelector of openDisclosures ?? []) {
+          const disclosure = page.locator(disclosureSelector);
+          await expect(disclosure, `${route} Disclosure ${disclosureSelector} nicht gefunden`).toBeVisible({
+            timeout: 15_000,
+          });
+          if (!(await disclosure.evaluate((el) => el.hasAttribute('open')))) {
+            await disclosure.locator('> summary').click();
+            await expect(disclosure).toHaveAttribute('open', '');
+          }
+        }
 
         const collected: {
           label: string;
@@ -1002,6 +1039,522 @@ test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclos
       expect(focusViolations, `Fokus-Zustände unter 3:1 (${schema}):\n${focusViolations.join('\n')}`).toEqual(
         []
       );
+    });
+  }
+});
+
+test.describe('WCAG 1.4.11 & G195 — Planer-Assistenten, Canvas-HUD & Dachplaner-Sheet', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`Planer-Wizard-Karten, Minimap-Toggle und Dachplaner-Sheet-Schließen halten ≥ 3:1 (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({
+        colorScheme: schema === 'dunkel' ? 'dark' : 'light',
+        reducedMotion: 'reduce',
+      });
+
+      const borderViolations: string[] = [];
+      const hoverViolations: string[] = [];
+      const focusViolations: string[] = [];
+
+      const measureControl = async (locator: import('@playwright/test').Locator) =>
+        locator.evaluate(async (el) => {
+          const toHex = (value: string): string | null => {
+            const m = value.match(/rgba?\(([^)]+)\)/);
+            if (!m) return null;
+            const parts = (m[1] ?? '')
+              .split(/[,\s/]+/)
+              .filter(Boolean)
+              .map(Number);
+            if ((parts[3] ?? 1) < 0.02) return null;
+            const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+            return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+          };
+          const effectiveBg = (node: Element | null): string => {
+            for (let cur = node; cur; cur = cur.parentElement) {
+              const c = toHex(getComputedStyle(cur).backgroundColor);
+              if (c) return c;
+            }
+            return '#ffffff';
+          };
+          const opaqueColors = (value: string): string[] => {
+            const colors: string[] = [];
+            const matches = value.matchAll(/rgba?\(([^)]+)\)/g);
+            for (const m of matches) {
+              const candidate = toHex(`rgba(${m[1] ?? ''})`);
+              if (candidate) colors.push(candidate);
+            }
+            return colors;
+          };
+          void getComputedStyle(el).boxShadow;
+          void getComputedStyle(el).borderTopColor;
+          const animations = el.getAnimations();
+          if (animations.length > 0) {
+            await Promise.allSettled(animations.map((animation) => animation.finished));
+          }
+          const style = getComputedStyle(el);
+          const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
+          const outlineColor = outlineWidth > 0 ? toHex(style.outlineColor) : null;
+          const shadowColors = style.boxShadow !== 'none' ? opaqueColors(style.boxShadow) : [];
+          return {
+            name:
+              el.getAttribute('aria-label') ||
+              el.textContent?.trim().replace(/\s+/g, ' ').slice(0, 40) ||
+              el.tagName,
+            borderWidth: parseFloat(style.borderTopWidth) || 0,
+            borderColor: toHex(style.borderTopColor),
+            bg: effectiveBg(el),
+            parentBg: effectiveBg(el.parentElement),
+            outlineWidth,
+            outlineColor,
+            shadowColors,
+          };
+        });
+
+      const auditLocators = async (
+        contextLabel: string,
+        locator: import('@playwright/test').Locator,
+        maxCount?: number
+      ) => {
+        const total = await locator.count();
+        const limit = maxCount ? Math.min(total, maxCount) : total;
+        const visibleItems: import('@playwright/test').Locator[] = [];
+
+        await page.keyboard.press('Shift');
+        for (let i = 0; i < limit; i += 1) {
+          const item = locator.nth(i);
+          if (!(await item.isVisible().catch(() => false))) continue;
+          visibleItems.push(item);
+
+          const base = await measureControl(item);
+          if (base.borderWidth <= 0 || !base.borderColor) {
+            borderViolations.push(`${contextLabel} [${base.name}]: kein sichtbarer Rahmen`);
+          } else {
+            const best = Math.max(
+              kontrast(base.borderColor, base.bg),
+              kontrast(base.borderColor, base.parentBg)
+            );
+            if (best < 3) {
+              borderViolations.push(
+                `${contextLabel} [${base.name}]: Rand ${base.borderColor} auf ${base.bg}/${base.parentBg} = ${best.toFixed(2)}:1 (< 3:1)`
+              );
+            }
+          }
+
+          await item.scrollIntoViewIfNeeded();
+          await expect(async () => {
+            await page.keyboard.press('Shift');
+            await item.focus();
+            const isFocusVisible = await item.evaluate((el) => el.matches(':focus-visible'));
+            expect(isFocusVisible).toBe(true);
+          }).toPass({ timeout: 5_000 });
+
+          const focused = await measureControl(item);
+          if (focused.borderWidth <= 0 || !focused.borderColor) {
+            focusViolations.push(
+              `${contextLabel} [${focused.name}]: kein sichtbarer Rahmen bei :focus-visible`
+            );
+          } else {
+            const focusBorderRatio = Math.max(
+              kontrast(focused.borderColor, focused.bg),
+              kontrast(focused.borderColor, focused.parentBg)
+            );
+            if (focusBorderRatio < 3) {
+              focusViolations.push(
+                `${contextLabel} [${focused.name}]: :focus-visible-Rand ${focused.borderColor} auf ${focused.bg}/${focused.parentBg} = ${focusBorderRatio.toFixed(2)}:1 (< 3:1)`
+              );
+            }
+          }
+
+          const outlineRatio = focused.outlineColor
+            ? Math.max(
+                kontrast(focused.outlineColor, focused.bg),
+                kontrast(focused.outlineColor, focused.parentBg)
+              )
+            : 0;
+          const shadowRatio = focused.shadowColors.reduce(
+            (best, color) => Math.max(best, kontrast(color, focused.bg), kontrast(color, focused.parentBg)),
+            0
+          );
+          if (outlineRatio < 3 && shadowRatio < 3) {
+            focusViolations.push(
+              `${contextLabel} [${focused.name}]: kein Fokusring ≥ 3:1 (outline=${focused.outlineWidth}px ${focused.outlineColor ?? 'none'}, shadows=${focused.shadowColors.join(',') || 'none'})`
+            );
+          }
+        }
+
+        expect(visibleItems.length, `${contextLabel} hatte keine sichtbaren Elemente`).toBeGreaterThan(0);
+
+        for (const item of visibleItems) {
+          await item.scrollIntoViewIfNeeded();
+          await item.hover();
+          const hovered = await measureControl(item);
+          if (hovered.borderWidth <= 0 || !hovered.borderColor) {
+            hoverViolations.push(`${contextLabel} [${hovered.name}]: kein sichtbarer Rahmen bei :hover`);
+          } else {
+            const hoverRatio = Math.max(
+              kontrast(hovered.borderColor, hovered.bg),
+              kontrast(hovered.borderColor, hovered.parentBg)
+            );
+            if (hoverRatio < 3) {
+              hoverViolations.push(
+                `${contextLabel} [${hovered.name}]: :hover-Rand ${hovered.borderColor} auf ${hovered.bg}/${hovered.parentBg} = ${hoverRatio.toFixed(2)}:1 (< 3:1)`
+              );
+            }
+          }
+        }
+      };
+
+      // 1. /planer/ — OnboardingWizard (unselected RadioCardOption & vehicle toggles) + EblRetrofitWizard
+      await page.goto(PLANNER_URL);
+      const onboardingDialog = page.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+      await expect(onboardingDialog).toBeVisible({ timeout: 30_000 });
+
+      await auditLocators(
+        '/planer/ OnboardingWizard Spannungskarten',
+        onboardingDialog.locator(
+          '[data-testid="onboarding-voltage-grid"] [role="radio"][aria-checked="false"]'
+        )
+      );
+      await auditLocators(
+        '/planer/ OnboardingWizard Fahrzeugkarten',
+        onboardingDialog.locator('[data-testid="onboarding-vehicle-grid"] button[aria-pressed="false"]'),
+        2
+      );
+
+      await onboardingDialog.getByTestId('onboarding-open-ebl-wizard').click();
+      const eblDialog = page.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+      await expect(eblDialog).toBeVisible({ timeout: 15_000 });
+      await auditLocators(
+        '/planer/ EblRetrofitWizard EBL-Modelle',
+        eblDialog.locator('[data-testid^="ebl-model-"][aria-checked="false"]'),
+        2
+      );
+
+      // 2. /planer/?template=kastenwagen — FlowCanvas minimap-toggle (auf kompakten Tablet-Viewports)
+      await page.goto(`${PLANNER_URL}?template=kastenwagen`);
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.react-flow__node').first()).toBeAttached({ timeout: 30_000 });
+      const minimapToggle = page.getByTestId('minimap-toggle');
+      if (await minimapToggle.isVisible().catch(() => false)) {
+        await auditLocators('/planer/ FlowCanvas minimap-toggle', minimapToggle);
+      }
+
+      // 3. /tools/dach/ — Mobiles Sheet Schließen-Button (auf Tablet/Mobile-Viewports)
+      await page.goto('/tools/dach/');
+      const bauteileTrigger = page.getByRole('button', { name: 'Bauteile' });
+      if (await bauteileTrigger.isVisible().catch(() => false)) {
+        await bauteileTrigger.click();
+        const mobileSheet = page.getByTestId('dach-mobile-sheet');
+        await expect(mobileSheet).toBeVisible({ timeout: 15_000 });
+        await auditLocators(
+          '/tools/dach/ Mobile-Sheet Schließen',
+          mobileSheet.getByRole('button', { name: 'Unteres Panel schließen' })
+        );
+      }
+
+      expect(
+        borderViolations,
+        `Planer-/Dachplaner-Steuerelemente unter 3:1 (${schema}):\n${borderViolations.join('\n')}`
+      ).toEqual([]);
+      expect(
+        hoverViolations,
+        `Planer-/Dachplaner-Hover-Ränder unter 3:1 (${schema}):\n${hoverViolations.join('\n')}`
+      ).toEqual([]);
+      expect(
+        focusViolations,
+        `Planer-/Dachplaner-Fokus-Zustände unter 3:1 (${schema}):\n${focusViolations.join('\n')}`
+      ).toEqual([]);
+    });
+  }
+});
+
+test.describe('WCAG 1.4.11 & G195 — Range-Slider-Spurkontrast (/tools/heizung/)', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`.range-slider Spuren auf /tools/heizung/ halten ≥ 3:1 Kontrast und sichtbaren Fokusring (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({
+        colorScheme: schema === 'dunkel' ? 'dark' : 'light',
+        reducedMotion: 'reduce',
+      });
+
+      await page.goto('/tools/heizung/');
+
+      const advancedDisclosure = page.locator('[data-testid="heizung-advanced-disclosure"]');
+      if (await advancedDisclosure.isVisible().catch(() => false)) {
+        if (!(await advancedDisclosure.evaluate((el) => el.hasAttribute('open')))) {
+          await advancedDisclosure.locator('> summary').click();
+          await expect(advancedDisclosure).toHaveAttribute('open', '');
+        }
+      }
+
+      const sliders = page.locator('input[type="range"].range-slider');
+      await expect(sliders.first(), '/tools/heizung/ zeigt keinen .range-slider').toBeVisible({
+        timeout: 15_000,
+      });
+
+      const count = await sliders.count();
+      expect(count, '/tools/heizung/ sollte sichtbare .range-slider enthalten').toBeGreaterThan(0);
+
+      const trackViolations: string[] = [];
+      const focusViolations: string[] = [];
+
+      await page.keyboard.press('Shift');
+      for (let i = 0; i < count; i += 1) {
+        const slider = sliders.nth(i);
+        if (!(await slider.isVisible().catch(() => false))) continue;
+
+        const trackInfo = await slider.evaluate((el) => {
+          const toHex = (value: string): string | null => {
+            const m = value.match(/rgba?\(([^)]+)\)/);
+            if (!m) return null;
+            const parts = (m[1] ?? '')
+              .split(/[,\s/]+/)
+              .filter(Boolean)
+              .map(Number);
+            if ((parts[3] ?? 1) < 0.02) return null;
+            const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+            return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+          };
+          const effectiveBg = (node: Element | null): string => {
+            for (let cur = node; cur; cur = cur.parentElement) {
+              const c = toHex(getComputedStyle(cur).backgroundColor);
+              if (c) return c;
+            }
+            return '#ffffff';
+          };
+          // Chromium gibt für UA-Shadow-Pseudoelemente (::-webkit-slider-runnable-track)
+          // über getComputedStyle(el, pseudo) keinen Track-Hintergrund zurück. Deshalb
+          // lesen wir die aktive CSS-Regel aus document.styleSheets (inkl. @layer) und
+          // werten ihren Wert im echten Element-Kontext per Probe-Element aus.
+          let trackBgDecl = '';
+          const walkRules = (rules: CSSRuleList) => {
+            for (const rule of Array.from(rules)) {
+              if ('selectorText' in rule && typeof rule.selectorText === 'string') {
+                const styleRule = rule as CSSStyleRule;
+                const selectors = styleRule.selectorText.split(',').map((s) => s.trim());
+                if (selectors.includes('.range-slider::-webkit-slider-runnable-track')) {
+                  const candidate =
+                    styleRule.style.getPropertyValue('background-color').trim() ||
+                    styleRule.style.getPropertyValue('background').trim();
+                  if (candidate) trackBgDecl = candidate;
+                }
+              }
+              if ('cssRules' in rule && rule.cssRules) {
+                walkRules((rule as CSSGroupingRule).cssRules);
+              }
+            }
+          };
+          for (const sheet of Array.from(document.styleSheets)) {
+            try {
+              if (sheet.cssRules) walkRules(sheet.cssRules);
+            } catch {
+              // Externe Stylesheets ohne CORS ignorieren.
+            }
+          }
+
+          let trackColor: string | null = null;
+          if (trackBgDecl && el.parentElement) {
+            const probe = document.createElement('span');
+            probe.style.background = trackBgDecl;
+            el.parentElement.appendChild(probe);
+            trackColor = toHex(getComputedStyle(probe).backgroundColor);
+            probe.remove();
+          }
+
+          return {
+            name: el.getAttribute('aria-label') || el.id || 'slider',
+            trackColor,
+            parentBg: effectiveBg(el.parentElement),
+          };
+        });
+
+        if (!trackInfo.trackColor) {
+          trackViolations.push(`/tools/heizung/ [${trackInfo.name}]: keine sichtbare Slider-Spur`);
+        } else {
+          const ratio = kontrast(trackInfo.trackColor, trackInfo.parentBg);
+          if (ratio < 3) {
+            trackViolations.push(
+              `/tools/heizung/ [${trackInfo.name}]: Spur ${trackInfo.trackColor} auf ${trackInfo.parentBg} = ${ratio.toFixed(2)}:1 (< 3:1)`
+            );
+          }
+        }
+
+        await slider.scrollIntoViewIfNeeded();
+        await expect(async () => {
+          await page.keyboard.press('Shift');
+          await slider.focus();
+          const isFocusVisible = await slider.evaluate((el) => el.matches(':focus-visible'));
+          expect(isFocusVisible).toBe(true);
+        }).toPass({ timeout: 5_000 });
+
+        const focusInfo = await slider.evaluate((el) => {
+          const toHex = (value: string): string | null => {
+            const m = value.match(/rgba?\(([^)]+)\)/);
+            if (!m) return null;
+            const parts = (m[1] ?? '')
+              .split(/[,\s/]+/)
+              .filter(Boolean)
+              .map(Number);
+            if ((parts[3] ?? 1) < 0.02) return null;
+            const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+            return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+          };
+          const effectiveBg = (node: Element | null): string => {
+            for (let cur = node; cur; cur = cur.parentElement) {
+              const c = toHex(getComputedStyle(cur).backgroundColor);
+              if (c) return c;
+            }
+            return '#ffffff';
+          };
+          const style = getComputedStyle(el);
+          const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
+          const outlineColor = outlineWidth > 0 ? toHex(style.outlineColor) : null;
+          return {
+            name: el.getAttribute('aria-label') || el.id || 'slider',
+            outlineWidth,
+            outlineColor,
+            parentBg: effectiveBg(el.parentElement),
+          };
+        });
+
+        const outlineRatio = focusInfo.outlineColor
+          ? kontrast(focusInfo.outlineColor, focusInfo.parentBg)
+          : 0;
+        if (outlineRatio < 3) {
+          focusViolations.push(
+            `/tools/heizung/ [${focusInfo.name}]: kein Fokusring ≥ 3:1 (outline=${focusInfo.outlineWidth}px ${focusInfo.outlineColor ?? 'none'})`
+          );
+        }
+      }
+
+      expect(trackViolations, `Slider-Spuren unter 3:1 (${schema}):\n${trackViolations.join('\n')}`).toEqual(
+        []
+      );
+      expect(
+        focusViolations,
+        `Slider-Fokusrings unter 3:1 (${schema}):\n${focusViolations.join('\n')}`
+      ).toEqual([]);
+    });
+  }
+});
+
+test.describe('WCAG 1.4.3 — Dachplaner Attribution-Link Kontrast', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`React-Flow-Attribution auf /tools/dach/ hält ≥ 4,5:1 Kontrast und zeigt Fokusring (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: schema === 'dunkel' ? 'dark' : 'light' });
+      await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+      const link = page.locator('.react-flow-wrapper .react-flow__attribution a').first();
+      await expect(link, `Attribution-Link auf /tools/dach/ fehlt (${schema})`).toBeVisible({
+        timeout: 15_000,
+      });
+
+      const measured = await link.evaluate((el) => {
+        const parseRgba = (value: string): [number, number, number, number] | null => {
+          const m = value.match(/rgba?\(([^)]+)\)/);
+          if (!m) return null;
+          const parts = (m[1] ?? '')
+            .split(/[,\s/]+/)
+            .filter(Boolean)
+            .map(Number);
+          if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+          return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+        };
+        const toHex = (rgb: [number, number, number]): string => {
+          const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+          return `#${two(rgb[0])}${two(rgb[1])}${two(rgb[2])}`;
+        };
+        const composite = (
+          fg: [number, number, number, number],
+          bg: [number, number, number]
+        ): [number, number, number] => {
+          const a = fg[3];
+          return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a)];
+        };
+
+        const chain: Element[] = [];
+        for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+          chain.push(cur);
+        }
+        let bg: [number, number, number] = [255, 255, 255];
+        for (let i = chain.length - 1; i >= 0; i -= 1) {
+          const parsed = parseRgba(getComputedStyle(chain[i]!).backgroundColor);
+          if (parsed && parsed[3] > 0) {
+            bg = composite(parsed, bg);
+          }
+        }
+
+        const style = getComputedStyle(el);
+        const textRgba = parseRgba(style.color);
+        const textRgb = textRgba ? composite(textRgba, bg) : null;
+        const container = el.closest('.react-flow__attribution');
+        const containerBg = container ? parseRgba(getComputedStyle(container).backgroundColor) : null;
+
+        return {
+          textHex: textRgb ? toHex(textRgb) : null,
+          bgHex: toHex(bg),
+          containerBgAlpha: containerBg ? containerBg[3] : 0,
+        };
+      });
+
+      expect(measured.textHex, `unbekannte Schriftfarbe (${schema})`).not.toBeNull();
+      expect(
+        measured.containerBgAlpha,
+        `Attribution-Container hat unerwartete Hintergrundfläche (${schema})`
+      ).toBe(0);
+
+      const ratio = kontrast(measured.textHex!, measured.bgHex);
+      expect(
+        ratio,
+        `/tools/dach/ Attribution (${schema}): ${measured.textHex} auf ${measured.bgHex} = ${ratio.toFixed(2)}:1 (< 4,5:1)`
+      ).toBeGreaterThanOrEqual(4.5);
+
+      await link.scrollIntoViewIfNeeded();
+      await expect(async () => {
+        await page.keyboard.press('Shift');
+        await link.focus();
+        const isFocusVisible = await link.evaluate((el) => el.matches(':focus-visible'));
+        expect(isFocusVisible).toBe(true);
+      }).toPass({ timeout: 5_000 });
+
+      const focusInfo = await link.evaluate((el) => {
+        const parseRgba = (value: string): [number, number, number, number] | null => {
+          const m = value.match(/rgba?\(([^)]+)\)/);
+          if (!m) return null;
+          const parts = (m[1] ?? '')
+            .split(/[,\s/]+/)
+            .filter(Boolean)
+            .map(Number);
+          if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+          return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+        };
+        const toHex = (rgb: [number, number, number]): string => {
+          const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+          return `#${two(rgb[0])}${two(rgb[1])}${two(rgb[2])}`;
+        };
+        const style = getComputedStyle(el);
+        const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
+        const outlineRgba = outlineWidth > 0 ? parseRgba(style.outlineColor) : null;
+        return {
+          outlineWidth,
+          outlineHex: outlineRgba ? toHex([outlineRgba[0], outlineRgba[1], outlineRgba[2]]) : null,
+        };
+      });
+
+      expect(
+        focusInfo.outlineWidth,
+        `Fokusring fehlt auf Attribution-Link (${schema})`
+      ).toBeGreaterThanOrEqual(2);
+      expect(focusInfo.outlineHex, `Fokusring-Farbe fehlt (${schema})`).not.toBeNull();
+      const focusRatio = kontrast(focusInfo.outlineHex!, measured.bgHex);
+      expect(
+        focusRatio,
+        `/tools/dach/ Attribution Fokusring (${schema}): ${focusInfo.outlineHex} auf ${measured.bgHex} = ${focusRatio.toFixed(2)}:1 (< 3:1)`
+      ).toBeGreaterThanOrEqual(3);
     });
   }
 });

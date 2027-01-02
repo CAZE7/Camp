@@ -11,6 +11,7 @@ import {
   persistOptions,
 } from '../../store/slices/persistence';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { compareNodeToPreset } from '../registry/hardwarePresets';
 import {
   buildStructuredStarterPlan,
   isStarterPlan,
@@ -705,5 +706,26 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
       );
       expect(ampBusbarShunt, `${template.id} AMP-010/011 Befunde`).toEqual([]);
     }
+  });
+
+  it('alle Knoten mit presetId in eingebauten Vorlagen entsprechen ihrem Hardware-Preset ohne Drift', () => {
+    let checkedPresetNodes = 0;
+    for (const [templateId, template] of Object.entries(TEMPLATES_DICT)) {
+      for (const node of template.nodes) {
+        const presetId = (node.data as { presetId?: unknown } | undefined)?.presetId;
+        if (typeof presetId !== 'string' || presetId.trim() === '') continue;
+        checkedPresetNodes += 1;
+        const comparison = compareNodeToPreset(node);
+        expect(
+          comparison.preset,
+          `${templateId}/${node.id}: unbekanntes Preset "${presetId}"`
+        ).not.toBeNull();
+        expect(
+          comparison.isModified,
+          `${templateId}/${node.id} (${presetId}) weicht vom Preset ab: ${JSON.stringify(comparison.changedFields)}`
+        ).toBe(false);
+      }
+    }
+    expect(checkedPresetNodes).toBeGreaterThan(0);
   });
 });

@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
-import { useLiveValidation, type ValidationWarning } from './useLiveValidation';
+import { useLiveValidation, useVerificationReport, type ValidationWarning } from './useLiveValidation';
+import type { AutoWireReport } from '../../../lib/autoWire';
 import { textContaining } from '../../../test-helpers/matchers'; // AUDIT T1
 import { performAutoWiring } from '../../../lib/autoWire';
 import { isStarterBattery } from '../../../lib/autoWire/validation';
@@ -8,6 +9,7 @@ import { TEMPLATE_AUTARK } from '../templates';
 import { type Node, type Edge } from '@xyflow/react';
 import { type CableEdgeData } from '../../edges/CableEdge';
 import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
+import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 
 /**
  * Befunde der Verifikations-Engine tragen `verify-`-IDs. Dieses Helferchen
@@ -170,6 +172,221 @@ describe('useLiveValidation', () => {
         })
       );
     });
+
+    it('erzeugt keine doppelte Chemie-Warnung bei direkter Batterie-zu-Batterie-Parallelkante', () => {
+      const nodes = [battery('1', 'LiFePO4'), battery('2', 'AGM')];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1-2', source: '1', target: '2', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'AUTO-003-parallel-chemistry' || w.ruleId === 'BANK-MIXED-CHEMISTRY'
+      );
+      expect(chemWarnings).toHaveLength(1);
+      expect(chemWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'battery-parallel-chemistry-e1-2',
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'AUTO-003-parallel-chemistry',
+        })
+      );
+    });
+
+    it('warnt kritisch mit BANK-MIXED-CHEMISTRY bei deklarierter LiFePO4+AGM-Bank über Sammelschienen (ohne Duplikat)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-lfp',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Aufbau LiFePO4',
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            capacity: 100,
+            bmsContinuousCharge: 50,
+            bmsContinuousDischarge: 100,
+            bankId: 'haus-mix',
+            bankTopology: 'parallel',
+          },
+        },
+        {
+          id: 'bat-agm',
+          type: 'battery',
+          position: { x: 0, y: 160 },
+          data: {
+            label: 'Aufbau AGM',
+            chemistry: 'AGM',
+            nominalVoltage: 12.8,
+            capacity: 100,
+            bmsContinuousCharge: 30,
+            bmsContinuousDischarge: 80,
+            bankId: 'haus-mix',
+            bankTopology: 'parallel',
+          },
+        },
+        {
+          id: 'bus-plus',
+          type: 'busbar',
+          position: { x: 260, y: 80 },
+          data: { label: 'Plus-Schiene', polarity: 'plus' },
+        },
+        {
+          id: 'bus-minus',
+          type: 'busbar',
+          position: { x: 260, y: 220 },
+          data: { label: 'Minus-Schiene', polarity: 'minus' },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e-lfp-p', source: 'bat-lfp', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e-agm-p', source: 'bat-agm', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        {
+          id: 'e-lfp-m',
+          source: 'bat-lfp',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+        {
+          id: 'e-agm-m',
+          source: 'bat-agm',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'BANK-MIXED-CHEMISTRY' || w.ruleId === 'AUTO-003-parallel-chemistry'
+      );
+      expect(chemWarnings).toHaveLength(1);
+      expect(chemWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'battery-bank-mixed-chemistry-haus-mix',
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'BANK-MIXED-CHEMISTRY',
+          focusType: 'node',
+        })
+      );
+    });
+
+    it('warnt kritisch mit AUTO-003-parallel-chemistry bei undeklariertem LiFePO4+AGM-Paar über Sammelschienen', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-lfp',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbau LiFePO4', chemistry: 'LiFePO4', nominalVoltage: 12.8, capacity: 100 },
+        },
+        {
+          id: 'bat-agm',
+          type: 'battery',
+          position: { x: 0, y: 160 },
+          data: { label: 'Aufbau AGM', chemistry: 'AGM', nominalVoltage: 12.8, capacity: 100 },
+        },
+        {
+          id: 'bus-plus',
+          type: 'busbar',
+          position: { x: 260, y: 80 },
+          data: { label: 'Plus-Schiene', polarity: 'plus' },
+        },
+        {
+          id: 'bus-minus',
+          type: 'busbar',
+          position: { x: 260, y: 220 },
+          data: { label: 'Minus-Schiene', polarity: 'minus' },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e-lfp-p', source: 'bat-lfp', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e-agm-p', source: 'bat-agm', target: 'bus-plus', sourceHandle: 'plus', targetHandle: 'plus' },
+        {
+          id: 'e-lfp-m',
+          source: 'bat-lfp',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+        {
+          id: 'e-agm-m',
+          source: 'bat-agm',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'AUTO-003-parallel-chemistry' || w.ruleId === 'BANK-MIXED-CHEMISTRY'
+      );
+      expect(chemWarnings).toHaveLength(1);
+      expect(chemWarnings[0]).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'AUTO-003-parallel-chemistry',
+          measuredValue: 'AGM ‖ LiFePO4',
+        })
+      );
+    });
+
+    it('erzeugt keine Chemie-Warnung für Starter-AGM + Aufbau-LiFePO4 entkoppelt über DC-DC-Ladebooster', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-start',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Starterbatterie',
+            role: 'starter',
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+            capacity: 90,
+          },
+        },
+        {
+          id: 'dcdc',
+          type: 'dcdcCharger',
+          position: { x: 240, y: 0 },
+          data: { label: 'Ladebooster 30 A', amps: 30 },
+        },
+        {
+          id: 'bat-house',
+          type: 'battery',
+          position: { x: 480, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            role: 'house',
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            capacity: 100,
+          },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-start-dcdc',
+          source: 'bat-start',
+          target: 'dcdc',
+          sourceHandle: 'plus',
+          targetHandle: 'in-plus',
+        },
+        {
+          id: 'e-dcdc-house',
+          source: 'dcdc',
+          target: 'bat-house',
+          sourceHandle: 'out-plus',
+          targetHandle: 'plus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const chemWarnings = plannerWarnings(result.current).filter(
+        (w) => w.ruleId === 'AUTO-003-parallel-chemistry' || w.ruleId === 'BANK-MIXED-CHEMISTRY'
+      );
+      expect(chemWarnings).toEqual([]);
+    });
   });
 
   describe('Rule A6: MPPT-Voc-Fenster bei Kälte (ELE-007)', () => {
@@ -273,7 +490,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('19.8 A');
+      expect(iscWarning?.measuredValue).toContain('19,8 A');
       // 2s2p bleibt bei ~54,9 V Kalt-Voc (< 75 V) -> keine fälschliche 4s1p-Überspannungswarnung
       expect(result.current.some((w) => w.ruleId === 'ELE-007-voc-window')).toBe(false);
     });
@@ -467,7 +684,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('39.6 A');
+      expect(iscWarning?.measuredValue).toContain('39,6 A');
     });
 
     it('meldet MPPT-Isc-Überschreitung kritisch nach 400-W-Upgrade und warnt bei Altplan mit Isc < Imp', () => {
@@ -1266,6 +1483,529 @@ describe('useLiveValidation', () => {
       expect(warning?.type).toBe('critical');
       expect(warning?.ruleId).toBe('ELE-005-bms-charge');
       expect(warning?.measuredValue).toBe('50 A');
+    });
+
+    it('löst bei mpptController ohne Solarmodul kein falsches ELE-005-bms-discharge aus, prüft aber weiter die BMS-Ladegrenze', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 25,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus-plus',
+          type: 'busbar',
+          data: { label: 'Plus-Schiene', role: 'positive' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus-minus',
+          type: 'busbar',
+          data: { label: 'Minus-Schiene', role: 'negative' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'mppt',
+          type: 'mpptController',
+          data: { label: 'MPPT 30A', amps: 30, efficiency: 98 },
+          position: { x: 0, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'bat-bus-p',
+          source: 'b1',
+          target: 'bus-plus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {},
+        },
+        {
+          id: 'bat-bus-m',
+          source: 'b1',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: {},
+        },
+        {
+          id: 'mppt-bus-p',
+          source: 'mppt',
+          target: 'bus-plus',
+          sourceHandle: 'out_plus',
+          targetHandle: 'plus',
+          data: {},
+        },
+        {
+          id: 'mppt-bus-m',
+          source: 'mppt',
+          target: 'bus-minus',
+          sourceHandle: 'out_minus',
+          targetHandle: 'minus',
+          data: {},
+        },
+      ];
+
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.some((w) => w.ruleId === 'ELE-005-bms-discharge')).toBe(false);
+      expect(result.current.some((w) => w.ruleId === 'ELE-005-bms-charge')).toBe(false);
+
+      const lowChargeNodes: Node[] = nodes.map((n) =>
+        n.id === 'b1' ? { ...n, data: { ...n.data, bmsContinuousCharge: 20 } } : n
+      );
+      const { result: lowChargeResult } = renderHook(() => useLiveValidation(lowChargeNodes, edges));
+      expect(lowChargeResult.current.some((w) => w.ruleId === 'ELE-005-bms-discharge')).toBe(false);
+      const chargeWarning = lowChargeResult.current.find((w) => w.ruleId === 'ELE-005-bms-charge');
+      expect(chargeWarning?.type).toBe('critical');
+      expect(chargeWarning?.measuredValue).toBe('30 A');
+    });
+
+    it('summiert getrennte Plus-Abgänge (70 A + 60 A = 130 A) gegen ein 100-A-BMS (ELE-005)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 100,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last A', amps: 70 },
+          position: { x: 200, y: 0 },
+        },
+        {
+          id: 'c2',
+          type: 'consumer',
+          data: { label: 'Last B', amps: 60 },
+          position: { x: 200, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'b1', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e2', source: 'b1', target: 'c2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'bms-discharge-b1',
+          category: 'safety',
+          type: 'critical',
+          focusId: 'b1',
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-discharge',
+          measuredValue: '130 A',
+          expectedValue: 'max. 100 A',
+          unit: 'A',
+        })
+      );
+      expect(bmsWarnings[0]?.message).toContain('130 A');
+    });
+
+    it('summiert getrennte Plus-Ladezweige (30 A + 30 A = 60 A) gegen ein 50-A-BMS (ELE-005)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 200,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'chg1',
+          type: 'acBatteryCharger',
+          data: { label: 'Ladegerät 1', amps: 30 },
+          position: { x: 200, y: 0 },
+        },
+        {
+          id: 'chg2',
+          type: 'acBatteryCharger',
+          data: { label: 'Ladegerät 2', amps: 30 },
+          position: { x: 200, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'chg1', target: 'b1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e2', source: 'chg2', target: 'b1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-charge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]).toEqual(
+        expect.objectContaining({
+          id: 'bms-charge-b1',
+          category: 'safety',
+          type: 'critical',
+          focusId: 'b1',
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-charge',
+          measuredValue: '60 A',
+          expectedValue: 'max. 50 A',
+          unit: 'A',
+        })
+      );
+      expect(bmsWarnings[0]?.message).toContain('60 A');
+    });
+
+    it('bleibt bei Einzelleitung exakt paritätisch (130 A über Sammelschiene an 100-A-BMS)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 100,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus',
+          type: 'busbar',
+          data: { label: 'Plus-Schiene', role: 'positive' },
+          position: { x: 150, y: 0 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last A', amps: 70 },
+          position: { x: 300, y: 0 },
+        },
+        {
+          id: 'c2',
+          type: 'consumer',
+          data: { label: 'Last B', amps: 60 },
+          position: { x: 300, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'bat-bus', source: 'b1', target: 'bus', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'bus-c1', source: 'bus', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'bus-c2', source: 'bus', target: 'c2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]?.id).toBe('bms-discharge-b1');
+      expect(bmsWarnings[0]?.measuredValue).toBe('130 A');
+    });
+
+    it('deckelt Beiträge je Komponente bei konservativen Parallelpfaden (full-per-path-unknown)', () => {
+      // Zwei parallele Plus-Kabel mit ungleicher Datenlage (eines mit Länge/Querschnitt,
+      // eines ohne) führen in currentFlow.ts zu full-per-path-unknown: beide Kanten
+      // tragen konservativ 80 A für dieselbe Last c1. Die Batterie-Summe darf c1 nicht
+      // doppelt (160 A) zählen, sondern deckelt auf entry.current = 80 A.
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 100,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus',
+          type: 'busbar',
+          data: { label: 'Plus-Schiene', role: 'positive' },
+          position: { x: 150, y: 0 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last A', amps: 80 },
+          position: { x: 300, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-known',
+          source: 'b1',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 25 },
+        },
+        {
+          id: 'e-unknown',
+          source: 'b1',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {},
+        },
+        { id: 'bus-c1', source: 'bus', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const currentModel = getCableCurrents(nodes, edges);
+      expect(currentModel.byEdgeId.get('e-known')?.splitMethod).toBe('full-per-path-unknown');
+      expect(currentModel.byEdgeId.get('e-unknown')?.splitMethod).toBe('full-per-path-unknown');
+      expect(currentModel.byEdgeId.get('e-known')?.operatingCurrent).toBe(80);
+      expect(currentModel.byEdgeId.get('e-unknown')?.operatingCurrent).toBe(80);
+
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
+
+      // Gegen ein 50-A-BMS muss genau eine Warnung mit 80 A (nicht 160 A) erscheinen.
+      const tightNodes: Node[] = nodes.map((n) =>
+        n.id === 'b1' ? { ...n, data: { ...n.data, bmsContinuousDischarge: 50 } } : n
+      );
+      const { result: tightResult } = renderHook(() => useLiveValidation(tightNodes, edges));
+      const tightWarnings = tightResult.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(tightWarnings).toHaveLength(1);
+      expect(tightWarnings[0]?.id).toBe('bms-discharge-b1');
+      expect(tightWarnings[0]?.measuredValue).toBe('80 A');
+    });
+
+    it('ignoriert Durchgangsstrom auf positiven Batterie-Querverbindungen bei eigenen Abgängen', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Batterie 1',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 80,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Batterie 2',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 80,
+          },
+          position: { x: 0, y: 120 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          data: { label: 'Last 1', amps: 60 },
+          position: { x: 250, y: 0 },
+        },
+        {
+          id: 'c2',
+          type: 'consumer',
+          data: { label: 'Last 2', amps: 60 },
+          position: { x: 250, y: 120 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e-b1-c1', source: 'b1', target: 'c1', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e-b2-c2', source: 'b2', target: 'c2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+        { id: 'e-jump', source: 'b1', target: 'b2', sourceHandle: 'plus', targetHandle: 'plus', data: {} },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
+    });
+
+    it('erzeugt keine falschen ELE-005-BMS-Warnungen bei balancierter 2P-Daisy-Chain- und Diagonal-Bank (125 A Last, 60 A Ladung)', () => {
+      const makeNodes = (): Node[] => [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Batterie 1',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bankId: 'house-bank',
+            bankTopology: 'parallel',
+            bmsContinuousDischarge: 100,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Batterie 2',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bankId: 'house-bank',
+            bankTopology: 'parallel',
+            bmsContinuousDischarge: 100,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 140 },
+        },
+        {
+          id: 'load',
+          type: 'consumer',
+          data: { label: '1500W Last', watts: 1500 }, // 125 A
+          position: { x: 300, y: 0 },
+        },
+        {
+          id: 'chg',
+          type: 'acBatteryCharger',
+          data: { label: '60A Ladegerät', amps: 60 },
+          position: { x: 300, y: 140 },
+        },
+      ];
+
+      const daisyEdges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-jp',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-jn',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-lp',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-ln',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-cp',
+          source: 'chg',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 25, length: 1 },
+        },
+        {
+          id: 'e-cn',
+          source: 'chg',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 25, length: 1 },
+        },
+      ];
+
+      const diagonalEdges: Edge<CableEdgeData>[] = daisyEdges.map((edge) =>
+        edge.id === 'e-ln' ? { ...edge, source: 'b1' } : edge.id === 'e-cn' ? { ...edge, target: 'b1' } : edge
+      );
+
+      for (const edges of [daisyEdges, diagonalEdges]) {
+        const { result } = renderHook(() => useLiveValidation(makeNodes(), edges));
+        expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
+        expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-charge')).toHaveLength(0);
+      }
+    });
+
+    it('meldet ELE-005-bms-discharge gezielt auf der überlasteten Batterie einer gemischten Parallelbank', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Kleine Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bmsContinuousDischarge: 50, // 62.5 A > 50 A → Überlast!
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Große Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bmsContinuousDischarge: 100, // 62.5 A <= 100 A → OK
+          },
+          position: { x: 0, y: 140 },
+        },
+        {
+          id: 'load',
+          type: 'consumer',
+          data: { label: '1500W Last', watts: 1500 }, // 125 A
+          position: { x: 300, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-jp',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-jn',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-lp',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-ln',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 70, length: 1 },
+        },
+      ];
+
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]?.id).toBe('bms-discharge-b1');
+      expect(bmsWarnings[0]?.measuredValue).toBe('63 A');
     });
 
     // V2-LIMIT-001: Vorher wurde AUSSCHLIESSLICH das BMS geprüft. Jede andere
@@ -2568,5 +3308,426 @@ describe('AMP-010 & AMP-011 Live-Validierung für Sammelschienen und Batterie-Sh
     expect(shuntOver).toHaveLength(1);
     expect(shuntOver[0]!.message).toContain('160');
     expect(shuntOver[0]!.message).not.toContain('320');
+  });
+});
+
+describe('useLiveValidation & useVerificationReport — Grenzfälle, Bank-Fragen, A5b, ALT-001, AutoWire & Routing', () => {
+  it('nutzt electricalRevision als Memo-Key in useVerificationReport und verarbeitet fehlende Labels/Typen', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '   ', role: 'house', capacity: 100, chemistry: true },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: '', watts: Number.NaN, amps: -5 },
+      },
+      {
+        id: 'c2',
+        position: { x: 400, y: 0 },
+        data: { label: 42, watts: -10 },
+      } as unknown as Node,
+    ];
+    const edges: Edge<CableEdgeData>[] = [];
+
+    const { result, rerender } = renderHook(
+      ({ rev }: { rev?: number }) => ({
+        report: useVerificationReport(nodes, edges, rev),
+        warnings: useLiveValidation(nodes, edges, undefined, undefined, rev),
+      }),
+      { initialProps: { rev: 1 as number | undefined } }
+    );
+    const firstReport = result.current.report;
+    rerender({ rev: 1 });
+    expect(result.current.report).toBe(firstReport);
+
+    rerender({ rev: undefined });
+    expect(result.current.report).toBeDefined();
+    const dataErrors = result.current.warnings.filter((w) => w.ruleId === 'DATA-001-invalid-load-value');
+    expect(dataErrors.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('meldet Batteriebank-Fragen (missing-counts, member-count-mismatch, declaration-mismatch) und Einpol-Polungsfehler (A5b)', () => {
+    const nodes: Node[] = [
+      // Bank 1: missing-counts (series-parallel ohne bankSeries/bankParallel)
+      {
+        id: 'b-mc-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'MC 1',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mc',
+          bankTopology: 'series-parallel',
+        },
+      },
+      {
+        id: 'b-mc-2',
+        type: 'battery',
+        position: { x: 0, y: 80 },
+        data: {
+          label: 'MC 2',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mc',
+          bankTopology: 'series-parallel',
+        },
+      },
+      // Bank 2: member-count-mismatch (2*2=4 aber nur 2 Mitglieder)
+      {
+        id: 'b-mm-1',
+        type: 'battery',
+        position: { x: 120, y: 0 },
+        data: {
+          label: 'MM 1',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mm',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        },
+      },
+      {
+        id: 'b-mm-2',
+        type: 'battery',
+        position: { x: 120, y: 80 },
+        data: {
+          label: 'MM 2',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bank-mm',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        },
+      },
+      // Bank 3: declaration-mismatch (eine Batterie series, eine parallel)
+      {
+        id: 'b-dm-1',
+        type: 'battery',
+        position: { x: 240, y: 0 },
+        data: { label: 'DM 1', role: 'house', capacity: 100, bankId: 'bank-dm', bankTopology: 'series' },
+      },
+      {
+        id: 'b-dm-2',
+        type: 'battery',
+        position: { x: 240, y: 80 },
+        data: { label: 'DM 2', role: 'house', capacity: 100, bankId: 'bank-dm', bankTopology: 'parallel' },
+      },
+      // Einpolige Bauteile für Rule A5b
+      { id: 'f1', type: 'fuse', position: { x: 360, y: 0 }, data: { label: 'Sicherung', rating: 30 } },
+      { id: 'sh1', type: 'shunt', position: { x: 360, y: 80 }, data: { label: 'Shunt', rating: 500 } },
+      {
+        id: 'bus1',
+        type: 'busbar',
+        position: { x: 360, y: 160 },
+        data: { label: 'Plus-Bus', role: 'positive', rating: 200 },
+      },
+      {
+        id: 'sw1',
+        type: 'mainSwitch',
+        position: { x: 360, y: 240 },
+        data: { label: 'Hauptschalter', rating: 200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // fuse an minus (source)
+      {
+        id: 'e-f',
+        source: 'f1',
+        target: 'b-mc-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // shunt an plus (target)
+      {
+        id: 'e-sh',
+        source: 'b-mc-1',
+        target: 'sh1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // positive busbar an minus (target)
+      {
+        id: 'e-bus',
+        source: 'b-mc-1',
+        target: 'bus1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // mainSwitch an minus (target)
+      {
+        id: 'e-sw',
+        source: 'b-mc-1',
+        target: 'sw1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 10 },
+      },
+      // AC_230V Kante wird in A5b übersprungen
+      {
+        id: 'e-ac-skip',
+        source: 'b-mc-1',
+        target: 'f1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'AC_230V', length: 1, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const rules = new Set(result.current.map((w) => w.ruleId));
+    expect(rules.has('BANK-MISSING-COUNTS')).toBe(true);
+    expect(rules.has('BANK-COUNT-MISMATCH')).toBe(true);
+    expect(rules.has('BANK-DECLARATION-MISMATCH')).toBe(true);
+    expect(result.current.filter((w) => w.id.startsWith('single-pole-mismatch-'))).toHaveLength(4);
+  });
+
+  it('durchläuft findConnectedStarterBatteries über Sammelschiene mit Entkopplung und ignoriert AC/Solar-Kanten', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 95,
+          alternatorAmps: 70,
+          smartAlternator: true,
+        },
+      },
+      {
+        id: 'bus-st',
+        type: 'busbar',
+        position: { x: 150, y: 0 },
+        data: { label: 'Starter-Bus', role: 'positive', rating: 200 },
+      },
+      {
+        id: 'inv-dec',
+        type: 'inverter',
+        position: { x: 150, y: 120 },
+        data: { label: 'WR', continuousPower: 500 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 300, y: 0 },
+        data: { label: 'Ladebooster 60A', amps: 60 },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 450, y: 0 },
+        data: { label: 'Aufbau', role: 'house', capacity: 200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-st-bus',
+        source: 'starter',
+        target: 'bus-st',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+      {
+        id: 'e-bus-inv',
+        source: 'bus-st',
+        target: 'inv-dec',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+      {
+        id: 'e-bus-ac',
+        source: 'bus-st',
+        target: 'inv-dec',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 1, crossSection: 2.5 },
+      },
+      {
+        id: 'e-bus-dcdc',
+        source: 'bus-st',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'in_plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      {
+        id: 'e-dcdc-ac-ignore',
+        source: 'inv-dec',
+        target: 'dcdc',
+        sourceHandle: 'ac_out',
+        targetHandle: 'in_plus',
+        data: { edgeDomain: 'AC_230V', length: 1, crossSection: 2.5 },
+      },
+      {
+        id: 'e-dcdc-house',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'out_plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const rules = new Set(result.current.map((w) => w.ruleId));
+    expect(rules.has('ALT-001-alternator-overload') || rules.has('ALT-002-smart-alternator-signal')).toBe(
+      true
+    );
+  });
+
+  it('bildet AutoWireReport-Konflikte/Fragen und alle Routing-Contract-/Lock-Violations (I1/I2/I3, contract, lock) ab', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau', role: 'house', capacity: 100 },
+      },
+      { id: 'load', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 24 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-locked',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 2.5,
+          intent: 'locked',
+          locked: true,
+        },
+      },
+      {
+        id: 'e-free',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+      },
+    ];
+
+    const autoWireReport: AutoWireReport = {
+      conflicts: [
+        {
+          kind: 'pinned-edge-violates-rule',
+          ruleId: 'AUTO-PROT-001',
+          severity: 'warning',
+          message: 'Kantenkonflikt',
+          nodeIds: ['bat'],
+          edgeIds: ['e-locked'],
+        },
+        {
+          kind: 'ambiguous-battery-topology',
+          ruleId: 'AUTO-CUSTOM-RULE',
+          severity: 'critical',
+          message: 'Knotenkonflikt',
+          nodeIds: ['bat'],
+          edgeIds: [],
+        },
+        {
+          kind: 'voltage-mismatch',
+          ruleId: 'AUTO-PLAN-RULE',
+          severity: 'info',
+          message: 'Plankonflikt ohne Ziel',
+          nodeIds: [],
+          edgeIds: [],
+        },
+        {
+          kind: 'dropped-user-edge',
+          ruleId: 'AUTO-STALE',
+          severity: 'warning',
+          message: 'Veralteter Konflikt',
+          nodeIds: ['deleted-node'],
+          edgeIds: [],
+        },
+      ],
+      questions: ['Welche Verschaltung soll verwendet werden?'],
+    };
+
+    act(() => clearCableRoutes());
+    publishCableRouteFinalValidation({
+      status: 'INVALID',
+      edgeCount: 2,
+      counts: {
+        edgeNodeCollisions: 1,
+        edgeEdgeOverlaps: 1,
+        clearanceViolations: 1,
+        lockedRouteViolations: 5,
+      },
+      violations: [
+        { invariant: 'I1', edgeId: 'e-free', otherId: 'e-locked', detail: 'Kollision über otherId' },
+        { invariant: 'I2', edgeId: 'e-locked', otherId: 'e-free', detail: 'Überdeckung I2' },
+        { invariant: 'I3', edgeId: 'e-locked', detail: 'Mindestabstand I3' },
+        { invariant: 'I1', edgeId: 'e-free', otherId: 'bat', detail: 'Nicht gesperrt -> überspringen' },
+      ],
+      contractViolations: [
+        {
+          code: 'ROUTE-MISSING-NODE',
+          edgeId: 'e-locked',
+          nodeId: 'bat',
+          detail: 'Fehlender Knoten',
+          remedy: 'Eigener Tipp',
+        },
+        {
+          code: 'ROUTE-UNKNOWN-HANDLE',
+          edgeId: 'e-locked',
+          handleId: 'ghost',
+          detail: 'Unbekannter Anschluss',
+        },
+        { code: 'ROUTE-OWN-NODE', edgeId: 'e-locked', detail: 'Layout-Vertrag -> nicht doppelt melden' },
+      ],
+      lockedRouteViolations: [
+        { code: 'ROUTE-LOCK-MISSING', edgeId: 'e-locked', detail: 'Snapshot fehlt' },
+        { code: 'ROUTE-LOCK-GEOMETRY', edgeId: 'e-locked', detail: 'Geometrie geändert' },
+        { code: 'ROUTE-LOCK-INVALID', edgeId: 'e-locked', detail: 'Weg ungültig' },
+        {
+          code: 'ROUTE-LOCK-OTHER' as 'ROUTE-LOCK-INVALID',
+          edgeId: 'e-locked',
+          detail: 'Unbekannter Lock-Code',
+        },
+        { code: 'ROUTE-LOCK-MISSING', edgeId: 'e-free', detail: 'Freie Kante -> überspringen' },
+      ],
+    });
+
+    try {
+      const { result } = renderHook(() => useLiveValidation(nodes, edges, undefined, autoWireReport));
+      const ids = result.current.map((w) => w.id);
+      const rules = new Set(result.current.map((w) => w.ruleId));
+
+      expect(ids).toContain('autowire-AUTO-PROT-001-e-locked');
+      expect(ids).toContain('autowire-AUTO-CUSTOM-RULE-bat');
+      expect(ids).toContain('autowire-AUTO-PLAN-RULE-plan');
+      expect(ids.some((id) => id.includes('AUTO-STALE'))).toBe(false);
+      expect(rules.has('AUTO-OPEN-QUESTION')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-I1')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-I2')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-I3')).toBe(true);
+      expect(rules.has('ROUTE-MISSING-NODE')).toBe(true);
+      expect(rules.has('ROUTE-UNKNOWN-HANDLE')).toBe(true);
+      expect(rules.has('ROUTE-OWN-NODE')).toBe(false);
+      expect(rules.has('ROUTE-LOCK-MISSING')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-GEOMETRY')).toBe(true);
+      expect(rules.has('ROUTE-LOCK-INVALID')).toBe(true);
+    } finally {
+      act(() => clearCableRoutes());
+    }
   });
 });

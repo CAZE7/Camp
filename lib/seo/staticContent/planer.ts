@@ -123,7 +123,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   {
     question: 'Bleibt mein Schaltplan privat, und was kostet der Planer?',
     answer:
-      'Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in deinem Browser gespeichert (localStorage) — es gibt keinen Server, auf den er hochgeladen wird. Weitergeben kannst du ihn trotzdem: als PNG-Bild mit dezentem Wasserzeichen für Foren und Facebook-Gruppen oder als Link, der den Plan komprimiert im Adress-Hash (#plan=) trägt und ihn beim Öffnen direkt wieder auf die Zeichenfläche lädt.',
+      'Der Planer ist kostenlos und ohne Konto nutzbar. Mehrere Fahrzeugpläne werden nur lokal in deinem Browser gespeichert (IndexedDB-Projektbibliothek mit Fallback auf localStorage) — es gibt keinen Server, auf den sie hochgeladen werden. Weitergeben kannst du einen Plan trotzdem: als PNG-Bild oder 1000×1500-Pinterest-Pin für Foren und Gruppen oder standardmäßig als schreibgeschützten Link im Adress-Hash (#plan=...&view=ro) samt kopierbarem Foren-Markdown, der in isolierter Ansicht öffnet und deine eigenen lokalen Projekte nicht überschreibt.',
   },
 ];
 

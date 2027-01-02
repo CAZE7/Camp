@@ -10,11 +10,22 @@ import { DecimalInput } from '@/components/ui/DecimalInput';
 import { COMMON_RULES, ValidatingInput, type ValidationRule } from '@/components/ui/ValidatingInput';
 import { type RoofNodeData } from '@/components/nodes/types';
 import { cn } from '@/lib/utils';
+import { evaluateRoofSolarTarget } from '@/lib/roofSolarTarget';
 import { useAppStore } from '@/lib/store';
 import { listQueuedNonSolarHandoffs, readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
 import { track } from '@/components/analytics/Analytics';
 import { MIN_ROOF_DIMENSION_CM } from '../hooks/useDachNodes';
-import { Sun, Home, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
+import {
+  Sun,
+  Home,
+  Check,
+  AlertTriangle,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Trash2,
+} from 'lucide-react';
 
 const NUDGE_STEP_CM = 5;
 
@@ -60,9 +71,7 @@ export function DachSelectedNodeEditor({
   if (!isSolar && !isWindow) return null;
 
   return (
-    <Card
-      className={cn('w-72 max-w-full rounded-none border border-rule bg-bone shadow-xl ring-0', className)}
-    >
+    <Card className={cn('w-72 max-w-full rounded-none border border-rule-strong bg-bone ring-0', className)}>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm font-semibold text-ink">
           {isSolar ? (
@@ -323,6 +332,14 @@ export function DachHandoffCard({
     schematicSolarWatts !== null && totalRoofSolarWatts > 0 && schematicSolarWatts === totalRoofSolarWatts;
 
   const queuedItems = useMemo(() => listQueuedNonSolarHandoffs(sizingHandoff), [sizingHandoff]);
+  const solarTarget = sizingHandoff?.solar;
+  const solarTargetProgress = useMemo(
+    () => (solarTarget ? evaluateRoofSolarTarget(solarTarget, totalRoofSolarWatts) : null),
+    [solarTarget, totalRoofSolarWatts]
+  );
+  const isBelowSolarTarget = Boolean(
+    solarTargetProgress && totalRoofSolarWatts < solarTargetProgress.targetWatts
+  );
 
   const totalValuesToTransfer = queuedItems.length + (totalRoofSolarWatts > 0 ? 1 : 0);
 
@@ -341,27 +358,39 @@ export function DachHandoffCard({
 
   const handleTransferAll = () => {
     saveRoofHandoff();
+    if (totalValuesToTransfer > 0) {
+      useAppStore.getState().markSizingHandoffArrival();
+    }
+  };
+
+  const handleOpenWithSolarTarget = () => {
+    const store = useAppStore.getState();
+    if (store.sizingHandoff.roofSolar) {
+      store.clearSizingHandoff('roofSolar');
+    }
+    store.markSizingHandoffArrival();
   };
 
   const handleTransferRoofOnly = () => {
     const store = useAppStore.getState();
     store.clearSizingHandoff();
     saveRoofHandoff();
+    if (totalRoofSolarWatts > 0) {
+      store.markSizingHandoffArrival();
+    }
   };
 
-  const barRatio =
-    totalRoofSolarWatts <= 0
-      ? 0
-      : Math.min(
-          100,
-          (totalRoofSolarWatts / Math.max(400, schematicSolarWatts ?? 0, totalRoofSolarWatts)) * 100
-        );
+  const barDenominator = solarTargetProgress
+    ? Math.max(1, solarTargetProgress.targetWatts)
+    : Math.max(400, schematicSolarWatts ?? 0, totalRoofSolarWatts);
+
+  const barRatio = totalRoofSolarWatts <= 0 ? 0 : Math.min(100, (totalRoofSolarWatts / barDenominator) * 100);
 
   return (
     <Card
       data-testid="dach-handoff-card"
       className={cn(
-        'w-72 max-w-full rounded-none border border-rule bg-surface-inverted text-ink-on-inverted shadow-xl ring-0',
+        'w-72 max-w-full rounded-none border border-rule-strong bg-surface-inverted text-ink-on-inverted ring-0',
         className
       )}
     >
@@ -382,14 +411,49 @@ export function DachHandoffCard({
               {schematicSolarWatts !== null ? `${schematicSolarWatts} W` : 'Kein Modul'}
             </span>
           </div>
+          {solarTargetProgress && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-on-inverted-muted">Ziel Solarrechner:</span>
+              <span
+                data-testid="dach-handoff-solar-target"
+                className="measure font-mono text-ink-on-inverted"
+              >
+                {solarTargetProgress.targetWatts} Wp
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-ink-on-inverted-muted">Neuer Wert vom Dach:</span>
+            <span className="text-ink-on-inverted-muted">
+              {solarTargetProgress ? 'Aktuell auf dem Dach:' : 'Neuer Wert vom Dach:'}
+            </span>
             <span
-              className={`measure font-mono font-semibold ${isSynced ? 'text-ok-on-inverted' : 'text-warn-on-inverted'}`}
+              className={`measure font-mono font-semibold ${
+                isBelowSolarTarget
+                  ? 'text-warn-on-inverted'
+                  : isSynced || solarTargetProgress?.isMet
+                    ? 'text-ok-on-inverted'
+                    : 'text-warn-on-inverted'
+              }`}
             >
               {totalRoofSolarWatts} <span>W</span>
             </span>
           </div>
+          {isBelowSolarTarget && solarTargetProgress && (
+            <div
+              role="alert"
+              data-testid="dach-handoff-shortfall-warning"
+              className="mt-1.5 flex items-start gap-2 border border-warn-on-inverted/40 bg-warn-on-inverted/10 px-2.5 py-1.5 text-xs text-warn-on-inverted"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{solarTargetProgress.shortfallWatts} W unter dem Solarziel</span>
+            </div>
+          )}
+          {!isBelowSolarTarget && solarTargetProgress?.isMet && (
+            <p className="flex items-center gap-1.5 pt-0.5 text-xs text-ok-on-inverted">
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Solarziel auf dem Dach erreicht</span>
+            </p>
+          )}
           {isSynced && (
             <p className="flex items-center gap-1.5 pt-0.5 text-xs text-ok-on-inverted">
               <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -429,6 +493,7 @@ export function DachHandoffCard({
           <Link
             href="/planer/"
             onClick={handleTransferAll}
+            data-testid="dach-handoff-transfer-roof"
             className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-on-signal transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:outline-none"
           >
             {queuedItems.length > 0 && totalRoofSolarWatts > 0
@@ -438,6 +503,17 @@ export function DachHandoffCard({
                 : 'Schaltplan öffnen'}
             <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </Link>
+
+          {isBelowSolarTarget && solarTargetProgress && totalRoofSolarWatts > 0 && (
+            <Link
+              href="/planer/"
+              onClick={handleOpenWithSolarTarget}
+              data-testid="dach-handoff-keep-solar-target"
+              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-center text-xs text-ink-on-inverted underline underline-offset-4 transition-colors hover:text-ink-on-inverted-muted focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:outline-none"
+            >
+              Mit Solarziel ({solarTargetProgress.targetWatts} Wp) zum Schaltplan
+            </Link>
+          )}
 
           {queuedItems.length > 0 && totalRoofSolarWatts > 0 && (
             <Link

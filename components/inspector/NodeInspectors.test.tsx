@@ -836,6 +836,45 @@ describe('InverterInspector — AUD-005 Gleichzeitigkeit ist eine Überlast-Prü
     expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('1750 W');
     expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('ungeprüft');
   });
+
+  it('zeigt eine kritische Dauerlast-Warnkarte unabhängig von der Spitzenleistung und nutzt watts-Fallback', () => {
+    const { rerender } = render(
+      <InverterInspector
+        node={{
+          id: 'inv-legacy',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { label: 'Legacy Inverter', watts: 1500, surgePower: 4000, concurrentDevices: ['a', 'b'] },
+        }}
+        nodes={[acConsumer('a', 1000), acConsumer('b', 800)]}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const wattsReadout = screen.getByTestId('inverter-concurrent-watts');
+    expect(wattsReadout.textContent).toContain('1800 W');
+    expect(wattsReadout.textContent).toContain('1500 W');
+    expect(wattsReadout.querySelector('strong')?.className).toContain('text-signal');
+    const warning = screen.getByTestId('inverter-continuous-overload-warning');
+    expect(warning.className).toContain('warn-card-critical');
+    expect(warning.textContent).toContain('1800 W');
+    expect(warning.textContent).toContain('1500 W');
+
+    rerender(
+      <InverterInspector
+        node={{
+          id: 'inv-legacy',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { label: 'Legacy Inverter', watts: 1500, surgePower: 4000, concurrentDevices: ['a'] },
+        }}
+        nodes={[acConsumer('a', 1000), acConsumer('b', 800)]}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('inverter-continuous-overload-warning')).not.toBeInTheDocument();
+  });
 });
 
 describe('PowerstationInspector — Gleichzeitige 230-V-Verbraucher & Anlaufspitze', () => {
@@ -901,6 +940,75 @@ describe('PowerstationInspector — Gleichzeitige 230-V-Verbraucher & Anlaufspit
     // Abwählen entfernt den Verbraucher aus concurrentDevices
     fireEvent.click(screen.getByLabelText(/Kaffeemaschine/i));
     expect(onUpdateNodeData).toHaveBeenLastCalledWith('ps-1', { concurrentDevices: ['ac-comp'] });
+  });
+
+  it('zeigt eine kritische Dauerlast-Warnkarte auch wenn die Spitzenleistung nicht überschritten ist', () => {
+    const consumerNodes = [
+      acConsumer('ac-kettle', 'Wasserkocher', 1200, 'resistive'),
+      acConsumer('ac-coffee', 'Kaffeemaschine', 1000, 'resistive'),
+    ];
+
+    const { rerender } = render(
+      <PowerstationInspector
+        node={powerstation({
+          continuousPower: 1800,
+          surgePower: 3600,
+          concurrentDevices: ['ac-kettle', 'ac-coffee'],
+        })}
+        nodes={consumerNodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    // Dauerlast: 2200 W > 1800 W, Anlaufspitze: 2200 W <= 3600 W
+    const wattsReadout = screen.getByTestId('powerstation-concurrent-watts');
+    expect(wattsReadout.textContent).toContain('2200 W');
+    expect(wattsReadout.textContent).toContain('1800 W');
+    expect(wattsReadout.querySelector('strong')?.className).toContain('text-signal');
+
+    const warning = screen.getByTestId('powerstation-continuous-overload-warning');
+    expect(warning.className).toContain('warn-card-critical');
+    expect(warning.textContent).toContain('2200 W');
+    expect(warning.textContent).toContain('1800 W');
+    expect(screen.queryByText(/überschreitet die Spitzenleistung der Powerstation/i)).not.toBeInTheDocument();
+
+    // Innerhalb der Dauerleistung verschwindet die Warnkarte
+    rerender(
+      <PowerstationInspector
+        node={powerstation({
+          continuousPower: 1800,
+          surgePower: 3600,
+          concurrentDevices: ['ac-kettle'],
+        })}
+        nodes={consumerNodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('powerstation-continuous-overload-warning')).not.toBeInTheDocument();
+  });
+
+  it('nutzt den watts-Fallback für die Dauerlast-Prüfung bei Legacy-Powerstations', () => {
+    const consumerNodes = [acConsumer('ac-kettle', 'Wasserkocher', 1600, 'resistive')];
+    render(
+      <PowerstationInspector
+        node={{
+          id: 'ps-legacy',
+          type: 'powerstation',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Alte Powerstation',
+            watts: 1200,
+            concurrentDevices: ['ac-kettle'],
+          },
+        }}
+        nodes={consumerNodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const warning = screen.getByTestId('powerstation-continuous-overload-warning');
+    expect(warning.textContent).toContain('1600 W');
+    expect(warning.textContent).toContain('1200 W');
   });
 });
 
@@ -2552,6 +2660,82 @@ describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leis
     fb.unmount();
   });
 
+  it('zeigt fehlenden oder nicht-positiven fusedBusbar.rating im FusedBusbarInspector leer, akzeptiert 1000, lehnt 0 ab und erlaubt Leeren', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-unset',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Sicherungsverteiler ohne Angabe',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const busbarRating = screen.getByLabelText(/Sammelschienen-Dauerstrom \(A\)/i) as HTMLInputElement;
+    expect(busbarRating.value).toBe('');
+    expect(busbarRating).toHaveAttribute('placeholder', 'z. B. 1000 (Datenblatt)');
+
+    // 0 must fail strictlyPositive and not emit a patch
+    fireEvent.focus(busbarRating);
+    fireEvent.change(busbarRating, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(busbarRating).toHaveAttribute('aria-invalid', 'true');
+
+    // Entering 1000 directly commits { rating: 1000 }
+    fireEvent.change(busbarRating, { target: { value: '1000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledTimes(1);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-unset', { rating: 1000 });
+    expect(busbarRating).not.toHaveAttribute('aria-invalid', 'true');
+
+    // Clearing the field emits { rating: undefined } and stays empty
+    fireEvent.change(busbarRating, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledTimes(2);
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('fb-unset', { rating: undefined });
+    expect(busbarRating).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.blur(busbarRating);
+    expect(busbarRating.value).toBe('');
+
+    // Non-positive / NaN corrupt saved values also display as empty
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-unset',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Sicherungsverteiler mit 0',
+            rating: 0,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(busbarRating.value).toBe('');
+
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-unset',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Sicherungsverteiler mit NaN',
+            rating: Number.NaN,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(busbarRating.value).toBe('');
+    fb.unmount();
+  });
+
   it('zeigt 48-V-Spannungsgrenzen, formatierte Slot-Header und Inline-Warnungen in FusedBusbarInspector und abgesicherter Busbar', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
 
@@ -2699,6 +2883,29 @@ describe('ElectroblockInspector — kanonischer Enum-Vertrag, Gruppen-Steuerung 
     if (!found) throw new Error('ebl-1 not found in store');
     return found as InspectorNode<'electroblock'>;
   }
+
+  it('öffnet die primäre Sektion "Elektroblock (EBL)" standardmäßig und hält "230-V-Landstrom & Hinweis" eingeklappt', () => {
+    seedElectroblockInStore();
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    render(<ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />);
+
+    const primaryToggle = screen.getByRole('button', { name: /Elektroblock \(EBL\)/i });
+    const secondaryToggle = screen.getByRole('button', { name: /230-V-Landstrom & Hinweis/i });
+
+    expect(primaryToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(secondaryToggle).toHaveAttribute('aria-expanded', 'false');
+
+    expect(screen.getByLabelText(/Interner 230-V-Lader \(A\)/i)).toBeVisible();
+    expect(screen.getByLabelText(/Wirkungsgrad \(%\)/i)).toBeVisible();
+    expect(screen.getByLabelText(/^Internes Trennrelais$/i)).toBeVisible();
+    expect(screen.getByLabelText(/Minus- \/ Shunt-Führung/i)).toBeVisible();
+    expect(screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i)).not.toBeVisible();
+
+    fireEvent.click(primaryToggle);
+    expect(primaryToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText(/Interner 230-V-Lader \(A\)/i)).not.toBeVisible();
+  });
 
   it('schreibt booster-loop und internal über updateNodeData in den Store und rendert passende Badges auf ElectroblockNode', () => {
     seedElectroblockInStore();
@@ -3019,6 +3226,149 @@ describe('PowerstationInspector, AcSourceSelector & PowerstationNode Parität', 
     expect(screen.queryByText('0,0 A / 30 A')).not.toBeInTheDocument();
   });
 
+  it('erkennt umgekehrt gezogene DC-Out-Kanten (Überlast und Unbestimmt) und ignoriert Nicht-DC-Out-/AC-Handles', () => {
+    const psNode: InspectorNode<'powerstation'> = {
+      id: 'ps-rev',
+      type: 'powerstation',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'EcoFlow DELTA 2',
+        capacityWh: 1024,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        maxDcOutAmps: 10,
+      },
+    };
+    const heavyConsumer: InspectorNode<'consumer'> = {
+      id: 'load-heavy',
+      type: 'consumer',
+      position: { x: 250, y: 0 },
+      data: { label: '12-V-Verbraucher', watts: 180, hours: 2 },
+    };
+    const lightConsumer: InspectorNode<'consumer'> = {
+      id: 'load-light',
+      type: 'consumer',
+      position: { x: 250, y: 80 },
+      data: { label: 'Kühlbox', watts: 60, hours: 4 },
+    };
+    const unknownConsumer: InspectorNode<'consumer'> = {
+      id: 'load-unknown',
+      type: 'consumer',
+      position: { x: 250, y: 160 },
+      data: { label: 'Unbekannter Verbraucher' },
+    };
+    const acConsumer: InspectorNode<'consumer230v'> = {
+      id: 'load-ac',
+      type: 'consumer230v',
+      position: { x: 250, y: 240 },
+      data: { label: 'Wasserkocher', watts: 1200, hours: 0.2 },
+    };
+
+    // 1. Umgekehrt gezogene Überlast-Kante (load-heavy:plus -> ps-rev:dc_out_plus): 16,0 A / 10 A in Rot
+    //    Doppelte Kanten-ID darf den Strom nicht doppelt zählen.
+    const reverseOverloadEdge = {
+      id: 'e-dc-out-rev-over',
+      source: 'load-heavy',
+      sourceHandle: 'plus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_plus',
+      data: { crossSection: 6, length: 2, fuseSize: 20, fuseType: 'ato' },
+    };
+    const reverseMinusEdge = {
+      id: 'e-dc-minus-rev',
+      source: 'load-heavy',
+      sourceHandle: 'minus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_minus',
+      data: { crossSection: 6, length: 2 },
+    };
+    const { rerender } = render(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[psNode, heavyConsumer]}
+        edges={[reverseOverloadEdge, reverseOverloadEdge, reverseMinusEdge]}
+      />
+    );
+    const overloadText = screen.getByText('16,0 A / 10 A');
+    expect(screen.getByTestId('powerstation-live-status')).toContainElement(overloadText);
+    expect(overloadText.className).toContain('text-destructive');
+    expect(screen.queryByText('0,0 A / 10 A')).not.toBeInTheDocument();
+
+    // 2. Umgekehrt gezogene Kante mit unbestimmtem Strom: Warnung statt 0,0 A
+    const reverseUndeterminedEdge = {
+      id: 'e-dc-out-rev-unknown',
+      source: 'load-unknown',
+      sourceHandle: 'plus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_plus',
+    };
+    rerender(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[psNode, unknownConsumer]}
+        edges={[reverseUndeterminedEdge]}
+      />
+    );
+    const undeterminedText = screen.getByText('Unbestimmt / 10 A');
+    expect(screen.getByTestId('powerstation-live-status')).toContainElement(undeterminedText);
+    expect(undeterminedText.className).toContain('text-warn-warning');
+
+    // 3. Umgekehrt gezogene Nicht-DC-Out-Handles (dc_in_plus, dc_out_minus, ac_out) sowie AC_230V-Kanten werden ignoriert
+    const reverseOkDcOutEdge = {
+      id: 'e-dc-out-rev-ok',
+      source: 'load-light',
+      sourceHandle: 'plus',
+      target: 'ps-rev',
+      targetHandle: 'dc_out_plus',
+      data: { crossSection: 2.5, length: 2 },
+    };
+    const ignoredEdges = [
+      {
+        id: 'e-dc-minus-ignored',
+        source: 'load-light',
+        sourceHandle: 'minus',
+        target: 'ps-rev',
+        targetHandle: 'dc_out_minus',
+        data: { crossSection: 2.5, length: 2 },
+      },
+      {
+        id: 'e-dc-in-ignored',
+        source: 'load-heavy',
+        sourceHandle: 'plus',
+        target: 'ps-rev',
+        targetHandle: 'dc_in_plus',
+        data: { crossSection: 6, length: 2 },
+      },
+      {
+        id: 'e-ac-out-ignored',
+        source: 'load-ac',
+        sourceHandle: 'ac_in',
+        target: 'ps-rev',
+        targetHandle: 'ac_out',
+        data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+      },
+      {
+        id: 'e-ac-domain-on-dc-handle-ignored',
+        source: 'load-ac',
+        sourceHandle: 'ac_in',
+        target: 'ps-rev',
+        targetHandle: 'dc_out_plus',
+        data: { edgeDomain: 'AC_230V' as const, crossSection: 2.5, length: 2 },
+      },
+    ];
+    rerender(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[psNode, lightConsumer, heavyConsumer, acConsumer]}
+        edges={[reverseOkDcOutEdge, ...ignoredEdges]}
+      />
+    );
+    const okLoadText = screen.getByText('5,3 A / 10 A');
+    expect(screen.getByTestId('powerstation-live-status')).toContainElement(okLoadText);
+    expect(okLoadText.className).toContain('text-foreground');
+    expect(okLoadText.className).not.toContain('text-destructive');
+  });
+
   it('passt DC-Last- und DC-Ausgang-Beschriftungen dynamisch an 25,6 V, 51,2 V und fehlende Nennspannung an', () => {
     const baseNode = (nominalVoltage?: number): InspectorNode<'powerstation'> => ({
       id: 'ps-volt',
@@ -3285,7 +3635,7 @@ describe('PowerstationInspector — Schema-Grenzen (NODE_DATA_SCHEMA.powerstatio
       id: string;
       invalid: string;
       valid: string;
-      expectedPatch: Record<string, number>;
+      expectedPatch: Record<string, number | undefined>;
     }> = [
       {
         id: 'ps-bounds-capacityWh',
@@ -3305,7 +3655,7 @@ describe('PowerstationInspector — Schema-Grenzen (NODE_DATA_SCHEMA.powerstatio
         id: 'ps-bounds-continuousPower',
         invalid: '100001',
         valid: '100000',
-        expectedPatch: { continuousPower: 100_000 },
+        expectedPatch: { continuousPower: 100_000, watts: undefined },
       },
       {
         id: 'ps-bounds-surgePower',

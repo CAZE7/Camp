@@ -8,6 +8,7 @@ import {
   resetSaveFailure,
 } from '../store/storage';
 import { useProjectLibraryStore } from '../store/useProjectLibraryStore';
+import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
 import { saveFailureNotice } from './planner/utils/saveFailureText';
 
 vi.mock('next/dynamic', async () => {
@@ -37,7 +38,12 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('./planner/PlannerSidebar', () => ({
-  PlannerSidebar: () => <div data-testid="planner-sidebar">PlannerSidebar</div>,
+  PlannerSidebar: () => (
+    <div data-testid="planner-sidebar">
+      PlannerSidebar
+      <input id="component-search" data-testid="sidebar-search" type="search" />
+    </div>
+  ),
 }));
 vi.mock('./planner/PlannerInspector', () => ({
   PlannerInspector: () => <div data-testid="planner-inspector">PlannerInspector</div>,
@@ -81,7 +87,9 @@ const onboardingMock = vi.hoisted(() => ({
   hasOnboarded: true,
   calculatedSolarWatts: 0,
   sizingHandoff: {} as Record<string, unknown>,
+  pendingHandoffArrival: false,
   clearSizingHandoff: vi.fn(),
+  consumeSizingHandoffArrival: vi.fn(),
 }));
 vi.mock('./planner/OnboardingWizard', () => ({
   OnboardingWizard: ({
@@ -117,10 +125,24 @@ vi.mock('./planner/ui/PlannerPhoneShell', () => ({
   // keine Ansicht. Der Stub hält denselben Vertrag.
   // Die echte Ebene rendert NUR die Ansicht — den Meldungsplatz nicht mehr
   // (er liegt einmal in der Hülle). Der Stub hält denselben Vertrag.
-  PlannerPhoneLayer: ({ view, onOpenCatalog }: { view: string; onOpenCatalog?: () => void }) => (
+  PlannerPhoneLayer: ({
+    view,
+    onOpenCatalog,
+    onOpenDetail,
+  }: {
+    view: string;
+    onOpenCatalog?: () => void;
+    onOpenDetail?: () => void;
+  }) => (
     <div data-testid="planner-phone-view" data-phone-view={view}>
       <button type="button" data-testid="mock-phone-open-catalog" onClick={() => onOpenCatalog?.()}>
         Katalog öffnen
+      </button>
+      <button type="button" data-testid="phone-part-bat-1" onClick={() => onOpenDetail?.()}>
+        Batterie
+      </button>
+      <button type="button" data-testid="mock-phone-open-detail" onClick={() => onOpenDetail?.()}>
+        Eigenschaften öffnen
       </button>
     </div>
   ),
@@ -158,7 +180,7 @@ vi.mock('./planner/ui/PhoneCanvasTools', () => ({
  * Geräteklasse steuern: `viewportMock.phone` schaltet die MediaQueryList-Antwort.
  * Standard ist „Desktop“ — die Layout-Suiten prüfen die drei Spalten.
  */
-const viewportMock = vi.hoisted(() => ({ phone: false }));
+const viewportMock = vi.hoisted(() => ({ phone: false, tablet: false }));
 
 // Einstiegsmeldung: Der echte Hook würde den Beispielplan laden. Für die
 // Layout-Suite genügt ein steuerbarer Zustand — der Dismiss-Aufruf ist der
@@ -167,12 +189,14 @@ const entryPlanMock = vi.hoisted(() => ({
   notice: null as null | { type: string; message: string },
   dismissNotice: vi.fn(),
   entryPending: false,
+  sharedPlanActive: false,
 }));
 vi.mock('./planner/hooks/usePlannerEntryPlan', () => ({
   usePlannerEntryPlan: () => ({
     notice: entryPlanMock.notice,
     dismissNotice: entryPlanMock.dismissNotice,
     entryPending: entryPlanMock.entryPending,
+    sharedPlanActive: entryPlanMock.sharedPlanActive,
   }),
 }));
 
@@ -181,6 +205,7 @@ const setInspectorOpen = vi.fn();
 const setSidebarOpen = vi.fn();
 const setSelectedNodes = vi.fn();
 const setSelectedEdges = vi.fn();
+const clearSelection = vi.fn();
 const setKabelplanOpen = vi.fn();
 const setFocusMode = vi.fn();
 const plannerState: Record<string, unknown> = {
@@ -207,6 +232,7 @@ const plannerState: Record<string, unknown> = {
   plannerErrors: [],
   setSelectedNodes,
   setSelectedEdges,
+  clearSelection,
   undo: vi.fn(),
   redo: vi.fn(),
   canUndo: false,
@@ -252,14 +278,18 @@ vi.mock('../lib/store', () => ({
           hasOnboarded: boolean;
           calculatedSolarWatts: number;
           sizingHandoff: Record<string, unknown>;
+          pendingHandoffArrival: boolean;
           clearSizingHandoff: () => void;
+          consumeSizingHandoffArrival: () => void;
         }) => unknown
       ) =>
         selector({
           hasOnboarded: onboardingMock.hasOnboarded,
           calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
           sizingHandoff: onboardingMock.sizingHandoff,
+          pendingHandoffArrival: onboardingMock.pendingHandoffArrival,
           clearSizingHandoff: onboardingMock.clearSizingHandoff,
+          consumeSizingHandoffArrival: onboardingMock.consumeSizingHandoffArrival,
         })
     ),
     {
@@ -267,7 +297,9 @@ vi.mock('../lib/store', () => ({
         hasOnboarded: onboardingMock.hasOnboarded,
         calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
         sizingHandoff: onboardingMock.sizingHandoff,
+        pendingHandoffArrival: onboardingMock.pendingHandoffArrival,
         clearSizingHandoff: onboardingMock.clearSizingHandoff,
+        consumeSizingHandoffArrival: onboardingMock.consumeSizingHandoffArrival,
       }),
     }
   ),
@@ -298,12 +330,15 @@ describe('PlannerInner — responsives Layout', () => {
     plannerState.templateStructurePending = false;
     plannerState.isLayoutPending = false;
     viewportMock.phone = false;
+    viewportMock.tablet = false;
     onboardingMock.hasOnboarded = true;
-    // Die Shell fragt `matchMedia(PHONE_CHROME_QUERY)`; der globale Stub in
-    // `vitest.setup.ts` antwortet immer `false`. Hier wird die eine Abfrage
-    // steuerbar, alle anderen bleiben beim Stub.
+    // Die Shell fragt `matchMedia(PHONE_CHROME_QUERY)` und `(max-width: 1279px)`;
+    // der globale Stub in `vitest.setup.ts` antwortet immer `false`. Hier werden
+    // beide Abfragen steuerbar, alle anderen bleiben beim Stub.
     window.matchMedia = ((query: string) => ({
-      matches: viewportMock.phone && query.includes('max-width: 767px'),
+      matches:
+        (viewportMock.phone && query.includes('max-width: 767px')) ||
+        ((viewportMock.phone || viewportMock.tablet) && query.includes('max-width: 1279px')),
       media: query,
       onchange: null,
       addEventListener: vi.fn(),
@@ -571,10 +606,8 @@ describe('PlannerInner — responsives Layout', () => {
       fireEvent.keyDown(document, { key: 'Escape' });
     });
     expect(setInspectorOpen).toHaveBeenCalledWith(false);
-    // Escape hebt die Auswahl auf — der Inspector schließt dann über den
-    // Auswahl-Effekt, statt am Desktop die Spalte als Ganzes einzuklappen.
-    expect(setSelectedNodes).toHaveBeenCalledWith([]);
-    expect(setSelectedEdges).toHaveBeenCalledWith([]);
+    // Escape hebt die Auswahl zentral auf (inkl. React-Flow-Flags) und schließt den Inspector.
+    expect(clearSelection).toHaveBeenCalledTimes(1);
   });
 
   it('blendet den Inspector aus, wenn er geschlossen ist — ohne Overflow zu erzeugen', () => {
@@ -1077,6 +1110,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     plannerState.setFocusMode = setFocusMode;
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
 
     try {
       render(<PlannerInner />);
@@ -1109,6 +1143,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
         expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
       });
       expect(setFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
 
@@ -1143,6 +1178,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
         expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
       });
       expect(setFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
     } finally {
@@ -1325,6 +1361,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     document.dispatchEvent(escEvent);
 
     expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
   });
@@ -1383,12 +1420,14 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     render(<PlannerInner />);
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
     setInspectorOpen.mockClear();
 
     const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
     escEvent.preventDefault();
     document.dispatchEvent(escEvent);
 
+    expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
     expect(setInspectorOpen).not.toHaveBeenCalled();
@@ -1408,6 +1447,34 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     } finally {
       plannerState.focusMode = false;
       plannerState.isKabelplanOpen = false;
+    }
+  });
+
+  it('verlässt den Fokusmodus mit Escape direkt, wenn der Kabelplan in Wasser- oder Stromkreis-Ansicht nicht anwendbar ist', () => {
+    try {
+      render(<PlannerInner />);
+
+      for (const override of [
+        { viewMode: 'water', planView: 'detail' },
+        { viewMode: 'electric', planView: 'circuits' },
+      ] as const) {
+        setFocusMode.mockClear();
+        setKabelplanOpen.mockClear();
+        plannerState.focusMode = true;
+        plannerState.isKabelplanOpen = true;
+        plannerState.viewMode = override.viewMode;
+        plannerState.planView = override.planView;
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+
+        expect(setFocusMode).toHaveBeenCalledWith(false);
+        expect(setKabelplanOpen).not.toHaveBeenCalled();
+      }
+    } finally {
+      plannerState.focusMode = false;
+      plannerState.isKabelplanOpen = false;
+      plannerState.viewMode = 'electric';
+      plannerState.planView = 'detail';
     }
   });
 
@@ -1453,6 +1520,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     plannerState.selectedNodes = [{ id: 'bat-1' }];
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
     setInspectorOpen.mockClear();
 
     const captureOverlayHandler = (event: KeyboardEvent) => {
@@ -1484,6 +1552,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       // Weder CanvasSearchBar noch Fokusmodus oder Auswahl dürfen auf denselben Tastendruck reagieren.
       expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
       expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
       expect(setInspectorOpen).not.toHaveBeenCalled();
@@ -1502,6 +1571,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     plannerState.selectedNodes = [{ id: 'bat-1' }];
     setSelectedNodes.mockClear();
     setSelectedEdges.mockClear();
+    clearSelection.mockClear();
 
     const trailingDocListener = vi.fn();
 
@@ -1528,6 +1598,7 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
         expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
       });
       expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(setSelectedNodes).not.toHaveBeenCalled();
       expect(setSelectedEdges).not.toHaveBeenCalled();
     } finally {
@@ -1555,7 +1626,12 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     onboardingMock.hasOnboarded = false;
     onboardingMock.calculatedSolarWatts = 0;
     onboardingMock.sizingHandoff = {};
+    onboardingMock.pendingHandoffArrival = false;
     onboardingMock.clearSizingHandoff.mockClear();
+    onboardingMock.consumeSizingHandoffArrival.mockClear();
+    entryPlanMock.entryPending = false;
+    entryPlanMock.sharedPlanActive = false;
+    plannerState.setViewMode = vi.fn();
   });
 
   it('unterdrückt automatisches Onboarding bei vorgemerkter Rechner-Übergabe und dockt SizingHandoffBar am Desktop vor der Statuszeile an', () => {
@@ -1644,6 +1720,31 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
     expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
     expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+  });
+
+  it('stellt auf dem Handy beim Minimieren der SizingHandoffBar den Fokus außerhalb von document.body wieder her', () => {
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 400;
+
+    const mainEl = document.createElement('main');
+    mainEl.id = 'main';
+    mainEl.setAttribute('tabindex', '-1');
+    document.body.appendChild(mainEl);
+
+    try {
+      render(<PlannerInner />);
+      const minimizeBtn = screen.getByTestId('sizing-handoff-minimize');
+      minimizeBtn.focus();
+      expect(document.activeElement).toBe(minimizeBtn);
+
+      fireEvent.click(minimizeBtn);
+
+      expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(mainEl);
+    } finally {
+      mainEl.remove();
+    }
   });
 
   it('blendet SizingHandoffBar im Schreibschutz (readOnlyShare) aus ohne sizingHandoff zu löschen', () => {
@@ -1784,5 +1885,1005 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
       canvasTarget.remove();
       dialog.remove();
     }
+  });
+
+  it('fokussiert auf dem Handy Katalog (#component-search) und Detail (#inspector-panel), schließt beide per Escape auch aus Eingabefeldern und gibt den Fokus an den Auslöser zurück', () => {
+    viewportMock.phone = true;
+    try {
+      render(<PlannerInner />);
+
+      // 1. Katalog öffnen -> Fokus landet in #component-search
+      const catalogTrigger = screen.getByTestId('mock-phone-open-catalog');
+      catalogTrigger.focus();
+      fireEvent.click(catalogTrigger);
+
+      const searchInput = document.getElementById('component-search');
+      expect(searchInput).not.toBeNull();
+      expect(document.activeElement).toBe(searchInput);
+
+      // Escape aus #component-search schließt den Katalog und gibt den Fokus an den Auslöser zurück
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('mock-phone-open-catalog'));
+
+      // 2. Detail-Inspector öffnen -> Fokus landet sofort auf #inspector-panel
+      const partTrigger = screen.getByTestId('phone-part-bat-1');
+      partTrigger.focus();
+      fireEvent.click(partTrigger);
+
+      const inspectorPanel = screen.getByTestId('inspector-panel');
+      expect(inspectorPanel).toHaveAttribute('tabindex', '-1');
+      expect(document.activeElement).toBe(inspectorPanel);
+
+      // Offener modaler Dialog blockiert das Schließen des darunterliegenden Handy-Blatts per Escape
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'inspector');
+      } finally {
+        modal.remove();
+      }
+
+      // Escape schließt Detail und gibt den Fokus an phone-part-bat-1 zurück
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
+
+      // Schließen-Button im Detail-Inspector gibt den Fokus ebenfalls an phone-part-bat-1 zurück
+      const refreshedPartTrigger = screen.getByTestId('phone-part-bat-1');
+      refreshedPartTrigger.focus();
+      fireEvent.click(refreshedPartTrigger);
+      expect(document.activeElement).toBe(screen.getByTestId('inspector-panel'));
+
+      const closeInspectorBtn = screen.getByRole('button', { name: 'Eigenschaften schließen' });
+      closeInspectorBtn.focus();
+      fireEvent.click(closeInspectorBtn);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
+    } finally {
+      viewportMock.phone = false;
+    }
+  });
+
+  it('lässt auf dem Handy verschachtelte Bubble-Phase-Escape-Handler in Katalog und Detail zuerst laufen und schließt erst beim zweiten Escape', () => {
+    viewportMock.phone = true;
+    try {
+      render(<PlannerInner />);
+
+      // 1. Mobiler Katalog: erster Escape wird vom inneren Bubble-Handler abgefangen, zweiter schließt
+      const catalogTrigger = screen.getByTestId('mock-phone-open-catalog');
+      catalogTrigger.focus();
+      fireEvent.click(catalogTrigger);
+
+      const searchInput = document.getElementById('component-search');
+      expect(searchInput).not.toBeNull();
+      const handleFirstCatalogEscape = vi.fn((event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      });
+      searchInput!.addEventListener('keydown', handleFirstCatalogEscape, { once: true });
+
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(handleFirstCatalogEscape).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'sidebar');
+
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('mock-phone-open-catalog'));
+
+      // 2. Mobiles Detail-Blatt: erster Escape wird vom inneren Bubble-Handler abgefangen, zweiter schließt
+      const partTrigger = screen.getByTestId('phone-part-bat-1');
+      partTrigger.focus();
+      fireEvent.click(partTrigger);
+
+      const inspectorInner = screen.getByTestId('planner-inspector');
+      const handleFirstDetailEscape = vi.fn((event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      });
+      inspectorInner.addEventListener('keydown', handleFirstDetailEscape, { once: true });
+
+      fireEvent.keyDown(inspectorInner, { key: 'Escape', bubbles: true });
+      expect(handleFirstDetailEscape).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'inspector');
+
+      fireEvent.keyDown(inspectorInner, { key: 'Escape', bubbles: true });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
+    } finally {
+      viewportMock.phone = false;
+    }
+  });
+
+  it('wechselt bei frischer Rechner-Übergabe aus persistiertem Wassermodus automatisch auf Elektrik und konsumiert das Ankunfts-Flag', () => {
+    plannerState.viewMode = 'water';
+    const setViewModeMock = vi.fn((mode: string) => {
+      plannerState.viewMode = mode;
+    });
+    plannerState.setViewMode = setViewModeMock;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = true;
+    onboardingMock.consumeSizingHandoffArrival.mockImplementationOnce(() => {
+      onboardingMock.pendingHandoffArrival = false;
+    });
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+
+    const { rerender } = render(<PlannerInner />);
+
+    expect(setViewModeMock).toHaveBeenCalledWith('electric');
+    expect(onboardingMock.consumeSizingHandoffArrival).toHaveBeenCalledTimes(1);
+
+    rerender(<PlannerInner />);
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+  });
+
+  it('bleibt im Wassermodus ohne frisches Ankunfts-Flag, zeigt den kompakten Wasser-Hinweis und wechselt per Button zurück zur Elektrik', async () => {
+    plannerState.viewMode = 'water';
+    const setViewModeMock = vi.fn((mode: string) => {
+      plannerState.viewMode = mode;
+    });
+    plannerState.setViewMode = setViewModeMock;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = false;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      roofSolar: {
+        totalWatts: 400,
+        panelCount: 2,
+        updatedAt: 1100,
+      },
+    };
+
+    const { rerender } = render(<PlannerInner />);
+
+    expect(setViewModeMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    const noticeBar = screen.getByTestId('water-handoff-notice-bar');
+    expect(noticeBar).toHaveAttribute('data-variant', 'docked-desktop');
+    expect(noticeBar).toHaveTextContent('2 vorgemerkte Werte warten in der Elektrik');
+    expect(noticeBar).toHaveTextContent('Batterie · Solar');
+    expect(screen.getByTestId('planner-canvas-column')).toContainElement(noticeBar);
+
+    // Klick auf „Zur Elektrik wechseln“ schaltet auf Elektrik und öffnet die volle SizingHandoffBar.
+    const switchBtn = screen.getByTestId('water-handoff-switch-electric');
+    switchBtn.focus();
+    fireEvent.click(switchBtn);
+    expect(setViewModeMock).toHaveBeenCalledWith('electric');
+
+    rerender(<PlannerInner />);
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByTestId('sizing-handoff-apply'));
+    });
+  });
+
+  it('verwirft die Übergabe im Wasser-Hinweis sauber mit Meldung und Fokus-Wiederherstellung', async () => {
+    plannerState.viewMode = 'water';
+    const setPlannerMessageMock = vi.fn();
+    plannerState.setPlannerMessage = setPlannerMessageMock;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = false;
+    onboardingMock.sizingHandoff = {
+      roofSolar: {
+        totalWatts: 360,
+        panelCount: 2,
+        updatedAt: 1100,
+      },
+    };
+    onboardingMock.clearSizingHandoff.mockImplementationOnce(() => {
+      onboardingMock.sizingHandoff = {};
+    });
+
+    const canvasTarget = document.createElement('div');
+    canvasTarget.className = 'de-canvas';
+    canvasTarget.setAttribute('tabindex', '-1');
+    document.body.appendChild(canvasTarget);
+
+    try {
+      const { rerender } = render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('water-handoff-dismiss');
+      dismissBtn.focus();
+      fireEvent.click(dismissBtn);
+
+      expect(onboardingMock.clearSizingHandoff).toHaveBeenCalledTimes(1);
+      expect(setPlannerMessageMock).toHaveBeenCalledWith({
+        type: 'info',
+        message: 'Rechner-Übergabe verworfen.',
+      });
+
+      rerender(<PlannerInner />);
+      expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(canvasTarget);
+      });
+    } finally {
+      canvasTarget.remove();
+    }
+  });
+
+  it('unterstützt Minimieren des mobilen Wasser-Hinweises mit Badge-Parität in PlannerPhoneNav', () => {
+    viewportMock.phone = true;
+    plannerState.viewMode = 'water';
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = false;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      roofSolar: {
+        totalWatts: 400,
+        panelCount: 2,
+        updatedAt: 1100,
+      },
+    };
+
+    render(<PlannerInner />);
+
+    const noticeBar = screen.getByTestId('water-handoff-notice-bar');
+    expect(noticeBar).toHaveAttribute('data-variant', 'docked-mobile');
+    expect(screen.getByTestId('planner-canvas-surface')).not.toContainElement(noticeBar);
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+
+    // Minimieren blendet den Wasser-Hinweis aus und zeigt den Zähler-Badge in PlannerPhoneNav.
+    fireEvent.click(screen.getByTestId('water-handoff-minimize'));
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '2');
+
+    // Tippen auf Schaltplan stellt den mobilen Wasser-Hinweis wieder her.
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('water-handoff-notice-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+  });
+
+  it('wechselt im Schreibschutz (readOnlyShare) und bei geteiltem Wasserplan nicht auf Elektrik und löscht sizingHandoff nicht', () => {
+    const setViewModeMock = vi.fn();
+    plannerState.setViewMode = setViewModeMock;
+    plannerState.viewMode = 'water';
+    plannerState.readOnlyShare = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = true;
+    onboardingMock.sizingHandoff = {
+      roofSolar: { totalWatts: 400, panelCount: 2, updatedAt: 1200 },
+    };
+
+    const { unmount } = render(<PlannerInner />);
+    expect(setViewModeMock).not.toHaveBeenCalled();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
+    expect(onboardingMock.consumeSizingHandoffArrival).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    unmount();
+
+    // Geteilter bearbeitbarer Wasserplan: bleibt im Wassermodus, zeigt den Hinweis und löscht sizingHandoff nicht.
+    plannerState.readOnlyShare = false;
+    entryPlanMock.sharedPlanActive = true;
+    onboardingMock.pendingHandoffArrival = true;
+    render(<PlannerInner />);
+
+    expect(setViewModeMock).not.toHaveBeenCalled();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
+    expect(onboardingMock.consumeSizingHandoffArrival).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('water-handoff-notice-bar')).toBeInTheDocument();
+  });
+});
+
+describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.readOnlyShare = false;
+    plannerState.isInspectorOpen = false;
+    plannerState.isSidebarOpen = false;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.selectedEdges = [];
+    plannerState.nodes = [{ id: 'bat-1' }];
+    plannerState.edges = [];
+  });
+
+  afterEach(() => {
+    viewportMock.phone = false;
+  });
+
+  it('schließt das Handy-Eigenschaften-Blatt per Escape ohne Auswahlverlust und weicht offenen Modalen aus', () => {
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByTestId('mock-phone-open-detail'));
+    const inspector = screen.getByTestId('inspector-panel');
+    expect(inspector.className).toContain('max-md:flex');
+
+    setInspectorOpen.mockClear();
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+    clearSelection.mockClear();
+
+    // Ein offener Modaldialog über dem Blatt hat Vorrang.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      const modalEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => {
+        modal.dispatchEvent(modalEsc);
+      });
+      expect(inspector.className).toContain('max-md:flex');
+      expect(modalEsc.defaultPrevented).toBe(false);
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+    } finally {
+      modal.remove();
+    }
+
+    // Erstes Escape schließt nur das Eigenschaften-Blatt und behält die Auswahl.
+    const sheetEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      inspector.dispatchEvent(sheetEsc);
+    });
+    expect(sheetEsc.defaultPrevented).toBe(true);
+    expect(inspector.className).toContain('max-md:hidden');
+    expect(setInspectorOpen).toHaveBeenCalledWith(false);
+    expect(clearSelection).not.toHaveBeenCalled();
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+
+    // Auf der weiterhin aktiven Bauteile-Ansicht bleibt die Zeichenfläche inert —
+    // Escape darf dort keine verdeckte Canvas-Auswahl aufheben.
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    expect(clearSelection).not.toHaveBeenCalled();
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+
+    // Erst nach Wechsel auf den Schaltplan (aktive Zeichenfläche) hebt Escape die Auswahl auf.
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(clearSelection).toHaveBeenCalledTimes(1);
+  });
+
+  it('schließt das Handy-Bauteile-Blatt per Escape ohne Auswahlverlust und ignoriert Außenklicks', () => {
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+    const sidebarSlot = screen.getByTestId('planner-sidebar-slot');
+    expect(sidebarSlot.className).toContain('max-md:flex');
+
+    setInspectorOpen.mockClear();
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+    clearSelection.mockClear();
+
+    // Außenklicks dürfen in-flow Handy-Blätter nicht schließen.
+    fireEvent.pointerDown(document.body);
+    expect(sidebarSlot.className).toContain('max-md:flex');
+
+    // Escape schließt nur das Katalog-Blatt und lässt die Auswahl unverändert.
+    const sheetEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      sidebarSlot.dispatchEvent(sheetEsc);
+    });
+    expect(sheetEsc.defaultPrevented).toBe(true);
+    expect(sidebarSlot.className).toContain('hidden md:flex');
+    expect(setInspectorOpen).not.toHaveBeenCalled();
+    expect(clearSelection).not.toHaveBeenCalled();
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+  });
+
+  it('blockiert globale Canvas-Tastenkürzel und Escape-Auswahlaufhebung solange die Handy-Zeichenfläche inert ist', () => {
+    const onOpenSearch = vi.fn();
+    const onSaveEvent = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, onOpenSearch);
+    window.addEventListener('planner-save', onSaveEvent);
+
+    const assertShortcutsBlocked = () => {
+      vi.clearAllMocks();
+      onOpenSearch.mockClear();
+      onSaveEvent.mockClear();
+
+      const shortcuts: KeyboardEventInit[] = [
+        { key: 'f', ctrlKey: true, cancelable: true },
+        { key: 'z', ctrlKey: true, cancelable: true },
+        { key: 'y', ctrlKey: true, cancelable: true },
+        { key: 's', ctrlKey: true, cancelable: true },
+        { key: 'd', ctrlKey: true, cancelable: true },
+        { key: 'c', ctrlKey: true, cancelable: true },
+        { key: 'v', ctrlKey: true, cancelable: true },
+        { key: 'Delete', cancelable: true },
+        { key: 'Backspace', cancelable: true },
+      ];
+
+      for (const init of shortcuts) {
+        const event = new KeyboardEvent('keydown', init);
+        document.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(onOpenSearch).not.toHaveBeenCalled();
+      expect(onSaveEvent).not.toHaveBeenCalled();
+      expect(plannerState.undo).not.toHaveBeenCalled();
+      expect(plannerState.redo).not.toHaveBeenCalled();
+      expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+      expect(plannerState.copySelected).not.toHaveBeenCalled();
+      expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+      expect(plannerState.deleteSelected).not.toHaveBeenCalled();
+    };
+
+    try {
+      const { rerender } = render(<PlannerInner />);
+
+      // 1. Nicht-Canvas-Handy-Ansichten (bauteile / pruefung / mehr)
+      for (const tabName of ['bauteile', 'pruefung', 'mehr'] as const) {
+        fireEvent.click(screen.getByRole('button', { name: tabName }));
+        expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+        assertShortcutsBlocked();
+
+        const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+        document.dispatchEvent(escEvent);
+        expect(clearSelection).not.toHaveBeenCalled();
+        expect(setSelectedNodes).not.toHaveBeenCalled();
+        expect(setSelectedEdges).not.toHaveBeenCalled();
+        expect(setInspectorOpen).not.toHaveBeenCalled();
+      }
+
+      // 2. Katalog-Blatt auf dem Handy
+      fireEvent.click(screen.getByRole('button', { name: 'bauteile' }));
+      fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      // 3. Eigenschaften-Blatt auf dem Handy
+      fireEvent.click(screen.getByRole('button', { name: 'bauteile' }));
+      fireEvent.click(screen.getByTestId('mock-phone-open-detail'));
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      // 4. Fachwissen-Blatt auf dem Handy
+      fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+      fireEvent.click(screen.getByTestId('mock-open-expert'));
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      // 5. Mobiles Kabelplan-Blatt: Canvas-Kürzel bleiben blockiert, Escape schließt aber den Kabelplan.
+      fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+      plannerState.isKabelplanOpen = true;
+      rerender(<PlannerInner />);
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      const kabelplanEsc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      document.dispatchEvent(kabelplanEsc);
+      expect(kabelplanEsc.defaultPrevented).toBe(true);
+      expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      plannerState.isKabelplanOpen = false;
+      rerender(<PlannerInner />);
+
+      // 6. Aktiver Schaltplan ohne Blatt: alle globalen Canvas-Kürzel funktionieren wieder normal.
+      expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+      vi.clearAllMocks();
+      onOpenSearch.mockClear();
+      onSaveEvent.mockClear();
+
+      const findEvent = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      act(() => {
+        document.dispatchEvent(findEvent);
+      });
+      expect(findEvent.defaultPrevented).toBe(true);
+      expect(onOpenSearch).toHaveBeenCalledTimes(1);
+
+      const undoEvent = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(undoEvent);
+      expect(undoEvent.defaultPrevented).toBe(true);
+      expect(plannerState.undo).toHaveBeenCalledTimes(1);
+
+      const redoEvent = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(redoEvent);
+      expect(redoEvent.defaultPrevented).toBe(true);
+      expect(plannerState.redo).toHaveBeenCalledTimes(1);
+
+      const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(saveEvent);
+      expect(saveEvent.defaultPrevented).toBe(true);
+      expect(onSaveEvent).toHaveBeenCalledTimes(1);
+
+      const dupEvent = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(dupEvent);
+      expect(dupEvent.defaultPrevented).toBe(true);
+      expect(plannerState.duplicateSelected).toHaveBeenCalledTimes(1);
+
+      const copyEvent = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(copyEvent);
+      expect(copyEvent.defaultPrevented).toBe(true);
+      expect(plannerState.copySelected).toHaveBeenCalledTimes(1);
+
+      const pasteEvent = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(pasteEvent);
+      expect(pasteEvent.defaultPrevented).toBe(true);
+      expect(plannerState.pasteClipboard).toHaveBeenCalledTimes(1);
+
+      const delEvent = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+      act(() => {
+        document.dispatchEvent(delEvent);
+      });
+      expect(delEvent.defaultPrevented).toBe(true);
+    } finally {
+      plannerState.isKabelplanOpen = false;
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, onOpenSearch);
+      window.removeEventListener('planner-save', onSaveEvent);
+    }
+  });
+});
+
+describe('PlannerInner — Canvas-Shortcuts bei inerter Zeichenfläche und Escape-Reihenfolge', () => {
+  const dispatchAllCanvasShortcuts = () => {
+    const saveListener = vi.fn();
+    window.addEventListener('planner-save', saveListener);
+    try {
+      const ctrlF = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      const ctrlZ = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      const ctrlShiftZ = new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      const ctrlY = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true });
+      const ctrlS = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      const ctrlD = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true });
+      const ctrlC = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+      const ctrlV = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true });
+      const del = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+      const backspace = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
+
+      act(() => {
+        for (const ev of [ctrlF, ctrlZ, ctrlShiftZ, ctrlY, ctrlS, ctrlD, ctrlC, ctrlV, del, backspace]) {
+          document.dispatchEvent(ev);
+        }
+      });
+
+      return { ctrlF, saveListener };
+    } finally {
+      window.removeEventListener('planner-save', saveListener);
+    }
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = false;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.lastCanvasView = 'detail';
+    plannerState.readOnlyShare = false;
+    plannerState.isInspectorOpen = false;
+    plannerState.isSidebarOpen = false;
+    plannerState.isKabelplanOpen = false;
+    plannerState.focusMode = false;
+    plannerState.canUndo = true;
+    plannerState.canRedo = true;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.selectedEdges = [{ id: 'e-1' }];
+    plannerState.nodes = [{ id: 'bat-1' }];
+    plannerState.edges = [{ id: 'e-1' }];
+    plannerState.clipboardNodes = [{ id: 'bat-1' }];
+    plannerState.clipboardDomain = 'electric';
+  });
+
+  afterEach(() => {
+    viewportMock.phone = false;
+    plannerState.isKabelplanOpen = false;
+    plannerState.focusMode = false;
+  });
+
+  it.each(['bauteile', 'pruefung', 'mehr'] as const)(
+    'blockiert alle Canvas-Shortcuts und Escape-Auswahlaufhebung auf der Handy-Ansicht „%s“',
+    (view) => {
+      viewportMock.phone = true;
+      render(<PlannerInner />);
+
+      if (view !== 'bauteile') {
+        fireEvent.click(screen.getByRole('button', { name: view }));
+      }
+
+      const canvasSurface = screen.getByTestId('planner-canvas-surface');
+      expect(canvasSurface).toHaveAttribute('inert');
+      expect(canvasSurface).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByTestId('planner-phone-header')).not.toHaveAttribute('inert');
+      expect(screen.getByTestId('planner-phone-nav')).not.toHaveAttribute('inert');
+
+      setSelectedNodes.mockClear();
+      setSelectedEdges.mockClear();
+      clearSelection.mockClear();
+      setInspectorOpen.mockClear();
+
+      const { ctrlF, saveListener } = dispatchAllCanvasShortcuts();
+
+      expect(ctrlF.defaultPrevented).toBe(false);
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      expect(plannerState.undo).not.toHaveBeenCalled();
+      expect(plannerState.redo).not.toHaveBeenCalled();
+      expect(saveListener).not.toHaveBeenCalled();
+      expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+      expect(plannerState.copySelected).not.toHaveBeenCalled();
+      expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+    }
+  );
+
+  it('blockiert Canvas-Shortcuts über offenen Handy-Blättern (Katalog, Detail, Fachwissen, Kabelplan)', () => {
+    viewportMock.phone = true;
+    const { rerender } = render(<PlannerInner />);
+
+    // 1. Katalog-Blatt
+    fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    let result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    expect(plannerState.undo).not.toHaveBeenCalled();
+    expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+    expect(result.saveListener).not.toHaveBeenCalled();
+
+    // 2. Detail-Blatt (Inspector)
+    fireEvent.click(screen.getByRole('button', { name: 'bauteile' }));
+    fireEvent.click(screen.getByTestId('mock-phone-open-detail'));
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(plannerState.undo).not.toHaveBeenCalled();
+    expect(plannerState.copySelected).not.toHaveBeenCalled();
+    expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+
+    // 3. Fachwissen-Blatt (ExpertPanel) auf Schaltplan-Ansicht
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    fireEvent.click(screen.getByTestId('mock-open-expert'));
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(plannerState.redo).not.toHaveBeenCalled();
+    expect(result.saveListener).not.toHaveBeenCalled();
+
+    // 4. Kabelplan-Blatt auf Schaltplan-Ansicht
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    plannerState.isKabelplanOpen = true;
+    rerender(<PlannerInner />);
+    expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(plannerState.undo).not.toHaveBeenCalled();
+    expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('erlaubt alle Canvas-Shortcuts auf der aktiven Handy-Schaltplan-Ansicht ohne offenes Blatt', () => {
+    viewportMock.phone = true;
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+
+    const saveListener = vi.fn();
+    window.addEventListener('planner-save', saveListener);
+    try {
+      const ctrlF = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      act(() => {
+        document.dispatchEvent(ctrlF);
+      });
+      expect(ctrlF.defaultPrevented).toBe(true);
+      expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+
+      // Suche per Escape schließen, bevor die übrigen Shortcuts getestet werden.
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true }));
+      });
+
+      expect(plannerState.undo).toHaveBeenCalledTimes(1);
+      expect(plannerState.redo).toHaveBeenCalledTimes(1);
+      expect(saveListener).toHaveBeenCalledTimes(1);
+      expect(plannerState.duplicateSelected).toHaveBeenCalledTimes(1);
+      expect(plannerState.copySelected).toHaveBeenCalledTimes(1);
+      expect(plannerState.pasteClipboard).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('planner-save', saveListener);
+    }
+  });
+
+  it('schließt auf dem Desktop einen montierten Kabelplan-Drawer per Escape vor dem Fokusmodus und stellt Trigger-Fokus wieder her', () => {
+    plannerState.isKabelplanOpen = true;
+    plannerState.focusMode = true;
+
+    const { rerender } = render(
+      <div>
+        <button type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <div data-testid="kabelplan-drawer">
+          <button type="button" data-testid="mock-mounted-drawer-close">
+            Schließen
+          </button>
+        </div>
+        <PlannerInner />
+      </div>
+    );
+
+    const drawerBtn = screen.getByTestId('mock-mounted-drawer-close');
+    drawerBtn.focus();
+    expect(drawerBtn).toHaveFocus();
+
+    // Erstes Escape: montierter Kabelplan-Drawer schließt vor Fokusmodus und gibt Fokus an action-kabelplan zurück.
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    expect(setFocusMode).not.toHaveBeenCalled();
+    expect(screen.getByTestId('action-kabelplan')).toHaveFocus();
+
+    // Nach dem Schließen des Drawers verlässt das nächste Escape den Fokusmodus.
+    plannerState.isKabelplanOpen = false;
+    rerender(
+      <div>
+        <button type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <PlannerInner />
+      </div>
+    );
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(setFocusMode).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('PlannerInner — Tablet-Inspector-Overlay (768–1279 px)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = false;
+    viewportMock.tablet = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.readOnlyShare = false;
+    plannerState.isInspectorOpen = false;
+    plannerState.isSidebarOpen = false;
+    plannerState.selectedNodes = [];
+    plannerState.selectedEdges = [];
+    plannerState.nodes = [{ id: 'bat-1' }];
+    plannerState.edges = [];
+    window.matchMedia = ((query: string) => ({
+      matches:
+        (viewportMock.phone && query.includes('max-width: 767px')) ||
+        ((viewportMock.phone || viewportMock.tablet) && query.includes('max-width: 1279px')),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+  });
+
+  afterEach(() => {
+    viewportMock.phone = false;
+    viewportMock.tablet = false;
+  });
+
+  it('setzt Dialog-Semantik, h2-Überschrift, inert-Isolation, Fokus-Übergabe, Escape-Schließen und Modal-Stapelung auf dem Tablet', () => {
+    const { rerender } = render(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="tablet-node-trigger">
+          Batterie auswählen
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    const trigger = screen.getByTestId('tablet-node-trigger');
+    const sidebarSlot = screen.getByTestId('planner-sidebar-slot');
+    const canvasColumn = screen.getByTestId('planner-canvas-column');
+    const canvasSurface = screen.getByTestId('planner-canvas-surface');
+    const inspector = screen.getByTestId('inspector-panel');
+
+    // Geschlossen: Hintergrund nicht inert, Inspector kein modaler Dialog.
+    expect(sidebarSlot).not.toHaveAttribute('inert');
+    expect(sidebarSlot).not.toHaveAttribute('aria-hidden');
+    expect(canvasColumn).not.toHaveAttribute('inert');
+    expect(canvasColumn).not.toHaveAttribute('aria-hidden');
+    expect(canvasSurface).not.toHaveAttribute('inert');
+    expect(inspector).not.toHaveAttribute('role', 'dialog');
+    expect(inspector).not.toHaveAttribute('aria-modal');
+
+    // Fokus auf Auslöser, dann Tablet-Inspector öffnen.
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.isInspectorOpen = true;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="tablet-node-trigger">
+          Batterie auswählen
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    // Dialog-Semantik + sichtbare h2-Überschrift via aria-labelledby.
+    const heading = screen.getByRole('heading', { level: 2, name: 'Eigenschaften' });
+    expect(heading.id).toBeTruthy();
+    expect(inspector).toHaveAttribute('role', 'dialog');
+    expect(inspector).toHaveAttribute('aria-modal', 'true');
+    expect(inspector).toHaveAttribute('tabindex', '-1');
+    expect(inspector).toHaveAttribute('aria-labelledby', heading.id);
+    expect(inspector).not.toHaveAttribute('aria-label');
+
+    // Fokus landet im Inspector-Dialog, verdeckte Arbeitsbereiche sind inert + aria-hidden.
+    expect(document.activeElement).toBe(inspector);
+    expect(sidebarSlot).toHaveAttribute('inert');
+    expect(sidebarSlot).toHaveAttribute('aria-hidden', 'true');
+    expect(canvasColumn).toHaveAttribute('inert');
+    expect(canvasColumn).toHaveAttribute('aria-hidden', 'true');
+    expect(canvasSurface).toHaveAttribute('inert');
+    expect(canvasSurface).toHaveAttribute('aria-hidden', 'true');
+
+    // Höherer Modaldialog (z. B. ConfirmDialogHost) über dem Tablet-Inspector hat Vorrang bei Escape.
+    clearSelection.mockClear();
+    setInspectorOpen.mockClear();
+    const topModal = document.createElement('div');
+    topModal.setAttribute('role', 'dialog');
+    topModal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(topModal);
+    try {
+      const modalEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => {
+        topModal.dispatchEvent(modalEsc);
+      });
+      expect(modalEsc.defaultPrevented).toBe(false);
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setInspectorOpen).not.toHaveBeenCalled();
+    } finally {
+      topModal.remove();
+    }
+
+    // Ohne höheres Modal hebt Escape die Auswahl auf und schließt den Tablet-Inspector.
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      inspector.dispatchEvent(esc);
+    });
+    expect(esc.defaultPrevented).toBe(true);
+    expect(clearSelection).toHaveBeenCalledTimes(1);
+    expect(setInspectorOpen).toHaveBeenCalledWith(false);
+
+    // Nach dem Schließen: inert entfernt, Fokus kehrt zum Auslöser zurück.
+    plannerState.selectedNodes = [];
+    plannerState.isInspectorOpen = false;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="tablet-node-trigger">
+          Batterie auswählen
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    expect(sidebarSlot).not.toHaveAttribute('inert');
+    expect(canvasColumn).not.toHaveAttribute('inert');
+    expect(canvasSurface).not.toHaveAttribute('inert');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('fällt beim Schließen über Backdrop oder gelöschtem Auslöser sauber auf main#main zurück', async () => {
+    const { rerender } = render(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="ephemeral-node-trigger">
+          Bauteil
+        </button>
+        <PlannerInner />
+      </main>
+    );
+
+    const ephemeralTrigger = screen.getByTestId('ephemeral-node-trigger');
+    ephemeralTrigger.focus();
+
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.isInspectorOpen = true;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <button type="button" data-testid="ephemeral-node-trigger">
+          Bauteil
+        </button>
+        <PlannerInner />
+      </main>
+    );
+    expect(document.activeElement).toBe(screen.getByTestId('inspector-panel'));
+
+    // Auslöser wird entfernt (z. B. Bauteil gelöscht) und Inspector schließt über Backdrop.
+    fireEvent.click(screen.getByTestId('inspector-backdrop'));
+    expect(setInspectorOpen).toHaveBeenCalledWith(false);
+
+    plannerState.selectedNodes = [];
+    plannerState.isInspectorOpen = false;
+    rerender(
+      <main id="main" tabIndex={-1}>
+        <PlannerInner />
+      </main>
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+    expect(document.activeElement).toBe(document.getElementById('main'));
   });
 });

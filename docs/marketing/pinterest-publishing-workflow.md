@@ -180,14 +180,28 @@ PINTEREST_ACCESS_TOKEN="<runtime-token>" \
 
 ### Step 3: Post-Publish Verification & Analytics Tracking
 
-1. Inspect the appended JSONL log (`/tmp/pinterest-publish-log.jsonl`) containing `runId`, `timestamp`, `boardId`, `pinId`, `destinationUrl`, `approvedBy`, and `planDigest`.
+1. If you published via `npm run pinterest:publish`, inspect the appended JSONL log (`/tmp/pinterest-publish-log.jsonl`) containing `runId`, `timestamp`, `boardId`, `pinId`, `destinationUrl`, `approvedBy`, and `planDigest`.
 2. Confirm published boards and pins via read-only `composio:PINTEREST` tools (`LIST_BOARDS`, `LIST_PINS`) on Business account `1126181587978405923`.
-3. Generate a DACH traction report (Day 30, 60, or 90 gate) directly from the JSONL publish log using `npm run pinterest:report` (read-only `user_accounts:read` and `pins:read` scopes):
+3. Generate a DACH traction report (Day 30, 60, or 90 gate) using `npm run pinterest:report` (read-only `user_accounts:read`, `boards:read`, and `pins:read` scopes). By default, live mode discovers all `12v-planer.de` pins via `LIST_BOARDS` and `LIST_PINS` — so pins published through **Bulk Create CSV** or **Per-Board RSS Auto-Publish** are tracked automatically without a local publish log:
+
+```bash
+# Zero-log live report (discovers CSV, RSS, and API pins automatically)
+PINTEREST_ACCESS_TOKEN="<runtime-token>" \
+  npm run pinterest:report -- \
+  --start-date 2026-11-01 \
+  --end-date 2026-11-30 \
+  --checkpoint 90 \
+  --format markdown
+```
+
+- Pass `--log /tmp/pinterest-publish-log.jsonl` to merge local API publish-log metadata with live discovery (deduplicated by `pinId`, keeping `--log` metadata on overlaps).
+- Pass `--skip-discovery` together with `--log <file>` to skip `LIST_BOARDS` / `LIST_PINS` and restrict reporting strictly to entries in `--log`:
 
 ```bash
 PINTEREST_ACCESS_TOKEN="<runtime-token>" \
   npm run pinterest:report -- \
   --log /tmp/pinterest-publish-log.jsonl \
+  --skip-discovery \
   --start-date 2026-11-01 \
   --end-date 2026-11-30 \
   --checkpoint 90 \
@@ -195,13 +209,12 @@ PINTEREST_ACCESS_TOKEN="<runtime-token>" \
 ```
 
 - Pass `--format json` for machine-readable output or `--out <path>` to write the report to disk.
-- To test rollups and Day 30 / 60 / 90 gate transitions offline without a live token (zero network calls), pass `--offline` and `--snapshot <file>`:
+- To test rollups and Day 30 / 60 / 90 gate transitions offline without a live token (zero network calls), pass `--offline` and `--snapshot <file>` (snapshots may include optional `boards` and `discoveredPins` arrays for zero-log offline discovery, and/or `--log <file>`):
 
 ```bash
 npm run pinterest:report -- \
   --offline \
   --snapshot /tmp/pinterest-analytics-snapshot.json \
-  --log /tmp/pinterest-publish-log.jsonl \
   --checkpoint 90 \
   --format markdown
 ```

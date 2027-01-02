@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EblRetrofitWizard } from './EblRetrofitWizard';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { ConfirmDialogHost } from '../ui/ConfirmDialog';
 
 describe('EblRetrofitWizard', () => {
   beforeEach(() => {
@@ -334,8 +335,108 @@ describe('EblRetrofitWizard', () => {
       const spans = Array.from(option.querySelectorAll('span'));
       expect(spans).toHaveLength(2);
       const sublabel = spans[1]!;
-      expect(sublabel).toHaveClass('text-[10px]');
+      expect(sublabel).toHaveClass('text-xs');
       expect(sublabel).not.toHaveClass('opacity-80');
     }
+  });
+
+  it('zeigt bei fixierten Leitungen eine sichtbare Inline-Fehlermeldung im geöffneten EBL-Assistenten und leert sie bei Schritt- oder Optionswechsel', async () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ] as never,
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ] as never,
+    });
+
+    const onClose = vi.fn();
+    render(
+      <>
+        <EblRetrofitWizard open onClose={onClose} initialStep={4} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const errorBanner = screen.getByTestId('ebl-action-error');
+    expect(errorBanner).toHaveAttribute('role', 'alert');
+    expect(errorBanner).toHaveAttribute('aria-live', 'assertive');
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+
+    fireEvent.click(screen.getByTestId('ebl-wizard-generate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+    expect(errorBanner).toHaveTextContent(/Der EBL-Plan wurde nicht erzeugt.*fest verdrahtete Leitungen/);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Optionswechsel in Schritt 4 leert den Fehler
+    fireEvent.click(screen.getByTestId('ebl-solar-300'));
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+
+    // Erneut auslösen, dann Schrittwechsel leert den Fehler
+    fireEvent.click(screen.getByTestId('ebl-wizard-generate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+    fireEvent.click(screen.getByTestId('ebl-wizard-back'));
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+  });
+
+  it('übergibt den Tastaturfokus beim Schließen der Inline-Fehlermeldung an die Schritt-Überschrift im Dialog', async () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ] as never,
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ] as never,
+    });
+
+    render(
+      <>
+        <EblRetrofitWizard open onClose={vi.fn()} initialStep={4} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const errorBanner = screen.getByTestId('ebl-action-error');
+    fireEvent.click(screen.getByTestId('ebl-wizard-generate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+
+    const dismissButton = screen.getByRole('button', { name: 'Fehlermeldung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+    const dialog = screen.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toBe('H2');
   });
 });

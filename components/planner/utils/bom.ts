@@ -52,7 +52,7 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
-import { formatFixedComma } from '../../nodes/formatNumber';
+import { formatDeNumber, formatFixedComma } from '../../nodes/formatNumber';
 import { loadCustomPresets, type CustomHardwarePreset } from '../../../lib/domain/customPresets';
 import { compareNodeToPreset, getComponentSpec } from '../../registry';
 import { collectProtectionSummary, isSolarNode, summarizeSolarNodes } from './planSummary';
@@ -253,6 +253,15 @@ export function formatCrossSectionDe(crossSection: string | number): string {
   return String(crossSection).replace('.', ',');
 }
 
+/** Formatiert eine Querschnitts-Zelle für den CSV-Export über `formatDeNumber` mit sicherem Fallback. */
+function formatCsvCrossSection(crossSection: string | number): string {
+  if (typeof crossSection === 'number') return formatDeNumber(crossSection, 1);
+  const trimmed = crossSection.trim();
+  if (trimmed === '') return '';
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? formatDeNumber(parsed, 1) : formatCrossSectionDe(crossSection);
+}
+
 /** Formatiert einen Kabelplan-Endpunkt inkl. Betriebsmittelkennzeichen und Polarität. */
 export function formatScheduleEndpoint(label: string, designator?: string, polarity?: string): string {
   const withDesignator = designator ? `${designator} ${label}` : label;
@@ -266,18 +275,21 @@ const FUSE_TYPE_LABELS: Readonly<Record<string, { label: string; order: number }
   anl: { label: 'ANL-Streifensicherung', order: 3 },
   mrbf: { label: 'MRBF-Polsicherung', order: 4 },
   midi: { label: 'MIDI-Streifensicherung', order: 5 },
-  ato: { label: 'ATO-Flachsicherung', order: 6 },
-  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 7 },
-  mcb: { label: 'LS-Schalter (2-polig)', order: 8 },
+  'iec60269-gpv': { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
+  gpv: { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
+  ato: { label: 'ATO-Flachsicherung', order: 7 },
+  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 8 },
+  mcb: { label: 'LS-Schalter (2-polig)', order: 9 },
 };
 
 function fuseTypeMeta(fuseType: string): { label: string; order: number } {
-  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 9 };
+  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 10 };
 }
 
 /**
  * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
  * oder an der Kante keine explizite `fuseType` gepflegt ist:
+ * - Solar-Zweig mit 1–30 A: gPV (`gpv`, 10×38 mm PV-Zylindersicherung bis 1 000 V DC)
  * - ≥ 125 A: Class T (`ul248-classT`)
  * - Systemspannung > 32 V: MRBF (`mrbf`, bis 58 V) bzw. Class T (`ul248-classT`, > 58 V)
  * - ≤ 32 V und > 40 A: MIDI (`midi`)
@@ -286,10 +298,14 @@ function fuseTypeMeta(fuseType: string): { label: string; order: number } {
 export function resolveDefaultDcFuseType(
   explicitFuseType: unknown,
   ratingA: number,
-  systemVoltageV?: number
+  systemVoltageV?: number,
+  isSolar = false
 ): string {
   if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
     return explicitFuseType;
+  }
+  if (isSolar && ratingA >= 1 && ratingA <= 30) {
+    return 'gpv';
   }
   if (ratingA >= 125) return 'ul248-classT';
   if (typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 32) {
@@ -380,6 +396,8 @@ const FUSE_SHORT_LABELS: Readonly<Record<string, string>> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   midi: 'MIDI',
+  'iec60269-gpv': 'gPV',
+  gpv: 'gPV',
   ato: 'ATO',
   mini: 'Mini',
   rcbo: 'FI/LS',
@@ -566,6 +584,7 @@ export function buildCableSchedule(
       fallbackSystemVoltageV
     );
 
+    const currentExplanation = currentsByEdgeId.get(edge.id);
     const evaluation = evaluateCableEdge({
       edge,
       sourceNode,
@@ -573,7 +592,8 @@ export function buildCableSchedule(
       nodes: nodesList,
       edges: edgesList,
       routeLengthPx: routed?.length,
-      operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
+      operatingCurrent: currentExplanation?.operatingCurrent ?? 0,
+      currentExplanation,
       dcSystemVoltage: edgeDcVoltage.voltageV,
       resolvedLengthMeters: lengthInfo.meters,
     });
@@ -831,7 +851,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const manufacturer = trimmedString(data?.manufacturer);
     const model = trimmedString(data?.model);
     const presetComparison = compareNodeToPreset(node, customPresets);
-    const isModifiedPreset = presetComparison.isModified;
+    const isModifiedPreset = presetComparison.isModified || presetComparison.isTypeMismatch;
     const driftSignature = isModifiedPreset
       ? presetComparison.changedFields
           .map((drift) => `${drift.field}=${String(drift.actualValue)}`)
@@ -997,7 +1017,8 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         const edgeFuseType = resolveDefaultDcFuseType(
           fusedDcEdge.fuseType,
           fusedDcEdge.ratingA,
-          systemVoltageV
+          systemVoltageV,
+          isPvEdge(edge)
         );
         addFuse(edgeFuseType, fusedDcEdge.ratingA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
@@ -1423,8 +1444,8 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       `DC-Einzelader ${formatCrossSectionDe(crossSection)} mm²`,
       '',
       'm',
-      crossSection,
-      totalMeters.toFixed(1),
+      formatCsvCrossSection(crossSection),
+      formatDeNumber(totalMeters, 1),
       returnMeters > 0 ? 'Summe inkl. Minus-Rückleitung' : 'Summe der Strecken',
     ]);
   });
@@ -1435,16 +1456,19 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
         `230-V-Mantelleitung 3G ${formatCrossSectionDe(crossSection)} mm²`,
         '',
         'm',
-        crossSection,
-        meters.toFixed(1),
+        formatCsvCrossSection(crossSection),
+        formatDeNumber(meters, 1),
         'Summe der 230-V-Strecken (3-adrig L/N/PE)',
       ]);
     });
   }
   (bom.cableSchedule ?? []).forEach((row) => {
     const dropText =
-      row.voltageDropPercent === null ? '—' : `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %`;
-    const details = `${row.currentA} A · ΔU ${dropText} · Sicherung ${row.fuseLabel} · ${row.terminationSummary}`;
+      row.voltageDropPercent === null || !Number.isFinite(row.voltageDropPercent)
+        ? '—'
+        : `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %`;
+    const currentText = formatDeNumber(row.currentA, 1);
+    const details = `${currentText ? `${currentText} A` : '—'} · ΔU ${dropText} · Sicherung ${row.fuseLabel} · ${row.terminationSummary}`;
     const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
     const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
     push([
@@ -1452,8 +1476,8 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       `${row.wireId} ${fromText} → ${toText}`,
       '',
       'm',
-      row.crossSectionMm2,
-      row.lengthM.toFixed(1),
+      formatDeNumber(row.crossSectionMm2, 1),
+      formatDeNumber(row.lengthM, 1),
       details,
     ]);
   });
@@ -1463,7 +1487,7 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       lug.label,
       lug.count,
       'Stk',
-      lug.crossSection,
+      formatCsvCrossSection(lug.crossSection),
       '',
       'Aus Kabelplan abgeleitet',
     ]);
@@ -1473,13 +1497,14 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
   });
   if (bom.waterPipes && bom.waterPipes.length > 0) {
     bom.waterPipes.forEach((pipe) => {
+      const diameterText = formatDeNumber(pipe.innerDiameterMm, 1);
       push([
         'Wasserleitung',
         pipe.label,
         '',
         'm',
-        pipe.innerDiameterMm !== null ? `${pipe.innerDiameterMm} mm` : '',
-        pipe.meters.toFixed(1),
+        diameterText ? `${diameterText} mm` : '',
+        formatDeNumber(pipe.meters, 1),
         `Summe aus ${pipe.segmentCount} ${pipe.segmentCount === 1 ? 'Strecke' : 'Strecken'}`,
       ]);
     });
@@ -1487,12 +1512,13 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
     Object.entries(bom.pipeLengths).forEach(([pipeType, meters]) => {
       const label =
         pipeType === 'gray' ? 'Abwasserrohr' : pipeType === 'hot' ? 'Warmwasserrohr' : 'Frischwasserrohr';
-      push(['Wasserleitung', label, '', 'm', '', meters.toFixed(1), 'Summe der Strecken']);
+      push(['Wasserleitung', label, '', 'm', '', formatDeNumber(meters, 1), 'Summe der Strecken']);
     });
   }
   (bom.waterFittings ?? []).forEach((fitting) => {
-    const diameterLabel = fitting.innerDiameterMm !== null ? `Ø ${fitting.innerDiameterMm} mm` : '(Ø prüfen)';
-    const dimCol = fitting.innerDiameterMm !== null ? `${fitting.innerDiameterMm} mm` : '';
+    const diameterText = formatDeNumber(fitting.innerDiameterMm, 1);
+    const diameterLabel = diameterText ? `Ø ${diameterText} mm` : '(Ø prüfen)';
+    const dimCol = diameterText ? `${diameterText} mm` : '';
     push([
       'Wasserzubehoer',
       `Schlauchschellen (Edelstahl W4) ${diameterLabel}`,
@@ -1519,7 +1545,7 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
       entry.count,
       entry.estimatedLengthM !== null ? 'm' : 'Stk',
       '',
-      entry.estimatedLengthM !== null ? entry.estimatedLengthM.toFixed(1) : '',
+      formatDeNumber(entry.estimatedLengthM, 1),
       entry.lengthSource === 'assigned-cables'
         ? 'aus Kabelstrecken geschätzt'
         : 'keine Kabellängen vorhanden',
@@ -1538,7 +1564,7 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
           : entry.source === 'routed'
             ? 'geroutete Länge (weicht von Eintrag ab)'
             : 'eingetragen (weicht von Route ab)';
-    push(['Laengenhinweis', entry.label, '', 'm', '', entry.meters.toFixed(1), source]);
+    push(['Laengenhinweis', entry.label, '', 'm', '', formatDeNumber(entry.meters, 1), source]);
   });
 
   return `\uFEFF${rows.join('\r\n')}\r\n`;
@@ -1555,6 +1581,8 @@ export interface ForumMarkdownMetrics {
   hasAmbiguousTopology?: boolean;
   /** `true`, wenn Aufbaubatterien unterschiedliche Nennspannungen haben. */
   hasMixedVoltages?: boolean;
+  /** Gesamte Speicherkapazität der Powerstations in Wh. */
+  powerstationCapacityWh?: number;
   solarWatts?: number;
   inverterWatts?: number;
   dailyConsumptionWh?: number;
@@ -1605,11 +1633,16 @@ export function computeForumMetrics(
   const batteryCapacityAh = houseBank.nominalCapacityAh;
   const batteryEnergyWh = houseBank.nominalEnergyWh;
   const { totalWatts: solarWatts } = summarizeSolarNodes(nodes);
+  let powerstationCapacityWh = 0;
   let inverterWatts = 0;
 
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
-    if (node.type === 'inverter') {
+    if (node.type === 'powerstation') {
+      const capWh = Number(data.capacityWh);
+      if (Number.isFinite(capWh) && capWh > 0) powerstationCapacityWh += capWh;
+    }
+    if (node.type === 'inverter' || node.type === 'powerstation') {
       const w = Number(data.continuousPower ?? data.watts);
       if (Number.isFinite(w) && w > 0) inverterWatts = Math.max(inverterWatts, w);
     }
@@ -1637,6 +1670,7 @@ export function computeForumMetrics(
     batteryEnergyWh: batteryEnergyWh > 0 ? Math.round(batteryEnergyWh) : undefined,
     ...(houseBank.hasAmbiguousTopology ? { hasAmbiguousTopology: true } : {}),
     ...(houseBank.hasMixedVoltages ? { hasMixedVoltages: true } : {}),
+    powerstationCapacityWh: powerstationCapacityWh > 0 ? Math.round(powerstationCapacityWh) : undefined,
     solarWatts: solarWatts > 0 ? Math.round(solarWatts) : undefined,
     inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
     dailyConsumptionWh: dailyConsumptionWh > 0 ? Math.round(dailyConsumptionWh) : undefined,
@@ -1687,6 +1721,9 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   } else if (metrics?.batteryCapacityAh) {
     const suffix = metrics.hasAmbiguousTopology ? ' (Verschaltung offen, konservativ)' : '';
     metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**${suffix}`);
+  }
+  if (metrics?.powerstationCapacityWh && metrics.powerstationCapacityWh > 0) {
+    metricParts.push(`Powerstation: **${metrics.powerstationCapacityWh} Wh**`);
   }
   if (metrics?.solarWatts) metricParts.push(`Solar: **${metrics.solarWatts} Wp**`);
   if (metrics?.inverterWatts) metricParts.push(`Wechselrichter: **${metrics.inverterWatts} W**`);

@@ -180,7 +180,7 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
                 {hasCoverage && (
                   <>
                     {' '}
-                    <span className="mt-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+                    <span className="mt-0.5 text-xs font-normal text-muted-foreground tabular-nums">
                       {summary.exercised}/{katalogRegeln} Regeln · {percent} %
                     </span>
                   </>
@@ -355,13 +355,13 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
                 <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-foreground">
                   Technische Details
                 </summary>
-                <p className="text-[10px] leading-relaxed break-words text-muted-foreground">
+                <p className="text-xs leading-relaxed break-words text-muted-foreground">
                   Zertifikat {summary.certificateHash} · Plan {summary.planFingerprintHash}
                   <br />
                   Engine {summary.engineVersion} · Profil {summary.profile} · Kontext {summary.context}
                 </p>
                 {summary.notAppliedRules.length > 0 && (
-                  <p className="mt-1 text-[10px] leading-relaxed break-words text-muted-foreground">
+                  <p className="mt-1 text-xs leading-relaxed break-words text-muted-foreground">
                     Nicht angewandte Regeln: {summary.notAppliedRules.join(', ')}
                   </p>
                 )}

@@ -2,11 +2,13 @@
 
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { ChevronLeft, Copy, Download, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 import { requestConfirm } from '../ui/ConfirmDialog';
 import { Button } from '../ui/button';
+import { DecimalInput } from '../ui/DecimalInput';
+import { isPendingDecimalText } from '../ui/ValidatingInput';
 import {
   CUSTOM_PRESET_NODE_TYPES,
   deriveSpecsSummary,
@@ -123,11 +125,15 @@ function CustomPresetManagerModalContent({
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusedPresetId, setFocusedPresetId] = useState<string | null>(null);
+  const [mobileView, setMobileView] = useState<'list' | 'editor'>(() =>
+    presets.length > 0 ? 'list' : 'editor'
+  );
   const [form, setForm] = useState<FormState>(() => createEmptyForm('battery'));
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileListTabRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const pendingDeleteFocusRef = useRef<{ type: 'option'; id: string } | { type: 'new' } | null>(null);
 
@@ -164,6 +170,7 @@ function CustomPresetManagerModalContent({
     setForm(formFromRecord(record));
     setFieldErrors({});
     setFeedback(null);
+    setMobileView('editor');
   };
 
   const handleOptionKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -195,6 +202,7 @@ function CustomPresetManagerModalContent({
     setForm(createEmptyForm('battery'));
     setFieldErrors({});
     setFeedback(null);
+    setMobileView('editor');
   };
 
   const updateDataFields = (patch: Record<string, unknown>) => {
@@ -221,6 +229,7 @@ function CustomPresetManagerModalContent({
   };
 
   const handleTypeChange = (nextType: CustomPresetNodeType) => {
+    if (selectedRecord) return;
     setForm((prev) => ({
       ...prev,
       type: nextType,
@@ -309,6 +318,13 @@ function CustomPresetManagerModalContent({
     };
 
     if (selectedRecord) {
+      if (selectedRecord.type !== form.type) {
+        setFeedback({
+          tone: 'error',
+          text: 'Der Komponententyp eines gespeicherten Modells kann nicht geändert werden. Bitte ein neues Modell anlegen.',
+        });
+        return;
+      }
       const updated = updatePreset(selectedRecord.id, draft);
       if (updated) {
         setSelectedId(updated.id);
@@ -351,8 +367,12 @@ function CustomPresetManagerModalContent({
 
     if (nextPreset) {
       pendingDeleteFocusRef.current = { type: 'option', id: nextPreset.id };
+      setMobileView('list');
     } else {
       pendingDeleteFocusRef.current = { type: 'new' };
+      if (presets.length > 1) {
+        setMobileView('list');
+      }
     }
 
     removePreset(targetId);
@@ -376,6 +396,9 @@ function CustomPresetManagerModalContent({
         }
       }
       newButtonRef.current?.focus();
+      if (document.activeElement !== newButtonRef.current) {
+        mobileListTabRef.current?.focus();
+      }
     });
 
     return () => {
@@ -487,7 +510,7 @@ function CustomPresetManagerModalContent({
           onClick={onClose}
           aria-label="Dialog schließen"
           data-testid="custom-preset-close-btn"
-          className="col-start-2 row-start-1 flex h-9 w-9 shrink-0 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:col-start-3"
+          className="col-start-2 row-start-1 flex h-9 w-9 shrink-0 items-center justify-center rounded border border-control-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:col-start-3"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -521,10 +544,77 @@ function CustomPresetManagerModalContent({
         {feedback?.tone === 'error' ? feedback.text : ''}
       </div>
 
-      {/* Two-Column Body */}
+      {/* Mobile Master-Detail Navigation Bar (< md only) */}
+      <nav
+        aria-label="Ansicht wechseln"
+        data-testid="custom-preset-mobile-nav"
+        className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2 md:hidden"
+      >
+        {mobileView === 'editor' ? (
+          <button
+            type="button"
+            data-testid="custom-preset-mobile-back"
+            onClick={() => {
+              setMobileView('list');
+              window.requestAnimationFrame(() => {
+                mobileListTabRef.current?.focus();
+              });
+            }}
+            className="inline-flex items-center gap-1 rounded py-1 pr-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Zurück zur Liste</span>
+          </button>
+        ) : (
+          <span className="text-xs font-medium text-muted-foreground">Gespeicherte Modelle</span>
+        )}
+        <div
+          role="group"
+          aria-label="Ansicht umschalten"
+          className="inline-flex items-center rounded border border-border bg-muted p-0.5"
+        >
+          <button
+            ref={mobileListTabRef}
+            type="button"
+            aria-pressed={mobileView === 'list'}
+            data-testid="custom-preset-mobile-tab-list"
+            onClick={() => setMobileView('list')}
+            className={cn(
+              'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              mobileView === 'list'
+                ? 'border border-control-border bg-card text-foreground'
+                : 'border border-transparent text-muted-foreground hover:text-foreground'
+            )}
+          >
+            Liste ({presets.length})
+          </button>
+          <button
+            type="button"
+            aria-pressed={mobileView === 'editor'}
+            data-testid="custom-preset-mobile-tab-editor"
+            onClick={() => setMobileView('editor')}
+            className={cn(
+              'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              mobileView === 'editor'
+                ? 'border border-control-border bg-card text-foreground'
+                : 'border border-transparent text-muted-foreground hover:text-foreground'
+            )}
+          >
+            Bearbeiten
+          </button>
+        </div>
+      </nav>
+
+      {/* Two-Column Body (single active pane below md, two columns at md+) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[280px_1fr]">
         {/* Left List */}
-        <div className="flex min-h-0 flex-col border-b border-border bg-muted/20 md:border-r md:border-b-0">
+        <div
+          data-testid="custom-preset-list-pane"
+          className={cn(
+            'min-h-0 flex-col bg-muted/20 md:flex md:border-r md:border-border',
+            mobileView === 'list' ? 'flex' : 'hidden'
+          )}
+        >
           <div className="flex flex-col gap-2 border-b border-border p-3">
             <div className="relative">
               <Search
@@ -588,14 +678,14 @@ function CustomPresetManagerModalContent({
                         'flex w-full flex-col gap-0.5 rounded border px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                         active
                           ? 'border-primary bg-primary/10 text-foreground'
-                          : 'border-transparent bg-card text-foreground hover:border-border hover:bg-accent/50'
+                          : 'border-transparent bg-card text-foreground hover:border-control-border hover:bg-accent/50'
                       )}
                     >
                       <span className="truncate text-xs font-semibold">{preset.label}</span>
-                      <span className="truncate text-[11px] text-muted-foreground">
+                      <span className="truncate text-xs text-muted-foreground">
                         {preset.manufacturer} · {TYPE_LABELS[preset.type]}
                       </span>
-                      <span className="truncate font-mono text-[10px] text-muted-foreground">
+                      <span className="truncate font-mono text-xs text-muted-foreground">
                         {preset.specsSummary}
                       </span>
                     </button>
@@ -607,13 +697,21 @@ function CustomPresetManagerModalContent({
         </div>
 
         {/* Right Form */}
-        <form onSubmit={handleSave} noValidate className="flex min-h-0 flex-col">
-          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <form
+          onSubmit={handleSave}
+          noValidate
+          data-testid="custom-preset-editor-pane"
+          className={cn('min-h-0 flex-col md:flex', mobileView === 'editor' ? 'flex' : 'hidden')}
+        >
+          <div
+            data-testid="custom-preset-editor-scroll"
+            className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5"
+          >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-foreground">
                 {selectedRecord ? `Modell bearbeiten: ${selectedRecord.label}` : 'Neues Modell anlegen'}
               </h3>
-              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
                 {previewSummary}
               </span>
             </div>
@@ -627,8 +725,10 @@ function CustomPresetManagerModalContent({
                   id="cpm-type"
                   data-testid="custom-preset-type"
                   value={form.type}
+                  disabled={Boolean(selectedRecord)}
+                  aria-describedby={selectedRecord ? 'cpm-type-locked-hint' : undefined}
                   onChange={(e) => handleTypeChange(e.target.value as CustomPresetNodeType)}
-                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:bg-muted/60 disabled:text-muted-foreground"
                 >
                   {CUSTOM_PRESET_NODE_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -636,6 +736,16 @@ function CustomPresetManagerModalContent({
                     </option>
                   ))}
                 </select>
+                {selectedRecord && (
+                  <p
+                    id="cpm-type-locked-hint"
+                    data-testid="custom-preset-type-locked-hint"
+                    className="mt-1 text-xs leading-snug text-muted-foreground"
+                  >
+                    Komponententyp ist für gespeicherte Modelle gesperrt. Für einen anderen Typ bitte „Neues
+                    Modell“ anlegen.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col">
@@ -1046,22 +1156,25 @@ function CustomPresetManagerModalContent({
                             className="h-8 w-full rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           />
                           <div className="grid grid-cols-2 gap-2">
-                            <input
-                              type="number"
+                            <DraftDecimalInput
                               min="1"
                               max={slotBounds?.max}
                               aria-label={`Abgang F${slotNum} Strom in A`}
                               aria-invalid={slotError ? 'true' : undefined}
                               aria-describedby={slotError ? slotErrorId : undefined}
-                              value={typeof rawSlotRating === 'number' ? rawSlotRating : (slot.rating ?? '')}
-                              onChange={(e) =>
-                                updateDataField(slotField, parseOptionalNumber(e.target.value))
+                              value={
+                                typeof rawSlotRating === 'number'
+                                  ? String(rawSlotRating)
+                                  : slot.rating !== undefined
+                                    ? String(slot.rating)
+                                    : ''
                               }
+                              onValueChange={(v) => updateDataField(slotField, v)}
                               className={cn(
-                                'h-8 w-full rounded border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:outline-none',
+                                'h-8 w-full rounded border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:outline-none md:text-xs',
                                 slotError
-                                  ? 'border-destructive focus-visible:ring-destructive'
-                                  : 'border-control-border focus-visible:ring-ring'
+                                  ? 'border-destructive focus-visible:border-destructive focus-visible:ring-destructive'
+                                  : 'border-control-border focus-visible:border-ring focus-visible:ring-ring'
                               )}
                             />
                             <select
@@ -1082,7 +1195,7 @@ function CustomPresetManagerModalContent({
                             </select>
                           </div>
                           {slotError && (
-                            <p id={slotErrorId} className="text-[11px] font-medium text-destructive">
+                            <p id={slotErrorId} className="text-xs font-medium text-destructive">
                               {slotError}
                             </p>
                           )}
@@ -1178,7 +1291,7 @@ function CustomPresetManagerModalContent({
                     error={fieldErrors.transferSwitchAmps}
                     onChange={(v) => updateDataField('transferSwitchAmps', v)}
                   />
-                  <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground sm:mt-5">
                     <input
                       type="checkbox"
                       checked={form.data.interlocked !== false}
@@ -1469,7 +1582,7 @@ function CustomPresetManagerModalContent({
                           <option value="AC">Typ AC</option>
                         </select>
                       </div>
-                      <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground sm:mt-5">
                         <input
                           type="checkbox"
                           checked={Boolean(form.data.rcdProofNoSmoothDc)}
@@ -1499,7 +1612,7 @@ function CustomPresetManagerModalContent({
           </div>
 
           {/* Footer */}
-          <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex shrink-0 flex-col gap-2 border-t border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -1554,6 +1667,73 @@ function CustomPresetManagerModalContent({
   );
 }
 
+function DraftDecimalInput({
+  value,
+  onValueChange,
+  onFocus,
+  onBlur,
+  ...props
+}: Omit<React.ComponentProps<typeof DecimalInput>, 'value' | 'onChange'> & {
+  value: string;
+  onValueChange: (value: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [prevValue, setPrevValue] = useState(value);
+
+  if (prevValue !== value) {
+    setPrevValue(value);
+    if (!focused) {
+      setDraft(value);
+    }
+  }
+
+  return (
+    <DecimalInput
+      {...props}
+      value={draft}
+      onFocus={(event) => {
+        setFocused(true);
+        onFocus?.(event);
+      }}
+      onChange={(event) => {
+        const nextText = event.target.value;
+        setDraft(nextText);
+        if (nextText.trim() === '') {
+          onValueChange(undefined);
+          return;
+        }
+        if (isPendingDecimalText(nextText)) {
+          return;
+        }
+        const parsed = parseOptionalNumber(nextText);
+        if (parsed !== undefined) {
+          onValueChange(parsed);
+        }
+      }}
+      onBlur={(event) => {
+        setFocused(false);
+        const trimmed = draft.trim();
+        if (trimmed === '') {
+          setDraft('');
+          if (value !== '') {
+            onValueChange(undefined);
+          }
+        } else {
+          const parsed = parseOptionalNumber(trimmed);
+          if (parsed !== undefined) {
+            onValueChange(parsed);
+            setDraft(String(parsed));
+          } else {
+            setDraft(value);
+          }
+        }
+        onBlur?.(event);
+      }}
+    />
+  );
+}
+
 function NumberField({
   id,
   label,
@@ -1582,23 +1762,23 @@ function NumberField({
       <label htmlFor={id} className="mb-1 text-xs font-medium text-foreground">
         {label}
       </label>
-      <input
+      <DraftDecimalInput
         id={id}
-        type="number"
-        step="any"
         min={bounds?.min}
         max={bounds?.max}
         aria-invalid={activeError ? 'true' : undefined}
         aria-describedby={activeError ? errorId : undefined}
         value={value}
-        onChange={(e) => onChange(parseOptionalNumber(e.target.value))}
+        onValueChange={onChange}
         className={cn(
-          'h-9 rounded border bg-card px-2 text-xs text-foreground focus:ring-2 focus:outline-none',
-          activeError ? 'border-destructive focus:ring-destructive' : 'border-control-border focus:ring-ring'
+          'h-9 rounded border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:outline-none md:text-xs',
+          activeError
+            ? 'border-destructive focus-visible:border-destructive focus-visible:ring-destructive'
+            : 'border-control-border focus-visible:border-ring focus-visible:ring-ring'
         )}
       />
       {activeError && (
-        <p id={errorId} className="mt-1 text-[11px] font-medium text-destructive">
+        <p id={errorId} className="mt-1 text-xs font-medium text-destructive">
           {activeError}
         </p>
       )}

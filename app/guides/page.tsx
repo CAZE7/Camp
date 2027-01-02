@@ -77,7 +77,7 @@ export default function GuidesOverview() {
       />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
         <header className="border-b border-rule pb-6">
-          <p className="kicker">RATGEBER // ÜBERSICHT</p>
+          <p className="kicker">Ratgeber-Übersicht</p>
           <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
           <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
             {GUIDES_OVERVIEW_LEAD}
@@ -89,7 +89,7 @@ export default function GuidesOverview() {
 
         <SiteSection
           id="reihenfolge"
-          kicker="LESESTOFF // AUSBAU"
+          kicker="Ausbau-Leitfäden"
           title="In dieser Reihenfolge"
           lead={GUIDES_OVERVIEW_ORDER_LEAD}
           aside={<span className="panel-title">{GUIDES_OVERVIEW_ITEMS.length} LEITFÄDEN</span>}
@@ -112,7 +112,7 @@ export default function GuidesOverview() {
 
         <SiteSection
           id="vertiefung"
-          kicker="WEITER // THEMEN"
+          kicker="Weiterführende Themen"
           title="Wohin die Guides führen"
           lead={GUIDES_OVERVIEW_TOPICS_LEAD}
         >
@@ -150,7 +150,7 @@ export default function GuidesOverview() {
           </p>
         </SiteSection>
 
-        <SiteSection id="haltung" kicker="MASSSTAB // HALTUNG" title="Wie diese Guides geschrieben sind">
+        <SiteSection id="haltung" kicker="Redaktioneller Maßstab" title="Wie diese Guides geschrieben sind">
           <div className="prose-measure flex flex-col gap-4 text-sm leading-relaxed text-ink-soft">
             {GUIDES_OVERVIEW_PRINCIPLES.map((principle) => (
               <p key={principle.heading}>
@@ -160,11 +160,11 @@ export default function GuidesOverview() {
           </div>
         </SiteSection>
 
-        <section className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
+        <section className="grid gap-5 rounded border border-rule bg-bone p-5 text-ink md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
           <div>
-            <p className="panel-title text-ink-on-inverted-muted">VOM LESEN ZUM PLAN</p>
-            <h2 className="h2 mt-2 text-ink-on-inverted">Den Fahrplan in einen Schaltplan übersetzen.</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-on-inverted-muted">
+            <p className="panel-title">VOM LESEN ZUM PLAN</p>
+            <h2 className="h2 mt-2">Den Fahrplan in einen Schaltplan übersetzen.</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
               Bauteile auf die Fläche ziehen, verbinden lassen und Querschnitt, Absicherung und Stückliste
               ablesen. Ohne Konto, im Browser gespeichert.
             </p>

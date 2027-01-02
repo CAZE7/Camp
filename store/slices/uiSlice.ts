@@ -16,6 +16,15 @@ import { selectPlannerCapabilities } from '../plannerCapabilities';
 import { withHistory } from './graphInternals';
 import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 
+let waterWarningTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function clearWaterWarningTimer(): void {
+  if (waterWarningTimer !== null) {
+    clearTimeout(waterWarningTimer);
+    waterWarningTimer = null;
+  }
+}
+
 function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
@@ -60,6 +69,38 @@ function samePlannerErrorList(a: readonly PlannerError[], b: readonly PlannerErr
     }
   }
   return true;
+}
+
+/**
+ * Entfernt `.selected` nur bei tatsächlich markierten Elementen und bewahrt
+ * Objekt- sowie Array-Identität für unberührte Elemente (Regel Q).
+ */
+function clearElementSelection<T extends { selected?: boolean }>(items: T[]): T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    if (!item.selected) return item;
+    changed = true;
+    return { ...item, selected: false };
+  });
+  return changed ? next : items;
+}
+
+/**
+ * Synchronisiert `.selected` mit einer Zielmenge von IDs, ohne unveränderte
+ * Elemente oder Arrays zu klonen (Regel Q).
+ */
+function syncElementSelection<T extends { id: string; selected?: boolean }>(
+  items: T[],
+  selectedIds: ReadonlySet<string>
+): T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    const shouldSelect = selectedIds.has(item.id);
+    if ((item.selected ?? false) === shouldSelect) return item;
+    changed = true;
+    return { ...item, selected: shouldSelect };
+  });
+  return changed ? next : items;
 }
 
 /**
@@ -115,6 +156,7 @@ export type UiSlice = Pick<
   | 'selectedEdges'
   | 'setSelectedNodes'
   | 'setSelectedEdges'
+  | 'clearSelection'
   | 'highlightedNodeId'
   | 'highlightedEdgeId'
   | 'setHighlightedNodeId'
@@ -160,18 +202,27 @@ export type UiSlice = Pick<
 export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   viewMode: 'electric',
   setViewMode: (mode) =>
-    set((state) =>
-      state.viewMode === mode
-        ? state
-        : {
-            viewMode: mode,
-            firstTappedHandle: null,
-            selectedNodes: [],
-            selectedEdges: [],
-            highlightedNodeId: null,
-            highlightedEdgeId: null,
-          }
-    ),
+    set((state) => {
+      if (state.viewMode === mode) return state;
+      clearWaterWarningTimer();
+      const nextNodes = clearElementSelection(state.nodes);
+      const nextEdges = clearElementSelection(state.edges);
+      const nextWaterNodes = clearElementSelection(state.waterNodes);
+      const nextWaterEdges = clearElementSelection(state.waterEdges);
+      return {
+        viewMode: mode,
+        waterWarning: null,
+        firstTappedHandle: null,
+        selectedNodes: state.selectedNodes.length > 0 ? [] : state.selectedNodes,
+        selectedEdges: state.selectedEdges.length > 0 ? [] : state.selectedEdges,
+        highlightedNodeId: null,
+        highlightedEdgeId: null,
+        ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
+        ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
+        ...(nextWaterNodes !== state.waterNodes ? { waterNodes: nextWaterNodes } : {}),
+        ...(nextWaterEdges !== state.waterEdges ? { waterEdges: nextWaterEdges } : {}),
+      };
+    }),
   isSidebarOpen: true,
   setSidebarOpen: (isOpen) => set({ isSidebarOpen: isOpen }),
   toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
@@ -254,7 +305,16 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setVehicleTemplateId: (vehicleTemplateId) =>
     set((state) => (state.vehicleTemplateId === vehicleTemplateId ? state : { vehicleTemplateId })),
   waterWarning: null,
-  setWaterWarning: (warning) => set({ waterWarning: warning }),
+  setWaterWarning: (warning, autoClearMs) => {
+    clearWaterWarningTimer();
+    set((state) => (state.waterWarning === warning ? state : { waterWarning: warning }));
+    if (warning !== null && autoClearMs !== undefined && autoClearMs > 0) {
+      waterWarningTimer = setTimeout(() => {
+        waterWarningTimer = null;
+        set((state) => (state.waterWarning === null ? state : { waterWarning: null }));
+      }, autoClearMs);
+    }
+  },
   firstTappedHandle: null,
   setFirstTappedHandle: (update) =>
     set({ firstTappedHandle: typeof update === 'function' ? update(get().firstTappedHandle) : update }),
@@ -262,8 +322,69 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setIsLayoutPending: (pending) => set({ isLayoutPending: pending }),
   selectedNodes: [],
   selectedEdges: [],
-  setSelectedNodes: (nodes) => set({ selectedNodes: nodes }),
-  setSelectedEdges: (edges) => set({ selectedEdges: edges }),
+  setSelectedNodes: (nodes) =>
+    set((state) => {
+      const selectedIds = new Set(nodes.map((node) => node.id));
+      const nextNodes = syncElementSelection(state.nodes, selectedIds);
+      const nextWaterNodes = syncElementSelection(state.waterNodes, selectedIds);
+      if (
+        nodes.length === 0 &&
+        state.selectedNodes.length === 0 &&
+        nextNodes === state.nodes &&
+        nextWaterNodes === state.waterNodes
+      ) {
+        return state;
+      }
+      return {
+        selectedNodes: nodes,
+        ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
+        ...(nextWaterNodes !== state.waterNodes ? { waterNodes: nextWaterNodes } : {}),
+      };
+    }),
+  setSelectedEdges: (edges) =>
+    set((state) => {
+      const selectedIds = new Set(edges.map((edge) => edge.id));
+      const nextEdges = syncElementSelection(state.edges, selectedIds);
+      const nextWaterEdges = syncElementSelection(state.waterEdges, selectedIds);
+      if (
+        edges.length === 0 &&
+        state.selectedEdges.length === 0 &&
+        nextEdges === state.edges &&
+        nextWaterEdges === state.waterEdges
+      ) {
+        return state;
+      }
+      return {
+        selectedEdges: edges,
+        ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
+        ...(nextWaterEdges !== state.waterEdges ? { waterEdges: nextWaterEdges } : {}),
+      };
+    }),
+  clearSelection: () =>
+    set((state) => {
+      const nextNodes = clearElementSelection(state.nodes);
+      const nextEdges = clearElementSelection(state.edges);
+      const nextWaterNodes = clearElementSelection(state.waterNodes);
+      const nextWaterEdges = clearElementSelection(state.waterEdges);
+      const hasSelectedMirror = state.selectedNodes.length > 0 || state.selectedEdges.length > 0;
+      if (
+        !hasSelectedMirror &&
+        nextNodes === state.nodes &&
+        nextEdges === state.edges &&
+        nextWaterNodes === state.waterNodes &&
+        nextWaterEdges === state.waterEdges
+      ) {
+        return state;
+      }
+      return {
+        ...(state.selectedNodes.length > 0 ? { selectedNodes: [] } : {}),
+        ...(state.selectedEdges.length > 0 ? { selectedEdges: [] } : {}),
+        ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
+        ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
+        ...(nextWaterNodes !== state.waterNodes ? { waterNodes: nextWaterNodes } : {}),
+        ...(nextWaterEdges !== state.waterEdges ? { waterEdges: nextWaterEdges } : {}),
+      };
+    }),
   highlightedNodeId: null,
   highlightedEdgeId: null,
   setHighlightedNodeId: (id) => set({ highlightedNodeId: id }),
@@ -316,6 +437,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setPlanView: (view) =>
     set((state) => {
       if (state.planView === view) return state;
+      clearWaterWarningTimer();
       const nextCapabilities = selectPlannerCapabilities({
         readOnlyShare: state.readOnlyShare,
         viewMode: state.viewMode,
@@ -326,6 +448,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         (!nextCapabilities.canEditDetailTopology || state.viewMode === 'water');
       return {
         planView: view,
+        waterWarning: null,
         ...(view !== 'circuits' ? { lastCanvasView: view } : {}),
         ...(shouldClearAutoWirePreview ? { autoWirePreview: null } : {}),
       };
@@ -358,6 +481,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   readOnlySharePlan: null,
   readOnlyShareBackup: null,
   enterReadOnlyShare: (plan) => {
+    clearWaterWarningTimer();
     setReadOnlyPersistenceSuppressed(true);
     set((state) => {
       const backup: ReadOnlyShareBackup = state.readOnlyShare
@@ -397,6 +521,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         readOnlySharePlan: plan,
         readOnlyShareBackup: backup,
         viewMode: plan.viewMode,
+        waterWarning: null,
         season: plan.season,
         energyBalanceRegionId: isSolarRegionId(plan.energyBalanceRegionId)
           ? plan.energyBalanceRegionId
@@ -427,6 +552,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   exitReadOnlyShare: () => {
     const current = get();
     if (!current.readOnlyShare) return;
+    clearWaterWarningTimer();
     const backup = current.readOnlyShareBackup;
     // Während der Wiederherstellung bleibt Persistenz unterdrückt, damit das
     // Zurückschalten keinen überflüssigen Schreibvorgang auslöst.
@@ -435,6 +561,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
       readOnlyShare: false,
       readOnlySharePlan: null,
       readOnlyShareBackup: null,
+      waterWarning: null,
       ...(backup
         ? {
             viewMode: backup.viewMode,
@@ -468,6 +595,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   promoteReadOnlyShareToEditable: () => {
     const current = get();
     if (!current.readOnlyShare) return false;
+    clearWaterWarningTimer();
     const backup = current.readOnlyShareBackup;
     const sharedPlan = current.readOnlySharePlan;
     setReadOnlyPersistenceSuppressed(false);
@@ -511,6 +639,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         readOnlySharePlan: null,
         readOnlyShareBackup: null,
         viewMode: sharedPlan ? sharedPlan.viewMode : state.viewMode,
+        waterWarning: null,
         season: sharedPlan ? sharedPlan.season : state.season,
         energyBalanceRegionId: sharedPlan
           ? isSolarRegionId(sharedPlan.energyBalanceRegionId)

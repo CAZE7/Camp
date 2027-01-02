@@ -279,11 +279,20 @@ test.describe('Stromkreise-Ansicht ohne überlagerndes Canvas-EmptyState', () =>
     await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toHaveCount(0);
 
-    // Rückwechsel in Detailplan und Einlinien zeigt das Canvas-EmptyState wieder sofort an.
+    // Rückwechsel in Detailplan zeigt das Canvas-EmptyState mit „Batterie hinzufügen“ wieder sofort an.
     await selectPlanView(page, 'detail');
     await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toBeVisible();
 
+    // In Einlinien bleibt die Platzierung gesperrt: kein „Batterie hinzufügen“, stattdessen Hinweis + „Zum Detailplan“.
     await selectPlanView(page, 'single-line');
+    await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toHaveCount(0);
+    await expect(page.getByText('Nur im Detailplan verfügbar')).toBeVisible();
+    const emptyStateCard = page
+      .locator('div')
+      .filter({ has: page.getByRole('heading', { name: 'Fang mit deiner Batterie an' }) })
+      .filter({ hasText: 'Nur im Detailplan verfügbar' })
+      .last();
+    await emptyStateCard.getByRole('button', { name: 'Zum Detailplan' }).click();
     await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toBeVisible();
   });
 });

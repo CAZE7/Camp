@@ -2,16 +2,18 @@ import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
 import {
   assessCableSelection,
-  DERATE_FACTOR,
   getEdgeDomain,
-  MAX_MODELED_AMPACITY_A,
   MAX_MODELED_CROSS_SECTION_MM2,
-  thermalCrossSectionFor,
   voltageDropLimitPercent,
   type CableSelection,
 } from '../../../lib/electrical';
+import { cableSizingFor } from '../../../lib/cableConditions';
 import { AC_SYSTEM_VOLTAGE, getSystemVoltage } from '../../../lib/vde-standards';
-import { getCableCurrents, type CableCurrentModel } from '../../../lib/electricalGraph/currentFlow';
+import {
+  getCableCurrents,
+  type CableCurrentExplanation,
+  type CableCurrentModel,
+} from '../../../lib/electricalGraph/currentFlow';
 import { solarDropBasisVoltageOf, solarPanelEndOf, type SolarArrayTopology } from '../../../lib/solar';
 import { PX_PER_METER } from '../../../lib/units';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../../lib/materials';
@@ -105,6 +107,8 @@ export type CableEdgeEvaluationInput = {
   targetPosition?: { x: number; y: number };
   /** Optionaler bereits aufgelöster Betriebsstrom (vermeidet doppelten Lookup in CableEdge). */
   operatingCurrent?: number;
+  /** Optionale bereits aufgelöste Stromfluss-Erklärung aus `getCableCurrents` (vermeidet doppelten Lookup). */
+  currentExplanation?: CableCurrentExplanation;
   /** Optionale bereits aufgelöste DC-Systemspannung (vermeidet doppelten Lookup in CableEdge); `null` = DC-Inselspannung nicht bestimmbar (kein globaler Fallback). */
   dcSystemVoltage?: number | null;
   /** Optionale bereits aufgelöste Solar-String-Topologie (vermeidet Neuberechnung pro Solar-Kante). */
@@ -142,6 +146,7 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
     sourcePosition,
     targetPosition,
     operatingCurrent,
+    currentExplanation,
     dcSystemVoltage,
     solarTopology,
     getSolarTopology,
@@ -161,6 +166,18 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
   const isAC = edgeDomain === 'AC_230V';
   const isSolarPanelEdge = Boolean(solarPanelEndOf(sourceNode, targetNode));
 
+  const resolvedExplanation =
+    currentExplanation ??
+    (nodes && edges && nodes.length > 0 && edges.length > 0 && (operatingCurrent === undefined || !isAC)
+      ? getCableCurrents(nodes as Node[], edges as Edge<CableEdgeData>[]).byEdgeId.get(edge.id)
+      : undefined);
+
+  const isSolarFlowEdge = !isAC && resolvedExplanation?.calculationMethod === 'solar-panel';
+  if (isSolarFlowEdge) {
+    edgeDomain = 'Solar';
+  }
+  const isSolarEdge = isSolarPanelEdge || isSolarFlowEdge;
+
   const lengthIsAssumption = edge.data?.lengthIsAssumption === true;
   const lengthResolution =
     typeof resolvedLengthMeters === 'number' &&
@@ -177,20 +194,22 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
         );
   const { length, estimated: lengthIsEstimated } = lengthResolution;
 
-  const I =
-    operatingCurrent !== undefined
-      ? operatingCurrent
-      : nodes && edges
-        ? (getCableCurrents(nodes as Node[], edges as Edge<CableEdgeData>[]).byEdgeId.get(edge.id)
-            ?.operatingCurrent ?? 0)
-        : 0;
+  const I = operatingCurrent !== undefined ? operatingCurrent : (resolvedExplanation?.operatingCurrent ?? 0);
 
   let sysVoltage: number;
   let voltageUnverifiable = false;
   if (isAC) {
     sysVoltage = AC_SYSTEM_VOLTAGE;
-  } else if (isSolarPanelEdge) {
-    if (nodes && edges) {
+  } else if (isSolarEdge) {
+    const explainedVoltage = resolvedExplanation?.voltage;
+    if (
+      isSolarFlowEdge &&
+      typeof explainedVoltage === 'number' &&
+      Number.isFinite(explainedVoltage) &&
+      explainedVoltage > 0
+    ) {
+      sysVoltage = explainedVoltage;
+    } else if (nodes && edges) {
       const topology = solarTopology ?? getSolarTopology?.();
       sysVoltage = solarDropBasisVoltageOf({ nodes, edges, edge, topology });
     } else {
@@ -223,26 +242,46 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
 
   let selection: CableSelection;
   if (voltageUnverifiable) {
-    const thermalBoundary = thermalCrossSectionFor(I);
-    const recommendedCrossSection =
-      thermalBoundary.status === 'within-model'
-        ? thermalBoundary.crossSectionMm2
-        : MAX_MODELED_CROSS_SECTION_MM2;
-    const installedCrossSection = storedCrossSection ?? recommendedCrossSection;
-    const beyondModeledRange = thermalBoundary.status === 'outside-model';
-    selection = {
-      installedCrossSection,
-      recommendedCrossSection,
-      crossSectionIsStored: storedCrossSection !== undefined,
-      undersized: storedCrossSection !== undefined && installedCrossSection < recommendedCrossSection - 1e-9,
-      beyondModeledRange,
-      requiredTableCurrentA: beyondModeledRange ? I : null,
-      maximumModeledCurrentA:
-        thermalBoundary.status === 'outside-model'
-          ? thermalBoundary.maximumModeledCurrentA
-          : MAX_MODELED_AMPACITY_A * DERATE_FACTOR,
-      conditionsValid: true,
-    };
+    const sizing = cableSizingFor(cableConditions);
+    if (!sizing.valid) {
+      // Regel M: Bei ungültigen Verlegebedingungen niemals still die
+      // Referenz-Belastbarkeit als gültige Empfehlung ausgeben. Da die
+      // DC-Inselspannung zusätzlich nicht bestimmbar ist, bleibt nur der
+      // Mindestquerschnitt 1,5 mm² (ohne Spannungsfall- oder Thermik-Zusage).
+      const recommendedCrossSection = 1.5;
+      const installedCrossSection = storedCrossSection ?? recommendedCrossSection;
+      selection = {
+        installedCrossSection,
+        recommendedCrossSection,
+        crossSectionIsStored: storedCrossSection !== undefined,
+        undersized:
+          storedCrossSection !== undefined && installedCrossSection < recommendedCrossSection - 1e-9,
+        beyondModeledRange: false,
+        requiredTableCurrentA: null,
+        maximumModeledCurrentA: 0,
+        conditionsValid: false,
+        ...(sizing.error !== undefined ? { conditionsError: sizing.error } : {}),
+      };
+    } else {
+      const thermalBoundary = sizing.thermalCrossSection(I);
+      const recommendedCrossSection =
+        thermalBoundary.status === 'within-model'
+          ? thermalBoundary.crossSectionMm2
+          : MAX_MODELED_CROSS_SECTION_MM2;
+      const installedCrossSection = storedCrossSection ?? recommendedCrossSection;
+      const beyondModeledRange = thermalBoundary.status === 'outside-model';
+      selection = {
+        installedCrossSection,
+        recommendedCrossSection,
+        crossSectionIsStored: storedCrossSection !== undefined,
+        undersized:
+          storedCrossSection !== undefined && installedCrossSection < recommendedCrossSection - 1e-9,
+        beyondModeledRange,
+        requiredTableCurrentA: beyondModeledRange ? I : null,
+        maximumModeledCurrentA: thermalBoundary.maximumModeledCurrentA,
+        conditionsValid: true,
+      };
+    }
   } else {
     selection = assessCableSelection(
       I,
@@ -297,8 +336,9 @@ export function edgeDropInputs(
   routeLengthPx?: number,
   passContext?: EdgeDropPassContext
 ): EdgeDropInputs {
+  const currentExplanation = passContext?.cableCurrents?.byEdgeId.get(edge.id);
   const operatingCurrent = passContext?.cableCurrents
-    ? (passContext.cableCurrents.byEdgeId.get(edge.id)?.operatingCurrent ?? 0)
+    ? (currentExplanation?.operatingCurrent ?? 0)
     : undefined;
   const { isAC, I, length, crossSection, recommendedCrossSection, undersized, sysVoltage } =
     evaluateCableEdge({
@@ -309,6 +349,7 @@ export function edgeDropInputs(
       edges,
       routeLengthPx,
       operatingCurrent,
+      currentExplanation,
       dcSystemVoltage: passContext?.dcSystemVoltage,
       solarTopology: passContext?.solarTopology,
       getSolarTopology: passContext?.getSolarTopology,

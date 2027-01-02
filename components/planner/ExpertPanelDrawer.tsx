@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -39,6 +39,7 @@ import { cn } from '@/lib/utils';
 import { type Node, type Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { usePhoneSheetFocus } from './ui/usePhoneSheetFocus';
 
 /* ─── Knowledge Database ─── */
 
@@ -531,14 +532,14 @@ function LiveRecommendationCard({
         </h4>
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col rounded border border-border bg-surface-raised p-2.5">
-            <span className="text-muted-ink mb-1 text-xs font-semibold">Kabelquerschnitt</span>
+            <span className="mb-1 text-xs font-semibold text-ink-soft">Kabelquerschnitt</span>
             <span className="font-display text-lg font-bold text-ink">
               {String(crossSection).replace('.', ',')}{' '}
-              <span className="text-muted-ink text-xs font-bold">mm²</span>
+              <span className="text-xs font-bold text-ink-soft">mm²</span>
             </span>
           </div>
           <div className="flex flex-col rounded border border-border bg-surface-raised p-2.5">
-            <span className="text-muted-ink mb-1 text-xs font-semibold">Sicherung</span>
+            <span className="mb-1 text-xs font-semibold text-ink-soft">Sicherung</span>
             <span className="font-display text-lg font-bold text-ink">{fuseLabel}</span>
           </div>
           <div className="col-span-2 flex items-center justify-between rounded border border-border bg-surface-raised p-2">
@@ -614,18 +615,11 @@ export function ExpertPanelDrawer({
   const [expandedTip, setExpandedTip] = useState<number | null>(0);
   const phoneSheetRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!phoneSheet) return;
-    phoneSheetRef.current?.focus({ preventScroll: true });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phoneSheet, onClose]);
+  usePhoneSheetFocus({
+    open: phoneSheet,
+    sheetRef: phoneSheetRef,
+    onClose,
+  });
 
   // Read-only subscription to selection state
   const domainCapabilities = usePlannerStore(selectDomainCapabilities);

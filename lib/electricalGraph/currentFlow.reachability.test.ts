@@ -435,4 +435,128 @@ describe('fixed-source branch (a2) per-sink pro-rata sharing', () => {
     expect(model.byEdgeId.get('e-bus-load1')?.operatingCurrent).toBeCloseTo(4, 2);
     expect(model.byEdgeId.get('e-bus-load2')?.operatingCurrent).toBeCloseTo(6, 2);
   });
+
+  it('blocks non-solar controller ports from entering the PV graph and bridges passthrough fuses with unknown polarity', () => {
+    const nodes: PlanNode[] = [
+      node('pv-1', 'solar', { label: 'PV 200W', watts: 200, voc: 24, vmp: 20, imp: 10, isc: 10.8 }),
+      node('pv-fuse', 'fuse', { label: 'PV-Sicherung', rating: 15 }),
+      node('pv-bus', 'busbar', { label: 'PV-Bus', role: 'positive', rating: 100 }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', maxCurrent: 30 }),
+      node('ps-1', 'powerstation', { label: 'Powerstation', continuousPower: 1000 }),
+      node('dc-bus', 'busbar', { label: 'DC-Bus', role: 'positive', rating: 100 }),
+      node('note-1', 'note', { label: 'Notiz' }),
+    ];
+    const edges: PlanEdge[] = [
+      // Solar -> fuse (unknown target handle) -> busbar -> mppt solar_in
+      edge('e-pv-fuse', 'pv-1', 'pv-fuse', 'plus', 'in', { edgeDomain: 'Solar' }),
+      edge('e-fuse-bus', 'pv-fuse', 'pv-bus', 'out', 'plus', { edgeDomain: 'DC_12V' }),
+      // Mismatched polarity bridge on passthrough busbar should be ignored
+      edge('e-pv-bus-minus', 'pv-1', 'pv-bus', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-bus-mppt', 'pv-bus', 'mppt-1', 'plus', 'solar_in_plus', { edgeDomain: 'Solar' }),
+      // Blocked controller edges: MPPT DC output and Powerstation DC port mis-tagged as Solar
+      edge('e-mppt-dc-blocked', 'mppt-1', 'dc-bus', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-bus-ps-blocked', 'dc-bus', 'ps-1', 'plus', 'dc_in_plus', { edgeDomain: 'Solar' }),
+      // Non-electrical node edge must be ignored cleanly
+      edge('e-note', 'dc-bus', 'note-1', 'plus', 'in', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-pv-fuse')?.operatingCurrent).toBeGreaterThan(0);
+    expect(model.byEdgeId.get('e-fuse-bus')?.operatingCurrent).toBeGreaterThan(0);
+    expect(model.byEdgeId.get('e-mppt-dc-blocked')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-bus-ps-blocked')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-note')?.operatingCurrent ?? 0).toBe(0);
+  });
+
+  it('handles inverter AC-in charger demand, unknown AC loads, amps-only consumers, and DC voltage conflicts', () => {
+    // 1) MultiPlus (inverter with chargerAmps) connected to shorePower + known 230V load
+    const nodesKnown: PlanNode[] = [
+      node('shore', 'shorePower', { label: 'Landstrom', maxCurrent: 16 }),
+      node('inv', 'inverter', {
+        label: 'MultiPlus',
+        continuousPower: 1600,
+        chargerAmps: 50,
+        chargerEfficiency: 90,
+      }),
+      node('ac-load', 'consumer230v', { label: 'Boiler', watts: 690 }),
+      node('bat', 'battery', { label: 'Aufbau', role: 'house', capacity: 200, nominalVoltage: 12.8 }),
+      node('dc-amps', 'consumer', { label: 'Kompressor', amps: 6 }),
+      node('dc-empty', 'consumer', { label: 'Unbekannt' }),
+    ];
+    const edgesKnown: PlanEdge[] = [
+      edge('e-shore-inv', 'shore', 'inv', 'ac_out', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-ac', 'inv', 'ac-load', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-bat-inv-p', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-inv-m', 'bat', 'inv', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-amps-p', 'bat', 'dc-amps', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-empty-p', 'bat', 'dc-empty', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const modelKnown = computeCableCurrents({ nodes: nodesKnown, edges: edgesKnown });
+    // Pass-through 690W/230V = 3 A + charger (50A * 12.8V / 230V / 0.9) ≈ 3.09 A => ~6.09 A
+    expect(modelKnown.byEdgeId.get('e-shore-inv')?.operatingCurrent).toBeGreaterThan(5.5);
+    expect(modelKnown.byEdgeId.get('e-bat-amps-p')?.operatingCurrent).toBeCloseTo(6, 2);
+    expect(modelKnown.byEdgeId.get('e-bat-empty-p')?.operatingCurrent ?? 0).toBe(0);
+
+    // 2) Same MultiPlus with unknown 230V load (no watts) + DC voltage conflict (12V + 24V)
+    const nodesConflict: PlanNode[] = [
+      node('shore', 'shorePower', { label: 'Landstrom', maxCurrent: 16 }),
+      node('inv', 'inverter', { label: 'MultiPlus', continuousPower: 1600, chargerAmps: 50 }),
+      node('ac-unk', 'consumer230v', { label: 'Unbekannte Steckdose' }),
+      node('b12', 'battery', { label: '12V', role: 'house', capacity: 100, nominalVoltage: 12.8 }),
+      node('b24', 'battery', { label: '24V', role: 'house', capacity: 100, nominalVoltage: 25.6 }),
+      node('bus', 'busbar', { label: 'Bus', role: 'positive', rating: 200 }),
+      node('dc-w', 'consumer', { label: 'Kühlbox', watts: 60 }),
+    ];
+    const edgesConflict: PlanEdge[] = [
+      edge('e-shore-inv', 'shore', 'inv', 'ac_out', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-ac', 'inv', 'ac-unk', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-b12-bus', 'b12', 'bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b24-bus', 'b24', 'bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-inv', 'bus', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-dc', 'bus', 'dc-w', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const modelConflict = computeCableCurrents({ nodes: nodesConflict, edges: edgesConflict });
+    const hasConflict = [...modelConflict.dcVoltageIslands.islandById.values()].some(
+      (island) => island.status === 'voltage-conflict'
+    );
+    expect(hasConflict).toBe(true);
+    expect(modelConflict.byEdgeId.get('e-bus-dc')?.operatingCurrent ?? 0).toBe(0);
+  });
+
+  it('parses string numberField values, bridges series PV panels through fuses with mixed handles, and handles cross-domain solar/shore nodes', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: '', role: 'house', capacity: '100,5', nominalVoltage: 12.8 }),
+      node('c-str', 'consumer', { label: '  ', watts: '120,0' }),
+      node('c-neg', 'consumer', { label: 'Negativ', watts: '-10', amps: 'abc' }),
+      node('inv0', 'inverter', { label: 'WR 0W', continuousPower: 0 }),
+      node('pv1', 'solar', { label: 'PV 1', watts: 150, voc: 22, vmp: 18, imp: 8.3, isc: 9 }),
+      node('pv2', 'roofSolar', { label: 'PV 2', watts: 150, voc: 22, vmp: 18, imp: 8.3, isc: 9 }),
+      node('pv-fuse', 'fuse', { label: 'PV Fuse', rating: 20 }),
+      node('mppt', 'mpptController', { label: 'MPPT', maxCurrent: 30 }),
+      node('shore', 'shorePower', { label: 'Landstrom', maxCurrent: 16 }),
+    ];
+    const edges: PlanEdge[] = [
+      // String-parsed DC consumer + invalid negative/NaN consumer + 0W inverter
+      edge('e-bat-str', 'bat', 'c-str', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-neg', 'bat', 'c-neg', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-inv0', 'bat', 'inv0', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      // Series PV panels: pv1+ -> pv2- and pv2+ -> pv-fuse(plus) -> pv-fuse(out/unknown) -> mppt(solar_in_plus)
+      edge('e-pv-ser', 'pv1', 'pv2', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-pv2-fuse', 'pv2', 'pv-fuse', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-fuse-mppt', 'pv-fuse', 'mppt', 'out', 'solar_in_plus', { edgeDomain: 'Solar' }),
+      edge('e-pv1-mppt-m', 'pv1', 'mppt', 'minus', 'solar_in_minus', { edgeDomain: 'Solar' }),
+      // Cross-domain edges: solar in AC net, shorePower in DC net
+      edge('e-pv-ac', 'pv1', 'shore', 'ac_out', 'ac_out', { edgeDomain: 'AC_230V' }),
+      edge('e-shore-dc', 'shore', 'bat', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-bat-str')?.operatingCurrent).toBeCloseTo(120 / (12.8 * 0.9375), 1);
+    expect(model.byEdgeId.get('e-bat-neg')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-bat-inv0')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.has('e-pv2-fuse')).toBe(true);
+    expect(model.byEdgeId.has('e-fuse-mppt')).toBe(true);
+  });
 });

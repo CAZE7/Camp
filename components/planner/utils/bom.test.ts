@@ -15,6 +15,7 @@ import {
   lengthsDiverge,
   resolveDefaultDcFuseType,
   FALLBACK_CABLE_METERS,
+  type BomData,
 } from './bom';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
 import { createCustomPreset } from '../../../lib/domain/customPresets';
@@ -23,6 +24,7 @@ import { PX_PER_METER } from '../../../lib/units';
 import { verifyPlan } from '../../../lib/verify';
 import { getSystemVoltage } from '../../../lib/vde-standards';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
+import { TEMPLATE_POWERSTATION_HYBRID } from '../templates';
 import { ERROR_EDGE_Z_INDEX, markErrorEdgesZIndex } from './errorEdges';
 
 const battery: Node = { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } };
@@ -394,6 +396,65 @@ describe('buildBom — Batterie-Hauptschalter und Dauerplus-Zweige', () => {
     expect((bom.fuses ?? []).some((f) => f.ratingA === 10)).toBe(true);
     expect(bom.counts.inlineFuseHolder).toBe(1);
   });
+
+  it('listet blue-sea-st-blade-12 mit einem 15-A-ATO-Abgang als Sicherungskasten statt 100-A-ATO-Einzelsicherung', () => {
+    const fuseBlock: Node = {
+      id: 'fb1',
+      type: 'fuse',
+      position: { x: 200, y: 0 },
+      data: {
+        presetId: 'blue-sea-st-blade-12',
+        label: 'Blue Sea ST Blade 12-fach Sicherungskasten',
+        manufacturer: 'Blue Sea Systems',
+        model: 'ST Blade Fuse Block 12 Circuits (5026)',
+        rating: 100,
+        fuseType: 'ato',
+      },
+    };
+    const bom = buildBom(
+      {
+        nodes: [battery, fuseBlock, consumer],
+        edges: [
+          {
+            id: 'e-bat-fb',
+            source: 'b1',
+            target: 'fb1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 16,
+              length: 1.5,
+            },
+          } as Edge<CableEdgeData>,
+          {
+            id: 'e-fb-consumer',
+            source: 'fb1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 2.5,
+              length: 2,
+              fuseSize: 15,
+              fuseType: 'ato',
+            },
+          } as Edge<CableEdgeData>,
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect(bom.counts.fuse).toBe(1);
+    expect(bom.counts.inlineFuseHolder).toBeUndefined();
+    expect((bom.fuses ?? []).some((f) => f.fuseType === 'ato' && f.ratingA === 100)).toBe(false);
+    expect(bom.fuses ?? []).toEqual([expect.objectContaining({ fuseType: 'ato', ratingA: 15, count: 1 })]);
+  });
 });
 
 describe('bomToForumMarkdown', () => {
@@ -576,6 +637,166 @@ describe('bomToForumMarkdown', () => {
     expect(md48).toContain('(~13 Ah/Tag)');
     expect(md48).not.toContain('12 V DC');
     expect(md48).not.toContain('12-V-Gerät');
+  });
+
+  it('exportiert Powerstation-Kapazität (Wh) und Wechselrichterleistung (W) für TEMPLATE_POWERSTATION_HYBRID', () => {
+    const metrics = computeForumMetrics(TEMPLATE_POWERSTATION_HYBRID.nodes);
+    expect(metrics.powerstationCapacityWh).toBe(2048);
+    expect(metrics.inverterWatts).toBe(2400);
+    expect(metrics.batteryCapacityAh).toBeUndefined();
+
+    const bom = buildBom(
+      {
+        nodes: TEMPLATE_POWERSTATION_HYBRID.nodes,
+        edges: TEMPLATE_POWERSTATION_HYBRID.edges,
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+    const md = bomToForumMarkdown(bom, { metrics });
+
+    expect(md).toContain('Powerstation: **2048 Wh**');
+    expect(md).toContain('Wechselrichter: **2400 W**');
+    expect(md).not.toContain('Aufbaubatterie:');
+  });
+
+  it('unterstützt Standalone-Powerstations (inkl. watts-Fallback), Hybrid-Pläne und mehrere Powerstations', () => {
+    // Standalone mit watts statt continuousPower und gebrochener Wh-Angabe
+    const standaloneNodes: Node[] = [
+      {
+        id: 'ps-solo',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'Powerstation Solo', capacityWh: 1024.6, watts: 1800 },
+      },
+    ];
+    const standaloneMetrics = computeForumMetrics(standaloneNodes);
+    expect(standaloneMetrics.powerstationCapacityWh).toBe(1025);
+    expect(standaloneMetrics.inverterWatts).toBe(1800);
+    const standaloneMd = bomToForumMarkdown(
+      buildBom({ nodes: standaloneNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute),
+      { metrics: standaloneMetrics }
+    );
+    expect(standaloneMd).toContain('Powerstation: **1025 Wh**');
+    expect(standaloneMd).toContain('Wechselrichter: **1800 W**');
+    expect(standaloneMd).not.toContain('Aufbaubatterie:');
+
+    // Hybrid: Aufbaubatterie + Powerstation + separater Wechselrichter (nimmt Math.max)
+    const hybridNodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 200 Ah', capacity: 200, nominalVoltage: 12.8 },
+      },
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { label: 'Powerstation', capacityWh: 2048, continuousPower: 2400 },
+      },
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 400, y: 0 },
+        data: { label: 'Wechselrichter 3000W', continuousPower: 3000 },
+      },
+    ];
+    const hybridMetrics = computeForumMetrics(hybridNodes);
+    expect(hybridMetrics.batteryCapacityAh).toBe(200);
+    expect(hybridMetrics.powerstationCapacityWh).toBe(2048);
+    expect(hybridMetrics.inverterWatts).toBe(3000);
+    const hybridMd = bomToForumMarkdown(
+      buildBom({ nodes: hybridNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute),
+      { metrics: hybridMetrics }
+    );
+    expect(hybridMd).toContain('Aufbaubatterie: **200 Ah**');
+    expect(hybridMd).toContain('Powerstation: **2048 Wh**');
+    expect(hybridMd).toContain('Wechselrichter: **3000 W**');
+
+    // Mehrere Powerstations: Kapazität summieren, Wechselrichterleistung als Maximum
+    const multiPsNodes: Node[] = [
+      {
+        id: 'ps-a',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'PS A', capacityWh: 1024, continuousPower: 1800 },
+      },
+      {
+        id: 'ps-b',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { label: 'PS B', capacityWh: 2048, continuousPower: 2400 },
+      },
+    ];
+    const multiMetrics = computeForumMetrics(multiPsNodes);
+    expect(multiMetrics.powerstationCapacityWh).toBe(3072);
+    expect(multiMetrics.inverterWatts).toBe(2400);
+    const multiMd = bomToForumMarkdown(
+      buildBom({ nodes: multiPsNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute),
+      { metrics: multiMetrics }
+    );
+    expect(multiMd).toContain('Powerstation: **3072 Wh**');
+    expect(multiMd).toContain('Wechselrichter: **2400 W**');
+  });
+
+  it('ignoriert fehlende, leere, negative oder nicht-finite Powerstation-Werte und blendet sie im Wasserplan aus', () => {
+    const invalidPsNodes: Node[] = [
+      {
+        id: 'ps-missing',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'Ohne Angaben' },
+      },
+      {
+        id: 'ps-zero',
+        type: 'powerstation',
+        position: { x: 100, y: 0 },
+        data: { label: 'Nullwerte', capacityWh: 0, continuousPower: 0, watts: 0 },
+      },
+      {
+        id: 'ps-bad',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { label: 'Ungültig', capacityWh: Number.NaN, continuousPower: -500 },
+      },
+      {
+        id: 'ps-inf',
+        type: 'powerstation',
+        position: { x: 300, y: 0 },
+        data: {
+          label: 'Unendlich',
+          capacityWh: Number.POSITIVE_INFINITY,
+          continuousPower: Number.POSITIVE_INFINITY,
+        },
+      },
+    ];
+    const invalidMetrics = computeForumMetrics(invalidPsNodes);
+    expect(invalidMetrics.powerstationCapacityWh).toBeUndefined();
+    expect(invalidMetrics.inverterWatts).toBeUndefined();
+
+    const bom = buildBom({ nodes: invalidPsNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute);
+    const md = bomToForumMarkdown(bom, { metrics: invalidMetrics });
+    expect(md).not.toContain('Powerstation:');
+    expect(md).not.toContain('Wechselrichter:');
+    expect(md).not.toContain('0 Wh');
+    expect(md).not.toContain('0 W');
+
+    // Auch direkte Übergabe von 0 Wh an bomToForumMarkdown rendert nichts
+    const zeroMetricMd = bomToForumMarkdown(bom, {
+      metrics: { systemVoltage: 12, powerstationCapacityWh: 0, inverterWatts: 0 },
+    });
+    expect(zeroMetricMd).not.toContain('Powerstation:');
+    expect(zeroMetricMd).not.toContain('Wechselrichter:');
+
+    // Wasserplan-Modus darf keine Powerstation-Eckdaten ausgeben
+    const waterMd = bomToForumMarkdown(bom, {
+      viewMode: 'water',
+      metrics: { systemVoltage: 12, powerstationCapacityWh: 2048, inverterWatts: 2400 },
+    });
+    expect(waterMd).not.toContain('Powerstation:');
+    expect(waterMd).not.toContain('Wechselrichter:');
   });
 
   it('rechnet 24-V-Leitungsquerschnitt (statt 12-V-25-mm²), AC-Querschnitt, Hochstrom-Kanten-Sicherungen (200 A → Class T) und PV-Rückleitung (6 m)', () => {
@@ -1626,7 +1847,7 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       .replace(/^\uFEFF/, '')
       .trim()
       .split('\r\n');
-    expect(csv).toContain('Leerrohr;Leerrohr (EN 20);2;m;;6.5;aus Kabelstrecken geschätzt');
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 20);2;m;;6,5;aus Kabelstrecken geschätzt');
     expect(csv).toContain('Leerrohr;Leerrohr (EN 32);1;Stk;;;keine Kabellängen vorhanden');
     expect(csvRows.filter((row) => row.startsWith('Bauteil;Leerrohr'))).toEqual([]);
     expect(csvRows.filter((row) => row.startsWith('Leerrohr;'))).toHaveLength(2);
@@ -1866,6 +2087,10 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(resolveDefaultDcFuseType(undefined, 125, 51.2)).toBe('ul248-classT');
     expect(resolveDefaultDcFuseType(undefined, 30, 72)).toBe('ul248-classT');
     expect(resolveDefaultDcFuseType('mega', 60, 51.2)).toBe('mega');
+    // Solar-Fallback (1–30 A) wählt gPV, explizite Bauform bleibt erhalten
+    expect(resolveDefaultDcFuseType(undefined, 20, 12.8, true)).toBe('gpv');
+    expect(resolveDefaultDcFuseType('gpv', 25, 12.8, true)).toBe('gpv');
+    expect(resolveDefaultDcFuseType(undefined, 40, 12.8, true)).toBe('ato');
   });
 
   it('counts only occupied fusedBusbar slot fuses with zero unwired defaults, zero double-counting, and recognizes slot-N-minus as a minus return', () => {
@@ -3112,5 +3337,393 @@ describe('buildCableSchedule — per-island DC voltage and unverifiable islands'
       expect(row.hasWarning).toBe(true);
       expect(row.warningReason).toContain('Verschaltung ungeklärt');
     }
+  });
+
+  it('formatiert FusedBusbar-Slots ohne/mit unbekanntem fuseType, priorisiert plannerErrors und nutzt ID-Fallback ohne Label', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { role: 'house', capacity: 100, nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'fbb',
+        type: 'fusedBusbar',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'Verteiler',
+          rating: 200,
+          slot1Rating: 30,
+          slot2Rating: 40,
+          slot2FuseType: 'customType',
+        },
+      },
+      {
+        id: 'l1',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { watts: 120, hours: 1 },
+      },
+      {
+        id: 'l2',
+        type: 'consumer',
+        position: { x: 400, y: 120 },
+        data: { label: 'L2', watts: 120, hours: 1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat',
+        source: 'bat',
+        target: 'fbb',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 16,
+          fuseSize: 80,
+          fuseType: 'special' as never,
+        },
+      },
+      {
+        id: 'e-s1',
+        source: 'fbb',
+        target: 'l1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+      {
+        id: 'e-s2',
+        source: 'fbb',
+        target: 'l2',
+        sourceHandle: 'slot-2-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 6 },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, {
+      routeOf: noRoute,
+      plannerErrors: [
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'info',
+          category: 'fuse',
+          message: 'Nur Info',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'warning',
+          category: 'fuse',
+          message: 'Warnung zuerst',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'critical',
+          category: 'fuse',
+          message: 'Kritisch überschreibt Warnung',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'warning',
+          category: 'fuse',
+          message: 'Darf Kritisch nicht verdrängen',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+      ],
+    });
+
+    expect(schedule.find((r) => r.edgeId === 'e-bat')?.fuseLabel).toBe('80 A SPECIAL');
+    expect(schedule.find((r) => r.edgeId === 'e-bat')?.fromLabel).toBe('bat');
+    expect(schedule.find((r) => r.edgeId === 'e-s1')?.fuseLabel).toBe('30 A');
+    expect(schedule.find((r) => r.edgeId === 'e-s1')?.warningReason).toContain('Kritisch');
+    expect(schedule.find((r) => r.edgeId === 'e-s2')?.fuseLabel).toBe('40 A');
+  });
+});
+
+describe('bomToCsv — deutsche Dezimalkommas für alle Zeilentypen', () => {
+  it('formatiert Querschnitte, Längen, Ströme und Durchmesser mit deutschem Dezimalkomma und ganze Zahlen sauber', () => {
+    const bom: BomData = {
+      counts: { battery: 1 },
+      cableLengths: { '1.5': 3.2, '4': 4 },
+      dcReturnLengths: { '1.5': 1.3 },
+      acCableLengths: { '2.5': 5.5, '6': 2 },
+      pipeLengths: { fresh: 3.5, hot: 4 },
+      waterPipes: [
+        {
+          key: 'fresh:12.5',
+          pipeType: 'fresh',
+          label: 'Frischwasserschlauch (Kalt)',
+          innerDiameterMm: 12.5,
+          meters: 3.5,
+          segmentCount: 2,
+        },
+        {
+          key: 'gray:25',
+          pipeType: 'gray',
+          label: 'Abwasserschlauch / -rohr',
+          innerDiameterMm: 25,
+          meters: 4,
+          segmentCount: 1,
+        },
+      ],
+      waterFittings: [
+        {
+          label: 'Ø 12,5 mm',
+          innerDiameterMm: 12.5,
+          clampCount: 4,
+          fittingCount: 4,
+        },
+      ],
+      cableSchedule: [
+        {
+          wireId: '-W01',
+          edgeId: 'e1',
+          fromNodeId: 'b1',
+          fromLabel: 'Batterie',
+          toNodeId: 'c1',
+          toLabel: 'Kühlbox',
+          domain: 'DC_12V',
+          crossSectionMm2: 2.5,
+          recommendedCrossSectionMm2: 2.5,
+          undersized: false,
+          lengthM: 3.4,
+          lengthSource: 'stored',
+          lengthIsAssumption: false,
+          currentA: 12.5,
+          voltageDropPercent: 1.75,
+          hasDropError: false,
+          fuseLabel: '15 A',
+          fromTermination: 'Rohrkabelschuh 2,5 mm²',
+          toTermination: 'Rohrkabelschuh 2,5 mm²',
+          terminationSummary: '2× Rohrkabelschuh 2,5 mm²',
+          hasWarning: false,
+        },
+        {
+          wireId: '-W02',
+          edgeId: 'e2',
+          fromNodeId: 'b1',
+          fromLabel: 'Batterie',
+          toNodeId: 'inv1',
+          toLabel: 'Wechselrichter',
+          domain: 'DC_12V',
+          crossSectionMm2: 16,
+          recommendedCrossSectionMm2: 16,
+          undersized: false,
+          lengthM: 2,
+          lengthSource: 'stored',
+          lengthIsAssumption: false,
+          currentA: 80,
+          voltageDropPercent: null,
+          hasDropError: false,
+          fuseLabel: '125 A',
+          fromTermination: 'Rohrkabelschuh 16 mm²',
+          toTermination: 'Rohrkabelschuh 16 mm²',
+          terminationSummary: '2× Rohrkabelschuh 16 mm²',
+          hasWarning: false,
+        },
+      ],
+      cableLugs: [
+        {
+          key: 'lug-2.5',
+          label: 'Rohrkabelschuh 2,5 mm² M6',
+          crossSection: '2.5',
+          count: 4,
+        },
+        {
+          key: 'lug-16',
+          label: 'Rohrkabelschuh 16 mm² M8',
+          crossSection: '16',
+          count: 2,
+        },
+        {
+          key: 'lug-nonfinite',
+          label: 'Sonderklemme',
+          crossSection: '2.5 / Sonder',
+          count: 1,
+        },
+      ],
+      conduits: [
+        {
+          key: 'conduit:EN 20',
+          conduitType: 'EN 20',
+          label: 'Leerrohr (EN 20)',
+          count: 2,
+          estimatedLengthM: 6.5,
+          lengthSource: 'assigned-cables',
+        },
+        {
+          key: 'conduit:EN 25',
+          conduitType: 'EN 25',
+          label: 'Leerrohr (EN 25)',
+          count: 1,
+          estimatedLengthM: 5,
+          lengthSource: 'assigned-cables',
+        },
+      ],
+      lengthAssumptions: [
+        {
+          label: 'Batterie → Kühlbox',
+          meters: 3.4,
+          source: 'assumed',
+          storedM: 3.4,
+          routedM: 4.9,
+        },
+        {
+          label: 'Batterie → Wechselrichter',
+          meters: 2,
+          source: 'routed',
+          storedM: 1,
+          routedM: 2,
+        },
+      ],
+    };
+
+    const csv = bomToCsv(bom, { planFingerprint: 'fp-de', documentStatus: 'Entwurf' });
+    expect(csv).toContain(
+      'Leitung;DC-Einzelader 1,5 mm²;;m;1,5;4,5;Summe inkl. Minus-Rückleitung;fp-de;Entwurf'
+    );
+    expect(csv).toContain('Leitung;DC-Einzelader 4 mm²;;m;4;4;Summe der Strecken;fp-de;Entwurf');
+    expect(csv).toContain(
+      'Leitung_230V;230-V-Mantelleitung 3G 2,5 mm²;;m;2,5;5,5;Summe der 230-V-Strecken (3-adrig L/N/PE);fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      'Leitung_230V;230-V-Mantelleitung 3G 6 mm²;;m;6;2;Summe der 230-V-Strecken (3-adrig L/N/PE);fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      "Kabelplan;'-W01 Batterie → Kühlbox;;m;2,5;3,4;12,5 A · ΔU 1,75 % · Sicherung 15 A · 2× Rohrkabelschuh 2,5 mm²;fp-de;Entwurf"
+    );
+    expect(csv).toContain(
+      "Kabelplan;'-W02 Batterie → Wechselrichter;;m;16;2;80 A · ΔU — · Sicherung 125 A · 2× Rohrkabelschuh 16 mm²;fp-de;Entwurf"
+    );
+    expect(csv).toContain(
+      'Anschlussmaterial;Rohrkabelschuh 2,5 mm² M6;4;Stk;2,5;;Aus Kabelplan abgeleitet;fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      'Anschlussmaterial;Rohrkabelschuh 16 mm² M8;2;Stk;16;;Aus Kabelplan abgeleitet;fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      'Anschlussmaterial;Sonderklemme;1;Stk;2,5 / Sonder;;Aus Kabelplan abgeleitet;fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      'Wasserleitung;Frischwasserschlauch (Kalt);;m;12,5 mm;3,5;Summe aus 2 Strecken;fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      'Wasserleitung;Abwasserschlauch / -rohr;;m;25 mm;4;Summe aus 1 Strecke;fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      'Wasserzubehoer;Schlauchschellen (Edelstahl W4) Ø 12,5 mm;4;Stk;12,5 mm;;2 je Leitungsstrecke;fp-de;Entwurf'
+    );
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 20);2;m;;6,5;aus Kabelstrecken geschätzt;fp-de;Entwurf');
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 25);1;m;;5;aus Kabelstrecken geschätzt;fp-de;Entwurf');
+    expect(csv).toContain(
+      'Laengenhinweis;Batterie → Kühlbox;;m;;3,4;Planungsannahme (weicht von Route ab);fp-de;Entwurf'
+    );
+    expect(csv).toContain(
+      'Laengenhinweis;Batterie → Wechselrichter;;m;;2;geroutete Länge (weicht von Eintrag ab);fp-de;Entwurf'
+    );
+
+    // Legacy-Wasserleitungen (pipeLengths ohne waterPipes) ebenfalls mit deutschem Dezimalkomma
+    const legacyCsv = bomToCsv(
+      { ...bom, waterPipes: undefined },
+      { planFingerprint: 'fp-de', documentStatus: 'Entwurf' }
+    );
+    expect(legacyCsv).toContain('Wasserleitung;Frischwasserrohr;;m;;3,5;Summe der Strecken;fp-de;Entwurf');
+    expect(legacyCsv).toContain('Wasserleitung;Warmwasserrohr;;m;;4;Summe der Strecken;fp-de;Entwurf');
+  });
+
+  it('schreibt bei nicht-endlichen oder null-Zahlen leere Zellen statt NaN', () => {
+    const bom: BomData = {
+      counts: {},
+      cableLengths: { '1.5': Number.NaN },
+      acCableLengths: { '2.5': Number.POSITIVE_INFINITY },
+      pipeLengths: { fresh: Number.NaN },
+      waterPipes: [
+        {
+          key: 'fresh:unknown',
+          pipeType: 'fresh',
+          label: 'Frischwasserschlauch',
+          innerDiameterMm: Number.NaN,
+          meters: Number.NaN,
+          segmentCount: 1,
+        },
+      ],
+      waterFittings: [
+        {
+          label: '(Ø prüfen)',
+          innerDiameterMm: null,
+          clampCount: 2,
+          fittingCount: 2,
+        },
+      ],
+      cableSchedule: [
+        {
+          wireId: '-W01',
+          edgeId: 'e1',
+          fromNodeId: 'b1',
+          fromLabel: 'Batterie',
+          toNodeId: 'c1',
+          toLabel: 'Last',
+          domain: 'DC_12V',
+          crossSectionMm2: Number.NaN,
+          recommendedCrossSectionMm2: 1.5,
+          undersized: false,
+          lengthM: Number.POSITIVE_INFINITY,
+          lengthSource: 'fallback',
+          lengthIsAssumption: true,
+          currentA: Number.NaN,
+          voltageDropPercent: Number.NaN,
+          hasDropError: false,
+          fuseLabel: '10 A',
+          fromTermination: '—',
+          toTermination: '—',
+          terminationSummary: '—',
+          hasWarning: false,
+        },
+      ],
+      conduits: [
+        {
+          key: 'conduit:EN 20',
+          conduitType: 'EN 20',
+          label: 'Leerrohr (EN 20)',
+          count: 1,
+          estimatedLengthM: null,
+          lengthSource: 'missing',
+        },
+      ],
+      lengthAssumptions: [
+        {
+          label: 'Batterie → Last',
+          meters: Number.NaN,
+          source: 'fallback',
+        },
+      ],
+    };
+
+    const csv = bomToCsv(bom, { planFingerprint: 'fp-nan', documentStatus: 'Entwurf' });
+    expect(csv).not.toContain('NaN');
+    expect(csv).not.toContain('Infinity');
+    expect(csv).toContain('Leitung;DC-Einzelader 1,5 mm²;;m;1,5;;Summe der Strecken;fp-nan;Entwurf');
+    expect(csv).toContain(
+      "Kabelplan;'-W01 Batterie → Last;;m;;;— · ΔU — · Sicherung 10 A · —;fp-nan;Entwurf"
+    );
+    expect(csv).toContain('Wasserleitung;Frischwasserschlauch;;m;;;Summe aus 1 Strecke;fp-nan;Entwurf');
+    expect(csv).toContain(
+      'Wasserzubehoer;Schlauchschellen (Edelstahl W4) (Ø prüfen);2;Stk;;;2 je Leitungsstrecke;fp-nan;Entwurf'
+    );
+    expect(csv).toContain('Leerrohr;Leerrohr (EN 20);1;Stk;;;keine Kabellängen vorhanden;fp-nan;Entwurf');
+    expect(csv).toContain(
+      'Laengenhinweis;Batterie → Last;;m;;;Platzhalter (keine Länge eingetragen, keine Route);fp-nan;Entwurf'
+    );
   });
 });

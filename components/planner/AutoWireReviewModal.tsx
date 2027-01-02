@@ -207,23 +207,23 @@ function EdgeDiffList({ rows, labelledBy }: { rows: readonly AutoWireEdgeDiff[];
               <strong className="min-w-0 flex-1 break-words text-foreground">
                 {toPlainGerman(row.label)}
               </strong>
-              <span className="shrink-0 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <span className="shrink-0 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                 {DIFF_STATUS_LABEL[row.status]}
               </span>
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
               <div className="min-w-0">
-                <div className="mb-1 text-[11px] font-semibold text-muted-foreground">Vorher</div>
+                <div className="mb-1 text-xs font-semibold text-muted-foreground">Vorher</div>
                 <EdgeValues values={row.before} />
               </div>
               <div className="min-w-0">
-                <div className="mb-1 text-[11px] font-semibold text-muted-foreground">Nachher</div>
+                <div className="mb-1 text-xs font-semibold text-muted-foreground">Nachher</div>
                 <EdgeValues values={row.after} />
               </div>
             </div>
             {(row.reasons.length > 0 || row.conflicts.length > 0) && (
               <div className="mt-2 border-t border-border/60 pt-2">
-                <div className="mb-1 text-[11px] font-semibold text-muted-foreground">Begründung</div>
+                <div className="mb-1 text-xs font-semibold text-muted-foreground">Begründung</div>
                 <ul className="list-disc space-y-0.5 pl-4 break-words">
                   {row.reasons.map((reason) => (
                     <li key={reason}>{reason}</li>

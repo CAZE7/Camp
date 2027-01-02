@@ -8,6 +8,7 @@ import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
 import { RcdTypeSelectField } from '../ProtectionControls';
 import { solarArrayTopologyOf, SOLAR_DESIGN_MIN_TEMPERATURE_C } from '../../../lib/solar';
+import { getEdgeDomain } from '../../../lib/electrical';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../../lib/verify/acScope';
 import { BATTERY_CHEMISTRIES } from '../../../lib/nodeSchema';
@@ -16,7 +17,12 @@ import {
   resolveConverterEfficiency,
 } from '../../../lib/domain/converterEfficiency';
 import { getSystemVoltage } from '../../../lib/vde-standards';
-import { effectiveSurgeMultiplier, isInverterLoadCategory, sizeInverter } from '../../../lib/inverterSizing';
+import {
+  effectiveSurgeMultiplier,
+  evaluateAcConverterContinuousOverload,
+  isInverterLoadCategory,
+  sizeInverter,
+} from '../../../lib/inverterSizing';
 import type { PlannerFlowNode } from '../../nodes/types';
 import {
   type InspectorNode,
@@ -99,7 +105,14 @@ export function PowerstationInspector({
     });
   }, [consumerNodes, data.concurrentDevices, inverterVoltageV, resolvedEfficiency.fraction]);
 
-  const selectedWatts = concurrentSizing.continuousWatts;
+  const continuousOverload = React.useMemo(
+    () => evaluateAcConverterContinuousOverload(node, consumerNodes),
+    [node, consumerNodes]
+  );
+
+  const selectedWatts = continuousOverload.selectedWatts;
+  const validContinuousPower = continuousOverload.continuousPower;
+  const continuousExceeded = continuousOverload.isOverloaded;
   const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
   const validSurgePower =
     typeof surgePower === 'number' && Number.isFinite(surgePower) && surgePower > 0 ? surgePower : undefined;
@@ -115,10 +128,25 @@ export function PowerstationInspector({
   let dcOutLoadA: number | null = null;
   let dcOutUndetermined = false;
   if (nodes && edges) {
-    const dcOutEdges = edges.filter(
-      (edge) =>
-        edge.source === node.id && (edge.sourceHandle === 'dc_out_plus' || edge.sourceHandle === 'plus')
-    );
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const isPsDcOutPort = (nodeId: string, handleId: string | null | undefined): boolean =>
+      nodeId === node.id && (handleId === 'dc_out_plus' || handleId === 'plus');
+    const seenEdgeIds = new Set<string>();
+    const dcOutEdges = edges.filter((edge) => {
+      if (!(isPsDcOutPort(edge.source, edge.sourceHandle) || isPsDcOutPort(edge.target, edge.targetHandle))) {
+        return false;
+      }
+      const edgeData = edge.data as CableEdgeData | undefined;
+      const sourceNode = nodeById.get(edge.source);
+      const targetNode = nodeById.get(edge.target);
+      const domain =
+        edgeData?.edgeDomain ??
+        getEdgeDomain(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
+      if (domain === 'AC_230V') return false;
+      if (seenEdgeIds.has(edge.id)) return false;
+      seenEdgeIds.add(edge.id);
+      return true;
+    });
     if (dcOutEdges.length > 0) {
       const currentModel = getCableCurrents(nodes, edges as Edge<CableEdgeData>[]);
       let sum = 0;
@@ -331,7 +359,7 @@ export function PowerstationInspector({
             isFloat
             value={continuousPower ?? ''}
             placeholder="z. B. 2400"
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { continuousPower: val })}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { continuousPower: val, watts: undefined })}
             rules={buildSchemaRules('powerstation', 'continuousPower', 'W', { strictlyPositive: true })}
           />
 
@@ -571,11 +599,25 @@ export function PowerstationInspector({
                   data-testid="powerstation-concurrent-watts"
                   data-standalone-note="true"
                 >
-                  Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
-                  {typeof continuousPower === 'number' && continuousPower > 0 && (
-                    <> von dauerhaft {continuousPower} W</>
-                  )}
+                  Ausgewählt:{' '}
+                  <strong
+                    className={continuousExceeded ? 'font-medium text-signal' : 'font-medium text-foreground'}
+                  >
+                    {selectedWatts} W
+                  </strong>
+                  {validContinuousPower !== null && <> von dauerhaft {validContinuousPower} W</>}
                 </p>
+                {continuousExceeded && validContinuousPower !== null && (
+                  <div
+                    className="warn-card warn-card-critical mt-1 p-2 text-xs leading-relaxed"
+                    data-testid="powerstation-continuous-overload-warning"
+                  >
+                    <p>
+                      Die gewählte Dauerlast ({Math.round(selectedWatts)} W) überschreitet die Dauerleistung
+                      der Powerstation ({Math.round(validContinuousPower)} W).
+                    </p>
+                  </div>
+                )}
                 <p
                   className="insp-field__help"
                   data-testid="powerstation-concurrent-surge"

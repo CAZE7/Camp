@@ -20,6 +20,7 @@ const { screenToFlowPositionMock, zoomInMock, zoomOutMock, fitViewMock, rfStoreS
     rfStoreSetStateMock: vi.fn(),
     rfMockState: {
       latestNodes: [] as Node<RoofNodeData>[],
+      latestOnNodesDelete: undefined as ((nodes: Node<RoofNodeData>[]) => void) | undefined,
       shouldThrow: false,
       storeState: {
         nodesDraggable: true,
@@ -48,7 +49,27 @@ vi.mock('@/lib/store', () => {
 
 // Mock Next/Link
 vi.mock('next/link', () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({
+    children,
+    href,
+    onClick,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    href?: string;
+    onClick?: React.MouseEventHandler<HTMLAnchorElement>;
+  } & Record<string, unknown>) => (
+    <a
+      href={href ?? '#'}
+      onClick={(e) => {
+        e.preventDefault();
+        onClick?.(e);
+      }}
+      {...rest}
+    >
+      {children}
+    </a>
+  ),
 }));
 
 // Mock next/dynamic to resolve DachPlanerInner synchronously in JSDOM tests
@@ -83,12 +104,14 @@ vi.mock('@xyflow/react', async () => {
       children,
       nodes,
       onNodesChange,
+      onNodesDelete,
       onDrop,
       onDragOver,
     }: {
       children: React.ReactNode;
       nodes?: Node<RoofNodeData>[];
       onNodesChange?: (changes: Array<{ type: string; id: string; selected?: boolean }>) => void;
+      onNodesDelete?: (nodes: Node<RoofNodeData>[]) => void;
       onDrop?: React.DragEventHandler;
       onDragOver?: React.DragEventHandler;
     }) => {
@@ -96,6 +119,7 @@ vi.mock('@xyflow/react', async () => {
         throw new Error('Simulated ReactFlow crash');
       }
       rfMockState.latestNodes = nodes ?? [];
+      rfMockState.latestOnNodesDelete = onNodesDelete;
       return (
         <div
           data-testid="react-flow-wrapper"
@@ -116,13 +140,29 @@ vi.mock('@xyflow/react', async () => {
                 data-testid={`mock-node-${n.id}`}
                 tabIndex={0}
                 className="react-flow__node"
-                onClick={() =>
+                onClick={(event) => {
+                  const additive = event.shiftKey || event.ctrlKey || event.metaKey;
                   onNodesChange?.(
                     (nodes ?? [])
                       .filter((item) => item.type === 'roofSolar' || item.type === 'roofWindow')
-                      .map((item) => ({ type: 'select', id: item.id, selected: item.id === n.id }))
-                  )
-                }
+                      .map((item) => ({
+                        type: 'select',
+                        id: item.id,
+                        selected: additive
+                          ? item.id === n.id
+                            ? true
+                            : Boolean(item.selected)
+                          : item.id === n.id,
+                      }))
+                  );
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+                  const selected = (nodes ?? []).filter((item) => item.selected);
+                  if (selected.length === 0) return;
+                  onNodesChange?.(selected.map((item) => ({ type: 'remove', id: item.id })));
+                  onNodesDelete?.(selected);
+                }}
               />
             ))}
           {children}
@@ -157,11 +197,17 @@ vi.mock('@xyflow/react', async () => {
     applyNodeChanges: (
       changes: Array<{ type: string; id?: string; selected?: boolean }>,
       nodes: Array<{ id: string; selected?: boolean }>
-    ) =>
-      nodes.map((node) => {
-        const selectChange = changes.find((c) => c.type === 'select' && c.id === node.id);
-        return selectChange ? { ...node, selected: selectChange.selected } : node;
-      }),
+    ) => {
+      const removedIds = new Set(
+        changes.filter((c) => c.type === 'remove' && typeof c.id === 'string').map((c) => c.id as string)
+      );
+      return nodes
+        .filter((node) => !removedIds.has(node.id))
+        .map((node) => {
+          const selectChange = changes.find((c) => c.type === 'select' && c.id === node.id);
+          return selectChange ? { ...node, selected: selectChange.selected } : node;
+        });
+    },
     ReactFlowProvider: ({ children }: { children: React.ReactNode }) => (
       <div data-testid="rf-provider">{children}</div>
     ),
@@ -180,6 +226,7 @@ describe('DachPlanerPage', () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     rfMockState.latestNodes = [];
+    rfMockState.latestOnNodesDelete = undefined;
     rfMockState.shouldThrow = false;
     rfMockState.storeState.nodesDraggable = true;
     rfMockState.storeState.nodesConnectable = true;
@@ -598,7 +645,7 @@ describe('DachPlanerPage', () => {
       expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
       // Escape dismisses the sheet, restores canvas interactivity/controls, and returns focus
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
       expect(document.activeElement).toBe(editorBtn);
       expect(editorBtn).not.toHaveAttribute('aria-controls');
@@ -641,7 +688,7 @@ describe('DachPlanerPage', () => {
       expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
       // Closing handoff sheet restores canvas and controls
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(canvasWrapper).not.toHaveAttribute('inert');
       expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
       expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
@@ -757,6 +804,160 @@ describe('DachPlanerPage', () => {
     } finally {
       matchMediaSpy.mockRestore();
     }
+  });
+
+  it('recovers focus and updates status announcement on desktop keyboard Backspace deletion', () => {
+    render(<DachPlanerPage />);
+
+    // Add a roof window so deleting solar-1 via Backspace moves focus to the remaining window node
+    fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+    const windowNode = rfMockState.latestNodes.find((n) => n.type === 'roofWindow');
+    expect(windowNode).toBeDefined();
+
+    const solarNodeEl = screen.getByTestId('mock-node-solar-1');
+    solarNodeEl.focus();
+    fireEvent.click(solarNodeEl);
+    fireEvent.keyDown(solarNodeEl, { key: 'Backspace' });
+
+    expect(rfMockState.latestNodes.some((n) => n.id === 'solar-1')).toBe(false);
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      'Solarpanel wurde entfernt. Noch 1 Element auf dem Dach.'
+    );
+    const windowNodeEl = screen.getByTestId(`mock-node-${windowNode!.id}`);
+    expect(document.activeElement).toBe(windowNodeEl);
+    expect(document.activeElement).not.toBe(document.body);
+
+    // Delete the final node via Delete key -> focus moves to desktop sidebar
+    fireEvent.click(windowNodeEl);
+    fireEvent.keyDown(windowNodeEl, { key: 'Delete' });
+
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      'Dachfenster wurde entfernt. Keine Elemente mehr auf dem Dach.'
+    );
+    const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    expect(document.activeElement).toBe(aside);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('announces multi-node keyboard deletion in plural form and ignores roofBackground deletions', () => {
+    render(<DachPlanerPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+    const windowNode = rfMockState.latestNodes.find((n) => n.type === 'roofWindow');
+    expect(windowNode).toBeDefined();
+
+    // Select both solar-1 and the newly added window, then press Backspace
+    const solarNodeEl = screen.getByTestId('mock-node-solar-1');
+    const windowNodeEl = screen.getByTestId(`mock-node-${windowNode!.id}`);
+    fireEvent.click(solarNodeEl);
+    fireEvent.click(windowNodeEl, { shiftKey: true });
+    fireEvent.keyDown(windowNodeEl, { key: 'Backspace' });
+
+    expect(
+      rfMockState.latestNodes.filter((n) => n.type === 'roofSolar' || n.type === 'roofWindow')
+    ).toHaveLength(0);
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      '2 Elemente wurden entfernt. Keine Elemente mehr auf dem Dach.'
+    );
+    expect(document.activeElement).toBe(screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' }));
+
+    // Deleting a non-placed roofBackground node must not overwrite the status announcement
+    const bgNode = rfMockState.latestNodes.find((n) => n.type === 'roofBackground');
+    expect(bgNode).toBeDefined();
+    rfMockState.latestOnNodesDelete?.([bgNode!]);
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      '2 Elemente wurden entfernt. Keine Elemente mehr auf dem Dach.'
+    );
+  });
+
+  it('recovers focus to next node or Bauteile dock trigger on compact-viewport keyboard deletion with sheet closed', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Open components sheet, add a roof window (which auto-closes the sheet), leaving 2 placed items
+      const componentsBtn = screen.getByRole('button', { name: /Bauteile/i });
+      fireEvent.click(componentsBtn);
+      fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+
+      const windowNode = rfMockState.latestNodes.find((n) => n.type === 'roofWindow');
+      expect(windowNode).toBeDefined();
+
+      // Delete solar-1 via Backspace with mobile sheet closed -> focus moves to remaining window node
+      const solarNodeEl = screen.getByTestId('mock-node-solar-1');
+      solarNodeEl.focus();
+      fireEvent.click(solarNodeEl);
+      fireEvent.keyDown(solarNodeEl, { key: 'Backspace' });
+
+      expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+        'Solarpanel wurde entfernt. Noch 1 Element auf dem Dach.'
+      );
+      const windowNodeEl = screen.getByTestId(`mock-node-${windowNode!.id}`);
+      expect(document.activeElement).toBe(windowNodeEl);
+      expect(document.activeElement).not.toBe(document.body);
+
+      // Delete the last remaining node via Backspace -> focus falls back to Bauteile dock trigger
+      fireEvent.click(windowNodeEl);
+      fireEvent.keyDown(windowNodeEl, { key: 'Backspace' });
+
+      expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+        'Dachfenster wurde entfernt. Keine Elemente mehr auf dem Dach.'
+      );
+      expect(document.activeElement).toBe(componentsBtn);
+      expect(document.activeElement).not.toBe(document.body);
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('announces placed roof items in the polite live region on addNode and onDrop with incrementing counts', () => {
+    screenToFlowPositionMock.mockReturnValue({ x: 140, y: 340 });
+    render(<DachPlanerPage />);
+
+    const status = screen.getByTestId('dach-status-announcement');
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+
+    // Consecutive clicks on the same add button must produce distinct live-region text
+    fireEvent.click(addSolarBtn);
+    const firstAnnouncement = status.textContent;
+    expect(firstAnnouncement).toBe('Solarpanel wurde auf das Dach gesetzt. 2 Elemente auf dem Dach.');
+
+    fireEvent.click(addSolarBtn);
+    const secondAnnouncement = status.textContent;
+    expect(secondAnnouncement).toBe('Solarpanel wurde auf das Dach gesetzt. 3 Elemente auf dem Dach.');
+    expect(secondAnnouncement).not.toBe(firstAnnouncement);
+
+    // Drag-and-drop placement also updates the live region
+    const mockReactFlow = document.querySelector('.react-flow-mock')!;
+    const dropEvent = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 420,
+      clientY: 510,
+    });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
+        getData: vi.fn().mockReturnValue('roofWindow'),
+        dropEffect: 'move',
+      },
+    });
+    fireEvent(mockReactFlow, dropEvent);
+
+    expect(status).toHaveTextContent('Dachfenster wurde auf das Dach gesetzt. 4 Elemente auf dem Dach.');
   });
 });
 
@@ -932,5 +1133,308 @@ describe('DachPanel non-drag position controls', () => {
     expect(updateWatts).toHaveBeenCalledWith(350);
     expect(updateWidth).toHaveBeenCalledWith(120);
     expect(updateHeight).toHaveBeenCalledWith(80);
+  });
+});
+
+describe('Dach-Planer solar target banner and shortfall handoff', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  function mockSolarStore(sizingHandoff: Record<string, unknown>) {
+    const mockedStore = vi.mocked(useAppStore);
+    const prevImpl = mockedStore.getMockImplementation();
+    const prevGetState = (useAppStore as unknown as { getState?: unknown }).getState;
+
+    const state = {
+      calculatedSolarWatts: 0,
+      sizingHandoff,
+      setCalculatedSolarWatts: vi.fn((watts: number) => {
+        state.calculatedSolarWatts = watts;
+      }),
+      setSizingHandoff: vi.fn((key: string, payload: unknown) => {
+        state.sizingHandoff = { ...state.sizingHandoff, [key]: payload };
+      }),
+      clearSizingHandoff: vi.fn((key?: string) => {
+        if (!key) {
+          state.sizingHandoff = {};
+          return;
+        }
+        const next = { ...state.sizingHandoff };
+        delete next[key];
+        state.sizingHandoff = next;
+      }),
+      markSizingHandoffArrival: vi.fn(),
+    };
+
+    mockedStore.mockImplementation((selector) =>
+      typeof selector === 'function' ? selector(state as never) : (state as never)
+    );
+    (useAppStore as unknown as { getState: () => typeof state }).getState = () => state;
+
+    return {
+      state,
+      restore: () => {
+        if (prevImpl) {
+          mockedStore.mockImplementation(prevImpl);
+        } else {
+          mockedStore.mockReset();
+        }
+        if (prevGetState !== undefined) {
+          (useAppStore as unknown as { getState?: unknown }).getState = prevGetState;
+        } else {
+          delete (useAppStore as unknown as { getState?: unknown }).getState;
+        }
+      },
+    };
+  }
+
+  it('renders solar target banner and places calculated panels inside SAFE_MARGINS on one click', () => {
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      const banner = screen.getByTestId('dach-solar-target-banner');
+      expect(banner).toHaveTextContent('Ziel vom Solarrechner: 400 Wp (2 × 200 Wp)');
+      expect(screen.getByTestId('dach-solar-target-progress-text')).toHaveTextContent('200 / 400 Wp (50 %)');
+
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+      expect(screen.getByTestId('dach-solar-target-progress-text')).toHaveTextContent('400 / 400 Wp (100 %)');
+      expect(screen.queryByTestId('dach-solar-shortfall-notice')).not.toBeInTheDocument();
+
+      // Dismissing hides the banner
+      fireEvent.click(screen.getByTestId('dach-dismiss-target-banner'));
+      expect(screen.queryByTestId('dach-solar-target-banner')).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it('preserves persisted custom roof layout on load and asks inline confirmation before replacing solar panels', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'ducato-l2h2',
+        nodes: [
+          {
+            id: 'custom-solar-1',
+            type: 'roofSolar',
+            position: { x: 40, y: 120 },
+            width: 200,
+            height: 120,
+            data: { label: 'Bestandsmodul', watts: 150, width: 100, height: 60 },
+          },
+          {
+            id: 'custom-window-1',
+            type: 'roofWindow',
+            position: { x: 100, y: 40 },
+            width: 80,
+            height: 80,
+            data: { label: 'Dachfenster', width: 40, height: 40 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 2000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Persisted custom layout remains untouched on mount
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
+
+      // Clicking "Module aufs Dach setzen" opens inline confirmation without overwriting yet
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+      expect(screen.getByTestId('dach-replace-solar-confirm')).toBeInTheDocument();
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
+
+      // Confirming replaces solar panels while preserving existing roof window
+      fireEvent.click(screen.getByTestId('dach-replace-solar-confirm-btn'));
+      expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('announces plain German shortfall notice via role=status when compact roof cannot fit full target', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'vw-t6-kr',
+        nodes: [
+          {
+            id: 'mid-window',
+            type: 'roofWindow',
+            position: { x: 84, y: 200 }, // 42cm, 100cm on 125x245cm roof
+            width: 80,
+            height: 80,
+            data: { label: 'Dachfenster', width: 40, height: 40 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 600,
+        panelWatts: 200,
+        panelCount: 3,
+        expectedChargeCurrentA: 36,
+        winterDesign: false,
+        updatedAt: 3000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      // No solar panels yet -> no replacement confirmation needed
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+
+      const shortfallNotice = screen.getByTestId('dach-solar-shortfall-notice');
+      expect(shortfallNotice).toHaveAttribute('role', 'status');
+      expect(shortfallNotice).toHaveTextContent(
+        'Auf dem gewählten Fahrzeugdach passen nur 2 von 3 Modulen (400 Wp statt 600 Wp) ohne Überlappung in die Safe Zone.'
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('shows shortfall warning and dual non-destructive handoff actions in DachHandoffCard', () => {
+    const { state, restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 600,
+        panelWatts: 200,
+        panelCount: 3,
+        expectedChargeCurrentA: 36,
+        winterDesign: false,
+        updatedAt: 4000,
+      },
+    });
+
+    try {
+      render(
+        <DachPanel
+          selectedNode={undefined}
+          updateSelectedNodeWatts={vi.fn()}
+          updateSelectedNodeWidth={vi.fn()}
+          updateSelectedNodeHeight={vi.fn()}
+          updateSelectedNodePosition={vi.fn()}
+          nudgeSelectedNode={vi.fn()}
+          totalRoofSolarWatts={400}
+          solarPanelCount={2}
+          vehicleId="vw-t6-kr"
+        />
+      );
+
+      expect(screen.getByTestId('dach-handoff-solar-target')).toHaveTextContent('600 Wp');
+      expect(screen.getByTestId('dach-handoff-shortfall-warning')).toHaveTextContent(
+        '200 W unter dem Solarziel'
+      );
+
+      // Progress bar anchored to 600 Wp target -> 400 / 600 = 67%
+      const progressBar = screen.getByRole('progressbar', { name: 'Solarleistung Dachbelegung' });
+      expect(progressBar).toHaveAttribute('aria-valuenow', '67');
+
+      // Secondary action keeps sizingHandoff.solar intact without writing roofSolar
+      const keepTargetLink = screen.getByTestId('dach-handoff-keep-solar-target');
+      expect(keepTargetLink).toHaveTextContent('Mit Solarziel (600 Wp) zum Schaltplan');
+      fireEvent.click(keepTargetLink);
+
+      expect(state.setSizingHandoff).not.toHaveBeenCalledWith('roofSolar', expect.anything());
+      expect(state.sizingHandoff.solar).toEqual(expect.objectContaining({ recommendedPeakWatts: 600 }));
+      expect(state.markSizingHandoffArrival).toHaveBeenCalledTimes(1);
+
+      // Primary action writes roofSolar explicitly
+      fireEvent.click(screen.getByTestId('dach-handoff-transfer-roof'));
+      expect(state.setSizingHandoff).toHaveBeenCalledWith(
+        'roofSolar',
+        expect.objectContaining({ totalWatts: 400, panelCount: 2, vehicleId: 'vw-t6-kr' })
+      );
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('DachPlanerInner — Fokus-Übergabe beim Schließen der Anleitung', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    // Ohne gespeicherten Zustand legt useDachNodes ein Standard-Solarpanel an;
+    // ein leerer Dach-Speicherstand blendet das Onboarding-Banner deterministisch ein.
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({ version: 1, selectedVehicleId: 'ducato-l1h1', nodes: [] })
+    );
+    rfMockState.latestNodes = [];
+    rfMockState.latestOnNodesDelete = undefined;
+    rfMockState.shouldThrow = false;
+  });
+
+  it('stellt den Fokus beim Schließen der Anleitung auf #dach-vehicle-select wieder her', () => {
+    render(<DachPlanerPage />);
+
+    const dismissButton = screen.getByRole('button', { name: 'Anleitung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+    const vehicleSelect = document.getElementById('dach-vehicle-select');
+    expect(vehicleSelect).toBeInTheDocument();
+    expect(document.activeElement).toBe(vehicleSelect);
+  });
+
+  it('stiehlt keinen Fokus, wenn das Onboarding durch Platzieren eines Dach-Elements ausgeblendet wird', () => {
+    render(<DachPlanerPage />);
+
+    expect(screen.getByRole('button', { name: 'Anleitung schließen' })).toBeInTheDocument();
+
+    const addSolarButton = screen.getByRole('button', { name: 'Solarpanel aufs Dach setzen' });
+    addSolarButton.focus();
+    expect(document.activeElement).toBe(addSolarButton);
+
+    fireEvent.click(addSolarButton);
+
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(addSolarButton);
   });
 });

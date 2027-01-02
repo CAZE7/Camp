@@ -366,7 +366,13 @@ describe('lib/domain/customPresets', () => {
       })
     ).toThrow('Modellbezeichnung');
 
-    const updatedElectric = updateCustomPreset(r1.list, r1.created.id, {
+    const electricBase = createCustomPreset(r1.list, {
+      type: 'busbar',
+      manufacturer: 'Victron',
+      model: 'Bus Base',
+      data: { rating: 200 },
+    });
+    const updatedElectric = updateCustomPreset(electricBase.list, electricBase.created.id, {
       type: 'busbar',
       manufacturer: 'Victron',
       model: 'Bus',
@@ -381,6 +387,18 @@ describe('lib/domain/customPresets', () => {
       data: { watts: 60 },
     });
     expect(updatedWater.updated?.supportedVoltages).toBeUndefined();
+
+    // Rejecting type mutation on an existing preset leaves the stored preset untouched
+    const beforeReject = structuredClone(updatedWater.list);
+    expect(() =>
+      updateCustomPreset(updatedWater.list, r1.created.id, {
+        type: 'inverter',
+        manufacturer: 'Victron',
+        model: 'MultiPlus',
+        data: { continuousPower: 3000 },
+      })
+    ).toThrow('Komponententyp');
+    expect(updatedWater.list).toEqual(beforeReject);
 
     // duplicateCustomPreset missing ID
     expect(duplicateCustomPreset(r1.list, 'missing').duplicated).toBeNull();
@@ -459,8 +477,14 @@ describe('lib/domain/customPresets', () => {
     // Replace mode with duplicate IDs + pump + minimal fields
     const replaced = importCustomPresetsJson(
       baseEnvelope([
-        { id: 'dup-id', type: 'battery', manufacturer: 'EVE', model: 'A' },
-        { id: 'dup-id', type: 'battery', manufacturer: 'EVE', model: 'B', supportedVoltages: [48, 24] },
+        { id: 'custom-dup-id', type: 'battery', manufacturer: 'EVE', model: 'A' },
+        {
+          id: 'custom-dup-id',
+          type: 'battery',
+          manufacturer: 'EVE',
+          model: 'B',
+          supportedVoltages: [48, 24],
+        },
         { type: 'pump', manufacturer: '!!!', model: '???' },
       ]),
       [],
@@ -470,24 +494,53 @@ describe('lib/domain/customPresets', () => {
     expect(replaced.ok).toBe(true);
     if (replaced.ok) {
       expect(replaced.presets).toHaveLength(3);
-      expect(replaced.presets[0]?.id).toBe('dup-id');
-      expect(replaced.presets[1]?.id).not.toBe('dup-id');
+      expect(replaced.presets[0]?.id).toBe('custom-dup-id');
+      expect(replaced.presets[1]?.id).not.toBe('custom-dup-id');
+      expect(replaced.presets[1]?.id.startsWith('custom-')).toBe(true);
       expect(replaced.presets[1]?.supportedVoltages).toEqual([24, 48]);
       expect(replaced.presets[2]?.mode).toBe('water');
+      expect(replaced.presets[2]?.id.startsWith('custom-')).toBe(true);
 
-      // Merge mode overwrites existing ID and appends new ID
+      // Merge mode overwrites existing ID when types match, appends new ID, and allocates a fresh ID on cross-type conflict
       const merged = importCustomPresetsJson(
         baseEnvelope([
-          { id: 'dup-id', type: 'battery', manufacturer: 'EVE', model: 'A-Updated', data: { capacity: 300 } },
-          { id: 'brand-new', type: 'shunt', manufacturer: 'Victron', model: '500A', data: { rating: 500 } },
+          {
+            id: 'custom-dup-id',
+            type: 'battery',
+            manufacturer: 'EVE',
+            model: 'A-Updated',
+            data: { capacity: 300 },
+          },
+          {
+            id: 'custom-dup-id',
+            type: 'inverter',
+            manufacturer: 'Victron',
+            model: 'Phoenix 1200',
+            data: { continuousPower: 1200, nominalVoltage: 12 },
+          },
+          {
+            id: 'custom-brand-new',
+            type: 'shunt',
+            manufacturer: 'Victron',
+            model: '500A',
+            data: { rating: 500 },
+          },
         ]),
         replaced.presets,
         'merge'
       );
       expect(merged.ok).toBe(true);
       if (merged.ok) {
-        expect(merged.presets).toHaveLength(4);
-        expect(merged.presets.find((p) => p.id === 'dup-id')?.model).toBe('A-Updated');
+        expect(merged.presets).toHaveLength(5);
+        expect(merged.importedCount).toBe(3);
+        const preservedBattery = merged.presets.find((p) => p.id === 'custom-dup-id');
+        expect(preservedBattery?.type).toBe('battery');
+        expect(preservedBattery?.model).toBe('A-Updated');
+        const importedInverter = merged.presets.find((p) => p.type === 'inverter');
+        expect(importedInverter).toBeDefined();
+        expect(importedInverter?.id).not.toBe('custom-dup-id');
+        expect(importedInverter?.id.startsWith('custom-')).toBe(true);
+        expect(importedInverter?.data.presetId).toBe(importedInverter?.id);
       }
     }
 
@@ -770,5 +823,167 @@ describe('lib/domain/customPresets', () => {
     expect(merged.presets[0]?.model).toBe('LF280K-Lokal');
     expect(merged.presets[1]?.id).toBe('custom-shunt-1');
     expect(existing).toHaveLength(1);
+  });
+
+  it('strictly rejects non-custom IDs and invalid datasheet fields on JSON import while keeping storage rescue non-strict', () => {
+    const envelope = (presets: unknown[]) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: '12v-planer-custom-presets',
+        exportedAt: '2026-01-01T00:00:00.000Z',
+        presets,
+      });
+
+    // Reject built-in ID collision
+    const builtinIdRes = importCustomPresetsJson(
+      envelope([
+        {
+          id: 'victron-lifepo4-12-100-smart',
+          type: 'battery',
+          manufacturer: 'Victron Energy',
+          model: 'Fake',
+          data: { capacity: 200 },
+        },
+      ]),
+      []
+    );
+    expect(builtinIdRes.ok).toBe(false);
+    if (!builtinIdRes.ok) {
+      expect(builtinIdRes.error).toContain('custom-');
+    }
+
+    // Reject empty prefix / missing suffix / empty string / non-string explicit ID
+    for (const badId of ['custom-', 'custom-   ', '', '   ', 123, null]) {
+      const res = importCustomPresetsJson(
+        envelope([
+          { id: badId, type: 'battery', manufacturer: 'EVE', model: 'LF280K', data: { capacity: 280 } },
+        ]),
+        []
+      );
+      expect(res.ok, `expected rejection for id=${JSON.stringify(badId)}`).toBe(false);
+    }
+
+    // Missing id still auto-generates custom-<slug>
+    const autoIdRes = importCustomPresetsJson(
+      envelope([{ type: 'battery', manufacturer: 'EVE', model: 'LF280K', data: { capacity: 280 } }]),
+      []
+    );
+    expect(autoIdRes.ok).toBe(true);
+    if (autoIdRes.ok) {
+      expect(autoIdRes.presets[0]?.id).toBe('custom-eve-lf280k');
+    }
+
+    // Reject out-of-range numeric field (single error)
+    const outOfRangeRes = importCustomPresetsJson(
+      envelope([
+        {
+          id: 'custom-bad-inv',
+          type: 'inverter',
+          manufacturer: 'Test',
+          model: 'Inv',
+          data: { continuousPower: 2000, efficiency: 120 },
+        },
+      ]),
+      []
+    );
+    expect(outOfRangeRes.ok).toBe(false);
+    if (!outOfRangeRes.ok) {
+      expect(outOfRangeRes.error).toContain('Wirkungsgrad (%)');
+      expect(outOfRangeRes.error).toContain('0 bis 100');
+    }
+
+    // Reject multiple invalid fields (out-of-range numeric + invalid enum)
+    const multiInvalidRes = importCustomPresetsJson(
+      envelope([
+        {
+          id: 'custom-bad-bat',
+          type: 'battery',
+          manufacturer: 'Test',
+          model: 'Bat',
+          data: { capacity: -50, chemistry: 'Nuclear' },
+        },
+      ]),
+      []
+    );
+    expect(multiInvalidRes.ok).toBe(false);
+    if (!multiInvalidRes.ok) {
+      expect(multiInvalidRes.error).toContain('Kapazität (Ah)');
+      expect(multiInvalidRes.error).toContain('Zellchemie');
+    }
+
+    // Reject invalid enum field
+    const badEnumRes = importCustomPresetsJson(
+      envelope([
+        {
+          id: 'custom-bad-fuse',
+          type: 'fuse',
+          manufacturer: 'Test',
+          model: 'Fuse',
+          data: { rating: 100, fuseType: 'unknown-type' },
+        },
+      ]),
+      []
+    );
+    expect(badEnumRes.ok).toBe(false);
+    if (!badEnumRes.ok) {
+      expect(badEnumRes.error).toContain('Bauform');
+    }
+
+    // Valid legacy electroblock enum alias is normalized before strict validation
+    const legacyEblImport = importCustomPresetsJson(
+      envelope([
+        {
+          id: 'custom-ebl-legacy',
+          type: 'electroblock',
+          manufacturer: 'Schaudt',
+          model: 'EBL 99',
+          data: { amps: 18, trennrelaisMode: 'bypassed', shuntRouting: 'ebl_internal' },
+        },
+      ]),
+      []
+    );
+    expect(legacyEblImport.ok).toBe(true);
+    if (legacyEblImport.ok) {
+      expect(legacyEblImport.presets[0]?.data.amps).toBe(18);
+    }
+
+    // Invalid electroblock enum is strictly rejected
+    const badEblImport = importCustomPresetsJson(
+      envelope([
+        {
+          id: 'custom-ebl-bad',
+          type: 'electroblock',
+          manufacturer: 'Schaudt',
+          model: 'EBL 99',
+          data: { amps: 18, trennrelaisMode: 'invalid-mode' },
+        },
+      ]),
+      []
+    );
+    expect(badEblImport.ok).toBe(false);
+
+    // Non-strict storage rescue: loadCustomPresets and sanitizeCustomPresetList still tolerate legacy IDs & strip bad fields
+    const legacyEntry = {
+      id: 'legacy-non-custom-id',
+      type: 'battery',
+      manufacturer: 'Legacy',
+      model: 'Bat-200',
+      data: { capacity: 200, chemistry: 'InvalidChem', nominalVoltage: 99999 },
+    };
+    const storage = createMemoryStorage();
+    storage.setItem(CUSTOM_PRESETS_STORAGE_KEY, JSON.stringify([legacyEntry]));
+    const loaded = loadCustomPresets(storage);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.id).toBe('legacy-non-custom-id');
+    expect(loaded[0]?.data.capacity).toBe(200);
+    expect(loaded[0]?.data.chemistry).toBeUndefined();
+    expect(loaded[0]?.data.nominalVoltage).toBeUndefined();
+
+    const rescued = sanitizeCustomPresetList([legacyEntry]);
+    expect(rescued.droppedCount).toBe(0);
+    expect(rescued.presets).toHaveLength(1);
+    expect(rescued.presets[0]?.id).toBe('legacy-non-custom-id');
+    expect(rescued.presets[0]?.data.capacity).toBe(200);
+    expect(rescued.presets[0]?.data.chemistry).toBeUndefined();
   });
 });

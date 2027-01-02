@@ -361,6 +361,9 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
     // Blue-Sea-Quick-Guide: ANL 6 kA @32 VDC, Class T 20 kA
     expect(FUSE_BREAKING_CAPACITY_A.anl).toBe(6000);
     expect(FUSE_BREAKING_CAPACITY_A.classT).toBe(20000);
+    // IEC 60269-6 gPV 10×38 mm: 10 kA @1000 VDC (konservativer Hersteller-Minimalanker)
+    expect(FUSE_BREAKING_CAPACITY_A.gpv).toBe(10000);
+    expect(breakingCapacityAOf('gpv', undefined)).toBe(10000);
   });
 
   it('MRBF ist spannungsabhängig (Blue-Sea-Datenblatt 10/5/2 kA je Korridor)', () => {
@@ -398,14 +401,19 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
   it('48-V-fähige Bauformen (MRBF bis 58 V, Class T bis 160 V) und Hilfsfunktionen verhalten sich katalogkonform', () => {
     expect(FUSE_SPECS.mrbf.maxVoltageV).toBe(58);
     expect(FUSE_SPECS.classT.maxVoltageV).toBe(160);
+    expect(FUSE_SPECS.gpv.maxVoltageV).toBe(1000);
     expect(maxVoltageVOfFuseType('mrbf')).toBe(58);
     expect(maxVoltageVOfFuseType('classT')).toBe(160);
+    expect(maxVoltageVOfFuseType('gpv')).toBe(1000);
     expect(maxVoltageVOfFuseType('unknown')).toBeNull();
 
     expect(isFuseTypeRatedForVoltage('mrbf', 51.2)).toBe(true);
     expect(isFuseTypeRatedForVoltage('mrbf', 60)).toBe(false);
     expect(isFuseTypeRatedForVoltage('classT', 51.2)).toBe(true);
     expect(isFuseTypeRatedForVoltage('classT', 165)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('gpv', 102)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('gpv', 1000)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('gpv', 1001)).toBe(false);
     expect(isFuseTypeRatedForVoltage('unknown', 12.8)).toBe(false);
     expect(isFuseTypeRatedForVoltage('mrbf', 0)).toBe(false);
 
@@ -413,13 +421,16 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
     expect(breakingCapacityAOf('mrbf', undefined, 60)).toBeNull();
     expect(breakingCapacityAOf('classT', undefined, 51.2)).toBe(20000);
     expect(breakingCapacityAOf('classT', undefined, 165)).toBeNull();
+    expect(breakingCapacityAOf('gpv', undefined, 102)).toBe(10000);
+    expect(breakingCapacityAOf('gpv', undefined, 1000)).toBe(10000);
+    expect(breakingCapacityAOf('gpv', undefined, 1001)).toBeNull();
     // Expliziter Datenblattwert überschreibt die Tabelle auch bei 51,2 V
     expect(breakingCapacityAOf('mega', 5000, 51.2)).toBe(5000);
   });
 
   it('Katalog-Nennstromgrenzen (minCurrentA/maxCurrentA) lehnen nicht existierende Bauform-Nennströme ab', () => {
     // Jede Bauform trägt gültige, geordnete Katalog-Stromgrenzen
-    for (const ft of ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT'] as const) {
+    for (const ft of ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT', 'gpv'] as const) {
       expect(FUSE_SPECS[ft].minCurrentA).toBeGreaterThan(0);
       expect(FUSE_SPECS[ft].maxCurrentA).toBeGreaterThanOrEqual(FUSE_SPECS[ft].minCurrentA);
       expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].minCurrentA)).toBe(true);
@@ -629,6 +640,8 @@ describe('FUSE_SPECS — Nennstrom-Obergrenzen je Bauform', () => {
     expect(FUSE_SPECS.anl.maxCurrentA).toBe(500);
     expect(FUSE_SPECS.mrbf.maxCurrentA).toBe(300);
     expect(FUSE_SPECS.classT.maxCurrentA).toBe(400);
+    expect(FUSE_SPECS.gpv.minCurrentA).toBe(1);
+    expect(FUSE_SPECS.gpv.maxCurrentA).toBe(30);
   });
 
   it('maxCurrentAOfFuseType liefert den Katalogwert oder null bei unbekannter Bauform', () => {
@@ -638,6 +651,7 @@ describe('FUSE_SPECS — Nennstrom-Obergrenzen je Bauform', () => {
     expect(maxCurrentAOfFuseType('anl')).toBe(500);
     expect(maxCurrentAOfFuseType('mrbf')).toBe(300);
     expect(maxCurrentAOfFuseType('classT')).toBe(400);
+    expect(maxCurrentAOfFuseType('gpv')).toBe(30);
     expect(maxCurrentAOfFuseType('unbekannt')).toBeNull();
     expect(maxCurrentAOfFuseType(undefined)).toBeNull();
   });

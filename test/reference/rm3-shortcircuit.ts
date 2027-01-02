@@ -322,9 +322,9 @@ export function refTopologyShortCircuitAtFuse(
   return voltage / (ri / 1000 + refCableLoopResistance(length, section));
 }
 
-export type RefFuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
+export type RefFuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | 'gpv';
 
-/** Unabhängige DC-Spannungsgrenzen je Sicherungsbauform [V] (Littelfuse + Blue Sea). */
+/** Unabhängige DC-Spannungsgrenzen je Sicherungsbauform [V] (Littelfuse + Blue Sea + IEC 60269-6). */
 export const REF_FUSE_MAX_VOLTAGE_V: Readonly<Record<RefFuseType, number>> = {
   ato: 32,
   midi: 32,
@@ -332,6 +332,7 @@ export const REF_FUSE_MAX_VOLTAGE_V: Readonly<Record<RefFuseType, number>> = {
   anl: 32,
   mrbf: 58,
   classT: 160,
+  gpv: 1000,
 };
 
 /** Unabhängiges Abschaltvermögen je Bauform und Spannungsband [A]. */
@@ -348,6 +349,7 @@ export const REF_FUSE_BREAKING_BANDS: Readonly<
     { maxVolts: 58, capacityA: 2_000 },
   ],
   classT: [{ maxVolts: 160, capacityA: 20_000 }],
+  gpv: [{ maxVolts: 1000, capacityA: 10_000 }],
 };
 
 export function refFuseMaxVoltageV(fuseType: RefFuseType): number {

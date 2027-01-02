@@ -69,4 +69,66 @@ describe('toPlainGerman', () => {
     expect(amp001).toContain('Temperaturfaktor = 1.000');
     expect(amp001).toContain('Häufungsfaktor = 1.000');
   });
+
+  it('entfernt NET/ELE/TOPO/AUD/PWR-Regel-IDs, Hinweis-A8-Marker und rohe Schema-Feldnamen, erhält aber Normen und Isc', () => {
+    const withRuleCodes = toPlainGerman(
+      'Fehlerschutz nach VDE 0100-410 (NET-002, ELE-011, TOPO-007, AUD-004, PWR-001) — Abschaltung wird geschätzt (Hinweis A8).'
+    );
+    expect(withRuleCodes).toContain('VDE 0100-410');
+    expect(withRuleCodes).not.toMatch(/NET-002|ELE-011|TOPO-007|AUD-004|PWR-001|Hinweis A8/);
+
+    const withSchemaKeys = toPlainGerman(
+      'Prüfung: maxPvVoltage, maxPvIsc (Isc = 12 A), maxDcOutAmps, `fuseOffset`, `fuseSize`, `acProtection`, `systemForm`, neutralEarthBond, hasRcd, interlocked, hasTransferSwitch.'
+    );
+    expect(withSchemaKeys).toContain('Isc = 12 A');
+    expect(withSchemaKeys).toContain('max. PV-Eingangsspannung');
+    expect(withSchemaKeys).toContain('max. PV-Kurzschlussstrom');
+    expect(withSchemaKeys).toContain('max. 12-V-Ausgangsstrom');
+    expect(withSchemaKeys).toContain('Sicherungsabstand zum Pol');
+    expect(withSchemaKeys).toContain('Sicherungsgröße');
+    expect(withSchemaKeys).toContain('230-V-Schutzorgan');
+    expect(withSchemaKeys).toContain('Netzform');
+    expect(withSchemaKeys).toContain('N-PE-Bezug');
+    expect(withSchemaKeys).toContain('integrierter FI');
+    expect(withSchemaKeys).toContain('Verriegelung');
+    expect(withSchemaKeys).toContain('integrierte Netzvorrangschaltung');
+    expect(withSchemaKeys).not.toMatch(
+      /maxPvVoltage|maxPvIsc|maxDcOutAmps|fuseOffset|fuseSize|acProtection|systemForm|neutralEarthBond|hasRcd|interlocked|hasTransferSwitch/
+    );
+  });
+
+  it('übersetzt die sechs Sicherungs-/Leerrohr-Schema-Schlüssel, alle vier LoadClass-Werte sowie Regel-Präfixe, UNKNOWN und (VDE_AMPACITY)', () => {
+    const withSixKeys = toPlainGerman(
+      'Felder: `fuseType`, `fuseMaxVoltageV`, `fuseBreakingCapacity`, `preArcingI2tA2s`, `clearingI2tA2s`, `assignedEdges` für Class T und MRBF.'
+    );
+    expect(withSixKeys).toContain('Sicherungsbauform');
+    expect(withSixKeys).toContain('max. Sicherungsspannung');
+    expect(withSixKeys).toContain('Abschaltvermögen');
+    expect(withSixKeys).toContain('Schmelzintegral');
+    expect(withSixKeys).toContain('Ausschaltintegral');
+    expect(withSixKeys).toContain('zugeordnete Leitungen');
+    expect(withSixKeys).toContain('Class T');
+    expect(withSixKeys).toContain('MRBF');
+    expect(withSixKeys).not.toMatch(
+      /fuseType|fuseMaxVoltageV|fuseBreakingCapacity|preArcingI2tA2s|clearingI2tA2s|assignedEdges/
+    );
+
+    const withLoadClasses = toPlainGerman(
+      'Lastklasse „charging“, Lastklasse „sensitive“, Lastklasse „standard“, Lastklasse „safety“ — Standard bleibt erhalten.'
+    );
+    expect(withLoadClasses).toContain('Lastklasse „Ladekreis“');
+    expect(withLoadClasses).toContain('Lastklasse „Sensibel / Mess- & Funktechnik“');
+    expect(withLoadClasses).toContain('Lastklasse „Standard“');
+    expect(withLoadClasses).toContain('Lastklasse „Sicherheitsrelevant“');
+    expect(withLoadClasses).toContain('Standard bleibt erhalten.');
+    expect(withLoadClasses).not.toMatch(/\b(charging|sensitive|standard|safety)\b/);
+
+    const withInternalSource = toPlainGerman(
+      'Regel M: fehlende Eingabe ⇒ UNKNOWN; Regel E2: Pfadprüfung nach VDE 0100-410; Tabelle endet bei 70 mm² (VDE_AMPACITY) bei Isc = 12 A.'
+    );
+    expect(withInternalSource).toContain('VDE 0100-410');
+    expect(withInternalSource).toContain('Isc = 12 A');
+    expect(withInternalSource).toContain('unbekannt');
+    expect(withInternalSource).not.toMatch(/Regel\s+M:|Regel\s+E2:|\bUNKNOWN\b|VDE_AMPACITY/);
+  });
 });

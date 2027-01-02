@@ -20,7 +20,7 @@ export function LadeboosterVergleich() {
     <section id="vergleich" aria-labelledby="vergleich-titel" className="lb-compare scroll-mt-20">
       <div className="space-y-10">
         <header className="lb-intro">
-          <p className="lb-eyebrow">Vergleich // 30 bis 120 A</p>
+          <p className="lb-eyebrow">Vergleich: 30 bis 120 A</p>
           <h2 id="vergleich-titel" className="mt-2 font-display text-xl font-semibold text-ink">
             Ladebooster im Vergleich: 30, 60 oder 90 A?
           </h2>
@@ -371,7 +371,7 @@ export function LadeboosterVergleich() {
           </summary>
           <section aria-labelledby="vergleich-foren-titel" className="scroll-mt-20">
             <div className="lb-dark">
-              <p className="lb-eyebrow">Nischenwissen // Foren</p>
+              <p className="lb-eyebrow">Forenwissen</p>
               <h3 id="vergleich-foren-titel" className="mt-2">
                 Was in Foren wirklich steht
               </h3>

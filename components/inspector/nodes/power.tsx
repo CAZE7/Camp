@@ -22,7 +22,12 @@ import {
   isStarterBatteryLabel,
   VDE_DISCHARGE_VOLTAGE_FACTOR,
 } from '../../../lib/vde-standards';
-import { effectiveSurgeMultiplier, isInverterLoadCategory, sizeInverter } from '../../../lib/inverterSizing';
+import {
+  effectiveSurgeMultiplier,
+  evaluateAcConverterContinuousOverload,
+  isInverterLoadCategory,
+  sizeInverter,
+} from '../../../lib/inverterSizing';
 import type { NodeDataPatch, PlannerFlowNode } from '../../nodes/types';
 import {
   type InspectorNode,
@@ -353,9 +358,15 @@ export function InverterInspector({
     });
   }, [consumerNodes, node.data?.concurrentDevices, sysVoltage, resolvedEfficiency.fraction]);
 
-  const selectedWatts = concurrentSizing?.continuousWatts ?? 0;
+  const continuousOverload = React.useMemo(
+    () => evaluateAcConverterContinuousOverload(node, consumerNodes),
+    [node, consumerNodes]
+  );
+
+  const selectedWatts = continuousOverload.selectedWatts;
+  const validContinuousPower = continuousOverload.continuousPower;
+  const continuousExceeded = continuousOverload.isOverloaded;
   const peakSurgeWatts = concurrentSizing?.peakSurgeWatts ?? 0;
-  const continuousPower = Number(node.data?.continuousPower ?? 0) || 0;
   const surgePower =
     typeof node.data?.surgePower === 'number' &&
     Number.isFinite(node.data.surgePower) &&
@@ -411,7 +422,7 @@ export function InverterInspector({
             label="Dauerleistung (W)"
             isFloat
             min="0"
-            value={node.data?.continuousPower || 0}
+            value={node.data?.continuousPower ?? node.data?.watts ?? 0}
             rules={buildSchemaRules('inverter', 'continuousPower', 'W', { strictlyPositive: true })}
             onValidChange={handlePowerChange}
             footer={
@@ -710,9 +721,25 @@ export function InverterInspector({
                   data-testid="inverter-concurrent-watts"
                   data-standalone-note="true"
                 >
-                  Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
-                  {continuousPower > 0 && <> von dauerhaft {continuousPower} W</>}
+                  Ausgewählt:{' '}
+                  <strong
+                    className={continuousExceeded ? 'font-medium text-signal' : 'font-medium text-foreground'}
+                  >
+                    {selectedWatts} W
+                  </strong>
+                  {validContinuousPower !== null && <> von dauerhaft {validContinuousPower} W</>}
                 </p>
+                {continuousExceeded && validContinuousPower !== null && (
+                  <div
+                    className="warn-card warn-card-critical mt-1 p-2 text-xs leading-relaxed"
+                    data-testid="inverter-continuous-overload-warning"
+                  >
+                    <p>
+                      Die gewählte Dauerlast ({Math.round(selectedWatts)} W) überschreitet die Dauerleistung
+                      des Wechselrichters ({Math.round(validContinuousPower)} W).
+                    </p>
+                  </div>
+                )}
                 <p
                   className="insp-field__help"
                   data-testid="inverter-concurrent-surge"

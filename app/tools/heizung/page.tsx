@@ -13,7 +13,7 @@ import { HeizungSeoContent } from './HeizungSeoContent';
  */
 export default function HeatingCalculatorPage() {
   return (
-    <PageShell variant="tool" breadcrumbs={HEIZUNG_CRUMBS} mainClassName="pb-16">
+    <PageShell variant="tool" breadcrumbs={HEIZUNG_CRUMBS} mainClassName="pb-16 print:pb-0">
       <HeizungRechnerClient />
       <HeizungSeoContent />
     </PageShell>

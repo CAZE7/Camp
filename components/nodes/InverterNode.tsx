@@ -9,9 +9,12 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
+import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
 import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
+import { rcdBadgeToneClass } from './rcdBadgeStyle';
 
 function positiveFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
@@ -42,24 +45,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     return hasAssignedIsland ? undefined : getDisplaySystemVoltage(nodes);
   }, [configuredDcVoltage, id, dcIslandModel, nodes]);
 
-  const overloadStats = useMemo(() => {
-    const concurrentDevices = data.concurrentDevices || [];
-    const continuousPower = data.continuousPower || 0;
-
-    let totalWatts = 0;
-    const deviceSet = new Set(concurrentDevices);
-    nodes.forEach((n) => {
-      if (n.type === 'consumer230v' && deviceSet.has(n.id)) {
-        totalWatts += n.data?.watts || 0;
-      }
-    });
-
-    return {
-      isOverloaded: continuousPower > 0 && totalWatts > continuousPower,
-      totalWatts,
-      continuousPower,
-    };
-  }, [nodes, data.concurrentDevices, data.continuousPower]);
+  const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
 
   const chargerAmps =
     typeof data.chargerAmps === 'number' && Number.isFinite(data.chargerAmps) && data.chargerAmps > 0
@@ -85,13 +71,12 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     prevShowAcInRef.current = showAcIn;
     updateNodeInternals(id);
   }, [id, showAcIn, updateNodeInternals]);
-  const hasRcd = data.hasRcd === true;
-  const rcdStatus = hasRcd ? 'ok' : 'missing';
-  const rcdLabel = hasRcd
-    ? data.rcdType
-      ? `RCD (30mA): Typ ${data.rcdType}`
-      : 'RCD (30mA): Ja'
-    : 'RCD (30mA): Fehlt';
+  const rcdBadge = evaluateNodeRcdBadgeStatus({
+    hasRcd: data.hasRcd,
+    rcdType: data.rcdType,
+    rcdProofNoSmoothDc: data.rcdProofNoSmoothDc,
+    sourceKind: 'inverter',
+  });
 
   return (
     <div
@@ -123,7 +108,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       {isCombi && (
         <div
           data-testid="inverter-combi-badge"
-          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-[11px] font-semibold text-foreground"
+          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-xs font-semibold text-foreground"
         >
           Kombi
           {chargerAmps > 0 ? ` · ${formatNumberDe(chargerAmps)} A Lader` : ''}
@@ -142,29 +127,25 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
         {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
-        {overloadStats.continuousPower > 0 && (
+        {overloadStats.continuousPower !== null && (
           <div>Leistung: {formatNumberDe(overloadStats.continuousPower)} W</div>
         )}
         <div
           data-testid="inverter-rcd-badge"
-          data-rcd-status={rcdStatus}
-          className={
-            hasRcd
-              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
-              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
-          }
+          data-rcd-status={rcdBadge.status}
+          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-xs font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
         >
-          {rcdLabel}
+          {rcdBadge.label}
         </div>
       </div>
 
-      {overloadStats.isOverloaded && (
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
         // AUD-005: Der Badge rechnete mit der AUSWAHL „gleichzeitige Nutzung",
         // sprach aber von „angeschlossenen" Geräten. Kabel und Schutz werden
         // für die volle Insel ausgelegt — der Text trennt das jetzt sauber.
         <div
           className="mt-2 rounded bg-destructive p-1 text-center text-xs leading-tight font-bold text-on-signal"
-          title={`Gleichzeitig ausgewählt: ${overloadStats.totalWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
+          title={`Gleichzeitig ausgewählt: ${overloadStats.selectedWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
         >
           Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
         </div>

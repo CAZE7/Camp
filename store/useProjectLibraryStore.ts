@@ -25,6 +25,7 @@ import {
   type ProjectSnapshotStore,
 } from './projectLibraryDb';
 import type { PlannerFlowNode, PlannerWaterEdge } from './slices/types';
+import { clearWaterWarningTimer } from './slices/uiSlice';
 import { flushPlannerStorage } from './storage';
 import { setReadOnlyPersistenceSuppressed } from './readOnlyPersistenceGuard';
 import { usePlannerStore } from './usePlannerStore';
@@ -108,6 +109,7 @@ function captureCurrentPlannerContent(): PlannerProjectContent {
 
 function applyContentToPlannerStore(content: PlannerProjectContent): void {
   const sanitized = sanitizePlannerProjectContent(content);
+  clearWaterWarningTimer();
   isApplyingProject = true;
   setReadOnlyPersistenceSuppressed(false);
   try {
@@ -116,6 +118,7 @@ function applyContentToPlannerStore(content: PlannerProjectContent): void {
       readOnlySharePlan: null,
       readOnlyShareBackup: null,
       viewMode: sanitized.viewMode,
+      waterWarning: null,
       season: sanitized.season,
       energyBalanceRegionId: sanitized.energyBalanceRegionId ?? DEFAULT_SOLAR_REGION_ID,
       energyBalanceMonth: sanitized.energyBalanceMonth ?? null,

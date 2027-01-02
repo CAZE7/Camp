@@ -145,6 +145,10 @@ const actionSpies = vi.hoisted(() => ({
   runOptimizeRouting: vi.fn(),
   exportDisabled: false,
   autoWireDisabled: false,
+  exportMenuDisabled: undefined as boolean | undefined,
+  autoWireMenuDisabled: undefined as boolean | undefined,
+  layoutMenuDisabled: undefined as boolean | undefined,
+  optimizeRoutingMenuDisabled: undefined as boolean | undefined,
   layoutDisabled: false,
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
@@ -217,6 +221,10 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     actionSpies.disabledReasons = undefined;
     actionSpies.exportDisabled = false;
     actionSpies.autoWireDisabled = false;
+    actionSpies.exportMenuDisabled = undefined;
+    actionSpies.autoWireMenuDisabled = undefined;
+    actionSpies.layoutMenuDisabled = undefined;
+    actionSpies.optimizeRoutingMenuDisabled = undefined;
     actionSpies.layoutDisabled = false;
     actionSpies.optimizeRoutingDisabled = false;
     actionSpies.copyDisabled = false;
@@ -693,14 +701,19 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(within(sheet).getByTestId('eb-month-12'));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
-    // Stabiler Accessible Name „Landstrom“, Zustand über aria-checked
-    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom' });
+    // Sichtbarer Accessible Name inkl. Zustand via aria-labelledby + eigener Slider-Name
+    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom Aus' });
+    expect(shoreSwitch).toHaveAttribute('aria-labelledby', 'eb-shore-label eb-shore-switch-state');
+    expect(shoreSwitch).not.toHaveAttribute('aria-label');
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
     expect(shoreSwitch).toHaveTextContent('Aus');
+    const shoreSlider = within(sheet).getByRole('slider', { name: 'Landstrom (h/Tag)' });
+    expect(shoreSlider).toBeDisabled();
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(within(sheet).getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
+    expect(within(sheet).getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
     expect(shoreSwitch).toHaveTextContent('Aktiv');
+    expect(shoreSlider).not.toBeDisabled();
 
     fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
     expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
@@ -720,22 +733,38 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(sheet).toHaveAttribute('tabindex', '-1');
     expect(document.activeElement).toBe(sheet);
 
-    // Ein geöffneter Modal-Dialog über dem Sheet schützt das Sheet vor Escape.
-    const modal = document.createElement('div');
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
-    document.body.appendChild(modal);
-    try {
-      fireEvent.keyDown(window, { key: 'Escape' });
-      expect(screen.getByTestId('phone-energy-balance-sheet')).toBeInTheDocument();
-    } finally {
-      modal.remove();
-    }
+    const bubbleEscapeSpy = vi.fn();
+    const onBubbleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') bubbleEscapeSpy(event.defaultPrevented);
+    };
+    document.addEventListener('keydown', onBubbleKeyDown);
 
-    // Escape ohne Modal schließt das Sheet und stellt den Fokus auf den Auslöser zurück.
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+    try {
+      // Ein geöffneter Modal-Dialog über dem Sheet schützt das Sheet vor Escape.
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        fireEvent.keyDown(modal, { key: 'Escape' });
+        expect(screen.getByTestId('phone-energy-balance-sheet')).toBeInTheDocument();
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+      } finally {
+        modal.remove();
+      }
+
+      bubbleEscapeSpy.mockClear();
+
+      // Escape ohne Modal fängt im Capture-Phase-Listener vor Document-Bubble-Handlern ab,
+      // schließt das Sheet und stellt den Fokus auf den Auslöser zurück.
+      fireEvent.keyDown(sheet, { key: 'Escape' });
+      expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', onBubbleKeyDown);
+    }
 
     // Erneut öffnen und über den Schließen-Knopf schließen -> Fokus kehrt zurück.
     fireEvent.click(screen.getByTestId('phone-energy-balance'));
@@ -1024,6 +1053,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
 
   it('Mehr: blendet im Wasserplan Energie, Vorlagen und Darstellung aus und zeigt „nur im Elektrikplan“ bei gesperrter Elektrik-Automatik', () => {
     planState.viewMode = 'water';
+    planState.waterNodes = [{ id: 'tank-1', type: 'waterTank', data: { label: 'Frischwassertank' } }];
     actionSpies.autoWireDisabled = true;
     actionSpies.optimizeRoutingDisabled = true;
 
@@ -1132,6 +1162,11 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
   it('Mehr: rendert im Elektrik-Detailplan Energie, Automatik, alle Vorlagen und Darstellung aktiv', () => {
     planState.viewMode = 'electric';
     planState.planView = 'detail';
+    planState.nodes = [
+      { id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } },
+      { id: 'consumer-1', type: 'consumer', data: { label: 'Kühlbox' } },
+    ];
+    planState.edges = [{ id: 'edge-1' }];
 
     render(
       <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
@@ -1429,5 +1464,232 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(onboardingReadOnly).toHaveTextContent(PLANNER_DISABLED_COPY.readOnlyReason);
     expect(onboardingReadOnly).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
     planState.readOnlyShare = false;
+  });
+
+  it('Mehr: sperrt Automatisch verbinden und Export-Zeilen auf gefülltem Plan bei laufender Aktion mit busyHint', () => {
+    const exportRows = [
+      { testId: 'action-export-image', enabledHint: 'PNG, für Foren und Doku' },
+      { testId: 'action-export-svg', enabledHint: 'Skalierbarer Schaltplan für Druck & Doku' },
+      { testId: 'action-export-pinterest', enabledHint: 'Hochformat-Karte zum Teilen oder Hochladen' },
+    ];
+
+    planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+    actionSpies.exportDisabled = false;
+    actionSpies.autoWireDisabled = false;
+    actionSpies.busy = 'export';
+
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    // 1. busy === 'export' (Fallback ohne explizite Menü-Flags): alle vier Zeilen gesperrt mit busyHint.
+    const autoWireDuringExport = screen.getByTestId('action-autowire');
+    expect(autoWireDuringExport).toBeDisabled();
+    expect(autoWireDuringExport).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    expect(autoWireDuringExport).toHaveAttribute('title', PLANNER_DISABLED_COPY.busyHint);
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+      expect(btn).toHaveAttribute('title', PLANNER_DISABLED_COPY.busyHint);
+    }
+
+    // 2. Nicht-Export-Aktion (busy === 'wire'): nur Automatisch verbinden gesperrt, Exporte bleiben aktiv.
+    actionSpies.busy = 'wire';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    const autoWireDuringWire = screen.getByTestId('action-autowire');
+    expect(autoWireDuringWire).toBeDisabled();
+    expect(autoWireDuringWire).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    for (const { testId, enabledHint } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).not.toBeDisabled();
+      expect(btn).toHaveTextContent(enabledHint);
+    }
+
+    // 3. Explizite busy-aware Flags aus usePlannerActions sperren alle vier Zeilen auf gefülltem Plan.
+    actionSpies.busy = 'export';
+    actionSpies.exportMenuDisabled = true;
+    actionSpies.autoWireMenuDisabled = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(screen.getByTestId('action-autowire')).toBeDisabled();
+    expect(screen.getByTestId('action-autowire')).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    }
+  });
+
+  it('Mehr: sperrt Layout- und Kabeloptimierungs-Zeilen bei aktiven busy-Zuständen mit „Läuft gerade“ statt „Plan ist leer“', () => {
+    planState.nodes = [
+      { id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } },
+      { id: 'consumer-1', type: 'consumer', data: { label: 'Kühlbox' } },
+    ];
+    planState.edges = [{ id: 'edge-1' }];
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+    actionSpies.layoutDisabled = false;
+    actionSpies.optimizeRoutingDisabled = false;
+
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const automationRowTestIds = [
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+    ] as const;
+
+    // 1. Im Ruhezustand sind alle drei Zeilen aktiv.
+    for (const testId of automationRowTestIds) {
+      expect(screen.getByTestId(testId)).not.toBeDisabled();
+    }
+
+    // 2. Fallback ohne explizite Menü-Flags bei aktivem busy (z. B. layoutV2, export, wire).
+    for (const busy of ['layoutV2', 'export', 'wire', 'layout', 'check'] as const) {
+      actionSpies.busy = busy;
+      actionSpies.layoutMenuDisabled = undefined;
+      actionSpies.optimizeRoutingMenuDisabled = undefined;
+      rerender(
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={vi.fn()}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+      );
+      for (const testId of automationRowTestIds) {
+        const btn = screen.getByTestId(testId);
+        expect(btn).toBeDisabled();
+        expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+        expect(btn).not.toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
+        expect(btn).toHaveAttribute('title', PLANNER_DISABLED_COPY.busyHint);
+      }
+    }
+
+    // 3. Explizite busy-aware Flags aus usePlannerActions (layoutMenuDisabled/optimizeRoutingMenuDisabled).
+    actionSpies.busy = 'layoutV2';
+    actionSpies.layoutMenuDisabled = true;
+    actionSpies.optimizeRoutingMenuDisabled = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const testId of automationRowTestIds) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    }
+
+    // 4. Nach Abschluss der Aktion werden alle drei Zeilen wieder frei.
+    actionSpies.busy = null;
+    actionSpies.layoutMenuDisabled = false;
+    actionSpies.optimizeRoutingMenuDisabled = false;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const testId of automationRowTestIds) {
+      expect(screen.getByTestId(testId)).not.toBeDisabled();
+    }
+  });
+
+  it('Fokusübergabe: In-View-Wechsel von Mehr zu Prüfung fokussiert den Ansichtscontainer, Fußleiste behält Fokus und Modale bleiben geschützt', () => {
+    const onSelectView = vi.fn();
+    const { rerender } = render(
+      <>
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={onSelectView}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+        <PlannerPhoneNav activeView="mehr" onSelectView={onSelectView} />
+      </>
+    );
+
+    // 1. In-View-Aktion „Prüfung“ in Mehr → Fokus wechselt auf planner-phone-view statt BODY.
+    const checkAction = screen.getByTestId('action-check');
+    checkAction.focus();
+    expect(document.activeElement).toBe(checkAction);
+
+    fireEvent.click(checkAction);
+    expect(actionSpies.runCheck).toHaveBeenCalledTimes(1);
+    expect(onSelectView).toHaveBeenCalledWith('pruefung');
+
+    rerender(
+      <>
+        <PlannerPhoneLayer
+          view="pruefung"
+          onSelectView={onSelectView}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+        <PlannerPhoneNav activeView="pruefung" onSelectView={onSelectView} />
+      </>
+    );
+
+    const viewSection = screen.getByTestId('planner-phone-view');
+    expect(viewSection).toHaveAttribute('data-phone-view', 'pruefung');
+    expect(viewSection).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(viewSection);
+
+    // 2. Wechsel über die Fußnavigation lässt den Fokus auf dem Tab-Button.
+    const mehrTab = screen.getByTestId('nav-tab-mehr');
+    mehrTab.focus();
+    fireEvent.click(mehrTab);
+    expect(onSelectView).toHaveBeenLastCalledWith('mehr');
+
+    rerender(
+      <>
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={onSelectView}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+        <PlannerPhoneNav activeView="mehr" onSelectView={onSelectView} />
+      </>
+    );
+
+    expect(screen.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'mehr');
+    expect(document.activeElement).toBe(mehrTab);
+
+    // 3. Ein geöffneter Modal-Dialog verhindert Fokus-Diebstahl durch die Ansicht.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    const modalButton = document.createElement('button');
+    modalButton.type = 'button';
+    modalButton.textContent = 'Dialog-Aktion';
+    modal.appendChild(modalButton);
+    document.body.appendChild(modal);
+    try {
+      const checkActionAgain = screen.getByTestId('action-check');
+      checkActionAgain.focus();
+      fireEvent.click(checkActionAgain);
+      modalButton.focus();
+
+      rerender(
+        <>
+          <PlannerPhoneLayer
+            view="pruefung"
+            onSelectView={onSelectView}
+            onOpenCatalog={vi.fn()}
+            onOpenDetail={vi.fn()}
+          />
+          <PlannerPhoneNav activeView="pruefung" onSelectView={onSelectView} />
+        </>
+      );
+
+      expect(document.activeElement).toBe(modalButton);
+    } finally {
+      modal.remove();
+    }
   });
 });

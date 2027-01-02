@@ -180,6 +180,7 @@ export function RadioCardOption<T extends RadioValue>({
       onKeyDown={(event) => ctx.handleKeyDown(event, index)}
       className={cn(
         'transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        !selected && 'border-control-border',
         className,
         selected ? selectedClassName : unselectedClassName
       )}

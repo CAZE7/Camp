@@ -4,9 +4,13 @@ import { ArrowRight, Calculator, Sun, Thermometer, Workflow } from 'lucide-react
 
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
+import { SiteSection } from '@/components/brand/SiteSection';
 import { buttonVariants } from '@/components/ui/button';
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { pageByPath } from '@/lib/seo/inventory';
+import { SITE_BASE_PATH } from '@/lib/site';
 import { cn } from '@/lib/utils';
+import { formatHyphenatedVoltageList } from '@/lib/voltageFormat';
 
 /**
  * Statische Einstiegsseite für frühere `/ki-assistent/`-Lesezeichen.
@@ -18,12 +22,13 @@ import { cn } from '@/lib/utils';
 export const metadata: Metadata = metadataForPage('/ki-assistent/');
 
 const PAGE = pageByPath('/ki-assistent/');
+const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
 
 const TOOLS = [
   {
     href: '/planer/',
     title: 'Schaltplan-Planer',
-    description: '12V- und 230V-Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.',
+    description: `${ALL_SYSTEM_HYPHEN_UND}Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.`,
     cta: 'Schaltplan starten',
     icon: Workflow,
     primary: true,
@@ -31,7 +36,8 @@ const TOOLS = [
   {
     href: '/rechner/',
     title: 'Elektro-Rechner',
-    description: 'Batteriekapazität, Solaranlage und Spannungsabfall schnell berechnen.',
+    description:
+      'Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solaranlage, Wechselrichter und Ladebooster direkt berechnen.',
     cta: 'Rechner öffnen',
     icon: Calculator,
     primary: false,
@@ -39,7 +45,7 @@ const TOOLS = [
   {
     href: '/tools/dach/',
     title: 'Dach-Planer',
-    description: 'Solarmodule, Dachluken und Markise maßstabsgetreu anordnen.',
+    description: 'Solarmodule und Dachluken maßstabsgetreu auf dem Fahrzeugdach anordnen.',
     cta: 'Dach planen',
     icon: Sun,
     primary: false,
@@ -71,6 +77,10 @@ const QUICK_LINKS = [
     href: '/guides/',
     label: 'Alle Guides & Leitfäden',
   },
+  {
+    href: '/ueber-12v-planer/',
+    label: 'Über 12V-Planer & Methodik',
+  },
 ] as const;
 
 export default function KiAssistent() {
@@ -88,50 +98,63 @@ export default function KiAssistent() {
           </p>
         </header>
 
-        <section aria-label="Planungswerkzeuge" className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {TOOLS.map((tool) => {
-            const Icon = tool.icon;
-            return (
-              <article
-                key={tool.href}
-                className="flex flex-col justify-between rounded border border-rule bg-surface-raised p-6"
-              >
-                <div>
-                  <div className="mb-5 flex h-10 w-10 items-center justify-center rounded border border-rule bg-surface-panel text-ink-soft">
-                    <Icon className="h-5 w-5" aria-hidden="true" />
+        <SiteSection
+          id="werkzeuge"
+          kicker="DIREKTZUGRIFF // WERKZEUGE"
+          title="Planungswerkzeuge"
+          aside={<span className="panel-title">{TOOLS.length} WERKZEUGE</span>}
+          bodyClassName="mt-0"
+        >
+          <ul className="border-b border-rule">
+            {TOOLS.map((tool, index) => {
+              const Icon = tool.icon;
+              return (
+                <li
+                  key={tool.href}
+                  className="flex flex-col gap-4 border-t border-rule py-5 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-xs text-ink-soft" aria-hidden="true">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <Icon className="h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />
+                      <h3 className="text-lg font-semibold text-ink">{tool.title}</h3>
+                    </div>
+                    <p className="prose-measure mt-1.5 text-sm leading-relaxed text-ink-soft">
+                      {tool.description}
+                    </p>
                   </div>
-                  <h2 className="h2 mb-2">{tool.title}</h2>
-                  <p className="mb-6 text-sm leading-relaxed text-ink-soft">{tool.description}</p>
-                </div>
-                <div>
-                  {tool.primary ? (
-                    <Link
-                      href={tool.href}
-                      className={cn(buttonVariants({ variant: 'default' }), 'min-h-11 gap-2 px-4')}
-                    >
-                      <span>{tool.cta}</span>
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-                  ) : (
-                    <Link
-                      href={tool.href}
-                      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
-                    >
-                      <span>{tool.cta}</span>
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </section>
+                  <div className="shrink-0">
+                    {tool.primary ? (
+                      <Link
+                        href={tool.href}
+                        className={cn(buttonVariants({ variant: 'default' }), 'min-h-11 gap-2 px-4')}
+                      >
+                        <span>{tool.cta}</span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    ) : (
+                      <Link
+                        href={tool.href}
+                        className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
+                      >
+                        <span>{tool.cta}</span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </SiteSection>
 
         <section
           aria-labelledby="einstiegsfragen-titel"
-          className="flex flex-col gap-4 rounded border border-rule bg-surface-raised px-6 py-5 lg:flex-row lg:items-center lg:justify-between"
+          className="flex flex-col gap-4 rounded border border-rule bg-surface-raised px-6 py-5 lg:flex-row lg:items-start lg:justify-between lg:gap-8"
         >
-          <h2 id="einstiegsfragen-titel" className="panel-title shrink-0">
+          <h2 id="einstiegsfragen-titel" className="panel-title shrink-0 lg:pt-3">
             Häufige Einstiegsfragen
           </h2>
           <div className="flex flex-col items-start gap-x-8 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -145,6 +168,13 @@ export default function KiAssistent() {
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </Link>
             ))}
+            <a
+              href={`${SITE_BASE_PATH}/llms.txt`}
+              className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
+            >
+              <span>Maschinenlesbare Übersicht (llms.txt)</span>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </a>
           </div>
         </section>
       </div>

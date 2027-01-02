@@ -158,12 +158,23 @@ const ACDC: GoldenPlanInput = {
 };
 
 // Eingefrorener Golden-Master-Plan `complex` (historischer Stand von
-// TEMPLATE_AUTARK ohne ground-1/e-gnd), damit `knownPlans/complex.json` und
-// sämtliche Routing-Ratchets unverändert bleiben und `verdict-snapshot.test.ts`
-// den fehlenden Massepunkt über GND-001 direkt absichert.
+// TEMPLATE_AUTARK ohne ground-1/e-gnd und mit historischer 25-A-ATO-Sicherung
+// auf e-solar-charger), damit `knownPlans/complex.json` und sämtliche
+// Routing-Ratchets unverändert bleiben und `verdict-snapshot.test.ts` sowohl
+// den fehlenden Massepunkt (GND-001) als auch die 32-V-PV-Verletzung
+// (AMP-004-breaking-capacity) direkt absichert.
 const COMPLEX: GoldenPlanInput = {
   nodes: TEMPLATE_AUTARK.nodes.filter((node) => node.id !== 'ground-1'),
-  edges: TEMPLATE_AUTARK.edges.filter((edge) => edge.id !== 'e-gnd'),
+  edges: TEMPLATE_AUTARK.edges
+    .filter((edge) => edge.id !== 'e-gnd')
+    .map((edge) =>
+      edge.id === 'e-solar-charger'
+        ? {
+            ...edge,
+            data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'ato', edgeDomain: 'Solar' },
+          }
+        : edge
+    ),
 };
 
 export const GOLDEN_PLANS: Record<string, GoldenPlanInput> = {

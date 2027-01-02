@@ -23,7 +23,7 @@ const pinterestDomainVerify = process.env.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY?.t
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
   title: {
-    default: 'Camper-Ausbau planen: Elektrik, Dach und Heizlast | 12V-Planer',
+    default: '12V-Planer – Camper-Elektrik, 12V-Schaltplan & Elektroplaner',
     template: `%s | ${SITE_NAME}`,
   },
   applicationName: SITE_NAME,
@@ -56,7 +56,7 @@ function siteDescriptionJsonLd() {
         '@id': siteNodeId('website'),
         url: siteUrl('/'),
         name: SITE_NAME,
-        alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
+        alternateName: ['12v-planer.de', '12V Planer', 'Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
           'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan mit Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
         inLanguage: 'de-DE',
@@ -117,10 +117,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-dvh font-sans">
         <SystemThemeSync />
-        {/* Skip-Link für Tastatur- und Screen-Reader-Nutzer (WCAG 2.4.1) */}
+        {/* Skip-Link für Tastatur- und Screen-Reader-Nutzer (WCAG 2.4.1 / 2.4.7) */}
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-toast focus:rounded-none focus:border focus:border-ink focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-paper focus:shadow-lg focus:outline-none"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-toast focus:rounded-none focus:border focus:border-ink focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-paper focus:shadow-lg focus:ring-2 focus:ring-paper focus:outline-2 focus:outline-offset-2 focus:outline-oxide"
         >
           Zum Hauptinhalt springen
         </a>

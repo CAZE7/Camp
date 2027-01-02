@@ -215,7 +215,7 @@ export function ChargerInspector({
                     </span>
                   </div>
                   {dcdcReadout.inputFuseA !== null && (
-                    <div className="text-ink-muted text-xs">
+                    <div className="text-xs text-ink-soft">
                       Mindest-Sicherung:{' '}
                       <span className="font-mono font-semibold text-ink">{dcdcReadout.inputFuseA} A</span>
                     </div>
@@ -233,7 +233,7 @@ export function ChargerInspector({
                     </span>
                   </div>
                   {dcdcReadout.outputFuseA !== null && (
-                    <div className="text-ink-muted text-xs">
+                    <div className="text-xs text-ink-soft">
                       Mindest-Sicherung:{' '}
                       <span className="font-mono font-semibold text-ink">{dcdcReadout.outputFuseA} A</span>
                     </div>
