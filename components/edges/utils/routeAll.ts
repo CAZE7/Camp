@@ -31,9 +31,11 @@ import {
   boxesOverlap,
   edgeLabelNudge,
   estimateLabelTextWidth,
+  groupSiblingEdgesByPair,
   labelBoundingBox,
   pointAlongPolyline,
   polylineMidpoint,
+  undirectedPairKey,
   waypointsToPath,
   waypointsToPathWithHops,
   type LabelBox,
@@ -56,11 +58,18 @@ import {
 } from '../../../lib/routing/rules/hopping';
 import { isBackboneConnection } from '../../planner/utils/backbone';
 import {
+  MutableSpatialGridIndex,
+  SpatialGridIndex,
+  createIndexedNodeRect,
+  createSpatialQueryScratch,
   isOrthogonalPath,
   mergeCloseBends,
   simplifyWaypoints,
   waypointsToSegments,
+  type IndexedNodeRect,
   type Segment,
+  type SpatialBounds,
+  type SpatialQueryScratch,
 } from '../../../lib/routing/geometry';
 import { LEGACY_ROUTING_TOKENS, ROUTING_TOKENS } from '../../../lib/routing/tokens';
 import { ROUTING_GATES } from '../../../lib/routing/rules/costModel';
@@ -267,6 +276,70 @@ export const LABEL_SIDE_OFFSETS: ReadonlyArray<Point> = [
   { x: 0, y: -3 * SPREAD },
 ];
 
+/** Räumlich indizierte Label-Box für den O(1)-Nachbarschafts-Scan. */
+export type IndexedLabelBox = SpatialBounds & {
+  readonly box: LabelBox;
+};
+
+export function createIndexedLabelBox(box: LabelBox): IndexedLabelBox {
+  return {
+    box,
+    minX: box.x,
+    maxX: box.x + box.width,
+    minY: box.y,
+    maxY: box.y + box.height,
+  };
+}
+
+/**
+ * Optionaler räumlicher Index-Kontext für die Label-Platzierung.
+ * Vermeidet O(E * (N + E))-Vollscans über Bauteilkarten und bereits gesetzte
+ * Beschriftungen, ohne bestehende Aufrufer-Signaturen zu brechen.
+ */
+export type LabelSpatialContext = {
+  readonly nodeIndex: SpatialGridIndex<IndexedNodeRect>;
+  readonly nodeQueryIndices: number[];
+  readonly nodeScratch: SpatialQueryScratch;
+  readonly labelIndex?: MutableSpatialGridIndex<IndexedLabelBox>;
+  readonly labelQueryIndices?: number[];
+  readonly labelScratch?: SpatialQueryScratch;
+};
+
+export function createLabelSpatialContext(
+  rects: readonly Rect[],
+  placed?: readonly LabelBox[],
+  labelScratchCapacity?: number
+): LabelSpatialContext {
+  const indexedNodes = rects.map((rect, index) => createIndexedNodeRect(index, rect));
+  const labelIndex = new MutableSpatialGridIndex<IndexedLabelBox>();
+  if (placed) {
+    for (let i = 0; i < placed.length; i++) {
+      const box = placed[i];
+      if (box) labelIndex.insert(createIndexedLabelBox(box));
+    }
+  }
+  return {
+    nodeIndex: new SpatialGridIndex(indexedNodes),
+    nodeQueryIndices: [],
+    nodeScratch: createSpatialQueryScratch(rects.length),
+    labelIndex,
+    labelQueryIndices: [],
+    labelScratch: createSpatialQueryScratch(labelScratchCapacity ?? placed?.length ?? 0),
+  };
+}
+
+const rectClearsLabelBox = (
+  x: number,
+  y: number,
+  rect: Rect,
+  halfWidth: number,
+  halfHeight: number
+): boolean =>
+  x + halfWidth <= rect.x ||
+  x - halfWidth >= rect.x + rect.width ||
+  y + halfHeight <= rect.y ||
+  y - halfHeight >= rect.y + rect.height;
+
 /**
  * Freiprüfung gegen Bauteilkarten — optional mit der gemessenen Labelbreite.
  *
@@ -282,15 +355,33 @@ const labelBoxFree = (
   y: number,
   rects: readonly Rect[],
   halfWidth = LABEL_HALF_WIDTH,
-  halfHeight = LABEL_HALF_HEIGHT
-): boolean =>
-  rects.every(
-    (rect) =>
-      x + halfWidth <= rect.x ||
-      x - halfWidth >= rect.x + rect.width ||
-      y + halfHeight <= rect.y ||
-      y - halfHeight >= rect.y + rect.height
+  halfHeight = LABEL_HALF_HEIGHT,
+  spatial?: LabelSpatialContext
+): boolean => {
+  if (!spatial) {
+    return rects.every((rect) => rectClearsLabelBox(x, y, rect, halfWidth, halfHeight));
+  }
+  const { nodeIndex, nodeQueryIndices, nodeScratch } = spatial;
+  nodeIndex.queryBoundsInto(
+    x - halfWidth,
+    x + halfWidth,
+    y - halfHeight,
+    y + halfHeight,
+    0,
+    nodeQueryIndices,
+    nodeScratch
   );
+  const items = nodeIndex.items;
+  for (let i = 0; i < nodeQueryIndices.length; i++) {
+    const idx = nodeQueryIndices[i];
+    if (idx === undefined) continue;
+    const entry = items[idx];
+    if (entry && !rectClearsLabelBox(x, y, entry.rect, halfWidth, halfHeight)) {
+      return false;
+    }
+  }
+  return true;
+};
 
 /**
  * Finding 2026-09-27 (Screenshot „Label verdeckt Bauteilkarte"): Der
@@ -305,11 +396,12 @@ export const labelAnchorClearOfNodes = (
   anchor: Point,
   waypoints: readonly Point[],
   rects: readonly Rect[],
-  labelWidth: number = LABEL_BOX_WIDTH
+  labelWidth: number = LABEL_BOX_WIDTH,
+  spatial?: LabelSpatialContext
 ): Point => {
   const halfWidth = labelWidth / 2 + LABEL_CLEARANCE;
-  if (labelBoxFree(anchor.x, anchor.y, rects, halfWidth)) return anchor;
-  const samples: Point[] = [];
+  if (labelBoxFree(anchor.x, anchor.y, rects, halfWidth, LABEL_HALF_HEIGHT, spatial)) return anchor;
+  const samples: { x: number; y: number; dist: number }[] = [];
   const step = 8;
   for (let i = 0; i < waypoints.length - 1; i++) {
     const from = waypoints[i];
@@ -317,17 +409,17 @@ export const labelAnchorClearOfNodes = (
     if (!from || !to) continue;
     const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / step));
     for (let s = 0; s <= steps; s++) {
-      samples.push({
-        x: from.x + ((to.x - from.x) * s) / steps,
-        y: from.y + ((to.y - from.y) * s) / steps,
-      });
+      const x = from.x + ((to.x - from.x) * s) / steps;
+      const y = from.y + ((to.y - from.y) * s) / steps;
+      samples.push({ x, y, dist: Math.hypot(x - anchor.x, y - anchor.y) });
     }
   }
-  const distance = (point: Point): number => Math.hypot(point.x - anchor.x, point.y - anchor.y);
-  samples.sort((a, b) => distance(a) - distance(b));
+  samples.sort((a, b) => a.dist - b.dist);
   const nearest = samples.slice(0, 64);
   for (const sample of nearest) {
-    if (labelBoxFree(sample.x, sample.y, rects, halfWidth)) return sample;
+    if (labelBoxFree(sample.x, sample.y, rects, halfWidth, LABEL_HALF_HEIGHT, spatial)) {
+      return { x: sample.x, y: sample.y };
+    }
   }
 
   // Stufe 2 — **seitlich** der Trasse (Befund 2026-09-28).
@@ -345,7 +437,9 @@ export const labelAnchorClearOfNodes = (
   // — deterministisch, keine Winkelrechnung.
   for (const sample of nearest.slice(0, 16)) {
     for (const offset of LABEL_SIDE_OFFSETS) {
-      if (labelBoxFree(sample.x + offset.x, sample.y + offset.y, rects, halfWidth)) {
+      if (
+        labelBoxFree(sample.x + offset.x, sample.y + offset.y, rects, halfWidth, LABEL_HALF_HEIGHT, spatial)
+      ) {
         return { x: sample.x + offset.x, y: sample.y + offset.y };
       }
     }
@@ -446,7 +540,8 @@ export function placeLabelClearOfLabels(
   waypoints: readonly Point[],
   rects: readonly Rect[],
   placed: readonly LabelBox[],
-  labelWidth: number = LABEL_BOX_WIDTH
+  labelWidth: number = LABEL_BOX_WIDTH,
+  spatial?: LabelSpatialContext
 ): Point | null {
   const halfWidth = labelWidth / 2 + LABEL_CLEARANCE;
   const candidateAt = (base: Point, step: number): Point => ({
@@ -455,13 +550,35 @@ export function placeLabelClearOfLabels(
   });
   const hitsLabel = (point: Point): boolean => {
     const box = labelBoundingBox(point.x, point.y, labelWidth);
+    if (spatial?.labelIndex && spatial.labelQueryIndices && spatial.labelScratch) {
+      const { labelIndex, labelQueryIndices, labelScratch } = spatial;
+      labelIndex.queryBoundsInto(
+        box.x,
+        box.x + box.width,
+        box.y,
+        box.y + box.height,
+        0,
+        labelQueryIndices,
+        labelScratch
+      );
+      const items = labelIndex.items;
+      for (let i = 0; i < labelQueryIndices.length; i++) {
+        const idx = labelQueryIndices[i];
+        if (idx === undefined) continue;
+        const entry = items[idx];
+        if (entry && boxesOverlap(box, entry.box)) {
+          return true;
+        }
+      }
+      return false;
+    }
     return placed.some((other) => boxesOverlap(box, other));
   };
   // Frei von Karten UND von anderen Labels. „Karte" ist die harte Regel
   // (Finding 2026-09-27, Gate über die sechs Referenzpläne) — sie wird hier
   // nicht aufgeweicht; der Versatz sucht eine Stelle, die beides erfüllt.
   const isFree = (point: Point): boolean =>
-    labelBoxFree(point.x, point.y, rects, halfWidth) && !hitsLabel(point);
+    labelBoxFree(point.x, point.y, rects, halfWidth, LABEL_HALF_HEIGHT, spatial) && !hitsLabel(point);
 
   if (isFree(anchor)) return anchor;
 
@@ -1684,6 +1801,8 @@ export function routeAllCables(
    * Läufe desselben Plans dasselbe Bild ergeben.
    */
   const placedLabels: LabelBox[] = [];
+  const siblingGroups = groupSiblingEdgesByPair(edges);
+  const labelSpatial = createLabelSpatialContext(allObstacles, undefined, order.length);
 
   for (const id of order) {
     const item = byId.get(id);
@@ -1721,12 +1840,16 @@ export function routeAllCables(
     // zusammen mit der Kollisionsauflösung einrechnen (Befund 2026-09-28:
     // vorher addierte `CableEdge` ihn nachträglich auf die fertige Position,
     // womit die Kollisionsprüfung eine andere Lage prüfte als die gerenderte).
+    const source = edgeRef?.source ?? '';
+    const target = edgeRef?.target ?? '';
+    const siblingBucket = siblingGroups.get(undirectedPairKey(source, target)) ?? [];
     const bundleNudge = edgeLabelNudge({
       edgeId: id,
-      source: edgeRef?.source ?? '',
-      target: edgeRef?.target ?? '',
+      source,
+      target,
       sourceHandle: edgeRef?.sourceHandle,
-      siblingEdges: edges,
+      siblingEdges: siblingBucket,
+      preGrouped: true,
     });
     // Beschriftung darf keine Karte verdecken (Finding 2026-09-27) …
     //
@@ -1738,7 +1861,8 @@ export function routeAllCables(
       { x: routed.labelX, y: routed.labelY + bundleNudge },
       wp,
       allObstacles,
-      fullWidth
+      fullWidth,
+      labelSpatial
     );
     // … und nicht auf einer fremden Beschriftung liegen (Befund 2026-09-28,
     // Ausweichen entlang der Leitung seit Befund L1).
@@ -1747,19 +1871,29 @@ export function routeAllCables(
       wp,
       allObstacles,
       placedLabels,
-      fullWidth
+      fullWidth,
+      labelSpatial
     );
     // Nichts frei? Dann die Kurzform (nur Querschnitt, ~60 px statt 156 px).
     const labelCompact = placed === null;
     if (placed === null) {
-      placed = placeLabelClearOfLabels(clearOfNodes, wp, allObstacles, placedLabels, compactWidth);
+      placed = placeLabelClearOfLabels(
+        clearOfNodes,
+        wp,
+        allObstacles,
+        placedLabels,
+        compactWidth,
+        labelSpatial
+      );
     }
     // Auch dafür kein Platz: kein Label zeichnen (L1) — zwei deckungsgleiche
     // Chips lesen sich als EIN Label mit vermischten Zahlen.
     const labelHidden = placed === null;
     const label = placed ?? clearOfNodes;
     if (!labelHidden) {
-      placedLabels.push(labelBoundingBox(label.x, label.y, labelCompact ? compactWidth : fullWidth));
+      const placedBox = labelBoundingBox(label.x, label.y, labelCompact ? compactWidth : fullWidth);
+      placedLabels.push(placedBox);
+      labelSpatial.labelIndex?.insert(createIndexedLabelBox(placedBox));
     }
     const unchanged = !labelCompact && !labelHidden && label.x === routed.labelX && label.y === routed.labelY;
     out.set(
