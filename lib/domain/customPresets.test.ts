@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
 import {
   buildCustomPresetDraftFromNode,
+  cleanCustomPresetFormDataForValidation,
   createCustomPreset,
   CUSTOM_PRESET_NODE_TYPES,
   deleteCustomPreset,
@@ -17,9 +18,11 @@ import {
   mergeCustomPresetLists,
   mergeImportedCustomPresets,
   normalizeCustomPresetFormData,
+  prepareCustomPresetSaveData,
   renameCustomPreset,
   sanitizeCustomPresetList,
   saveCustomPresets,
+  synchronizeCustomPresetSaveData,
   updateCustomPreset,
   validateCustomPresetData,
 } from './customPresets';
@@ -1083,5 +1086,126 @@ describe('lib/domain/customPresets', () => {
       ]);
       expect(result.summary).toContain('Ausgangsspannung (V)');
     }
+  });
+
+  it('normalizes legacy inverter watts into continuousPower without fabricating shorePower hasRcd or fusedBusbar slot fuse types', () => {
+    expect(normalizeCustomPresetFormData('inverter', { watts: 1600, systemVoltageV: 24 })).toEqual({
+      watts: 1600,
+      continuousPower: 1600,
+      systemVoltageV: 24,
+      nominalVoltage: 24,
+    });
+
+    // Explicit continuousPower wins over legacy watts
+    expect(
+      normalizeCustomPresetFormData('inverter', { continuousPower: 2000, watts: 1000, nominalVoltage: 12 })
+    ).toEqual({
+      continuousPower: 2000,
+      watts: 1000,
+      nominalVoltage: 12,
+    });
+
+    // shorePower with omitted hasRcd keeps hasRcd unset and does not fabricate hasRcd: true
+    const shore = normalizeCustomPresetFormData('shorePower', { rating: 16 });
+    expect(shore).toEqual({ rating: 16, systemForm: 'TN-S' });
+    expect(shore).not.toHaveProperty('hasRcd');
+
+    // fusedBusbar with open slots does not fabricate slot fuse types
+    const busbar = normalizeCustomPresetFormData('fusedBusbar', { rating: 400, slot1Rating: 100 });
+    expect(busbar).toEqual({ rating: 400, slot1Rating: 100 });
+    expect(busbar).not.toHaveProperty('slot1FuseType');
+    expect(busbar).not.toHaveProperty('slot2FuseType');
+  });
+
+  it('prepares and synchronizes custom preset save data while removing stale mirror and empty fields', () => {
+    // Clearing continuousPower and nominalVoltage removes stale watts and systemVoltageV
+    const clearedInverter = prepareCustomPresetSaveData('inverter', {
+      continuousPower: undefined,
+      watts: 1000,
+      nominalVoltage: undefined,
+      systemVoltageV: 24,
+      efficiency: 92,
+    });
+    expect(clearedInverter).toEqual({
+      ok: true,
+      data: { efficiency: 92 },
+    });
+
+    // Setting continuousPower and nominalVoltage syncs watts and systemVoltageV
+    const syncedInverter = prepareCustomPresetSaveData('inverter', {
+      continuousPower: 2500,
+      nominalVoltage: 24,
+      efficiency: 93,
+    });
+    expect(syncedInverter).toEqual({
+      ok: true,
+      data: {
+        continuousPower: 2500,
+        watts: 2500,
+        nominalVoltage: 24,
+        systemVoltageV: 24,
+        efficiency: 93,
+      },
+    });
+
+    // Invalid continuousPower reports only continuousPower (not duplicate watts error)
+    const invalidInverter = prepareCustomPresetSaveData('inverter', {
+      continuousPower: -100,
+      watts: -100,
+    });
+    expect(invalidInverter.ok).toBe(false);
+    if (!invalidInverter.ok) {
+      expect(invalidInverter.errors.map((err) => err.field)).toEqual(['continuousPower']);
+    }
+
+    // fusedBusbar omits cleared slot ratings and unset fuse types
+    const busbarSave = prepareCustomPresetSaveData('fusedBusbar', {
+      rating: 400,
+      slot1Rating: 200,
+      slot1FuseType: undefined,
+      slot2Rating: undefined,
+      slot2FuseType: '',
+      slot2Label: '',
+    });
+    expect(busbarSave).toEqual({
+      ok: true,
+      data: {
+        rating: 400,
+        slot1Rating: 200,
+      },
+    });
+
+    // shorePower keeps hasRcd unset when omitted and strips stale rcdType if hasRcd !== true
+    const shoreSave = prepareCustomPresetSaveData('shorePower', {
+      rating: 16,
+      systemForm: 'TN-S',
+      rcdType: 'A',
+    });
+    expect(shoreSave).toEqual({
+      ok: true,
+      data: {
+        rating: 16,
+        systemForm: 'TN-S',
+      },
+    });
+
+    // Direct helper checks for cleanCustomPresetFormDataForValidation and synchronizeCustomPresetSaveData
+    expect(
+      cleanCustomPresetFormDataForValidation('inverter', {
+        continuousPower: 1500,
+        watts: 1000,
+        systemVoltageV: 12,
+        idleWatts: '',
+      })
+    ).toEqual({ continuousPower: 1500 });
+
+    expect(
+      synchronizeCustomPresetSaveData('inverter', {
+        continuousPower: 0,
+        watts: 1000,
+        nominalVoltage: 0,
+        systemVoltageV: 12,
+      })
+    ).toEqual({ continuousPower: 0, nominalVoltage: 0 });
   });
 });

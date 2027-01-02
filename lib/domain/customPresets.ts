@@ -174,9 +174,126 @@ export function normalizeCustomPresetFormData(
     if (!hasPositiveNominal && typeof systemV === 'number' && Number.isFinite(systemV) && systemV > 0) {
       out.nominalVoltage = systemV;
     }
+    const continuous = out.continuousPower;
+    const hasPositiveContinuous =
+      typeof continuous === 'number' && Number.isFinite(continuous) && continuous > 0;
+    const watts = out.watts;
+    if (!hasPositiveContinuous && typeof watts === 'number' && Number.isFinite(watts) && watts > 0) {
+      out.continuousPower = watts;
+    }
   }
 
   return out;
+}
+
+/**
+ * Bereinigt rohe Formulardaten für die Schema-Validierung vor dem Speichern:
+ * entfernt leere/undefinierte Werte sowie abgeleitete Spiegelfelder
+ * (z. B. `watts` und `systemVoltageV` bei Wechselrichtern), damit geleerte
+ * Eingaben keine Altwerte hinterlassen und Fehler nicht doppelt gemeldet werden.
+ */
+export function cleanCustomPresetFormDataForValidation(
+  type: CustomPresetNodeType,
+  formData: Record<string, unknown>
+): Record<string, CustomPresetDataValue> {
+  const cleanData: Record<string, CustomPresetDataValue> = {};
+  for (const [k, v] of Object.entries(formData)) {
+    if (
+      v !== undefined &&
+      v !== '' &&
+      (v === null ||
+        typeof v === 'string' ||
+        typeof v === 'number' ||
+        typeof v === 'boolean' ||
+        (Array.isArray(v) && v.every((entry) => typeof entry === 'string')))
+    ) {
+      cleanData[k] = v as CustomPresetDataValue;
+    }
+  }
+
+  if (type === 'inverter') {
+    delete cleanData.watts;
+    delete cleanData.systemVoltageV;
+  }
+
+  return cleanData;
+}
+
+/**
+ * Wendet typspezifische Feld-Synchronisation auf bereinigte Speicherdaten an
+ * (z. B. `continuousPower` → `watts` und `nominalVoltage` → `systemVoltageV`
+ * bei Wechselrichtern sowie Bereinigung von FI-Detailfeldern ohne aktiven FI).
+ */
+export function synchronizeCustomPresetSaveData(
+  type: CustomPresetNodeType,
+  cleanData: Record<string, CustomPresetDataValue>
+): Record<string, CustomPresetDataValue> {
+  const out: Record<string, CustomPresetDataValue> = { ...cleanData };
+
+  if (type === 'inverter') {
+    if (
+      typeof out.continuousPower === 'number' &&
+      Number.isFinite(out.continuousPower) &&
+      out.continuousPower > 0
+    ) {
+      out.watts = out.continuousPower;
+    } else {
+      delete out.watts;
+    }
+    if (
+      typeof out.nominalVoltage === 'number' &&
+      Number.isFinite(out.nominalVoltage) &&
+      out.nominalVoltage > 0
+    ) {
+      out.systemVoltageV = out.nominalVoltage;
+    } else {
+      delete out.systemVoltageV;
+    }
+  }
+
+  if (type === 'shorePower' || type === 'inverter' || type === 'powerstation') {
+    if (out.hasRcd !== true) {
+      delete out.rcdType;
+      delete out.rcdProofNoSmoothDc;
+    }
+  }
+
+  return out;
+}
+
+export type PrepareCustomPresetSaveDataResult =
+  | {
+      readonly ok: true;
+      readonly data: Record<string, CustomPresetDataValue>;
+    }
+  | {
+      readonly ok: false;
+      readonly errors: readonly CustomPresetFieldValidationError[];
+      readonly summary: string;
+    };
+
+/**
+ * Bereitet Formulardaten vollständig für das Speichern vor: bereinigt leere und
+ * abgeleitete Felder, prüft gegen `NODE_DATA_SCHEMA` und synchronisiert
+ * typspezifische Spiegelfelder auf dem validierten Ergebnis.
+ */
+export function prepareCustomPresetSaveData(
+  type: CustomPresetNodeType,
+  formData: Record<string, unknown>
+): PrepareCustomPresetSaveDataResult {
+  const cleanData = cleanCustomPresetFormDataForValidation(type, formData);
+  const validation = validateCustomPresetData(type, cleanData);
+  if (!validation.ok) {
+    return {
+      ok: false,
+      errors: validation.errors,
+      summary: validation.summary,
+    };
+  }
+  return {
+    ok: true,
+    data: synchronizeCustomPresetSaveData(type, cleanData),
+  };
 }
 
 const CUSTOM_PRESET_FIELD_LABELS: Readonly<Record<string, string>> = {

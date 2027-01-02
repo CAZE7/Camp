@@ -17,7 +17,7 @@ import {
   isNumericValueWithinBounds,
   modeForCustomPresetType,
   normalizeCustomPresetFormData,
-  validateCustomPresetData,
+  prepareCustomPresetSaveData,
   type CustomHardwarePreset,
   type CustomPresetDraft,
   type CustomPresetNodeType,
@@ -268,45 +268,18 @@ function CustomPresetManagerModalContent({
     }
 
     const mode = modeForCustomPresetType(form.type);
-    const cleanData: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(form.data)) {
-      if (v !== undefined && v !== '') {
-        cleanData[k] = v;
-      }
-    }
-
-    if (form.type === 'inverter') {
-      delete cleanData.systemVoltageV;
-      if (cleanData.continuousPower !== undefined) {
-        delete cleanData.watts;
-      }
-    }
-
-    const validation = validateCustomPresetData(form.type, cleanData);
-    if (!validation.ok) {
+    const prepared = prepareCustomPresetSaveData(form.type, form.data);
+    if (!prepared.ok) {
       const nextErrors: Record<string, string> = {};
-      for (const err of validation.errors) {
+      for (const err of prepared.errors) {
         nextErrors[err.field] = err.message;
       }
       setFieldErrors(nextErrors);
-      setFeedback({ tone: 'error', text: validation.summary });
+      setFeedback({ tone: 'error', text: prepared.summary });
       return;
     }
 
     setFieldErrors({});
-
-    if (form.type === 'inverter') {
-      if (typeof cleanData.continuousPower === 'number') {
-        cleanData.watts = cleanData.continuousPower;
-      }
-      if (
-        typeof cleanData.nominalVoltage === 'number' &&
-        Number.isFinite(cleanData.nominalVoltage) &&
-        cleanData.nominalVoltage > 0
-      ) {
-        cleanData.systemVoltageV = cleanData.nominalVoltage;
-      }
-    }
 
     const draft: CustomPresetDraft = {
       type: form.type,
@@ -315,7 +288,7 @@ function CustomPresetManagerModalContent({
       model: form.model.trim() || label,
       description: form.description.trim() || `Eigenes Hardware-Modell (${TYPE_LABELS[form.type]}).`,
       ...(mode === 'electric' ? { supportedVoltages: form.supportedVoltages } : {}),
-      data: cleanData as NodeDataPatch,
+      data: prepared.data as NodeDataPatch,
     };
 
     if (selectedRecord) {
@@ -712,7 +685,10 @@ function CustomPresetManagerModalContent({
               <h3 className="text-sm font-semibold text-foreground">
                 {selectedRecord ? `Modell bearbeiten: ${selectedRecord.label}` : 'Neues Modell anlegen'}
               </h3>
-              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
+              <span
+                data-testid="custom-preset-preview-summary"
+                className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground"
+              >
                 {previewSummary}
               </span>
             </div>
@@ -1070,7 +1046,7 @@ function CustomPresetManagerModalContent({
                       value={numValue(form.data, 'continuousPower')}
                       bounds={getNumericFieldBounds('inverter', 'continuousPower')}
                       error={fieldErrors.continuousPower}
-                      onChange={(v) => updateDataField('continuousPower', v)}
+                      onChange={(v) => updateDataFields({ continuousPower: v, watts: v })}
                     />
                     <NumberField
                       id="cpm-inv-nominalVoltage"
@@ -1078,7 +1054,12 @@ function CustomPresetManagerModalContent({
                       value={numValue(form.data, 'nominalVoltage')}
                       bounds={getNumericFieldBounds('inverter', 'nominalVoltage')}
                       error={fieldErrors.nominalVoltage}
-                      onChange={(v) => updateDataField('nominalVoltage', v)}
+                      onChange={(v) =>
+                        updateDataFields({
+                          nominalVoltage: v,
+                          systemVoltageV: v !== undefined && v > 0 ? v : undefined,
+                        })
+                      }
                     />
                     <NumberField
                       id="cpm-inv-surge"
@@ -1182,10 +1163,11 @@ function CustomPresetManagerModalContent({
                               value={
                                 typeof rawSlotRating === 'number'
                                   ? String(rawSlotRating)
-                                  : slot.rating !== undefined
+                                  : slot.rating !== null
                                     ? String(slot.rating)
                                     : ''
                               }
+                              placeholder="offen"
                               onValueChange={(v) => updateDataField(slotField, v)}
                               className={cn(
                                 'h-8 w-full rounded border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:outline-none md:text-xs',
@@ -1196,14 +1178,18 @@ function CustomPresetManagerModalContent({
                             />
                             <select
                               aria-label={`Abgang F${slotNum} Sicherungsbauform`}
-                              value={slot.fuseType ?? 'mega'}
+                              value={slot.fuseType ?? ''}
                               onChange={(e) => {
-                                if (isFuseType(e.target.value)) {
-                                  updateDataField(`slot${slotNum}FuseType`, e.target.value);
+                                const next = e.target.value;
+                                if (next === '') {
+                                  updateDataField(`slot${slotNum}FuseType`, undefined);
+                                } else if (isFuseType(next)) {
+                                  updateDataField(`slot${slotNum}FuseType`, next);
                                 }
                               }}
                               className="h-8 w-full rounded border border-control-border bg-card px-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
+                              <option value="">— nicht angegeben —</option>
                               {FUSE_TYPES.map((ft) => (
                                 <option key={ft} value={ft}>
                                   {FUSE_TYPE_LABELS[ft]}

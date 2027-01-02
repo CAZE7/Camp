@@ -949,4 +949,194 @@ describe('CustomPresetManagerModal', () => {
     expect(screen.getByLabelText('FI-Typ')).toHaveValue('A');
     expect(screen.getByTestId('custom-preset-rcd-preview')).toHaveAttribute('data-rcd-status', 'unverified');
   });
+
+  it('renders blank rating inputs and unset fuse-type options for open fusedBusbar slots without persisting mega', () => {
+    window.localStorage.setItem(
+      CUSTOM_PRESETS_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'custom-open-busbar',
+          type: 'fusedBusbar',
+          mode: 'electric',
+          label: 'Offener Verteiler',
+          manufacturer: 'Custom',
+          model: 'Dist-4',
+          category: 'Eigene Modelle',
+          description: 'Verteiler mit offenen Abgängen',
+          specsSummary: '400 A · 1× Sicherung · 12 V',
+          supportedVoltages: [12],
+          data: {
+            rating: 400,
+            slot1Rating: 200,
+            slot1FuseType: 'mega',
+            slot1Label: 'Inverter',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ])
+    );
+    resetCustomPresetsCacheForTests();
+
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const listbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    fireEvent.click(within(listbox).getByRole('option', { name: /Offener Verteiler/ }));
+
+    // Slot 1 is populated; slots 2-4 are open and must render empty strings (not "null") and unset fuse types (not "mega")
+    expect(screen.getByLabelText('Abgang F1 Strom in A')).toHaveValue('200');
+    expect(screen.getByLabelText('Abgang F1 Sicherungsbauform')).toHaveValue('mega');
+
+    for (const slotNum of [2, 3, 4]) {
+      expect(screen.getByLabelText(`Abgang F${slotNum} Strom in A`)).toHaveValue('');
+      const fuseTypeSelect = screen.getByLabelText(
+        `Abgang F${slotNum} Sicherungsbauform`
+      ) as HTMLSelectElement;
+      expect(fuseTypeSelect).toHaveValue('');
+      expect(fuseTypeSelect.options[0]?.textContent).toBe('— nicht angegeben —');
+    }
+
+    // Clear slot 1 fuse type back to unset and save
+    fireEvent.change(screen.getByLabelText('Abgang F1 Sicherungsbauform'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.data.slot1Rating).toBe(200);
+    expect(stored[0]?.data).not.toHaveProperty('slot1FuseType');
+    expect(stored[0]?.data).not.toHaveProperty('slot2Rating');
+    expect(stored[0]?.data).not.toHaveProperty('slot2FuseType');
+    expect(stored[0]?.data).not.toHaveProperty('slot3FuseType');
+    expect(stored[0]?.data).not.toHaveProperty('slot4FuseType');
+  });
+
+  it('syncs inverter continuousPower/watts and nominalVoltage/systemVoltageV in live preview and saved data', () => {
+    window.localStorage.setItem(
+      CUSTOM_PRESETS_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'custom-legacy-watts-inverter',
+          type: 'inverter',
+          mode: 'electric',
+          label: 'Alt-Inverter 1500W',
+          manufacturer: 'Victron',
+          model: 'Phoenix 1500',
+          category: 'Eigene Modelle',
+          description: 'Legacy watts-only preset',
+          specsSummary: '1500 W · 24 V',
+          supportedVoltages: [24],
+          data: { watts: 1500, systemVoltageV: 24, efficiency: 92 },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ])
+    );
+    resetCustomPresetsCacheForTests();
+
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const listbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    fireEvent.click(within(listbox).getByRole('option', { name: /Alt-Inverter 1500W/ }));
+
+    const powerInput = screen.getByLabelText('Dauerleistung (W)') as HTMLInputElement;
+    const voltageInput = screen.getByLabelText('Nennspannung (V)') as HTMLInputElement;
+    const previewPill = screen.getByTestId('custom-preset-preview-summary');
+
+    // Legacy watts and systemVoltageV are loaded into continuousPower and nominalVoltage
+    expect(powerInput).toHaveValue('1500');
+    expect(voltageInput).toHaveValue('24');
+    expect(previewPill).toHaveTextContent('1500 W');
+
+    // Clearing continuousPower immediately removes wattage from previewSummary
+    fireEvent.change(powerInput, { target: { value: '' } });
+    expect(previewPill).not.toHaveTextContent('1500 W');
+    expect(previewPill).toHaveTextContent('Wechselrichter');
+
+    // Clearing nominalVoltage omits both nominalVoltage and systemVoltageV on save
+    fireEvent.change(voltageInput, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const afterClear = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(afterClear).toHaveLength(1);
+    expect(afterClear[0]?.data).not.toHaveProperty('continuousPower');
+    expect(afterClear[0]?.data).not.toHaveProperty('watts');
+    expect(afterClear[0]?.data).not.toHaveProperty('nominalVoltage');
+    expect(afterClear[0]?.data).not.toHaveProperty('systemVoltageV');
+    expect(afterClear[0]?.specsSummary).not.toContain('1500 W');
+
+    // Updating continuousPower and nominalVoltage syncs both pairs in preview and saved data
+    fireEvent.change(powerInput, { target: { value: '2200' } });
+    fireEvent.change(voltageInput, { target: { value: '48' } });
+    expect(previewPill).toHaveTextContent('2200 W');
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    const afterUpdate = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      data: Record<string, unknown>;
+    }>;
+    expect(afterUpdate[0]?.data.continuousPower).toBe(2200);
+    expect(afterUpdate[0]?.data.watts).toBe(2200);
+    expect(afterUpdate[0]?.data.nominalVoltage).toBe(48);
+    expect(afterUpdate[0]?.data.systemVoltageV).toBe(48);
+  });
+
+  it('renders shorePower RCD checkbox unchecked when hasRcd is undefined and keeps hasRcd unset until checked', () => {
+    window.localStorage.setItem(
+      CUSTOM_PRESETS_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'custom-shore-no-rcd-flag',
+          type: 'shorePower',
+          mode: 'electric',
+          label: 'CEE 16A ohne FI-Angabe',
+          manufacturer: 'CEE',
+          model: '16A',
+          category: 'Eigene Modelle',
+          description: 'Landstrom ohne hasRcd',
+          specsSummary: '16 A · 230 V AC · TN-S · 12 V',
+          supportedVoltages: [12],
+          data: { rating: 16, systemForm: 'TN-S' },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ])
+    );
+    resetCustomPresetsCacheForTests();
+
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const listbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    fireEvent.click(within(listbox).getByRole('option', { name: /CEE 16A ohne FI-Angabe/ }));
+
+    const rcdCheckbox = screen.getByLabelText('Mit FI/LS (RCD)') as HTMLInputElement;
+    expect(rcdCheckbox).not.toBeChecked();
+    expect(screen.getByTestId('custom-preset-rcd-preview')).toHaveAttribute('data-rcd-status', 'missing');
+    expect(screen.getByTestId('custom-preset-preview-summary')).not.toHaveTextContent('FI/LS');
+
+    // Saving without toggling keeps hasRcd unset
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.data).not.toHaveProperty('hasRcd');
+
+    // Checking the box enables hasRcd and defaults rcdType to A
+    fireEvent.click(rcdCheckbox);
+    expect(rcdCheckbox).toBeChecked();
+    expect(screen.getByTestId('custom-preset-rcd-preview')).toHaveAttribute('data-rcd-status', 'ok');
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const storedAfterCheck = JSON.parse(
+      window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]'
+    ) as Array<{
+      data: Record<string, unknown>;
+    }>;
+    expect(storedAfterCheck[0]?.data.hasRcd).toBe(true);
+    expect(storedAfterCheck[0]?.data.rcdType).toBe('A');
+  });
 });
