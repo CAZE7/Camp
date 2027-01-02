@@ -42,7 +42,7 @@ export function GuideCard({
     <Link
       href={href}
       className={cn(
-        'group flex h-full flex-col gap-2.5 border-t border-rule pt-4 pb-5 transition-colors',
+        'group flex h-full flex-col gap-2.5 border-t border-control-border pt-4 pb-5 transition-colors',
         'hover:bg-surface-panel/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
         className
       )}

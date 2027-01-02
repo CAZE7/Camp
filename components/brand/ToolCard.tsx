@@ -45,7 +45,7 @@ export function ToolCard({
       className={cn(
         'group flex h-full flex-col justify-between gap-4 border-t pt-4 pb-3 transition-colors',
         'hover:bg-surface-panel/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
-        primary ? 'border-t-2 border-oxide' : 'border-rule',
+        primary ? 'border-t-2 border-oxide' : 'border-control-border',
         className
       )}
     >
