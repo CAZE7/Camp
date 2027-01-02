@@ -677,14 +677,14 @@ describe('autoWire — sizeAcEdges', () => {
       }),
     ];
     sizeAcEdges(edges, nodes);
-    // 3680 W / 230 V = 16 A → Spannungsfall dominiert bei 30 m:
-    // A = (16 A · 2 · 30 m) / (58 · 4,6 V) = 3,60 mm² → 4 mm² Normquerschnitt.
-    expect(edges[0]?.data?.crossSection).toBe(4);
+    // 3680 W / 230 V = 16 A → Spannungsfall dominiert bei 30 m (70 °C, κ ≈ 47,76):
+    // A = (16 A · 2 · 30 m) / (47,76 · 4,6 V) = 4,37 mm² → 6 mm² Normquerschnitt.
+    expect(edges[0]?.data?.crossSection).toBe(6);
   });
 
   it('nutzt die Last des 230-V-Geräts, nicht die Wechselrichter-Nennleistung', () => {
     // Die AC-Leitung Wechselrichter → Gerät trägt den Gerätestrom. Eine
-    // Auslegung nach Wechselrichter-Nennleistung (5000 W → 6 mm²) wäre falsch.
+    // Auslegung nach Wechselrichter-Nennleistung (5000 W → 6 mm² bei 25 m) wäre falsch.
     const nodes = [n('i1', 'inverter', { watts: 5000 }), n('c1', 'consumer230v', { watts: 3680 })];
     const edges: Edge<CableEdgeData>[] = [
       e({
@@ -693,11 +693,11 @@ describe('autoWire — sizeAcEdges', () => {
         target: 'c1',
         sourceHandle: 'plus',
         targetHandle: 'plus',
-        data: { length: 30, edgeDomain: 'AC_230V' },
+        data: { length: 25, edgeDomain: 'AC_230V' },
       }),
     ];
     sizeAcEdges(edges, nodes);
-    // 3680 W / 230 V = 16 A bei 30 m → Spannungsfall dominiert → 4 mm².
+    // 3680 W / 230 V = 16 A bei 25 m (70 °C, κ ≈ 47,76) → 3,64 mm² → 4 mm².
     expect(edges[0]?.data?.crossSection).toBe(4);
   });
 
