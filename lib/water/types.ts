@@ -13,7 +13,6 @@ export type WaterPipeType = (typeof WATER_PIPE_TYPES)[number];
 
 /** Gängige Innendurchmesser (mm) für Camper-Wasserleitungen. */
 export const WATER_PIPE_INNER_DIAMETERS = [10, 12, 16, 19, 25] as const;
-export type WaterPipeInnerDiameterMm = (typeof WATER_PIPE_INNER_DIAMETERS)[number];
 
 /** Wärmequellen für Warmwasser-Boiler im Camper. */
 export const BOILER_HEAT_SOURCES = [

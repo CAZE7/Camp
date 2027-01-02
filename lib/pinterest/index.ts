@@ -30,14 +30,7 @@ export {
   type CsvPublishCadence,
 } from './batchGenerator';
 export { PINTEREST_API_V5_BASE_URL, PinterestV5Client } from './client';
-export {
-  DACH_BOARDS,
-  DACH_BOARD_SLUGS,
-  getDachBoardBySlug,
-  resolveDachBoardForRoute,
-  type DachBoardDefinition,
-  type DachBoardSlug,
-} from './dachCatalog';
+export { DACH_BOARDS, DACH_BOARD_SLUGS, getDachBoardBySlug, resolveDachBoardForRoute } from './dachCatalog';
 export {
   REQUIRED_COMPOSIO_READ_TOOLS,
   REQUIRED_COMPOSIO_TOOLS,
