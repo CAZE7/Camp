@@ -63,12 +63,21 @@ export interface UpstreamDevice {
   label: string;
 }
 
+/** Erreichte elektrische Versorgung auf dem Aufwärtspfad (Quelle oder Wandler-Ausgang). */
+export interface ReachedSupply {
+  nodeId: string;
+  /** Abstand von der betrachteten Leitung zur Versorgung (m); null = unbekannt. */
+  distanceFromStartM: number | null;
+}
+
 /** Ergebnis der Aufwärtssuche. */
 export interface UpstreamChain {
   /** Gefundene Schutzorgane, deterministisch sortiert (Nähe zur Leitung zuerst). */
   devices: readonly UpstreamDevice[];
   /** Erreichte Quellen (Batterie, Landstrom, Solar, …). */
   sourceNodeIds: readonly string[];
+  /** Erreichte Versorgungen inkl. Wandler-Ausgänge mit kürzestem Abstand (deterministisch sortiert). */
+  reachedSupplies?: readonly ReachedSupply[];
   /** Weglänge zur ersten erreichten Quelle (m); null, wenn (irgendwo) unbekannt. */
   lengthToSourceM: number | null;
   /** true = auf dem Weg fehlte mindestens eine Kabellänge. */
@@ -243,6 +252,7 @@ export function upstreamChain(
     return {
       devices: sortUpstreamDevices([...fallbackByNode.values()]),
       sourceNodeIds: [],
+      reachedSupplies: [],
       lengthToSourceM: 0,
       lengthUnknown: false,
       reachedPorts: [],
@@ -368,13 +378,15 @@ export function upstreamChain(
   const sourceNodeIds = new Set<string>();
   const reachedPorts: PortKey[] = [];
   const supplyDistByNodeId = new Map<string, number>();
+  const supplyUnknownByNodeId = new Map<string, boolean>();
   let lengthUnknown = false;
 
   for (const [goalKey, kind] of goalKindByPort.entries()) {
     const dist = minDistM.get(goalKey);
     const port = portGraph.ports.get(goalKey);
     if (dist === undefined || !port) continue;
-    if (hasUnknown.get(goalKey)) lengthUnknown = true;
+    const goalUnknown = hasUnknown.get(goalKey) === true;
+    if (goalUnknown) lengthUnknown = true;
     if (kind === 'source') {
       sourceNodeIds.add(port.nodeId);
       reachedPorts.push(goalKey);
@@ -383,7 +395,21 @@ export function upstreamChain(
     if (prevSupplyDist === undefined || dist < prevSupplyDist) {
       supplyDistByNodeId.set(port.nodeId, dist);
     }
+    supplyUnknownByNodeId.set(port.nodeId, (supplyUnknownByNodeId.get(port.nodeId) ?? false) || goalUnknown);
   }
+
+  const reachedSupplies: ReachedSupply[] = [...supplyDistByNodeId.entries()]
+    .map(([nodeId, dist]) => ({
+      nodeId,
+      distanceFromStartM: supplyUnknownByNodeId.get(nodeId) ? null : dist,
+    }))
+    .sort((a, b) => {
+      const byDistance =
+        (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) -
+        (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
+      if (byDistance !== 0) return byDistance;
+      return a.nodeId.localeCompare(b.nodeId);
+    });
 
   let lengthToSourceM: number | null = 0;
   if (lengthUnknown) {
@@ -399,6 +425,7 @@ export function upstreamChain(
   return {
     devices: sortUpstreamDevices(devices),
     sourceNodeIds: [...sourceNodeIds].sort(),
+    reachedSupplies,
     lengthToSourceM,
     lengthUnknown,
     reachedPorts: [...reachedPorts].sort(),

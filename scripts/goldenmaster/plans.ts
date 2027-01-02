@@ -158,23 +158,36 @@ const ACDC: GoldenPlanInput = {
 };
 
 // Eingefrorener Golden-Master-Plan `complex` (historischer Stand von
-// TEMPLATE_AUTARK ohne ground-1/e-gnd und mit historischer 25-A-ATO-Sicherung
-// auf e-solar-charger), damit `knownPlans/complex.json` und sämtliche
-// Routing-Ratchets unverändert bleiben und `verdict-snapshot.test.ts` sowohl
-// den fehlenden Massepunkt (GND-001) als auch die 32-V-PV-Verletzung
-// (AMP-004-breaking-capacity) direkt absichert.
+// TEMPLATE_AUTARK ohne ground-1/e-gnd, mit historischer 25-A-ATO-Sicherung
+// auf e-solar-charger sowie historischer RCD-Kaskade an inverter-1/e-shore-inv),
+// damit `knownPlans/complex.json` und sämtliche Routing-Ratchets unverändert
+// bleiben und `verdict-snapshot.test.ts` sowohl den fehlenden Massepunkt
+// (GND-001), die 32-V-PV-Verletzung (AMP-004-breaking-capacity) als auch
+// RCD-006-rcd-selectivity direkt absichert.
 const COMPLEX: GoldenPlanInput = {
-  nodes: TEMPLATE_AUTARK.nodes.filter((node) => node.id !== 'ground-1'),
+  nodes: TEMPLATE_AUTARK.nodes
+    .filter((node) => node.id !== 'ground-1')
+    .map((node) => (node.id === 'inverter-1' ? { ...node, data: { ...node.data, hasRcd: true } } : node)),
   edges: TEMPLATE_AUTARK.edges
     .filter((edge) => edge.id !== 'e-gnd')
-    .map((edge) =>
-      edge.id === 'e-solar-charger'
-        ? {
-            ...edge,
-            data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'ato', edgeDomain: 'Solar' },
-          }
-        : edge
-    ),
+    .map((edge) => {
+      if (edge.id === 'e-solar-charger') {
+        return {
+          ...edge,
+          data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'ato', edgeDomain: 'Solar' },
+        };
+      }
+      if (edge.id === 'e-shore-inv') {
+        return {
+          ...edge,
+          data: {
+            ...edge.data,
+            acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+          },
+        };
+      }
+      return edge;
+    }),
 };
 
 export const GOLDEN_PLANS: Record<string, GoldenPlanInput> = {

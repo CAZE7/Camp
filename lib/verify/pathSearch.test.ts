@@ -955,4 +955,82 @@ describe('lib/verify/pathSearch — richtungsunabhängige Aufwärtssuche', () =>
       expect(chain.sourceNodeIds).toEqual([]);
     }
   });
+
+  it('meldet erreichte AC-Versorgungen inkl. Wandler-Ausgänge und unbekannte Längen in reachedSupplies, ohne devices/sourceNodeIds zu verändern', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', hasRcd: true, rating: 16 }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 2000, hasRcd: true }),
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation',
+          capacityWh: 2048,
+          continuousPower: 2000,
+          hasRcd: true,
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose 1', watts: 800 }),
+        fixtureNode('load2', 'consumer230v', { label: 'Steckdose 2', watts: 600 }),
+        fixtureNode('load3', 'consumer230v', { label: 'Steckdose 3', watts: 400 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-bus', 'shore1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-bus-load1', 'bus1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 3,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+        }),
+        fixtureEdge('e-inv-load2', 'inv1', 'plus', 'load2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+        }),
+        fixtureEdge('e-ps-load3', 'ps1', 'ac_out', 'load3', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+        }),
+      ],
+    };
+
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    const portGraph = buildPortGraph(graph);
+
+    const shoreBranchChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-bus-load1'));
+    expect(shoreBranchChain.devices).toEqual([]);
+    expect(shoreBranchChain.sourceNodeIds).toEqual(['shore1']);
+    expect(shoreBranchChain.reachedSupplies).toEqual([{ nodeId: 'shore1', distanceFromStartM: 2 }]);
+
+    const invChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-inv-load2'));
+    expect(invChain.devices).toEqual([]);
+    expect(invChain.sourceNodeIds).toEqual([]);
+    expect(invChain.reachedSupplies).toEqual([{ nodeId: 'inv1', distanceFromStartM: 0 }]);
+
+    const psChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-ps-load3'));
+    expect(psChain.devices).toEqual([]);
+    expect(psChain.sourceNodeIds).toEqual([]);
+    expect(psChain.reachedSupplies).toEqual([{ nodeId: 'ps1', distanceFromStartM: 0 }]);
+
+    // Fehlende Länge auf der Zuleitung setzt distanceFromStartM der Versorgung auf null.
+    const unknownLengthPlan: FixturePlan = {
+      nodes: plan.nodes,
+      edges: plan.edges.map((edge) =>
+        edge.id === 'e-shore-bus' ? { ...edge, data: { edgeDomain: 'AC_230V', crossSection: 2.5 } } : edge
+      ),
+    };
+    const unknownGraph = buildConductionGraph(unknownLengthPlan.nodes, unknownLengthPlan.edges);
+    const unknownPortGraph = buildPortGraph(unknownGraph);
+    const unknownChain = upstreamChain(unknownGraph, unknownPortGraph, cableOf(unknownGraph, 'e-bus-load1'));
+    expect(unknownChain.reachedSupplies).toEqual([{ nodeId: 'shore1', distanceFromStartM: null }]);
+    expect(unknownChain.lengthUnknown).toBe(true);
+  });
 });

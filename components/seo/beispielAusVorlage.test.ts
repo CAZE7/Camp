@@ -68,7 +68,7 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
 
     const autark = leitungsTabelle('autark');
     expect(autark.rows.find((row) => row[0] === 'Landstrom → Wechselrichter')?.[3]).toBe(
-      'FI/LS (RCBO) B16, Typ B, 6 kA'
+      'LS-Schalter (MCB) B16, 2-polig, 6 kA'
     );
     expect(autark.rows.find((row) => row[0] === 'Wechselrichter → 230-V-Verbraucher')?.[3]).toBe(
       'FI/LS (RCBO) B10, Typ B, 6 kA'
