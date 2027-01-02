@@ -2571,8 +2571,8 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
       }),
     ],
     edges: [
-      fixtureEdge('e-shore', 'shore', 'plus', 'ats', 'ac_shore_in', { edgeDomain: 'AC_230V', length: 2 }),
-      fixtureEdge('e-inv', 'inv', 'plus', 'ats', 'ac_inv_in', { edgeDomain: 'AC_230V', length: 2 }),
+      fixtureEdge('e-shore', 'shore', 'ac_out', 'ats', 'ac_shore_in', { edgeDomain: 'AC_230V', length: 2 }),
+      fixtureEdge('e-inv', 'inv', 'ac_out', 'ats', 'ac_inv_in', { edgeDomain: 'AC_230V', length: 2 }),
       fixtureEdge('e-out', 'ats', 'ac_out', 'load', 'plus', { edgeDomain: 'AC_230V', length: 2 }),
     ],
   });
@@ -2639,6 +2639,65 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     const missingLoad = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(16, undefined)));
     expect(missingLoad.status).toBe('UNPROVABLE');
     expect(missingLoad.events[0]!.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('AMP-008: zählt bei separater Netzvorrangschaltung mit ac_out-Eingängen keine Eingangsleitungen mit (10 A Last besteht bei 16 A)', () => {
+    // 2300 W / 230 V = 10,0 A ≤ 16 A (darf nicht als 3 × 10 A = 30 A doppelt/dreifach gezählt werden)
+    const check = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(16, 2300)));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+    expect(check.evaluatedEntities).toBe(1);
+  });
+
+  it('AMP-008: erkennt Überlast auch bei umgekehrter Ausgangskante (load -> ats:ac_out, 20 A > 16 A)', () => {
+    const base = standaloneAtsPlan(16, 4600);
+    const reversedOutputPlan: FixturePlan = {
+      nodes: base.nodes,
+      edges: [
+        fixtureEdge('e-shore', 'shore', 'ac_out', 'ats', 'ac_shore_in', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-inv', 'inv', 'ac_out', 'ats', 'ac_inv_in', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-out', 'load', 'plus', 'ats', 'ac_out', { edgeDomain: 'AC_230V', length: 2 }),
+      ],
+    };
+    const check = checkTransferSwitchAmpacity(contextOf(reversedOutputPlan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.ruleId).toBe('AMP-008-transfer-switch-ampacity');
+    expect(check.events[0]!.entity).toEqual({ kind: 'node', id: 'ats' });
+    expect(check.events[0]!.allowedLimit).toBe(16);
+    expect(check.events[0]!.calculatedValue).toBeCloseTo(20, 1);
+  });
+
+  it('AMP-008: zählt umgekehrte Eingangskante (ats:ac_shore_in -> shore) nicht doppelt (10 A Last besteht bei 16 A)', () => {
+    const base = standaloneAtsPlan(16, 2300);
+    const reversedInputPlan: FixturePlan = {
+      nodes: base.nodes,
+      edges: [
+        fixtureEdge('e-shore', 'ats', 'ac_shore_in', 'shore', 'ac_out', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-inv', 'inv', 'ac_out', 'ats', 'ac_inv_in', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-out', 'ats', 'ac_out', 'load', 'plus', { edgeDomain: 'AC_230V', length: 2 }),
+      ],
+    };
+    const check = checkTransferSwitchAmpacity(contextOf(reversedInputPlan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('AMP-008: meldet UNPROVABLE bei umgekehrter Ausgangskante (load -> ats:ac_out) ohne Lastleistung', () => {
+    const base = standaloneAtsPlan(16, undefined);
+    const reversedMissingLoadPlan: FixturePlan = {
+      nodes: base.nodes,
+      edges: [
+        fixtureEdge('e-shore', 'shore', 'ac_out', 'ats', 'ac_shore_in', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-inv', 'inv', 'ac_out', 'ats', 'ac_inv_in', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-out', 'load', 'plus', 'ats', 'ac_out', { edgeDomain: 'AC_230V', length: 2 }),
+      ],
+    };
+    const check = checkTransferSwitchAmpacity(contextOf(reversedMissingLoadPlan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]!.ruleId).toBe('AMP-008-transfer-switch-ampacity');
   });
 
   it('AMP-008 & AMP-009: melden FAIL am Kombi-Wechselrichter, wenn Durchleitung + Lader > 16 A', () => {

@@ -52,6 +52,10 @@ import {
   isCombiAcConverterData,
 } from '../domain/acConverter';
 import { busbarRoleOf } from '../domain/connectionPolicy';
+import {
+  TRANSFER_SWITCH_AC_SOURCE_HANDLES,
+  TRANSFER_SWITCH_AC_TARGET_HANDLES,
+} from '../domain/handleDomains';
 import type { Node } from '../domain/graph';
 import { summarizeNodeThroughCurrent, type NodeThroughCurrentCable } from '../electricalGraph/currentFlow';
 import { mm2 } from '../units';
@@ -2200,6 +2204,29 @@ function isAcInCable(
   return cable.to.nodeId === nodeId && cable.to.handleId === 'ac_in';
 }
 
+function isTransferSwitchOutgoingCable(
+  cable: {
+    from: { nodeId: string; handleId: string | null };
+    to: { nodeId: string; handleId: string | null };
+  },
+  nodeId: string
+): boolean {
+  const localHandleId =
+    cable.from.nodeId === nodeId
+      ? cable.from.handleId
+      : cable.to.nodeId === nodeId
+        ? cable.to.handleId
+        : null;
+
+  if (localHandleId !== null && TRANSFER_SWITCH_AC_SOURCE_HANDLES.includes(localHandleId)) {
+    return true;
+  }
+  if (localHandleId !== null && TRANSFER_SWITCH_AC_TARGET_HANDLES.includes(localHandleId)) {
+    return false;
+  }
+  return cable.from.nodeId === nodeId;
+}
+
 export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
   const ruleId = 'AMP-008-transfer-switch-ampacity' as const;
   const events: AuditEvent[] = [];
@@ -2282,10 +2309,8 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    // Standalone transferSwitch: bevorzugte Messung an den Ausgangsleitungen (`ac_out` / from === node.id).
-    const outgoing = acCables.filter(
-      (cable) => cable.from.nodeId === node.id || cable.from.handleId === 'ac_out'
-    );
+    // Standalone transferSwitch: Klassifizierung anhand des lokalen Handles an node.id (richtungsunabhängig).
+    const outgoing = acCables.filter((cable) => isTransferSwitchOutgoingCable(cable, node.id));
     const relevant = outgoing.length > 0 ? outgoing : acCables;
 
     if (relevant.some((cable) => cable.currentA === null)) {
