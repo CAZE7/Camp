@@ -660,6 +660,25 @@ describe('lib/verify/graph — Randfälle der Modellbildung', () => {
       },
     ]);
   });
+
+  it('synthetisiert keine integrierte Abgangssicherung für eine Minus-Sammelschiene mit Alt-Feld fused=true', () => {
+    const graph = buildConductionGraph(
+      [
+        fixtureNode('bus-neg', 'busbar', {
+          label: 'Minus-Sammelschiene',
+          role: 'negative',
+          rating: 250,
+          fused: true,
+          branchFuseRating: 100,
+          fuseType: 'mega',
+        }),
+        fixtureNode('load1', 'consumer', { watts: 120 }),
+      ],
+      [fixtureEdge('e-neg-load', 'bus-neg', 'plus', 'load1', 'plus', { crossSection: 6, length: 1.0 })]
+    );
+
+    expect(graph.cableById.get('e-neg-load')?.protections).toEqual([]);
+  });
 });
 
 describe('lib/verify/graph — Elektroblock-Normalisierung und hasInternalShunt-Default', () => {

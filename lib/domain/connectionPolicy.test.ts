@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_COMPONENT_SPECS } from '../../components/registry/builtinComponents';
 import type { PlannerNodeType } from '../../components/nodes/types';
 import {
+  BUSBAR_FUSE_DEPENDENT_KEYS,
   ELECTRIC_NODE_TYPES,
   NON_CONNECTABLE_NODE_TYPES,
   WATER_GRAY_SOURCE_TYPES,
   WATER_GRAY_TARGET_TYPES,
   WATER_NODE_TYPES,
   allowedPoleForNode,
+  busbarFuseKeysToClear,
   busbarRoleOf,
   handlePolarity,
+  isBusbarFused,
   isConnectableNodeType,
   isGrayWaterBackflow,
 } from './connectionPolicy';
@@ -165,6 +168,64 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     expect(busbarRoleOf({ label: 'Blue Sea PowerBar 600A' })).toBe('unknown');
     expect(busbarRoleOf({})).toBe('unknown');
     expect(busbarRoleOf(undefined)).toBe('unknown');
+  });
+
+  it('isBusbarFused schließt Minus-Sammelschienen aus und verlangt fused === true', () => {
+    expect(isBusbarFused({ role: 'positive', fused: true })).toBe(true);
+    expect(isBusbarFused({ role: 'dual', fused: true })).toBe(true);
+    expect(isBusbarFused({ label: 'Sammelschiene', fused: true })).toBe(true);
+    expect(isBusbarFused({ role: 'negative', fused: true })).toBe(false);
+    expect(isBusbarFused({ label: 'Minus-Sammelschiene', fused: true })).toBe(false);
+    expect(isBusbarFused({ role: 'positive', fused: false })).toBe(false);
+    expect(isBusbarFused({ role: 'positive' })).toBe(false);
+    expect(isBusbarFused(undefined)).toBe(false);
+  });
+
+  it('busbarFuseKeysToClear identifiziert zu löschende Sicherungsfelder bei Minus-Rolle oder fused !== true', () => {
+    expect(BUSBAR_FUSE_DEPENDENT_KEYS).toEqual([
+      'fuseSlots',
+      'branchFuseRating',
+      'fuseType',
+      'fuseMaxVoltageV',
+      'fuseBreakingCapacity',
+    ]);
+
+    const fullFuseData = {
+      fused: true,
+      fuseSlots: 4,
+      branchFuseRating: 100,
+      fuseType: 'mega',
+      fuseMaxVoltageV: 58,
+      fuseBreakingCapacity: 2000,
+    };
+
+    expect(busbarFuseKeysToClear({ role: 'positive', ...fullFuseData })).toEqual([]);
+    expect(busbarFuseKeysToClear({ role: 'dual', ...fullFuseData })).toEqual([]);
+    expect(busbarFuseKeysToClear({ role: 'negative', ...fullFuseData })).toEqual([
+      'fused',
+      'fuseSlots',
+      'branchFuseRating',
+      'fuseType',
+      'fuseMaxVoltageV',
+      'fuseBreakingCapacity',
+    ]);
+    expect(busbarFuseKeysToClear({ label: 'Minus-Sammelschiene', ...fullFuseData })).toEqual([
+      'fused',
+      'fuseSlots',
+      'branchFuseRating',
+      'fuseType',
+      'fuseMaxVoltageV',
+      'fuseBreakingCapacity',
+    ]);
+    expect(busbarFuseKeysToClear({ role: 'positive', ...fullFuseData, fused: false })).toEqual([
+      'fuseSlots',
+      'branchFuseRating',
+      'fuseType',
+      'fuseMaxVoltageV',
+      'fuseBreakingCapacity',
+    ]);
+    expect(busbarFuseKeysToClear({ role: 'positive', fuseType: 'anl' })).toEqual(['fuseType']);
+    expect(busbarFuseKeysToClear(undefined)).toEqual([]);
   });
 
   it('allowedPoleForNode erzwingt einpolige Bauteile und typisierte Sammelschienen', () => {
