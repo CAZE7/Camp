@@ -2,6 +2,7 @@ import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
 import { ROUTING_TOKENS } from '@/lib/routing/tokens';
+import { isFuseType, type FuseType } from '@/lib/shortCircuit';
 
 import { TEMPLATES_DICT } from '../planner/templates';
 import type { BeispielVorlageId } from './beispielAusVorlage';
@@ -134,13 +135,14 @@ const SCHEMATIC_NODE_LABEL: Record<string, string> = {
   'cons-coffee': 'Kaffeemaschine',
 };
 
-const FUSE_TYPE_SHORT: Record<string, string> = {
+const FUSE_TYPE_SHORT: Record<FuseType, string> = {
   classT: 'Class T',
   ato: 'ATO',
   midi: 'MIDI',
   mega: 'MEGA',
   anl: 'ANL',
   mrbf: 'MRBF',
+  gpv: 'gPV',
 };
 
 function formatDe(value: number, maxFractionDigits = 1): string {
@@ -157,7 +159,7 @@ function strField(data: Record<string, unknown>, key: string): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
-function compactNodeRating(node: Node): string {
+export function compactNodeRating(node: Node): string {
   const data = (node.data ?? {}) as Record<string, unknown>;
   switch (node.type) {
     case 'battery': {
@@ -194,7 +196,7 @@ function compactNodeRating(node: Node): string {
     case 'fuse': {
       const rating = numField(data, 'rating');
       const fuseType = strField(data, 'fuseType');
-      const shortType = fuseType ? (FUSE_TYPE_SHORT[fuseType] ?? fuseType) : null;
+      const shortType = fuseType ? (isFuseType(fuseType) ? FUSE_TYPE_SHORT[fuseType] : fuseType) : null;
       if (rating !== null && shortType) return `${formatDe(rating, 0)} A ${shortType}`;
       if (rating !== null) return `${formatDe(rating, 0)} A Verteiler`;
       return 'Verteiler';
@@ -222,7 +224,7 @@ function compactNodeRating(node: Node): string {
       const rating = numField(data, 'rating');
       const fuseType = strField(data, 'fuseType');
       if (data.fused === true && rating !== null && fuseType) {
-        const shortType = FUSE_TYPE_SHORT[fuseType] ?? fuseType;
+        const shortType = isFuseType(fuseType) ? FUSE_TYPE_SHORT[fuseType] : fuseType;
         return `${formatDe(rating, 0)} A ${shortType}`;
       }
       return node.id.includes('minus') ? 'Verteiler Minus' : 'Verteiler Plus';
