@@ -740,7 +740,7 @@ function CustomPresetManagerModalContent({
                   <p
                     id="cpm-type-locked-hint"
                     data-testid="custom-preset-type-locked-hint"
-                    className="mt-1 text-[11px] leading-snug text-muted-foreground"
+                    className="mt-1 text-xs leading-snug text-muted-foreground"
                   >
                     Komponententyp ist für gespeicherte Modelle gesperrt. Für einen anderen Typ bitte „Neues
                     Modell“ anlegen.

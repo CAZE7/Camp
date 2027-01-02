@@ -298,7 +298,7 @@ export function HardwarePresetPicker({
               {isTypeMismatch && (
                 <span
                   data-testid="hardware-preset-type-mismatch-badge"
-                  className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+                  className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground"
                 >
                   Typabweichung
                 </span>
@@ -337,7 +337,7 @@ export function HardwarePresetPicker({
             {isTypeMismatch && (
               <span
                 data-testid="hardware-preset-type-mismatch-badge"
-                className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+                className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground"
               >
                 Typabweichung
               </span>
@@ -362,7 +362,7 @@ export function HardwarePresetPicker({
           <p className="leading-snug font-medium">
             Modelltyp passt nicht zu diesem Bauteil
             {presetMetaText || presetComparison.mismatchedPreset?.label ? (
-              <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+              <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
                 {presetMetaText || presetComparison.mismatchedPreset?.label}
               </span>
             ) : null}
