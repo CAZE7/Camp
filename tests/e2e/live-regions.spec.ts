@@ -520,4 +520,79 @@ test.describe('WCAG 2.4.3 & 4.1.3: Dach-Planer Tastatur-Löschung und Live-Regio
     await expect(page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' })).toBeFocused();
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
   });
+
+  test('Kompakt-Viewport kündigt Überlappung, Safe-Zone-Übertritt und Entwarnung über Live-Regionen an', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'mobile-375',
+      'Kompakt-Warnungs-Live-Regionen werden im Mobile-Projekt (375x812) geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+
+    await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+    const placedNodes = page.locator('.react-flow-wrapper .react-flow__node.selectable');
+    await expect(placedNodes).toHaveCount(1, { timeout: 30_000 });
+
+    const status = page.getByTestId('dach-status-announcement');
+    const warningAlert = page.getByTestId('dach-mobile-warning-alert');
+    const warningStatus = page.getByTestId('dach-mobile-warning-status');
+
+    await expect(warningAlert).toHaveAttribute('role', 'alert');
+    await expect(warningAlert).toHaveAttribute('aria-atomic', 'true');
+    await expect(warningAlert).toHaveText('');
+    await expect(warningStatus).toHaveAttribute('role', 'status');
+    await expect(warningStatus).toHaveAttribute('aria-live', 'polite');
+    await expect(warningStatus).toHaveAttribute('aria-atomic', 'true');
+    await expect(warningStatus).toHaveText('');
+
+    const dock = page.getByTestId('dach-mobile-dock');
+
+    // Zweites Solarpanel hinzufügen -> Überlappung wird vor dem Öffnen des Hinweis-Sheets angesagt
+    await dock.getByRole('button', { name: /Bauteile/i }).click();
+    await page
+      .getByTestId('dach-mobile-sheet')
+      .getByRole('button', { name: /Solarpanel aufs Dach setzen/i })
+      .click();
+
+    await expect(placedNodes).toHaveCount(2);
+    await expect(status).toHaveText('Solarpanel wurde auf das Dach gesetzt. 2 Elemente auf dem Dach.');
+    await expect(warningAlert).toHaveText('Dachprüfung: 2 Hinweise · Überlappung.');
+    await expect(warningStatus).toHaveText('');
+
+    // Ausgewähltes Solarpanel aus der Safe Zone verschieben -> Alert eskaliert, ohne Status-Region zu überschreiben
+    await dock.getByRole('button', { name: /Anpassen/i }).click();
+    const editorSheet = page.getByTestId('dach-mobile-sheet');
+    await editorSheet.getByLabel(/Position X \(cm\)/i).fill('0');
+
+    await expect(warningAlert).toHaveText('Dachprüfung: 3 Hinweise · Safe Zone & Überlappung.');
+    await expect(status).toHaveText('Solarpanel wurde auf das Dach gesetzt. 2 Elemente auf dem Dach.');
+
+    // Hinweis-Sheet öffnen -> Kompakt-Alert wird unterdrückt (keine Doppelansage mit Sheet-Inhalt)
+    const warningStrip = page.getByTestId('dach-mobile-warning-strip');
+    await warningStrip.click();
+    await expect(page.getByTestId('dach-mobile-sheet')).toBeVisible();
+    await expect(warningAlert).toHaveText('');
+
+    // Sheet schließen, Konflikt-Modul löschen -> Entwarnung über Status-Live-Region
+    await page.keyboard.press('Escape');
+    await expect(warningAlert).toHaveText('Dachprüfung: 3 Hinweise · Safe Zone & Überlappung.');
+
+    await dock.getByRole('button', { name: /Anpassen/i }).click();
+    await page
+      .getByTestId('dach-mobile-sheet')
+      .getByRole('button', { name: /Solarpanel entfernen/i })
+      .click();
+
+    await expect(placedNodes).toHaveCount(1);
+    await expect(warningAlert).toHaveText('');
+    await expect(warningStatus).toHaveText(
+      'Alle Elemente liegen sicher und ohne Überlappung in der Safe Zone.'
+    );
+    await expect(status).toHaveText(/wurde entfernt\. Noch 1 Element auf dem Dach\.$/);
+  });
 });

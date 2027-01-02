@@ -729,7 +729,7 @@ describe('DachPlanerPage', () => {
     }
   });
 
-  it('surfaces active roof warnings in the sticky mobile dock and opens them in the warnings sheet tab', () => {
+  it('surfaces active roof warnings in the sticky mobile dock and announces them via compact live regions', () => {
     const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
       (query: string) =>
         ({
@@ -747,8 +747,17 @@ describe('DachPlanerPage', () => {
     try {
       render(<DachPlanerPage />);
 
-      // Initially no warnings -> warning strip is absent
+      // Initially no warnings -> warning strip is absent, compact live regions are mounted and empty
       expect(screen.queryByTestId('dach-mobile-warning-strip')).not.toBeInTheDocument();
+      const warningAlert = screen.getByTestId('dach-mobile-warning-alert');
+      const warningStatus = screen.getByTestId('dach-mobile-warning-status');
+      expect(warningAlert).toHaveAttribute('role', 'alert');
+      expect(warningAlert).toHaveAttribute('aria-atomic', 'true');
+      expect(warningAlert).toHaveTextContent('');
+      expect(warningStatus).toHaveAttribute('role', 'status');
+      expect(warningStatus).toHaveAttribute('aria-live', 'polite');
+      expect(warningStatus).toHaveAttribute('aria-atomic', 'true');
+      expect(warningStatus).toHaveTextContent('');
 
       // Add a second solar panel -> overlaps solar-1 inside safe zone
       fireEvent.click(screen.getByRole('button', { name: /Bauteile/i }));
@@ -757,27 +766,57 @@ describe('DachPlanerPage', () => {
       const warningStrip = screen.getByTestId('dach-mobile-warning-strip');
       expect(warningStrip).toBeInTheDocument();
       expect(warningStrip).toHaveAttribute('aria-expanded', 'false');
+      expect(warningStrip).not.toHaveAttribute('role');
+      expect(warningStrip).not.toHaveAttribute('aria-live');
       expect(warningStrip).toHaveTextContent(/2 Hinweise · Überlappung/i);
       expect(screen.getByTestId('dach-mobile-warning-count')).toHaveTextContent('2');
 
-      // Alerts are not rendered below the dock before opening the warnings sheet
-      expect(screen.queryAllByRole('alert')).toHaveLength(0);
+      // Compact alert live region announces the summary before the warnings sheet opens,
+      // while detailed warning lists remain unmounted outside dach-mobile-sheet
+      expect(warningAlert).toHaveTextContent('Dachprüfung: 2 Hinweise · Überlappung.');
+      expect(warningStatus).toHaveTextContent('');
+      expect(screen.queryByText(/überlappt sich mit einem anderen Element/i)).not.toBeInTheDocument();
 
-      // Tapping the warning strip opens the warnings tab in dach-mobile-sheet
+      // Move the selected panel outside the Safe Zone via the editor sheet -> alert escalates
+      fireEvent.click(screen.getByRole('button', { name: /Anpassen/i }));
+      fireEvent.change(screen.getByLabelText(/Position X \(cm\)/i), { target: { value: '0' } });
+      expect(warningStrip).toHaveTextContent(/3 Hinweise · Safe Zone & Überlappung/i);
+      expect(warningAlert).toHaveTextContent('Dachprüfung: 3 Hinweise · Safe Zone & Überlappung.');
+
+      // Tapping the warning strip opens the warnings tab in dach-mobile-sheet and suppresses compact alert
       fireEvent.click(warningStrip);
       const sheet = screen.getByTestId('dach-mobile-sheet');
       expect(sheet).toBeInTheDocument();
       expect(warningStrip).toHaveAttribute('aria-expanded', 'true');
       expect(warningStrip).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+      expect(warningAlert).toHaveTextContent('');
       expect(within(sheet).getAllByText(/überlappt sich mit einem anderen Element/i)).toHaveLength(2);
+      expect(within(sheet).getByText(/ragt .* über die linke Kante/i)).toBeInTheDocument();
 
-      // Escape closes the warnings sheet and returns focus to the warning strip
+      // Escape closes the warnings sheet, returns focus to the warning strip, and restores compact alert
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
       expect(document.activeElement).toBe(warningStrip);
+      expect(warningAlert).toHaveTextContent('Dachprüfung: 3 Hinweise · Safe Zone & Überlappung.');
+
+      // Deleting the conflicting panel clears warnings and announces recovery in compact status live region
+      fireEvent.click(screen.getByRole('button', { name: /Anpassen/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Solarpanel entfernen/i }));
+      expect(screen.queryByTestId('dach-mobile-warning-strip')).not.toBeInTheDocument();
+      expect(warningAlert).toHaveTextContent('');
+      expect(warningStatus).toHaveTextContent(
+        'Alle Elemente liegen sicher und ohne Überlappung in der Safe Zone.'
+      );
     } finally {
       matchMediaSpy.mockRestore();
     }
+  });
+
+  it('does not mount compact warning live regions on desktop viewports', () => {
+    render(<DachPlanerPage />);
+
+    expect(screen.queryByTestId('dach-mobile-warning-alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dach-mobile-warning-status')).not.toBeInTheDocument();
   });
 
   it('clamps repeated addNode placements inside SAFE_MARGINS and auto-selects each newly added node', () => {
