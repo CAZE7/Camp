@@ -203,7 +203,7 @@ export const createSizingHandoffSlice: PlannerSlice<SizingHandoffSlice> = (set, 
       }
     }
 
-    const solarTarget = effectiveSolarHandoff(handoff, fallbackCalculatedSolarWatts);
+    const solarTarget = effectiveSolarHandoff(handoff, fallbackCalculatedSolarWatts, options?.solarSource);
     const preservedVehicleId =
       solarTarget?.vehicleId && vehicleTemplates.some((v) => v.id === solarTarget.vehicleId)
         ? solarTarget.vehicleId

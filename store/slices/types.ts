@@ -10,6 +10,7 @@ import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageS
 import type { Domain } from '../../lib/domain/plannerDomains';
 import type {
   SizingHandoffState,
+  SolarHandoffSourceChoice,
   UndersizedMpptFinding,
   VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
@@ -39,6 +40,8 @@ export interface ApplySizingHandoffOptions {
    * ohne getrenntes Einzelbauteil (Standard: `'powerstation'`).
    */
   powerstationTarget?: PowerstationHandoffTarget;
+  /** Optionale explizite Auswahl zwischen Dachbelegung und Solarrechner-Ziel. */
+  solarSource?: SolarHandoffSourceChoice;
 }
 
 export interface SizingHandoffFuseAdjustment {

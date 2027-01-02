@@ -229,6 +229,7 @@ function CustomPresetManagerModalContent({
   };
 
   const handleTypeChange = (nextType: CustomPresetNodeType) => {
+    if (selectedRecord) return;
     setForm((prev) => ({
       ...prev,
       type: nextType,
@@ -317,6 +318,13 @@ function CustomPresetManagerModalContent({
     };
 
     if (selectedRecord) {
+      if (selectedRecord.type !== form.type) {
+        setFeedback({
+          tone: 'error',
+          text: 'Der Komponententyp eines gespeicherten Modells kann nicht geändert werden. Bitte ein neues Modell anlegen.',
+        });
+        return;
+      }
       const updated = updatePreset(selectedRecord.id, draft);
       if (updated) {
         setSelectedId(updated.id);
@@ -574,7 +582,7 @@ function CustomPresetManagerModalContent({
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               mobileView === 'list'
-                ? 'border border-control-border bg-card text-foreground shadow-2xs'
+                ? 'border border-control-border bg-card text-foreground'
                 : 'border border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -588,7 +596,7 @@ function CustomPresetManagerModalContent({
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               mobileView === 'editor'
-                ? 'border border-control-border bg-card text-foreground shadow-2xs'
+                ? 'border border-control-border bg-card text-foreground'
                 : 'border border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -674,10 +682,10 @@ function CustomPresetManagerModalContent({
                       )}
                     >
                       <span className="truncate text-xs font-semibold">{preset.label}</span>
-                      <span className="truncate text-[11px] text-muted-foreground">
+                      <span className="truncate text-xs text-muted-foreground">
                         {preset.manufacturer} · {TYPE_LABELS[preset.type]}
                       </span>
-                      <span className="truncate font-mono text-[10px] text-muted-foreground">
+                      <span className="truncate font-mono text-xs text-muted-foreground">
                         {preset.specsSummary}
                       </span>
                     </button>
@@ -703,7 +711,7 @@ function CustomPresetManagerModalContent({
               <h3 className="text-sm font-semibold text-foreground">
                 {selectedRecord ? `Modell bearbeiten: ${selectedRecord.label}` : 'Neues Modell anlegen'}
               </h3>
-              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
                 {previewSummary}
               </span>
             </div>
@@ -717,8 +725,10 @@ function CustomPresetManagerModalContent({
                   id="cpm-type"
                   data-testid="custom-preset-type"
                   value={form.type}
+                  disabled={Boolean(selectedRecord)}
+                  aria-describedby={selectedRecord ? 'cpm-type-locked-hint' : undefined}
                   onChange={(e) => handleTypeChange(e.target.value as CustomPresetNodeType)}
-                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:bg-muted/60 disabled:text-muted-foreground"
                 >
                   {CUSTOM_PRESET_NODE_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -726,6 +736,16 @@ function CustomPresetManagerModalContent({
                     </option>
                   ))}
                 </select>
+                {selectedRecord && (
+                  <p
+                    id="cpm-type-locked-hint"
+                    data-testid="custom-preset-type-locked-hint"
+                    className="mt-1 text-[11px] leading-snug text-muted-foreground"
+                  >
+                    Komponententyp ist für gespeicherte Modelle gesperrt. Für einen anderen Typ bitte „Neues
+                    Modell“ anlegen.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col">
@@ -1175,7 +1195,7 @@ function CustomPresetManagerModalContent({
                             </select>
                           </div>
                           {slotError && (
-                            <p id={slotErrorId} className="text-[11px] font-medium text-destructive">
+                            <p id={slotErrorId} className="text-xs font-medium text-destructive">
                               {slotError}
                             </p>
                           )}
@@ -1758,7 +1778,7 @@ function NumberField({
         )}
       />
       {activeError && (
-        <p id={errorId} className="mt-1 text-[11px] font-medium text-destructive">
+        <p id={errorId} className="mt-1 text-xs font-medium text-destructive">
           {activeError}
         </p>
       )}

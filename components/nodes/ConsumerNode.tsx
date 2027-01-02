@@ -75,7 +75,7 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
         {data.unswitched && (
           <div
             data-testid="consumer-unswitched-badge"
-            className="mt-1 inline-flex w-fit items-center rounded border border-border bg-accent px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-foreground"
+            className="mt-1 inline-flex w-fit items-center rounded border border-border bg-accent px-1.5 py-0.5 text-xs font-semibold tracking-wide text-foreground"
             title="Dauerplus vor Hauptschalter (mit eigener Leitungssicherung)"
           >
             Dauerplus

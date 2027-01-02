@@ -490,7 +490,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('19.8 A');
+      expect(iscWarning?.measuredValue).toContain('19,8 A');
       // 2s2p bleibt bei ~54,9 V Kalt-Voc (< 75 V) -> keine fälschliche 4s1p-Überspannungswarnung
       expect(result.current.some((w) => w.ruleId === 'ELE-007-voc-window')).toBe(false);
     });
@@ -684,7 +684,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('39.6 A');
+      expect(iscWarning?.measuredValue).toContain('39,6 A');
     });
 
     it('meldet MPPT-Isc-Überschreitung kritisch nach 400-W-Upgrade und warnt bei Altplan mit Isc < Imp', () => {

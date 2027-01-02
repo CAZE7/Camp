@@ -509,7 +509,13 @@ describe('Inspector ARIA-Audit: alle Feldhinweise verknüpft und ohne tote IDs',
       <HardwarePresetPicker
         nodeId="bat-audit"
         presets={presets}
-        presetComparison={{ hasPresetId: false, preset: null, isModified: false, changedFields: [] }}
+        presetComparison={{
+          hasPresetId: false,
+          preset: null,
+          isModified: false,
+          isTypeMismatch: false,
+          changedFields: [],
+        }}
         systemVoltage={12}
         incompatibleCount={1}
         incompatibleVoltages={[24]}

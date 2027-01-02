@@ -547,12 +547,12 @@ export function ConduitInspector({
                             {endpointLabel}
                           </span>
                           <span
-                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] leading-none ${badge.toneClass}`}
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-xs leading-none ${badge.toneClass}`}
                           >
                             {badge.label}
                           </span>
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        <div className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
                           {crossSectionText} · {lengthText}
                         </div>
                       </div>
@@ -609,7 +609,7 @@ export function ConduitInspector({
             className="rounded border border-border bg-paper px-3 py-2.5"
             data-testid="conduit-bom-preview"
           >
-            <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+            <div className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Stückliste-Vorschau
             </div>
             <div className="mt-1 font-mono text-xs text-foreground tabular-nums">

@@ -91,15 +91,47 @@ export function countQueuedNonSolarHandoffs(handoff: SizingHandoffState | undefi
   return listQueuedNonSolarHandoffs(handoff).length;
 }
 
+export type SolarHandoffSourceChoice = 'roofSolar' | 'solar';
+
+export interface SolarHandoffComparison {
+  roofWatts: number;
+  calculatorWatts: number;
+  defaultSource: SolarHandoffSourceChoice;
+  differs: boolean;
+}
+
+/**
+ * Vergleicht Dachbelegung (`roofSolar`) und Solarrechner-Ziel (`solar`),
+ * wenn beide Werte vorliegen — damit `/planer/` beide Quellen nebeneinander
+ * anzeigen und dem Nutzer die Wahl lassen kann.
+ */
+export function compareSolarHandoffSources(
+  handoff: SizingHandoffState | undefined
+): SolarHandoffComparison | null {
+  const roof = handoff?.roofSolar;
+  const solar = handoff?.solar;
+  if (!roof || !solar) return null;
+  const roofWatts = Math.round(roof.totalWatts);
+  const calculatorWatts = Math.round(solar.recommendedPeakWatts);
+  const defaultSource: SolarHandoffSourceChoice = roof.updatedAt >= solar.updatedAt ? 'roofSolar' : 'solar';
+  return {
+    roofWatts,
+    calculatorWatts,
+    defaultSource,
+    differs: roofWatts !== calculatorWatts,
+  };
+}
+
 /**
  * Effektive Solarleistung für den Schaltplan: Dachbelegung (`roofSolar`) hat
  * Vorrang als physische Prüfung, es sei denn der Solarrechner wurde später
- * aktualisiert. Ohne `sizingHandoff` dient ein legacy `calculatedSolarWatts`
- * (> 0) als Fallback.
+ * aktualisiert oder der Nutzer wählt explizit eine Quelle (`preferredSource`).
+ * Ohne `sizingHandoff` dient ein legacy `calculatedSolarWatts` (> 0) als Fallback.
  */
 export function effectiveSolarHandoff(
   handoff: SizingHandoffState | undefined,
-  fallbackCalculatedSolarWatts = 0
+  fallbackCalculatedSolarWatts = 0,
+  preferredSource?: SolarHandoffSourceChoice
 ): { watts: number; source: 'roofSolar' | 'solar' | 'legacyRoof'; vehicleId?: string } | null {
   const roof = handoff?.roofSolar;
   const solar = handoff?.solar;
@@ -111,6 +143,12 @@ export function effectiveSolarHandoff(
       }
     : null;
   if (roofEntry && solar) {
+    if (preferredSource === 'solar') {
+      return { watts: solar.recommendedPeakWatts, source: 'solar' };
+    }
+    if (preferredSource === 'roofSolar') {
+      return roofEntry;
+    }
     return roof!.updatedAt >= solar.updatedAt
       ? roofEntry
       : { watts: solar.recommendedPeakWatts, source: 'solar' };

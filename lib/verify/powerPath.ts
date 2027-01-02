@@ -27,6 +27,7 @@ import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { behaviorOf, labelOfNode } from './graph';
 import { summarizeHouseBankCapacity } from '../electricalGraph/houseBankCapacity';
+import { formatDeDecimal, formatDeFixed } from '../formatDe';
 import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from '../peukert';
 import { VDE_BATTERY_DOD, VDE_DOD_REFERENCE } from '../vde-standards';
 import {
@@ -79,13 +80,14 @@ function remedyForDrop(
   if (crossSectionMm2 !== null && neededFactor > 1) {
     const target = crossSectionMm2 * neededFactor;
     parts.push(
-      `Querschnitt ${crossSectionMm2} mm² → mindestens ${Math.ceil(target * 10) / 10} mm² (nächster Normquerschnitt)`
+      `Querschnitt ${formatDeDecimal(crossSectionMm2)} mm² → mindestens ${formatDeDecimal(Math.ceil(target * 10) / 10)} mm² (nächster Normquerschnitt)`
     );
   } else {
     parts.push('Querschnitt erhöhen');
   }
-  if (lengthM !== null && lengthM > 0) parts.push(`Leitungsweg verkürzen (aktuell ${lengthM.toFixed(2)} m)`);
-  if (currentA !== null) parts.push(`Betriebsstrom senken (aktuell ${currentA.toFixed(1)} A)`);
+  if (lengthM !== null && lengthM > 0)
+    parts.push(`Leitungsweg verkürzen (aktuell ${formatDeFixed(lengthM, 2)} m)`);
+  if (currentA !== null) parts.push(`Betriebsstrom senken (aktuell ${formatDeFixed(currentA, 1)} A)`);
   return `${parts.join(' ODER ')}.`;
 }
 
@@ -235,7 +237,7 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
           allowedLimit: budget,
           unit: '%',
           details: { voltageDropTrace: drop.trace },
-          message: `Leitung ${label}: ΔU = ${drop.percent.toFixed(2)} % (${drop.dropV.toFixed(2)} V von ${drop.nominalV} V) überschreitet das Budget ${budget} % der Lastklasse „${LOAD_CLASS_LABELS[loadClass]}“${cable.lengthIsAssumption ? ' — die Länge ist eine Planungsannahme' : ''}.`,
+          message: `Leitung ${label}: ΔU = ${formatDeFixed(drop.percent, 2)} % (${formatDeFixed(drop.dropV, 2)} V von ${formatDeDecimal(drop.nominalV)} V) überschreitet das Budget ${formatDeDecimal(budget)} % der Lastklasse „${LOAD_CLASS_LABELS[loadClass]}“${cable.lengthIsAssumption ? ' — die Länge ist eine Planungsannahme' : ''}.`,
           autoFixRemedy: remedyForDrop(
             drop.percent,
             budget,
@@ -691,7 +693,7 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
           calculatedValue: best.totalPercent,
           allowedLimit: budget,
           unit: '%',
-          message: `${subject} ${label}${modeSuffix}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${LOAD_CLASS_LABELS[loadClass]}“).`,
+          message: `${subject} ${label}${modeSuffix}: kumulierter Spannungsfall ${formatDeFixed(best.totalPercent, 2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${formatDeDecimal(budget)} % (Lastklasse „${LOAD_CLASS_LABELS[loadClass]}“).`,
           autoFixRemedy: `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
             .slice()
             .sort((a, b) => b.dropPercent - a.dropPercent)
@@ -998,7 +1000,7 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
           calculatedValue: dailyWh,
           allowedLimit: usableWh,
           unit: 'Wh',
-          message: `Energiebilanz: Tagesbedarf ${dailyWh.toFixed(0)} Wh übersteigt die nutzbare Energie ${usableWh.toFixed(0)} Wh (${capacityWh.toFixed(0)} Wh × DoD ${dod.toFixed(2)} × Peukert k = ${exponentK.toFixed(2)})${missing > 0 ? ` — ${missing} Verbraucher ohne vollständige Angaben, der Bedarf ist real höher` : ''}.`,
+          message: `Energiebilanz: Tagesbedarf ${formatDeFixed(dailyWh, 0)} Wh übersteigt die nutzbare Energie ${formatDeFixed(usableWh, 0)} Wh (${formatDeFixed(capacityWh, 0)} Wh × DoD ${formatDeFixed(dod, 2)} × Peukert k = ${formatDeFixed(exponentK, 2)})${missing > 0 ? ` — ${missing} Verbraucher ohne vollständige Angaben, der Bedarf ist real höher` : ''}.`,
           autoFixRemedy: `Speicherenergie auf ≥ ${Math.ceil(dailyWh / (dod * 0.9))} Wh erhöhen, Verbrauch senken oder Ladung (Solar/Landstrom) in die Bilanz aufnehmen.`,
         })
       );
@@ -1011,7 +1013,7 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
         calculatedValue: loadAh,
         allowedLimit: usableAh,
         unit: 'Ah',
-        message: `Energiebilanz: Tagesbedarf ${loadAh.toFixed(1)} Ah (${dailyWh.toFixed(0)} Wh) übersteigt die nutzbare Kapazität ${usableAh.toFixed(1)} Ah (${capacityAh} Ah × DoD ${dod} × Peukert k = ${exponentK.toFixed(2)})${missing > 0 ? ` — ${missing} Verbraucher ohne vollständige Angaben, der Bedarf ist real höher` : ''}.`,
+        message: `Energiebilanz: Tagesbedarf ${formatDeFixed(loadAh, 1)} Ah (${formatDeFixed(dailyWh, 0)} Wh) übersteigt die nutzbare Kapazität ${formatDeFixed(usableAh, 1)} Ah (${formatDeDecimal(capacityAh)} Ah × DoD ${formatDeDecimal(dod)} × Peukert k = ${formatDeFixed(exponentK, 2)})${missing > 0 ? ` — ${missing} Verbraucher ohne vollständige Angaben, der Bedarf ist real höher` : ''}.`,
         autoFixRemedy: `Batteriekapazität auf ≥ ${Math.ceil(loadAh / (dod * 0.9))} Ah erhöhen, Verbrauch senken oder Ladung (Solar/Landstrom) in die Bilanz aufnehmen.`,
       })
     );

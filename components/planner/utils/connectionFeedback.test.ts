@@ -37,6 +37,13 @@ describe('connectionFeedback', () => {
     expect(connectionRejectionMessage('solar-requires-mppt')).toMatch(/MPPT|Laderegler/);
   });
 
+  it('nennt bei Grauwasser-Rückfluss Spüle, Dusche und Grauwassertank', () => {
+    const msg = connectionRejectionMessage('water-direction');
+    expect(msg).toContain('Spüle');
+    expect(msg).toContain('Dusche');
+    expect(msg).toContain('Grauwassertank');
+  });
+
   it('formuliert eine klare Meldung für gleiche Anschlussrichtung', () => {
     expect(sameHandleDirectionMessage('source')).toContain('Ausgang');
     expect(sameHandleDirectionMessage('source')).toContain('Eingang');
