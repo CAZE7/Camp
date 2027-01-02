@@ -431,7 +431,7 @@ function topicTermSetNode(topic: Topic): JsonLdNode {
   const parent = topic.parent ? topicOf(topic.parent) : undefined;
   return {
     '@type': 'DefinedTermSet',
-    '@id': siteNodeId(`topic-${topic.id}`),
+    '@id': siteNodeId(`topic-set-${topic.id}`),
     name: topic.label,
     description: topic.summary,
     ...(topic.path ? { url: siteUrl(topic.path) } : {}),
