@@ -245,10 +245,11 @@ describe('DachPlanerPage', () => {
   it('renders without crashing', async () => {
     render(<DachPlanerPage />);
 
-    // Check header — im HAUPTBEREICH suchen, nicht im ganzen Dokument: Der
-    // Fuß verlinkt denselben Titel („Dach-Planer"), `findByText` fände sonst
-    // zwei Treffer und bricht ab.
-    expect(await within(screen.getByRole('main')).findByText(/Dach-Planer/)).toBeInTheDocument();
+    // Check header — H1 im HAUPTBEREICH prüfen, da Fußzeile und Merkkarte
+    // denselben Namen („Dach-Planer") tragen.
+    expect(
+      await within(screen.getByRole('main')).findByRole('heading', { level: 1, name: /Dach-Planer/ })
+    ).toBeInTheDocument();
 
     // Check standard layout
     expect(screen.getByText('Fahrzeug Modell')).toBeInTheDocument();

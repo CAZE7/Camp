@@ -28,6 +28,7 @@ import { SITE_LEGAL } from '@/lib/siteLegal';
 import { breadcrumbsFor } from './breadcrumbsFor';
 import { InlineLink } from './InlineLink';
 import { PinPreviewSection } from './PinPreviewSection';
+import { ResponsiveTableFrame } from './ResponsiveTableFrame';
 import { RichText } from './RichText';
 
 /**
@@ -270,29 +271,46 @@ export function SeoPage({
           <h2 id="weiter-titel" className="h2 border-b border-rule pb-3">
             Weiter im Thema
           </h2>
-          <ul className="mt-4 grid gap-x-8 md:grid-cols-2">
-            {page.related.map((link) => (
-              <li key={link.href} className="border-t border-rule">
-                <Link
-                  href={link.href}
-                  className="group flex h-full flex-col gap-1 py-3.5 transition-colors hover:bg-surface-panel/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                >
-                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink group-hover:text-oxide">
-                    <RichText text={link.label} />
-                    <ArrowRight
-                      className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  {link.description && (
-                    <span className="text-sm leading-relaxed text-ink-soft">
-                      <RichText text={link.description} />
-                    </span>
-                  )}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {(() => {
+            const relatedCount = page.related.length;
+            const useThreeCols = relatedCount >= 3 && relatedCount % 3 === 0;
+            const gridClassName =
+              relatedCount <= 1
+                ? 'mt-4 grid gap-x-8'
+                : useThreeCols
+                  ? 'mt-4 grid gap-x-8 md:grid-cols-3'
+                  : 'mt-4 grid gap-x-8 md:grid-cols-2';
+            const itemClassName =
+              relatedCount > 1 && !useThreeCols
+                ? 'border-t border-rule last:odd:md:col-span-2'
+                : 'border-t border-rule';
+
+            return (
+              <ul className={gridClassName}>
+                {page.related.map((link) => (
+                  <li key={link.href} className={itemClassName}>
+                    <Link
+                      href={link.href}
+                      className="group flex h-full flex-col gap-1 py-3.5 transition-colors hover:bg-surface-panel/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                    >
+                      <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink group-hover:text-oxide">
+                        <RichText text={link.label} />
+                        <ArrowRight
+                          className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </span>
+                      {link.description && (
+                        <span className="text-sm leading-relaxed text-ink-soft">
+                          <RichText text={link.description} />
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
         </section>
 
         {/* Eigene Kennung, damit sie nicht mit einer Abschnittsüberschrift
@@ -465,9 +483,6 @@ function Section({
 
       {section.table && (
         <figure className="mt-4 max-w-3xl">
-          {section.table.caption && (
-            <figcaption className="caption-xs mb-2 text-ink-soft">{section.table.caption}</figcaption>
-          )}
           {/*
             Auf schmalen Geräten ist die Tabelle breiter als der Text und wird
             seitlich scrollbar. Ohne Fokussierbarkeit wäre sie per Tastatur
@@ -478,17 +493,25 @@ function Section({
             `role="group"` statt eines nackten `<div>`: Ein Element ohne Rolle
             darf kein `aria-label` tragen.
           */}
-          <div
+          <ResponsiveTableFrame
             role="group"
-            aria-label={`Tabelle: ${section.heading}`}
-            tabIndex={0}
-            className="overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+            ariaLabel={`Tabelle: ${section.heading}`}
+            caption={section.table.caption}
+            captionAs="figcaption"
           >
             <table className="w-full text-base">
               <thead>
                 <tr className="border-b border-rule">
-                  {section.table.head.map((cell) => (
-                    <th key={cell} scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                  {section.table.head.map((cell, cellIndex) => (
+                    <th
+                      key={cell}
+                      scope="col"
+                      className={
+                        cellIndex === 0
+                          ? 'sticky left-0 z-1 border-r border-rule bg-bone px-3 py-2 text-left font-medium text-ink md:static md:border-r-0'
+                          : 'px-3 py-2 text-left font-medium text-ink'
+                      }
+                    >
                       {cell}
                     </th>
                   ))}
@@ -506,11 +529,18 @@ function Section({
                       {row.map((cell, cellIndex) => {
                         const text = typeof cell === 'string' ? cell : cell.text;
                         const colSpan = typeof cell === 'string' ? undefined : cell.colSpan;
+                        const isStickyFirstCol = cellIndex === 0 && !colSpan;
                         return (
                           <td
                             key={cellIndex}
                             colSpan={colSpan}
-                            className={colSpan ? 'px-3 py-2 text-ink' : 'px-3 py-2 font-mono tabular-nums'}
+                            className={
+                              colSpan
+                                ? 'px-3 py-2 text-ink'
+                                : isStickyFirstCol
+                                  ? 'sticky left-0 z-1 border-r border-rule bg-bone px-3 py-2 font-mono text-ink tabular-nums md:static md:border-r-0'
+                                  : 'px-3 py-2 font-mono tabular-nums'
+                            }
                           >
                             {text}
                           </td>
@@ -521,7 +551,7 @@ function Section({
                 })}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableFrame>
           {section.table.note && (
             <p className="mt-2 text-base text-ink-soft">
               <RichText text={section.table.note} />
