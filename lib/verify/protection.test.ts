@@ -1376,6 +1376,133 @@ describe('lib/verify/protection — RCD-006 (FI-Selektivität)', () => {
     expect(check.evaluatedEntities).toBe(0);
     expect(check.events).toHaveLength(0);
   });
+
+  it('prüft hinter einer Netzvorrangschaltung (transferSwitch) alle unmittelbaren vorgelagerten FIs unabhängig von Kabellängen und Kantenrichtung', () => {
+    const transferSwitchPlan = (params: {
+      shoreLengthM?: number;
+      invLengthM?: number;
+      invHasRcd: boolean;
+      reversedEdgeIds?: readonly string[];
+    }): FixturePlan => {
+      const reversed = new Set(params.reversedEdgeIds ?? []);
+      const makeEdge = (
+        id: string,
+        source: string,
+        sourceHandle: string,
+        target: string,
+        targetHandle: string,
+        data: Record<string, unknown>
+      ) =>
+        reversed.has(id)
+          ? fixtureEdge(id, target, targetHandle, source, sourceHandle, data)
+          : fixtureEdge(id, source, sourceHandle, target, targetHandle, data);
+
+      return {
+        nodes: [
+          fixtureNode('shore1', 'shorePower', {
+            label: 'Landstrom',
+            rating: 16,
+            hasRcd: false,
+            systemForm: 'TN-S',
+          }),
+          fixtureNode('inv1', 'inverter', {
+            label: 'Wechselrichter',
+            continuousPower: 2000,
+            hasRcd: params.invHasRcd,
+            neutralEarthBond: 'always',
+          }),
+          fixtureNode('ats1', 'transferSwitch', { label: 'NVS', interlocked: true }),
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800, hours: 1 }),
+        ],
+        edges: [
+          makeEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            ...(params.shoreLengthM !== undefined ? { length: params.shoreLengthM } : {}),
+          }),
+          makeEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            ...(params.invLengthM !== undefined ? { length: params.invLengthM } : {}),
+          }),
+          makeEdge('e-ats-load', 'ats1', 'ac_out', 'load1', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 16,
+            acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'A' },
+          }),
+        ],
+      };
+    };
+
+    // 1. Selektiver Landstrom (100 mA Typ S) + nicht-selektiver Wechselrichter (integrierter 30 mA):
+    //    unabhängig davon, ob Landstrom kürzer, länger oder ohne Längenangabe ist → immer FAIL.
+    for (const lengths of [
+      { label: 'kurzer Landstrom (1 m) / langer WR (2 m)', shoreLengthM: 1, invLengthM: 2 },
+      { label: 'langer Landstrom (3 m) / kurzer WR (1 m)', shoreLengthM: 3, invLengthM: 1 },
+      { label: 'fehlende Kabellängen', shoreLengthM: undefined, invLengthM: undefined },
+    ]) {
+      const ctx = contextOf(
+        transferSwitchPlan({
+          shoreLengthM: lengths.shoreLengthM,
+          invLengthM: lengths.invLengthM,
+          invHasRcd: true,
+        })
+      );
+      addRcd(ctx, 'e-shore-ats', 0.1, 'A', true);
+      const check = checkRcdSelectivity(ctx);
+      expect(check.status, lengths.label).toBe('FAIL');
+      expect(check.evaluatedEntities, lengths.label).toBe(2);
+      expect(check.events, lengths.label).toHaveLength(1);
+      expect(check.events[0]?.severity).toBe('CODE_VIOLATION');
+      expect(check.events[0]?.entity).toEqual({ kind: 'edge', id: 'e-ats-load' });
+      expect(check.events[0]?.calculatedValue).toBeCloseTo(1, 5);
+    }
+
+    // 2. Beide Zweige selektiv (jeweils 100 mA Typ S) → PASS mit 2 geprüften Paaren.
+    const bothSelectiveCtx = contextOf(
+      transferSwitchPlan({ shoreLengthM: 1, invLengthM: 2, invHasRcd: false })
+    );
+    addRcd(bothSelectiveCtx, 'e-shore-ats', 0.1, 'A', true);
+    addRcd(bothSelectiveCtx, 'e-inv-ats', 0.1, 'A', true);
+    const bothSelectiveCheck = checkRcdSelectivity(bothSelectiveCtx);
+    expect(bothSelectiveCheck.status).toBe('PASS');
+    expect(bothSelectiveCheck.evaluatedEntities).toBe(2);
+    expect(bothSelectiveCheck.events).toHaveLength(0);
+
+    // 3. Beide Zweige nicht-selektiv (Landstrom 100 mA nicht-Typ-S + WR integrierter 30 mA) → 2 CODE_VIOLATION-Events.
+    const bothNonSelectiveCtx = contextOf(
+      transferSwitchPlan({ shoreLengthM: 1, invLengthM: 2, invHasRcd: true })
+    );
+    addRcd(bothNonSelectiveCtx, 'e-shore-ats', 0.1, 'A', false);
+    const bothNonSelectiveCheck = checkRcdSelectivity(bothNonSelectiveCtx);
+    expect(bothNonSelectiveCheck.status).toBe('FAIL');
+    expect(bothNonSelectiveCheck.evaluatedEntities).toBe(2);
+    expect(bothNonSelectiveCheck.events).toHaveLength(2);
+    expect(bothNonSelectiveCheck.events.every((e) => e.severity === 'CODE_VIOLATION')).toBe(true);
+    expect(bothNonSelectiveCheck.events.every((e) => e.entity.id === 'e-ats-load')).toBe(true);
+
+    // 4. Gedrehte Kantenrichtungen liefern identisches Ergebnis
+    //    (e-inv-ats bleibt Quelle→Ziel, weil `inverter:plus` als Ziel-Handle der 12-V-DC-Eingang ist).
+    const baseCtx = contextOf(transferSwitchPlan({ shoreLengthM: 1, invLengthM: 2, invHasRcd: true }));
+    addRcd(baseCtx, 'e-shore-ats', 0.1, 'A', true);
+    const baseCheck = checkRcdSelectivity(baseCtx);
+    for (const reversedEdgeIds of [['e-shore-ats'], ['e-ats-load'], ['e-shore-ats', 'e-ats-load']] as const) {
+      const revCtx = contextOf(
+        transferSwitchPlan({ shoreLengthM: 1, invLengthM: 2, invHasRcd: true, reversedEdgeIds })
+      );
+      addRcd(revCtx, 'e-shore-ats', 0.1, 'A', true);
+      const revCheck = checkRcdSelectivity(revCtx);
+      expect(revCheck.status, reversedEdgeIds.join(',')).toBe(baseCheck.status);
+      expect(revCheck.evaluatedEntities, reversedEdgeIds.join(',')).toBe(baseCheck.evaluatedEntities);
+      expect(revCheck.events.length, reversedEdgeIds.join(',')).toBe(baseCheck.events.length);
+      expect(revCheck.events[0]?.calculatedValue, reversedEdgeIds.join(',')).toBeCloseTo(
+        baseCheck.events[0]?.calculatedValue ?? 0,
+        5
+      );
+    }
+  });
 });
 
 describe('lib/verify/protection — NET-001 (PEN im Fahrzeug verboten)', () => {

@@ -912,6 +912,85 @@ describe('lib/verify/pathSearch — richtungsunabhängige Aufwärtssuche', () =>
     }
   });
 
+  it('liefert für die FI-Front hinter einer NVS alle unmittelbaren Zweig-FIs und stoppt bei seriellen Zwischen-FIs', () => {
+    const frontierPlan = (invHasCableRcd: boolean): FixturePlan => ({
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', hasRcd: true, rating: 16 }),
+        fixtureNode('bus1', 'busbar', { label: 'Landstrom-Unterverteiler' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'WR',
+          continuousPower: 2000,
+          hasRcd: true,
+          neutralEarthBond: 'always',
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'NVS', interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-far', 'shore1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-shore-near', 'bus1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 3,
+          fuseSize: 16,
+          acProtection: invHasCableRcd
+            ? { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 }
+            : { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    });
+
+    // Fall 1: Landstromzweig hat seriellen Zwischen-FI (`e-shore-near` vor `e-shore-far` und `shore1`),
+    // Wechselrichterzweig hat keinen Kanten-FI → `e-shore-near` in FI-Front, `inv1` ungeschirmt, `e-shore-far` und `shore1` abgeschirmt.
+    for (const reversed of [[], ['e-shore-near'], ['e-ats-load'], ['e-shore-near', 'e-ats-load']] as const) {
+      const candidate = withReversedEdges(frontierPlan(false), reversed);
+      const graph = buildConductionGraph(candidate.nodes, candidate.edges);
+      const portGraph = buildPortGraph(graph);
+      const chain = upstreamChain(graph, portGraph, cableOf(graph, 'e-ats-load'));
+
+      expect(
+        chain.immediateUpstreamRcdDevices?.map((d) => d.hostId),
+        `immediateUpstreamRcdDevices (${reversed.join(',')})`
+      ).toEqual(['e-shore-near']);
+      expect(chain.unshieldedSupplyNodeIds, `unshieldedSupplyNodeIds (${reversed.join(',')})`).toEqual([
+        'inv1',
+      ]);
+    }
+
+    // Fall 2: Beide NVS-Zweige haben einen Kanten-FI → beide unmittelbaren Zweig-FIs in der Front,
+    // `e-shore-far` bleibt dahinter verborgen und keine Versorgung ist ungeschirmt.
+    const bothCandidate = frontierPlan(true);
+    const bothGraph = buildConductionGraph(bothCandidate.nodes, bothCandidate.edges);
+    const bothPortGraph = buildPortGraph(bothGraph);
+    const bothChain = upstreamChain(bothGraph, bothPortGraph, cableOf(bothGraph, 'e-ats-load'));
+
+    expect(bothChain.immediateUpstreamRcdDevices?.map((d) => d.hostId)).toEqual([
+      'e-inv-ats',
+      'e-shore-near',
+    ]);
+    expect(bothChain.unshieldedSupplyNodeIds).toEqual([]);
+  });
+
   it('erkennt Powerstation-DC-Ausgang als DC-Versorgungsziel und meldet nachgelagerte Sicherungen nicht als vorgelagert', () => {
     const psPlan: FixturePlan = {
       nodes: [
@@ -1150,6 +1229,10 @@ function unprunedUpstreamChainReference(
       if (byDistance !== 0) return byDistance;
       return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
     });
+  const sortDevicesByHost = (devices: readonly UpstreamDevice[]): UpstreamDevice[] =>
+    [...devices].sort((a, b) =>
+      `${a.placement.host}:${a.hostId}:${a.label}`.localeCompare(`${b.placement.host}:${b.hostId}:${b.label}`)
+    );
   const nodeDevice = (
     component: CircuitComponent,
     distanceFromStartM: number | null
@@ -1252,10 +1335,15 @@ function unprunedUpstreamChainReference(
         fallbackByNode.set(component.nodeId, entry);
       }
     }
+    const fallbackDevices = sortDevices([...fallbackByNode.values()]);
     return {
-      devices: sortDevices([...fallbackByNode.values()]),
+      devices: fallbackDevices,
+      immediateUpstreamRcdDevices: sortDevicesByHost(
+        fallbackDevices.filter((entry) => entry.placement.device.type === 'rcd')
+      ),
       sourceNodeIds: [],
       reachedSupplies: [],
+      unshieldedSupplyNodeIds: [],
       lengthToSourceM: 0,
       lengthUnknown: false,
       reachedPorts: [],
@@ -1414,10 +1502,60 @@ function unprunedUpstreamChainReference(
   }
 
   const upstreamEndpointKeys = seedKeys.filter((key) => keptPorts.has(key));
+
+  const immediateRcdNodeIds = new Set<string>();
+  const immediateRcdCableIds = new Set<string>();
+  const unshieldedSupplyNodeIds = new Set<string>();
+  const frontierVisited = new Set<PortKey>(upstreamEndpointKeys);
+  const frontierQueue: PortKey[] = [...upstreamEndpointKeys];
+
+  for (const currentKey of frontierQueue) {
+    const currentPort = portGraph.ports.get(currentKey);
+    const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
+    if (!currentPort || !currentComponent) continue;
+
+    if (currentComponent.behavior.kind === 'PROTECTION' && currentComponent.behavior.device.type === 'rcd') {
+      immediateRcdNodeIds.add(currentComponent.nodeId);
+      continue;
+    }
+
+    if (goalKindByPort.has(currentKey)) {
+      unshieldedSupplyNodeIds.add(currentPort.nodeId);
+      continue;
+    }
+
+    for (const edge of keptOutgoing.get(currentKey) ?? []) {
+      if (edge.kind === 'cable' && edge.cableId) {
+        const traversed = graph.cableById.get(edge.cableId);
+        if (!traversed) continue;
+        if (traversed.protections.some((placement) => placement.device.type === 'rcd')) {
+          immediateRcdCableIds.add(traversed.edgeId);
+          continue;
+        }
+      }
+
+      if (!frontierVisited.has(edge.to)) {
+        frontierVisited.add(edge.to);
+        frontierQueue.push(edge.to);
+      }
+    }
+  }
+
+  const immediateUpstreamRcdDevices = sortDevicesByHost(
+    devices.filter(
+      (entry) =>
+        entry.placement.device.type === 'rcd' &&
+        ((entry.placement.host === 'node' && immediateRcdNodeIds.has(entry.hostId)) ||
+          (entry.placement.host === 'edge-data' && immediateRcdCableIds.has(entry.hostId)))
+    )
+  );
+
   return {
     devices: sortDevices(devices),
+    immediateUpstreamRcdDevices,
     sourceNodeIds: [...sourceNodeIds].sort(),
     reachedSupplies,
+    unshieldedSupplyNodeIds: [...unshieldedSupplyNodeIds].sort(),
     lengthToSourceM,
     lengthUnknown,
     reachedPorts: [...reachedPorts].sort(),
