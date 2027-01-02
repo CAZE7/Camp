@@ -641,7 +641,7 @@ function withAtsInput(
 function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputLoad {
   const acAdjacency = new Map<
     string,
-    Array<{ other: string; fromHandle: string | null; toHandle: string | null; isTargetAcIn: boolean }>
+    Array<{ other: string; fromHandle: string | null; toHandle: string | null }>
   >();
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'AC_230V') continue;
@@ -650,7 +650,6 @@ function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputL
       other: edge.target,
       fromHandle: edge.sourceHandle ?? null,
       toHandle: edge.targetHandle ?? null,
-      isTargetAcIn: false,
     });
     acAdjacency.set(edge.source, a);
     const b = acAdjacency.get(edge.target) ?? [];
@@ -658,7 +657,6 @@ function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputL
       other: edge.source,
       fromHandle: edge.targetHandle ?? null,
       toHandle: edge.sourceHandle ?? null,
-      isTargetAcIn: edge.targetHandle === 'ac_in',
     });
     acAdjacency.set(edge.target, b);
   }
@@ -682,7 +680,7 @@ function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputL
       const currentIsInterlockedAts = isInterlockedTransferSwitch(currentNode);
       const enteredInput = current.atsInputs.get(current.nodeId) ?? null;
       for (const step of acAdjacency.get(current.nodeId) ?? []) {
-        if (current.nodeId === inverterId && step.isTargetAcIn) continue;
+        if (current.nodeId === inverterId && step.fromHandle === 'ac_in') continue;
         if (isBlockedTransferSwitchTransition(currentNode, enteredInput, step.fromHandle)) continue;
         let nextAtsInputs = current.atsInputs;
         if (currentIsInterlockedAts) {

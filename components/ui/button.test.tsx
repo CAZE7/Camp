@@ -1,6 +1,6 @@
 import { createRef } from 'react';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { Button, buttonVariants } from './button';
 
 describe('Button component', () => {
@@ -84,6 +84,70 @@ describe('Button component', () => {
     const button = screen.getByTestId('custom-button');
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('aria-label', 'Custom Label');
+  });
+
+  it('omits native disabled, exposes aria-disabled/aria-busy, keeps focus, and suppresses onClick when busy', () => {
+    const onClick = vi.fn();
+    render(
+      <Button busy onClick={onClick}>
+        Exportieren
+      </Button>
+    );
+    const button = screen.getByRole('button', { name: 'Exportieren' });
+
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAttribute('aria-busy', 'true');
+
+    button.focus();
+    expect(document.activeElement).toBe(button);
+
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('prevents form submission when busy is true on a button without explicit type="button"', () => {
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Button busy>Speichern</Button>
+      </form>
+    );
+    const button = screen.getByRole('button', { name: 'Speichern' });
+
+    fireEvent.click(button);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('keeps native disabled and suppresses onClick when both disabled and busy are true', () => {
+    const onClick = vi.fn();
+    render(
+      <Button disabled busy onClick={onClick}>
+        Gesperrt
+      </Button>
+    );
+    const button = screen.getByRole('button', { name: 'Gesperrt' });
+
+    expect(button).toBeDisabled();
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).not.toHaveAttribute('aria-busy');
+
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('preserves explicit aria-disabled and aria-busy attributes when busy is false', () => {
+    render(
+      <Button busy={false} aria-disabled="true" aria-busy="true">
+        Explizit
+      </Button>
+    );
+    const button = screen.getByRole('button', { name: 'Explizit' });
+
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAttribute('aria-busy', 'true');
   });
 });
 

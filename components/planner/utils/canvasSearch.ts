@@ -1,5 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { isBusbarFused } from '../../../lib/domain/connectionPolicy';
 import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
 import { formatWireId } from '../../../lib/domain/terminals';
 import { FUSE_TYPE_LABELS, isFuseType } from '../../../lib/shortCircuit';
@@ -184,7 +185,8 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
     const model = readString(data?.model);
     const presetId = readString(data?.presetId);
     const bankId = readString(data?.bankId);
-    const fuseType = readString(data?.fuseType);
+    const includeFuseType = node.type !== 'busbar' || isBusbarFused(data);
+    const fuseType = includeFuseType ? readString(data?.fuseType) : '';
     const fuseTypeLabel = isFuseType(fuseType) ? FUSE_TYPE_LABELS[fuseType] : '';
     const rcdType = data?.hasRcd === true ? readString(data?.rcdType) : '';
     const controlSignal = readString(data?.controlSignal);

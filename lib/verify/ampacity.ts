@@ -51,7 +51,7 @@ import {
   isAcConverterNodeType,
   isCombiAcConverterData,
 } from '../domain/acConverter';
-import { busbarRoleOf } from '../domain/connectionPolicy';
+import { busbarRoleOf, isBusbarFused } from '../domain/connectionPolicy';
 import type { Node } from '../domain/graph';
 import { summarizeNodeThroughCurrent, type NodeThroughCurrentCable } from '../electricalGraph/currentFlow';
 import { mm2 } from '../units';
@@ -2458,7 +2458,7 @@ export function checkBusbarAmpacity(context: PassContext): CheckResult {
     const data = busbar.data as Record<string, unknown> | undefined;
     const ratingA = parsePositiveRating(data?.rating);
     const role = busbarRoleOf(data);
-    const isFusedModeBusbar = busbar.type === 'busbar' && data?.fused === true;
+    const isFusedModeBusbar = busbar.type === 'busbar' && isBusbarFused(data);
 
     if (isFusedModeBusbar) {
       const branchRatingA = parsePositiveRating(data?.branchFuseRating);
