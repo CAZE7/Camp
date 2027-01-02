@@ -7,7 +7,7 @@ function DachPlanerHeaderBar() {
   return (
     <div className="border-b border-rule bg-bone px-5 py-3">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
-        <h1 className="font-outfit font-display text-xl font-semibold text-ink md:text-2xl">Dach-Planer</h1>
+        <h1 className="h1">Dach-Planer</h1>
       </div>
     </div>
   );

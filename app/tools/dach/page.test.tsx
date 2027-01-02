@@ -540,7 +540,22 @@ describe('DachPlanerPage', () => {
 
     // Competing sub-header / sidebar "Im Schaltplan öffnen" buttons are removed
     expect(screen.queryByText(/Im Schaltplan öffnen/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { level: 1, name: 'Dach-Planer' });
+    expect(heading).toHaveClass('h1');
+    expect(heading).not.toHaveClass('text-xl');
+    expect(heading).not.toHaveClass('md:text-2xl');
+
+    const handoffCard = screen.getByTestId('dach-handoff-card');
+    expect(handoffCard).toBeInTheDocument();
+    expect(handoffCard).toHaveClass(
+      'bg-surface-raised',
+      'text-ink',
+      'border-rule-strong',
+      'rounded-none',
+      'ring-0'
+    );
+    expect(handoffCard.outerHTML).not.toContain('bg-surface-inverted');
+    expect(handoffCard.outerHTML).not.toContain('-on-inverted');
     expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
 
     const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
@@ -686,7 +701,17 @@ describe('DachPlanerPage', () => {
       // Open handoff sheet — still keeps single unique dach-handoff-card and disables canvas
       fireEvent.click(handoffBtn);
       expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
-      expect(screen.getAllByTestId('dach-handoff-card')).toHaveLength(1);
+      const mobileHandoffCards = screen.getAllByTestId('dach-handoff-card');
+      expect(mobileHandoffCards).toHaveLength(1);
+      expect(mobileHandoffCards[0]).toHaveClass(
+        'bg-surface-raised',
+        'text-ink',
+        'border-rule-strong',
+        'rounded-none',
+        'ring-0'
+      );
+      expect(mobileHandoffCards[0]?.outerHTML).not.toContain('bg-surface-inverted');
+      expect(mobileHandoffCards[0]?.outerHTML).not.toContain('-on-inverted');
       expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
       expect(canvasWrapper).toHaveAttribute('inert');
       expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');

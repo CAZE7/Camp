@@ -390,49 +390,46 @@ export function DachHandoffCard({
     <Card
       data-testid="dach-handoff-card"
       className={cn(
-        'w-72 max-w-full rounded-none border border-rule-strong bg-surface-inverted text-ink-on-inverted ring-0',
+        'w-72 max-w-full rounded-none border border-rule-strong bg-surface-raised text-ink ring-0',
         className
       )}
     >
       <CardHeader className="pb-2">
-        <CardDescription className="kicker text-ink-on-inverted-muted">Schaltplan-Übergabe</CardDescription>
-        <CardTitle className="flex items-baseline justify-between text-base font-semibold text-ink-on-inverted">
+        <CardDescription className="kicker text-ink-soft">Schaltplan-Übergabe</CardDescription>
+        <CardTitle className="flex items-baseline justify-between text-base font-semibold text-ink">
           <span>Solarleistung</span>
-          <span className="measure font-mono text-ink-on-inverted" aria-live="polite">
+          <span className="measure font-mono text-ink" aria-live="polite">
             {totalRoofSolarWatts} W
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="space-y-1.5 border-t border-ink-on-inverted/15 pt-3 text-xs">
+        <div className="space-y-1.5 border-t border-rule pt-3 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-ink-on-inverted-muted">Im Schaltplan:</span>
-            <span className="measure font-mono text-ink-on-inverted">
+            <span className="text-ink-soft">Im Schaltplan:</span>
+            <span className="measure font-mono text-ink">
               {schematicSolarWatts !== null ? `${schematicSolarWatts} W` : 'Kein Modul'}
             </span>
           </div>
           {solarTargetProgress && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-ink-on-inverted-muted">Ziel Solarrechner:</span>
-              <span
-                data-testid="dach-handoff-solar-target"
-                className="measure font-mono text-ink-on-inverted"
-              >
+              <span className="text-ink-soft">Ziel Solarrechner:</span>
+              <span data-testid="dach-handoff-solar-target" className="measure font-mono text-ink">
                 {solarTargetProgress.targetWatts} Wp
               </span>
             </div>
           )}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-ink-on-inverted-muted">
+            <span className="text-ink-soft">
               {solarTargetProgress ? 'Aktuell auf dem Dach:' : 'Neuer Wert vom Dach:'}
             </span>
             <span
               className={`measure font-mono font-semibold ${
                 isBelowSolarTarget
-                  ? 'text-warn-on-inverted'
+                  ? 'text-warn'
                   : isSynced || solarTargetProgress?.isMet
-                    ? 'text-ok-on-inverted'
-                    : 'text-warn-on-inverted'
+                    ? 'text-ok'
+                    : 'text-warn'
               }`}
             >
               {totalRoofSolarWatts} <span>W</span>
@@ -442,26 +439,26 @@ export function DachHandoffCard({
             <div
               role="alert"
               data-testid="dach-handoff-shortfall-warning"
-              className="mt-1.5 flex items-start gap-2 border border-warn-on-inverted/40 bg-warn-on-inverted/10 px-2.5 py-1.5 text-xs text-warn-on-inverted"
+              className="mt-1.5 flex items-start gap-2 border border-warn-warning-border bg-warn-warning-bg px-2.5 py-1.5 text-xs text-warn-warning"
             >
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{solarTargetProgress.shortfallWatts} W unter dem Solarziel</span>
             </div>
           )}
           {!isBelowSolarTarget && solarTargetProgress?.isMet && (
-            <p className="flex items-center gap-1.5 pt-0.5 text-xs text-ok-on-inverted">
+            <p className="flex items-center gap-1.5 pt-0.5 text-xs text-ok">
               <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Solarziel auf dem Dach erreicht</span>
             </p>
           )}
           {isSynced && (
-            <p className="flex items-center gap-1.5 pt-0.5 text-xs text-ok-on-inverted">
+            <p className="flex items-center gap-1.5 pt-0.5 text-xs text-ok">
               <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Synchron mit Schaltplan</span>
             </p>
           )}
           <div
-            className="mt-2 h-1.5 w-full overflow-hidden bg-ink-on-inverted/15"
+            className="mt-2 h-1.5 w-full overflow-hidden bg-rule"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -476,12 +473,12 @@ export function DachHandoffCard({
         </div>
 
         {queuedItems.length > 0 && (
-          <div className="border-t border-ink-on-inverted/15 pt-3">
-            <p className="kicker mb-2 text-ink-on-inverted-muted">Vorgemerkte Rechner-Werte</p>
-            <ul className="space-y-1.5 text-xs text-ink-on-inverted">
+          <div className="border-t border-rule pt-3">
+            <p className="kicker mb-2 text-ink-soft">Vorgemerkte Rechner-Werte</p>
+            <ul className="space-y-1.5 text-xs text-ink">
               {queuedItems.map((item) => (
                 <li key={item.key} className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 shrink-0 text-ok-on-inverted" aria-hidden="true" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-ok" aria-hidden="true" />
                   <span>{item.label}</span>
                 </li>
               ))}
@@ -494,7 +491,7 @@ export function DachHandoffCard({
             href="/planer/"
             onClick={handleTransferAll}
             data-testid="dach-handoff-transfer-roof"
-            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-on-signal transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:outline-none"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-on-signal transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised focus-visible:outline-none"
           >
             {queuedItems.length > 0 && totalRoofSolarWatts > 0
               ? `Alle ${totalValuesToTransfer} Werte in Schaltplan übernehmen`
@@ -509,7 +506,7 @@ export function DachHandoffCard({
               href="/planer/"
               onClick={handleOpenWithSolarTarget}
               data-testid="dach-handoff-keep-solar-target"
-              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-center text-xs text-ink-on-inverted underline underline-offset-4 transition-colors hover:text-ink-on-inverted-muted focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:outline-none"
+              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-center text-xs text-ink underline underline-offset-4 transition-colors hover:text-ink-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               Mit Solarziel ({solarTargetProgress.targetWatts} Wp) zum Schaltplan
             </Link>
@@ -519,7 +516,7 @@ export function DachHandoffCard({
             <Link
               href="/planer/"
               onClick={handleTransferRoofOnly}
-              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-xs text-ink-on-inverted-muted transition-colors hover:text-ink-on-inverted focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:outline-none"
+              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-xs text-ink-soft transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               Nur Dach übernehmen
             </Link>
