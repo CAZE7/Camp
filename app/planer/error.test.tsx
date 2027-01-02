@@ -96,4 +96,97 @@ describe('PlanerError (app/planer/error.tsx)', () => {
       restore();
     }
   });
+
+  it('stellt Skip-Link-Ziel main#main, h1-Überschrift und dauerhafte Status-Region außerhalb von role="alert" bereit', () => {
+    render(<PlanerError error={new Error('Render crash')} reset={vi.fn()} />);
+
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
+
+    const heading = screen.getByRole('heading', {
+      level: 1,
+      name: 'Der 12V-Planer konnte nicht geladen werden.',
+    });
+    expect(heading).toBeInTheDocument();
+
+    const alert = screen.getByTestId('planner-crash-fallback');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toContainElement(heading);
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveTextContent('');
+    expect(status).toHaveClass('sr-only');
+    expect(alert).not.toContainElement(status);
+  });
+
+  it('meldet fehlenden Plan über die dauerhafte Status-Region nach Klick auf Backup', () => {
+    render(<PlanerError error={new Error('Render crash')} reset={vi.fn()} />);
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveClass('sr-only');
+
+    fireEvent.click(screen.getByTestId('planner-crash-backup'));
+
+    expect(status).toHaveTextContent('Kein lokal gespeicherter Plan zum Sichern gefunden.');
+    expect(status).not.toHaveClass('sr-only');
+    expect(status).toHaveClass('text-xs', 'text-foreground');
+  });
+
+  it('lädt gespeicherten Plan als Backup herunter und aktualisiert die dauerhafte Status-Region', () => {
+    const savedPlan = JSON.stringify({ state: { nodes: [{ id: 'bat-1' }] }, version: 2 });
+    window.localStorage.setItem(PLANNER_STORAGE_KEY, savedPlan);
+
+    const originalCreateObjectURLDesc = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const originalRevokeObjectURLDesc = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    const createObjectURLMock = vi.fn(() => 'blob:camp-backup');
+    const revokeObjectURLMock = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: createObjectURLMock,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: revokeObjectURLMock,
+    });
+
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.useFakeTimers();
+
+    try {
+      render(<PlanerError error={new Error('Render crash')} reset={vi.fn()} />);
+
+      const status = screen.getByRole('status');
+      expect(status).toHaveClass('sr-only');
+
+      fireEvent.click(screen.getByTestId('planner-crash-backup'));
+
+      expect(createObjectURLMock).toHaveBeenCalledTimes(1);
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+      expect(status).toHaveTextContent(
+        'Backup-Datei heruntergeladen. Du kannst den Plan jetzt gefahrlos zurücksetzen.'
+      );
+      expect(status).not.toHaveClass('sr-only');
+      expect(status).toHaveClass('text-xs', 'text-foreground');
+
+      vi.runAllTimers();
+      expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:camp-backup');
+    } finally {
+      vi.useRealTimers();
+      anchorClickSpy.mockRestore();
+      if (originalCreateObjectURLDesc) {
+        Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURLDesc);
+      } else {
+        Reflect.deleteProperty(URL, 'createObjectURL');
+      }
+      if (originalRevokeObjectURLDesc) {
+        Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURLDesc);
+      } else {
+        Reflect.deleteProperty(URL, 'revokeObjectURL');
+      }
+    }
+  });
 });
