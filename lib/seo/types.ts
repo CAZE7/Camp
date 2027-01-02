@@ -51,7 +51,8 @@ export type StructuredDataType =
   | 'TechArticle'
   | 'HowTo'
   | 'CollectionPage'
-  | 'ItemList';
+  | 'ItemList'
+  | 'DataCatalog';
 
 /** Maschinenlesbare Fähigkeitsangaben einer WebApplication (`featureList`, `browserRequirements`). */
 export type WebApplicationCapabilities = {

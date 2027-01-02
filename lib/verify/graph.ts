@@ -34,13 +34,14 @@ import {
   normalizeElectroblockTrennrelaisMode,
 } from '../domain/electroblock';
 import type { Edge, Node } from '../domain/graph';
+import { buildAcSystem } from '../electricalGraph/acSystem';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { isFuseType, type FuseType } from '../shortCircuit';
-import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
+import { resolveSolarEdgeFuseContext, solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
-import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
+import { PX_PER_METER, parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
 import {
   getBaseBatteryVoltage,
   getHandleDomain,
@@ -51,7 +52,7 @@ import {
   FUSED_BUSBAR_ALL_HANDLES,
   FUSED_BUSBAR_MINUS_HANDLES,
   FUSED_BUSBAR_PLUS_HANDLES,
-  resolveFusedBusbarPlusSlotsForEdge,
+  resolveEffectiveDcEdgeProtection,
 } from '../domain/fusedBusbar';
 import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
@@ -599,11 +600,91 @@ export function protectionsOf(
 // 4. KONDUKTIONSGRAPH BAUEN
 // ============================================================================
 
+/** Optionale geroutete Kabellängen in Canvas-Pixeln (`edgeId` → px aus `routeAllCables()`). */
+export type RouteLengthPxByEdgeId = ReadonlyMap<string, number> | Readonly<Record<string, number>>;
+
 export interface BuildGraphOptions {
   /** Installationskontext (Report/Metadaten; die Regelfilterung macht `rulesForContext`). */
   context?: InstallationContext;
   /** Systemspannung überschreiben (Standard: `getSystemVoltage`). */
   systemVoltageV?: number;
+  /** Optionale geroutete Kabellängen in Canvas-Pixeln (`edgeId` → px). */
+  routeLengthPxByEdgeId?: RouteLengthPxByEdgeId;
+}
+
+function isRouteLengthMap(value: RouteLengthPxByEdgeId): value is ReadonlyMap<string, number> {
+  return value instanceof Map;
+}
+
+function lookupRoutedLengthPx(
+  routeLengthPxByEdgeId: RouteLengthPxByEdgeId | undefined,
+  edgeId: string
+): number | undefined {
+  if (!routeLengthPxByEdgeId) return undefined;
+  const raw: number | undefined = isRouteLengthMap(routeLengthPxByEdgeId)
+    ? routeLengthPxByEdgeId.get(edgeId)
+    : routeLengthPxByEdgeId[edgeId];
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined;
+}
+
+/**
+ * Löst die Kabellänge (m) und das Annahme-Flag auf:
+ *   1. Explizite `edge.data.length` gewinnt immer.
+ *   2. Geroutete Länge aus `routeLengthPxByEdgeId` / `PX_PER_METER` (`lengthIsAssumption: true`).
+ *   3. Euklidischer Abstand zwischen endlichen, verschiedenen Knotenpositionen / `PX_PER_METER`
+ *      (`lengthIsAssumption: true`).
+ *   4. Andernfalls `null` (Regel M — `UNVERIFIABLE`, keine 0-m-Erfindung).
+ */
+function resolveCableLengthForGraph(
+  edgeId: string,
+  data: CableEdgeData | undefined,
+  sourceNode: Node,
+  targetNode: Node,
+  routeLengthPxByEdgeId: RouteLengthPxByEdgeId | undefined
+): { lengthM: number | null; lengthIsAssumption: boolean } {
+  const explicit = parseQuantity(data?.length, meters);
+  if (explicit !== null) {
+    return {
+      lengthM: toNumber(explicit),
+      lengthIsAssumption: data?.lengthIsAssumption === true,
+    };
+  }
+
+  const routedPx = lookupRoutedLengthPx(routeLengthPxByEdgeId, edgeId);
+  if (routedPx !== undefined) {
+    return {
+      lengthM: routedPx / PX_PER_METER,
+      lengthIsAssumption: true,
+    };
+  }
+
+  const srcPos = sourceNode.position;
+  const tgtPos = targetNode.position;
+  if (
+    srcPos &&
+    tgtPos &&
+    typeof srcPos.x === 'number' &&
+    typeof srcPos.y === 'number' &&
+    typeof tgtPos.x === 'number' &&
+    typeof tgtPos.y === 'number' &&
+    Number.isFinite(srcPos.x) &&
+    Number.isFinite(srcPos.y) &&
+    Number.isFinite(tgtPos.x) &&
+    Number.isFinite(tgtPos.y)
+  ) {
+    const distancePx = Math.hypot(tgtPos.x - srcPos.x, tgtPos.y - srcPos.y);
+    if (Number.isFinite(distancePx) && distancePx > 0) {
+      return {
+        lengthM: distancePx / PX_PER_METER,
+        lengthIsAssumption: true,
+      };
+    }
+  }
+
+  return {
+    lengthM: null,
+    lengthIsAssumption: data?.lengthIsAssumption === true,
+  };
 }
 
 /** Spannungsbasis einer Leitung für die ΔU-Prozentrechnung. */
@@ -730,14 +811,19 @@ export function buildConductionGraph(
     // gewinnt, sonst getEdgeDomain; Solar-Vorrang) — nicht aus dem From-Port
     // (AUDIT RC-2: ein Busbar-Port ist knotentypisch DC, das Kabel kann AC sein).
     const edgeDomain = edgeDomainOf(edge as Edge<CableEdgeData>, sourceNode.type, targetNode.type);
-    const carrier = carrierFor(edgeDomain, [from.nodeType, to.nodeType]);
-    if (carrier === 'water') continue; // Fluidik ist kein Kabel
+    const initialCarrier = carrierFor(edgeDomain, [from.nodeType, to.nodeType]);
+    if (initialCarrier === 'water') continue; // Fluidik ist kein Kabel
 
     const data = edge.data;
     const isAc = edgeDomain === 'AC_230V';
     const crossSection = parseQuantity(data?.crossSection, mm2);
-    const length = parseQuantity(data?.length, meters);
-    const lengthM = length === null ? null : toNumber(length);
+    const { lengthM, lengthIsAssumption } = resolveCableLengthForGraph(
+      edge.id,
+      data,
+      sourceNode,
+      targetNode,
+      options.routeLengthPxByEdgeId
+    );
 
     // Topologieabhängiger Betriebsstrom aus dem Stromfluss-Modell (eine
     // Rechnung pro Planlauf, gemeinsam mit UI/Live-Validierung gecacht).
@@ -750,48 +836,62 @@ export function buildConductionGraph(
           ? 'currentFlow: nicht bestimmbar (Datenlücke — keine 0-A-Erfindung)'
           : `currentFlow: ${currentFlowMethodLabel(explanation.calculationMethod)}`;
 
+    const isSolarFlowEdge = !isAc && explanation?.calculationMethod === 'solar-panel';
+    const carrier = isSolarFlowEdge ? 'solar' : initialCarrier;
+
+    const explainedSolarVoltage = explanation?.voltage;
     const solarBasisVoltageV =
       carrier === 'solar'
-        ? toNumber(
-            solarDropBasisVoltageOf({
-              nodes: nodeList,
-              edges: edgeList,
-              edge,
-              topology: solarTopology,
-            })
-          )
+        ? isSolarFlowEdge &&
+          typeof explainedSolarVoltage === 'number' &&
+          Number.isFinite(explainedSolarVoltage) &&
+          explainedSolarVoltage > 0
+          ? explainedSolarVoltage
+          : toNumber(
+              solarDropBasisVoltageOf({
+                nodes: nodeList,
+                edges: edgeList,
+                edge,
+                topology: solarTopology,
+              })
+            )
+        : undefined;
+
+    const solarFuseContext =
+      carrier === 'solar'
+        ? resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology, nodeList, edgeList)
         : undefined;
 
     let cableProtections: ProtectionPlacement[];
     if (!isAc) {
-      const resolvedSlots = resolveFusedBusbarPlusSlotsForEdge(edge, sourceNode, targetNode);
-      const slotProtections: ProtectionPlacement[] = resolvedSlots.map(({ node, endpoint, slot }) => ({
-        device: {
-          type: 'fuse',
-          productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
-          variant: slot.fuseType,
-          ratedCurrentA: slot.rating,
-          i2A: null,
-          breakingCapacityA: slot.breakingCapacityA,
-          maxVoltageV: slot.maxVoltageV,
-        },
-        host: 'node',
-        hostId: node.id,
-        positionFromSourceM: endpoint === 'source' ? 0 : lengthM,
-        assumedAtSource: false,
-      }));
+      const effectiveProtection = resolveEffectiveDcEdgeProtection(edge, sourceNode, targetNode);
+      const slotProtections: ProtectionPlacement[] = effectiveProtection.slots.map(
+        ({ node, endpoint, slot }) => ({
+          device: {
+            type: 'fuse',
+            productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
+            variant: slot.fuseType,
+            ratedCurrentA: slot.rating,
+            i2A: null,
+            breakingCapacityA: slot.breakingCapacityA,
+            maxVoltageV: slot.maxVoltageV,
+          },
+          host: 'node',
+          hostId: node.id,
+          positionFromSourceM: endpoint === 'source' ? 0 : lengthM,
+          assumedAtSource: false,
+        })
+      );
       if (slotProtections.length > 0) {
-        const hasSourceSideSlot = resolvedSlots.some((s) => s.endpoint === 'source');
-        if (!hasSourceSideSlot && sourceNode.type === 'battery') {
-          // Batterie → entfernter `fusedBusbar`-Slot: eine zusätzliche Inline-Sicherung
-          // am Batteriepol (AMP-003, ≤ 0,2 m) ist ein eigenes physisches Schutzorgan am
-          // Quellende, während die Slot-Sicherung am Zielende sitzt.
-          cableProtections = [...slotProtections, ...protectionsOf(data, edge.id, isAc)];
-        } else {
-          // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
-          // veraltete Spiegelwerte auf `edge.data.fuseSize` (Altpläne) werden ignoriert.
-          cableProtections = slotProtections;
-        }
+        cableProtections = effectiveProtection.includeEdgeDataProtection
+          ? // Batterie ↔ entfernter `fusedBusbar`-Slot (in beiden Kantenrichtungen):
+            // eine zusätzliche Inline-Sicherung am Batteriepol (AMP-003, ≤ 0,2 m) ist
+            // ein eigenes physisches Schutzorgan am Batteriende, während die
+            // Slot-Sicherung am entfernten Verteilerende sitzt.
+            [...slotProtections, ...protectionsOf(data, edge.id, isAc)]
+          : // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
+            // veraltete Spiegelwerte auf `edge.data.fuseSize` (Altpläne) werden ignoriert.
+            slotProtections;
       } else {
         cableProtections = protectionsOf(data, edge.id, isAc);
         if (cableProtections.length === 0) {
@@ -815,6 +915,7 @@ export function buildConductionGraph(
       sourceDomain: edgeDomain,
       carrier,
       ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
+      ...(solarFuseContext !== undefined ? { solarFuseContext } : {}),
       ...(dcIsland !== undefined
         ? {
             dcIslandVoltageV: dcIsland.nominalVoltageV,
@@ -824,7 +925,7 @@ export function buildConductionGraph(
           }
         : {}),
       lengthM,
-      lengthIsAssumption: data?.lengthIsAssumption === true,
+      lengthIsAssumption,
       crossSectionMm2: crossSection === null ? null : toNumber(crossSection),
       currentA,
       currentSource,
@@ -927,6 +1028,8 @@ export function buildConductionGraph(
       };
     });
 
+  const ac = buildAcSystem(nodeList, edgeList);
+
   return {
     components,
     cables,
@@ -940,6 +1043,7 @@ export function buildConductionGraph(
     electroblocks,
     batteryBanks,
     dcVoltageIslands,
+    ac,
     batteryNodes,
     systemVoltageV,
     context: options.context ?? 'VEHICLE',

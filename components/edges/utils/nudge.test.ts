@@ -408,4 +408,117 @@ describe('nudgeOrthogonalPaths — kollineare Einzel-Überdeckungen (ROUTE-001)'
       expect(pathHitsObstacles(routed, obstacles)).toBe(false);
     }
   });
+
+  it('clusters long segments with small valid overlap under coarse bucketing and ignores sub-threshold overlaps', () => {
+    const longA = custom('long-a', [
+      [0, 0],
+      [24, 0],
+      [24, 100],
+      [1200, 100],
+      [1200, 0],
+      [1224, 0],
+    ]);
+    // Overlaps longA along x in [1180, 1200] (20 px >= NUDGE_MIN_OVERLAP, < 128 px cell size)
+    const longB = custom('long-b', [
+      [1156, 200],
+      [1180, 200],
+      [1180, 100],
+      [2200, 100],
+      [2200, 200],
+      [2224, 200],
+    ]);
+    // Overlaps longB along x in [2192, 2200] (8 px < NUDGE_MIN_OVERLAP): must not be clustered
+    const disjointC = custom('disjoint-c', [
+      [2168, 0],
+      [2192, 0],
+      [2192, 100],
+      [2800, 100],
+      [2800, 0],
+      [2824, 0],
+    ]);
+
+    const out = nudgeOrthogonalPaths([longA, longB, disjointC]);
+    const outA = out.get('long-a')!;
+    const outB = out.get('long-b')!;
+    const outC = out.get('disjoint-c')!;
+
+    expect(Math.abs(outA[2]!.y - outB[2]!.y)).toBeCloseTo(NUDGE_GAP, 5);
+    expect(outC).toEqual(disjointC.waypoints);
+  });
+
+  it('simplifies unchanged paths with redundant collinear points during quality-delta reuse', () => {
+    // Unchanged fixed path with a redundant collinear point (16, 48) inside its start stub.
+    // Unsimplified, (16,48)->(120,48) would have segmentIndex=1 and look interior; after
+    // simplifyWaypoints it merges into segmentIndex=0 (the start stub, not interior).
+    const fixedWithCollinearStub = custom('fixed-stub', [
+      [0, 48],
+      [16, 48],
+      [120, 48],
+      [120, 140],
+      [144, 140],
+    ]);
+    const a = z('a', 40);
+    const b = z('b', 40);
+    const input = [fixedWithCollinearStub, a, b];
+    const fixedIds = new Set(['fixed-stub']);
+
+    const out = nudgeOrthogonalPaths(input, { fixedIds });
+    const outA = out.get('a')!;
+    const outB = out.get('b')!;
+
+    // Moving one path onto y=48 overlaps only fixed-stub's simplified start stub (non-interior),
+    // so overlaps drop from 1 to 0 and the nudge must be accepted.
+    const beforeQ = nudgeQuality(input.map((p) => p.waypoints));
+    const afterQ = nudgeQuality(input.map((p) => out.get(p.id)!));
+    expect(beforeQ.overlaps).toBe(1);
+    expect(afterQ.overlaps).toBe(0);
+    expect(Math.abs(outA[2]!.y - outB[2]!.y)).toBeCloseTo(NUDGE_GAP, 5);
+    expect(out.get('fixed-stub')).toEqual(fixedWithCollinearStub.waypoints);
+  });
+
+  it('produces identical results across repeated runs without leaking mutable scratch references', () => {
+    const paths = [
+      z('a', 40),
+      z('b', 40),
+      z('c', 40),
+      custom('v-1', [
+        [80, 0],
+        [80, 24],
+        [100, 24],
+        [100, 160],
+        [80, 160],
+        [80, 184],
+      ]),
+      custom('v-2', [
+        [92, 0],
+        [92, 24],
+        [100, 24],
+        [100, 160],
+        [92, 160],
+        [92, 184],
+      ]),
+    ];
+    const obstacles: Rect[] = [{ x: 60, y: 52, width: 30, height: 10 }];
+
+    const run1 = nudgeOrthogonalPaths(paths, { obstacles });
+    const snapshot1 = new Map(
+      Array.from(run1.entries()).map(([id, pts]) => [id, pts.map((pt) => ({ ...pt }))])
+    );
+
+    // Mutate returned points from run1 to verify no shared scratch pool references escape.
+    for (const pts of run1.values()) {
+      for (const pt of pts) {
+        pt.x += 999;
+        pt.y += 999;
+      }
+    }
+
+    const run2 = nudgeOrthogonalPaths(paths, { obstacles });
+    const run3 = nudgeOrthogonalPaths(paths, { obstacles });
+
+    for (const p of paths) {
+      expect(run2.get(p.id)).toEqual(snapshot1.get(p.id));
+      expect(run3.get(p.id)).toEqual(snapshot1.get(p.id));
+    }
+  });
 });

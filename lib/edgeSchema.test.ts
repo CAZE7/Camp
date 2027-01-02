@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { EDGE_DATA_SCHEMA, sanitizeEdgeDataBySchema } from './edgeSchema';
+import {
+  EDGE_DATA_SCHEMA,
+  getEdgeNumericFieldBounds,
+  isEdgeDataFieldValid,
+  sanitizeEdgeDataBySchema,
+} from './edgeSchema';
 
 /**
  * Vertragstest für das deklarative Kanten-Schema (AUDIT DOM-004).
@@ -138,5 +143,48 @@ describe('edgeSchema — Kantendaten-Schema (DOM-004)', () => {
       'cableInsulation',
       'installationCondition',
     ]);
+  });
+
+  it('liefert numerische Grenzen über getEdgeNumericFieldBounds und null für nicht-numerische/unbekannte Felder', () => {
+    expect(getEdgeNumericFieldBounds('length')).toEqual({ min: 0, max: 1_000, allowZero: true });
+    expect(getEdgeNumericFieldBounds('crossSection')).toEqual({ min: 0, max: 500, allowZero: false });
+    expect(getEdgeNumericFieldBounds('fuseSize')).toEqual({ min: 0, max: 10_000, allowZero: true });
+    expect(getEdgeNumericFieldBounds('fuseOffset')).toEqual({ min: 0, max: 100, allowZero: true });
+    expect(getEdgeNumericFieldBounds('i2A')).toEqual({ min: 0, max: 100_000, allowZero: false });
+    expect(getEdgeNumericFieldBounds('ambientC')).toEqual({ min: -40, max: 120, allowZero: true });
+    expect(getEdgeNumericFieldBounds('bundledCircuits')).toEqual({ min: 1, max: 9, allowZero: true });
+    expect(getEdgeNumericFieldBounds('manufacturerIzA')).toEqual({ min: 0, max: 100_000, allowZero: false });
+
+    expect(getEdgeNumericFieldBounds('edgeDomain')).toBeNull();
+    expect(getEdgeNumericFieldBounds('locked')).toBeNull();
+    expect(getEdgeNumericFieldBounds('unknownField')).toBeNull();
+  });
+
+  it('prüft einzelne Kantenfelder über isEdgeDataFieldValid symmetrisch zu nodeSchema', () => {
+    expect(isEdgeDataFieldValid('length', undefined)).toBe(true);
+    expect(isEdgeDataFieldValid('unknownField', 'beliebig')).toBe(true);
+
+    expect(isEdgeDataFieldValid('length', 0)).toBe(true);
+    expect(isEdgeDataFieldValid('length', 1_000)).toBe(true);
+    expect(isEdgeDataFieldValid('length', -0.1)).toBe(false);
+    expect(isEdgeDataFieldValid('length', 1_000.1)).toBe(false);
+    expect(isEdgeDataFieldValid('length', Number.NaN)).toBe(false);
+
+    expect(isEdgeDataFieldValid('crossSection', 0)).toBe(false);
+    expect(isEdgeDataFieldValid('crossSection', 500)).toBe(true);
+    expect(isEdgeDataFieldValid('crossSection', 501)).toBe(false);
+
+    expect(isEdgeDataFieldValid('i2A', 0)).toBe(false);
+    expect(isEdgeDataFieldValid('i2A', 100_000)).toBe(true);
+    expect(isEdgeDataFieldValid('i2A', 100_001)).toBe(false);
+
+    expect(isEdgeDataFieldValid('ambientC', -40)).toBe(true);
+    expect(isEdgeDataFieldValid('ambientC', 90)).toBe(true);
+    expect(isEdgeDataFieldValid('ambientC', 120)).toBe(true);
+    expect(isEdgeDataFieldValid('ambientC', -41)).toBe(false);
+    expect(isEdgeDataFieldValid('ambientC', 121)).toBe(false);
+
+    expect(isEdgeDataFieldValid('installationCondition', 'engine-bay')).toBe(true);
+    expect(isEdgeDataFieldValid('installationCondition', 'invalid')).toBe(false);
   });
 });

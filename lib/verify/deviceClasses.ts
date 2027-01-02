@@ -10,6 +10,7 @@
  *   | Produktklasse          | I₂        | Herkunft                                  |
  *   |------------------------|-----------|-------------------------------------------|
  *   | IEC 60269-1 gG         | 1,6 … 2,1 × In (stromabhängig) | Produktnorm  |
+ *   | IEC 60269-6 gPV        | 1,45 × In (In ≤ 63 A) | Produktnorm (I_f/1 h) |
  *   | IEC 60898-1 LS-Schalter| 1,45 × In | Produktnorm                               |
  *   | ISO 8820-3 Kfz-Flachsicherung | 1,35 × In | Hersteller-Datenblatt/ISO-Prüfung |
  *   | UL 248-15 Class T      | 1,35 × In | Produktnorm (135 %/1 h)                   |
@@ -17,7 +18,7 @@
  *   | RCD                    | entfällt (kein Überstromschutz) | —                      |
  *
  * Die Zeile „NICHT BELEGT“ ist der wichtigste Teil dieser Tabelle: Für
- * Bolzen- und Class-T-Sicherungen gibt es in diesem Repo KEINE belegte
+ * Bolzensicherungen (MIDI/MEGA/ANL/MRBF) gibt es in diesem Repo KEINE belegte
  * Produktnorm mit konventionellen Strömen. Die Engine meldet in diesem Fall
  * `UNPROVABLE` und verlangt den Datenblattwert — sie erfindet keinen Faktor.
  *
@@ -64,6 +65,8 @@ const MCB_SOURCE = 'IEC 60898-1 (LS-Schalter), konventioneller Auslösestrom 1,4
 const BLADE_SOURCE =
   'ISO 8820-3 / Hersteller-Datenblatt (Blade): 135 % × In löst in ≤ 600 s aus, 110 % × In über 100 h nicht';
 const UL248_CLASS_T_SOURCE = 'UL 248-15 (Class T): 135 % × In muss innerhalb von 1 h auslösen (UL-Fuseology)';
+const IEC60269_GPV_SOURCE =
+  'IEC 60269-6 (gPV 10×38 mm): konventioneller Schmelzstrom I_f = 1,45 × In innerhalb 1 h (In ≤ 63 A)';
 const DATASHEET_REMEDY =
   'Konventionellen Auslösestrom I₂ (bzw. I²t-Kennlinie) des konkreten Produkts aus dem Datenblatt eintragen (Feld `i2A`).';
 
@@ -143,7 +146,7 @@ export function conventionalOperatingCurrentI2(device: ProtectionDevice): Conven
     return {
       i2A: null,
       ratio: null,
-      source: 'Bauform (`fuseType`) nicht angegeben — keine Produktnorm benennbar',
+      source: 'Bauform der Sicherung nicht angegeben — keine Produktnorm benennbar',
       provenance: 'UNVERIFIED',
       remedy: DATASHEET_REMEDY,
     };
@@ -160,6 +163,16 @@ export function conventionalOperatingCurrentI2(device: ProtectionDevice): Conven
         remedy: null,
       };
     }
+    case 'iec60269-gpv':
+      // IEC 60269-6 definiert für gPV-Sicherungen bis 63 A den konventionellen
+      // Schmelzstrom I_f = 1,45 × In innerhalb von 1 h (Produktnormwert).
+      return {
+        i2A: 1.45 * device.ratedCurrentA,
+        ratio: 1.45,
+        source: IEC60269_GPV_SOURCE,
+        provenance: 'VERIFIED_NORM',
+        remedy: null,
+      };
     case 'iso8820-blade':
       return {
         i2A: 1.35 * device.ratedCurrentA,
@@ -199,6 +212,7 @@ export function conventionalOperatingCurrentI2(device: ProtectionDevice): Conven
 export function productClassOfFuseType(variant: FuseType): FuseProductClass {
   if (variant === 'ato') return 'iso8820-blade';
   if (variant === 'classT') return 'ul248-classT';
+  if (variant === 'gpv') return 'iec60269-gpv';
   if (variant === 'midi' || variant === 'mega' || variant === 'anl' || variant === 'mrbf') return 'bolt-down';
   const exhaustive: never = variant;
   throw new RangeError(`productClassOfFuseType: unbekannte Bauform ${String(exhaustive)}`);

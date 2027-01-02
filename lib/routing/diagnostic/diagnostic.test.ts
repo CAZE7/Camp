@@ -29,6 +29,7 @@ import {
   clearDiagnosticSessions,
   DIAGNOSTIC_SCHEMA_VERSION,
 } from './index';
+import { captureNodeSnapshot } from './snapshot';
 import type { DiagnosticConfig, DiagnosticStateSnapshot, RoutingDiagnosticExport } from './types';
 
 const TEST_CONFIG: DiagnosticConfig = {
@@ -318,6 +319,75 @@ describe('Routing-Diagnostic-System', () => {
           counts: { nodes: 0, edges: 0, routes: 0 },
         } as DiagnosticStateSnapshot);
       }).not.toThrow();
+    });
+  });
+
+  describe('captureNodeSnapshot mit null- und readonly-Eingaben', () => {
+    it('verarbeitet null-Werte in width, height, measured, data und handleBounds-Arrays', () => {
+      const snapshot = captureNodeSnapshot({
+        id: 'n-null',
+        type: null,
+        position: { x: 12, y: 34 },
+        width: null,
+        height: null,
+        measured: null,
+        data: null,
+        handleBounds: {
+          source: null,
+          target: null,
+        },
+      });
+
+      expect(snapshot).toEqual({
+        id: 'n-null',
+        type: null,
+        position: { x: 12, y: 34 },
+        width: 192,
+        height: 120,
+        handles: { source: [], target: [] },
+        locked: false,
+      });
+    });
+
+    it('fällt bei measured.width/height = null auf width/height zurück und akzeptiert handleBounds = null', () => {
+      const snapshot = captureNodeSnapshot({
+        id: 'n-measured-null',
+        type: 'battery',
+        position: { x: 50, y: 60 },
+        width: 240,
+        height: 160,
+        measured: { width: null, height: null },
+        data: { locked: true },
+        handleBounds: null,
+      });
+
+      expect(snapshot).toEqual({
+        id: 'n-measured-null',
+        type: 'battery',
+        position: { x: 50, y: 60 },
+        width: 240,
+        height: 160,
+        handles: null,
+        locked: true,
+      });
+    });
+
+    it('klont readonly handleBounds-Arrays unverändert auch bei gemischtem null', () => {
+      const sourceHandles = [{ id: 'out-1', x: 10, y: 20, width: 8, height: 8, position: 'right' }] as const;
+
+      const snapshot = captureNodeSnapshot({
+        id: 'n-readonly',
+        position: { x: 0, y: 0 },
+        handleBounds: {
+          source: sourceHandles,
+          target: null,
+        },
+      });
+
+      expect(snapshot.handles).toEqual({
+        source: [{ id: 'out-1', x: 10, y: 20, width: 8, height: 8, position: 'right' }],
+        target: [],
+      });
     });
   });
 });

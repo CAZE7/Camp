@@ -12,10 +12,18 @@ describe('Home Page', () => {
   it('renders the main sections', () => {
     render(<Home />);
 
-    expect(screen.getByRole('heading', { name: /Camper planen/i, level: 1 })).toBeInTheDocument();
+    const heading = screen.getByRole('heading', {
+      name: /12V-Planer: Camper-Elektrik, 12V-Schaltplan & Wohnmobil-Elektroplaner/i,
+      level: 1,
+    });
+    expect(heading).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Fokus-Themen/i, level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Wissen für den Ausbau/i, level: 2 })).toBeInTheDocument();
-    expect(screen.getByText(/Dach, Elektrik, Heizung und Sicherheit an einem Ort\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /12V-Planer ist dein Camper-Elektroplaner: Dach, Elektrik, Heizung und Sicherheit an einem Ort\./
+      )
+    ).toBeInTheDocument();
   });
 
   it('keeps one H1, enforces the image contract, and shows page index and quick navigation', () => {
@@ -66,6 +74,23 @@ describe('Home Page', () => {
     // "Ausbau-Fahrplan" erscheint als Empfehlung UND als Guide-Link — mindestens 1×.
     expect(within(main).getAllByRole('link', { name: /Ausbau-Fahrplan/ }).length).toBeGreaterThan(0);
     expect(within(main).getByRole('link', { name: /Holzausbau in sechs Schritten/ })).toBeInTheDocument();
+  });
+
+  it('rendert Inhaltsverzeichnis ohne 01–03-Kästchen und Abschluss-CTA als flaches bg-bone-Callout', () => {
+    render(<Home />);
+
+    const index = screen.getByRole('navigation', { name: /Inhaltsverzeichnis der Startseite/i });
+    expect(index.textContent).not.toContain('01—03');
+    expect(index.querySelector('.lg\\:h-10.lg\\:w-10')).toBeNull();
+
+    const ctaHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Vom Überblick zum eigenen Schaltplan.',
+    });
+    const ctaSection = ctaHeading.closest('section');
+    expect(ctaSection).not.toBeNull();
+    expect(ctaSection).toHaveClass('border', 'border-rule', 'bg-bone', 'text-ink');
+    expect(ctaSection).not.toHaveClass('bg-surface-inverted');
   });
 });
 

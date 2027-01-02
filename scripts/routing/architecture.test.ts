@@ -7,6 +7,7 @@ import {
   findPersistedGeometryReads,
   findResearchKernelImports,
   findRoutingV2Loaders,
+  findStaticLazyDialogImports,
   isProductionSource,
   type SourceFile,
 } from '../architecture/rules';
@@ -233,5 +234,20 @@ describe('Architektur: eine Quelle für Abstände und Kosten (ADR 0015)', () => 
       ).toMatch(/['"]elkjs\/lib\/elk\.bundled\.js['"]/);
       expect(source).not.toMatch(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"]elkjs['"]/);
     }
+  });
+});
+
+describe('Architektur: dynamische Planer-Dialoge werden nicht statisch importiert', () => {
+  it('kein Produktionspfad importiert dynamisch geladene Planer-Dialoge statisch', () => {
+    const productionSources = SOURCE_FILES.filter((file) => !file.isTest && isProductionSource(file.file));
+    const offenders = findStaticLazyDialogImports(productionSources);
+
+    expect(productionSources.length, 'Regel muss echte Produktionsquellen prüfen.').toBeGreaterThan(0);
+    expect(
+      offenders,
+      'Dynamisch geladene Planer-Dialoge (z. B. BOMModal, AutoWireReviewModal, EblRetrofitWizard)\n' +
+        'dürfen aus Produktionsdateien nicht statisch importiert werden (Event-Helfer nach modalEvents.ts auslagern).\n  ' +
+        offenders.join('\n  ')
+    ).toEqual([]);
   });
 });

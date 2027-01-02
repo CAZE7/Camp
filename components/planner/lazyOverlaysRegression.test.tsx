@@ -36,6 +36,7 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
   it('PlannerInner.tsx does not statically import deferred overlays', () => {
     const imports = staticValueImportSources(readSource('components/PlannerInner.tsx'));
     const forbidden = [
+      './planner/EblRetrofitWizard',
       './planner/OnboardingWizard',
       './planner/ui/KabelplanDrawer',
       './planner/ui/ProjectLibraryModal',
@@ -58,11 +59,47 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
   it('FlowCanvas.tsx does not statically import CircuitTableView or singleLineProjection', () => {
     const imports = staticValueImportSources(readSource('components/planner/FlowCanvas.tsx'));
     const forbidden = [
+      './AutoWireReviewModal',
+      './BOMModal',
       './ui/CircuitTableView',
       './utils/circuitTable',
       './utils/singleLineProjection',
       './utils/bom',
       './utils/releaseStatus',
+    ];
+    for (const mod of forbidden) {
+      expect(imports).not.toContain(mod);
+    }
+  });
+
+  it('FlowCanvasShells.tsx does not statically import deferred overlays or singleLineProjection', () => {
+    const imports = staticValueImportSources(readSource('components/planner/ui/FlowCanvasShells.tsx'));
+    const forbidden = [
+      '../AutoWireReviewModal',
+      '../BOMModal',
+      './CircuitTableView',
+      '../utils/circuitTable',
+      '../utils/singleLineProjection',
+      '../utils/bom',
+      '../utils/releaseStatus',
+    ];
+    for (const mod of forbidden) {
+      expect(imports).not.toContain(mod);
+    }
+  });
+
+  it('useCanvasGraphProjection.ts does not statically import deferred overlays or singleLineProjection', () => {
+    const imports = staticValueImportSources(
+      readSource('components/planner/hooks/useCanvasGraphProjection.ts')
+    );
+    const forbidden = [
+      '../AutoWireReviewModal',
+      '../BOMModal',
+      '../ui/CircuitTableView',
+      '../utils/circuitTable',
+      '../utils/singleLineProjection',
+      '../utils/bom',
+      '../utils/releaseStatus',
     ];
     for (const mod of forbidden) {
       expect(imports).not.toContain(mod);
@@ -78,10 +115,18 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
     expect(source).not.toContain('EXPERT_KNOWLEDGE');
   });
 
-  it('usePlannerActions.ts imports projectImportEvents instead of ProjectImportDialog UI', () => {
-    const imports = staticValueImportSources(readSource('components/planner/hooks/usePlannerActions.ts'));
-    expect(imports).not.toContain('../../ui/ProjectImportDialog');
-    expect(imports).toContain('../../ui/projectImportEvents');
+  it('usePlannerActions.ts and PlannerToolbar.tsx import event helpers instead of eager dialog UIs', () => {
+    const actionImports = staticValueImportSources(
+      readSource('components/planner/hooks/usePlannerActions.ts')
+    );
+    expect(actionImports).not.toContain('../../ui/ProjectImportDialog');
+    expect(actionImports).not.toContain('../EblRetrofitWizard');
+    expect(actionImports).toContain('../../ui/projectImportEvents');
+    expect(actionImports).toContain('../utils/modalEvents');
+
+    const toolbarImports = staticValueImportSources(readSource('components/planner/ui/PlannerToolbar.tsx'));
+    expect(toolbarImports).not.toContain('../EblRetrofitWizard');
+    expect(toolbarImports).toContain('../utils/modalEvents');
   });
 
   it('drains pending share modal request when SharePlanModal mounts lazily after the first trigger', async () => {

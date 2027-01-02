@@ -11,7 +11,7 @@ import {
 import { siteUrl } from '@/lib/site';
 
 describe('lib/seo/previewImages', () => {
-  it('bevorzugt explizite page.ogImage für Open Graph, Twitter und JSON-LD', () => {
+  it('bevorzugt explizite page.ogImage für Open Graph, Twitter und JSON-LD und hängt eine primäre Pin-Grafik als zweites og:image an', () => {
     const ogImage = {
       path: '/og/elektrik-planung.png',
       width: 1200,
@@ -19,15 +19,56 @@ describe('lib/seo/previewImages', () => {
       alt: 'Vorschaubild Elektrik-Planung',
     };
     const page = { path: '/elektrik-planung/', ogImage };
+    const primaryPin = pinCardsForPath(page.path)[0]!;
+    expect(primaryPin).toBeDefined();
 
     const preview = previewImagesForPage(page);
-    expect(preview.openGraphImages).toEqual([ogImage]);
+    expect(preview.openGraphImages).toEqual([
+      ogImage,
+      {
+        path: `/pins/${primaryPin.filename}`,
+        width: PIN_WIDTH,
+        height: PIN_HEIGHT,
+        alt: primaryPin.alt,
+      },
+    ]);
     expect(preview.twitterImage).toEqual(ogImage);
 
     const structured = structuredDataImagesForPage(page);
     expect(structured.primaryImageUrl).toBe(siteUrl('/og/elektrik-planung.png'));
     expect(structured.media).toBe(siteUrl('/og/elektrik-planung.png'));
     expect(structured.webPageImages).toEqual([previewImageToSchemaNode(ogImage)]);
+  });
+
+  it('liefert für explizite page.ogImage-Routen ohne Pin nur das explizite Vorschaubild', () => {
+    const ogImage = {
+      path: '/og/elektrik-planung.png',
+      width: 1200,
+      height: 630,
+      alt: 'Vorschaubild Prüfseite ohne Pin',
+    };
+    const page = { path: '/pruefseite-ohne-pin/', ogImage };
+    expect(pinCardsForPath(page.path)).toEqual([]);
+
+    const preview = previewImagesForPage(page);
+    expect(preview.openGraphImages).toEqual([ogImage]);
+    expect(preview.twitterImage).toEqual(ogImage);
+  });
+
+  it('verhindert doppelte Einträge, wenn page.ogImage bereits auf den Pfad der primären Pin-Grafik zeigt', () => {
+    const path = '/elektrik-planung/';
+    const primaryPin = pinCardsForPath(path)[0]!;
+    expect(primaryPin).toBeDefined();
+
+    const ogImage = {
+      path: `/pins/${primaryPin.filename}`,
+      width: PIN_WIDTH,
+      height: PIN_HEIGHT,
+      alt: primaryPin.alt,
+    };
+    const preview = previewImagesForPage({ path, ogImage });
+    expect(preview.openGraphImages).toEqual([ogImage]);
+    expect(preview.twitterImage).toEqual(ogImage);
   });
 
   it('nutzt primäre Pin-Grafik für Open Graph und JSON-LD, hält Twitter aber horizontal auf DEFAULT_PREVIEW_IMAGE', () => {

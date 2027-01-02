@@ -292,7 +292,7 @@ function renderPinsRssXml(params: {
 
 /**
  * Erzeugt einen deterministischen, medienangereicherten Sammel-RSS-2.0-Feed
- * (`public/pins/rss.xml`) mit allen 43 validierten Pins aus
+ * (`public/pins/rss.xml`) mit allen validierten Pins aus
  * `buildDachPublishBatch()` und exakten PNG-Byte-Größen im `<enclosure>`.
  */
 export function generatePinsRssXml(pinByteSizes: PinByteSizeMap, basePath: string = SITE_BASE_PATH): string {

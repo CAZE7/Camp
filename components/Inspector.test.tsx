@@ -1241,6 +1241,71 @@ describe('Inspector Component', () => {
       }
     });
 
+    it('hält die Status-Live-Region dauerhaft im DOM und steuert den Tastaturfokus im Eigene-Modelle-Workflow', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      try {
+        const shuntNode: PlannerFlowNode = {
+          id: 'shunt-focus',
+          type: 'shunt',
+          position: { x: 0, y: 0 },
+          data: { label: 'Mein Shunt 500A', rating: 500 },
+        };
+
+        render(<Inspector selectedNode={shuntNode} nodes={[shuntNode]} onUpdateNodeData={vi.fn()} />);
+
+        // Persistente Live-Region existiert bereits vor dem Speichern (WCAG 2.2 SC 4.1.3)
+        const liveRegion = screen.getByTestId('inspector-save-custom-preset-live-region');
+        expect(liveRegion).toHaveAttribute('role', 'status');
+        expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+        expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+        expect(liveRegion).toHaveAttribute('data-empty', 'true');
+        expect(screen.queryByTestId('inspector-save-custom-preset-status')).not.toBeInTheDocument();
+
+        // 1) Formular öffnen fokussiert das Modellname-Eingabefeld
+        const openButton = screen.getByTestId('inspector-save-custom-preset');
+        openButton.focus();
+        fireEvent.click(openButton);
+        const labelInput = document.getElementById('shunt-focus-preset-label');
+        expect(labelInput).toBeInstanceOf(HTMLInputElement);
+        expect(document.activeElement).toBe(labelInput);
+
+        // 2) Abbrechen gibt den Fokus an den Speichern-Auslöser zurück
+        const cancelButton = screen.getByRole('button', { name: 'Abbrechen' });
+        cancelButton.focus();
+        fireEvent.click(cancelButton);
+        expect(document.activeElement).toBe(screen.getByTestId('inspector-save-custom-preset'));
+
+        // 3) Erneut öffnen + Speichern gibt den Fokus an den Auslöser zurück, nicht ins Statusbanner
+        fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+        expect(document.activeElement).toBe(document.getElementById('shunt-focus-preset-label'));
+
+        const submitButton = screen.getByTestId('inspector-save-custom-preset-submit');
+        submitButton.focus();
+        fireEvent.click(submitButton);
+
+        expect(liveRegion).toHaveAttribute('data-empty', 'false');
+        expect(screen.getByTestId('inspector-save-custom-preset-status')).toHaveTextContent(
+          '„Mein Shunt 500A“ unter Eigene Modelle gespeichert.'
+        );
+        expect(document.activeElement).toBe(screen.getByTestId('inspector-save-custom-preset'));
+
+        // 4) Schließen des Statusbanners gibt den Fokus deterministisch zurück
+        const dismissButton = screen.getByTestId('inspector-save-custom-preset-status-dismiss');
+        dismissButton.focus();
+        fireEvent.click(dismissButton);
+
+        expect(liveRegion).toBeInTheDocument();
+        expect(liveRegion).toHaveAttribute('data-empty', 'true');
+        expect(screen.queryByTestId('inspector-save-custom-preset-status')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(screen.getByTestId('inspector-save-custom-preset'));
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
     it('zeigt ein beständiges Bestätigungsbanner nach Zurücksetzen auf Modellwerte und löscht es erst bei Knotenwechsel', () => {
       let currentNode: PlannerFlowNode = {
         id: 'mppt-reset-banner',
@@ -1370,6 +1435,63 @@ describe('Inspector Component', () => {
         nominalVoltage: undefined,
         systemVoltageV: undefined,
       });
+    });
+
+    it('reicht edges und dcIslandModel an InverterInspector weiter, sodass eine 24-V-Sekundärinsel korrekt berechnet wird', () => {
+      const bat12: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '12V Hauptbank',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'bank-12',
+          bankTopology: 'single',
+        },
+      };
+      const bat24: PlannerFlowNode = {
+        id: 'bat-24',
+        type: 'battery',
+        position: { x: 0, y: 160 },
+        data: {
+          label: '24V Sekundärbank',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+          bankId: 'bank-24',
+          bankTopology: 'single',
+        },
+      };
+      const inverterNode: PlannerFlowNode = {
+        id: 'inv-24',
+        type: 'inverter',
+        position: { x: 260, y: 160 },
+        data: { label: 'Wechselrichter 2400W', continuousPower: 2400, watts: 2400 },
+      };
+
+      render(
+        <Inspector
+          selectedNode={inverterNode}
+          nodes={[bat12, bat24, inverterNode]}
+          edges={[
+            {
+              id: 'e-bat24-inv',
+              source: 'bat-24',
+              sourceHandle: 'plus',
+              target: 'inv-24',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V' },
+            },
+          ]}
+        />
+      );
+
+      expect(
+        screen.getByText(/DC-Eingangsstrom ≈ 117,6 A \(bei 25,6 V Systemspannung\)/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
     });
 
     it('vermeidet tote aria-controls-Referenzen, unmountet role="listbox" bei leerer Suche und meldet Status über role="status"', () => {
@@ -1882,6 +2004,126 @@ describe('Inspector Component', () => {
         expect(document.activeElement).not.toBe(document.body);
         expect(inspectorPanel?.contains(document.activeElement)).toBe(true);
       });
+    });
+  });
+
+  describe('Typabweichung bei verknüpftem Hardware-Modell', () => {
+    it('blendet Zurücksetzen aus, zeigt deutschen Hinweis, erlaubt Lösen und Auswahl kompatibler Modelle', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const inverterCustom = addCustomPresetToLibrary({
+        type: 'inverter',
+        label: 'Mein 2000W Wechselrichter',
+        manufacturer: 'Eigenbau',
+        model: 'INV-2000',
+        supportedVoltages: [12],
+        data: {
+          continuousPower: 2000,
+          surgePower: 4000,
+          nominalVoltage: 12,
+          hasTransferSwitch: true,
+        },
+      });
+
+      const onUpdateNodeData = vi.fn();
+      const mismatchedBatteryNode: PlannerFlowNode = {
+        id: 'bat-mismatch-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Aufbaubatterie',
+          presetId: inverterCustom.id,
+          manufacturer: 'Eigenbau',
+          model: 'INV-2000',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        },
+      };
+
+      try {
+        render(<Inspector selectedNode={mismatchedBatteryNode} onUpdateNodeData={onUpdateNodeData} />);
+
+        expect(screen.getByTestId('inspector-preset-type-mismatch')).toBeInTheDocument();
+        expect(screen.getByTestId('inspector-preset-type-mismatch')).toHaveTextContent(
+          'Modelltyp passt nicht zu diesem Bauteil'
+        );
+        expect(screen.getByTestId('hardware-preset-type-mismatch-badge')).toHaveTextContent('Typabweichung');
+        expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('inspector-preset-modified')).not.toBeInTheDocument();
+
+        // Vom Modell lösen bleibt verfügbar
+        fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+        expect(onUpdateNodeData).toHaveBeenCalledWith('bat-mismatch-1', {
+          presetId: undefined,
+          manufacturer: undefined,
+          model: undefined,
+        });
+
+        // Kompatibles Batterie-Modell bleibt im Picker wählbar
+        onUpdateNodeData.mockClear();
+        fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+        const compatibleOption = screen.getByTestId('hardware-preset-option-victron-lifepo4-12-100-smart');
+        fireEvent.click(compatibleOption);
+        expect(onUpdateNodeData).toHaveBeenCalledWith(
+          'bat-mismatch-1',
+          expect.objectContaining({
+            presetId: 'victron-lifepo4-12-100-smart',
+            capacity: 100,
+          })
+        );
+        const appliedPatch = onUpdateNodeData.mock.calls[0]?.[1] as Record<string, unknown>;
+        expect(appliedPatch).not.toHaveProperty('continuousPower');
+        expect(appliedPatch).not.toHaveProperty('surgePower');
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
+    it('zeigt auch bei Bauteiltypen ohne verfügbare Presets den Typabweichungs-Hinweis ohne Zurücksetzen', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const inverterCustom = addCustomPresetToLibrary({
+        type: 'inverter',
+        label: 'Wechselrichter 1200W',
+        manufacturer: 'Eigenbau',
+        model: 'INV-1200',
+        supportedVoltages: [12],
+        data: { continuousPower: 1200, nominalVoltage: 12 },
+      });
+
+      const onUpdateNodeData = vi.fn();
+      const loadNodeWithMismatchedPreset: PlannerFlowNode = {
+        id: 'load-mismatch-1',
+        type: 'load',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Kühlbox',
+          watts: 45,
+          presetId: inverterCustom.id,
+          manufacturer: 'Eigenbau',
+          model: 'INV-1200',
+        },
+      };
+
+      try {
+        render(<Inspector selectedNode={loadNodeWithMismatchedPreset} onUpdateNodeData={onUpdateNodeData} />);
+
+        expect(screen.getByTestId('inspector-preset-type-mismatch')).toBeInTheDocument();
+        expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+        expect(onUpdateNodeData).toHaveBeenCalledWith('load-mismatch-1', {
+          presetId: undefined,
+          manufacturer: undefined,
+          model: undefined,
+        });
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
     });
   });
 });

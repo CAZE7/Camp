@@ -15,6 +15,7 @@ import { buildElektrikPlanungJsonLd, serializeJsonLd } from '@/components/elektr
 import { buttonVariants } from '@/components/ui/button';
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { formatCrossSectionRange } from '@/lib/ampacityFormat';
@@ -26,7 +27,9 @@ import {
   designAmpacity,
 } from '@/lib/electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { pageByPath } from '@/lib/seo/inventory';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { cn } from '@/lib/utils';
 import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
 /**
@@ -50,44 +53,40 @@ import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
 export const metadata: Metadata = metadataForPage('/elektrik-planung/');
 
+const ELEKTRIK_PAGE = pageByPath('/elektrik-planung/');
+if (!ELEKTRIK_PAGE) throw new Error('Route "/elektrik-planung/" fehlt im SEO-Inventar.');
+const ELEKTRIK_CRUMBS = breadcrumbsFor(ELEKTRIK_PAGE);
+
 export default function ElektrikPlanung() {
   const jsonLd = buildElektrikPlanungJsonLd();
   const pinCards = pinCardsForPath('/elektrik-planung/');
 
   return (
-    <PageShell variant="article" mainClassName="container-page">
+    <PageShell variant="article" breadcrumbs={ELEKTRIK_CRUMBS} mainClassName="container-page">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
       <div className="space-y-16">
-        <section aria-labelledby="seite-titel">
-          <nav aria-label="Pfad">
-            <ol className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
-              <li>
-                <Link href="/" className="underline-offset-2 hover:text-ink hover:underline">
-                  Startseite
-                </Link>
-              </li>
-              <li aria-hidden="true">/</li>
-              <li aria-current="page" className="text-ink">
-                Elektrik-Planung
-              </li>
-            </ol>
-          </nav>
-          <p className="kicker mt-6">Elektroplanung</p>
-          <h1 id="seite-titel" className="h1 mt-3">
-            {PAGE_H1}
-          </h1>
-          <p className="mt-4 max-w-3xl text-md leading-relaxed text-ink-soft">{PAGE_LEAD}</p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="#rechner" className={buttonVariants({ size: 'lg' })}>
-              Zum Rechner
-            </Link>
-            <Link href="/planer/" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
-              Schaltplan zeichnen
-            </Link>
+        <section
+          aria-labelledby="seite-titel"
+          className="grid gap-6 border-b border-rule pb-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)] lg:items-start lg:gap-10"
+        >
+          <div>
+            <p className="kicker">Elektroplanung</p>
+            <h1 id="seite-titel" className="h1 mt-3">
+              {PAGE_H1}
+            </h1>
+            <p className="mt-4 max-w-3xl text-md leading-relaxed text-ink-soft">{PAGE_LEAD}</p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link href="#rechner" className={buttonVariants({ size: 'lg' })}>
+                Zum Rechner
+              </Link>
+              <Link href="/planer/" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
+                Schaltplan zeichnen
+              </Link>
+            </div>
           </div>
-          <ul className="mt-8 grid gap-x-8 gap-y-2 text-base text-ink-soft md:grid-cols-2">
+          <ul className="divide-y divide-rule border-t border-rule text-sm leading-relaxed text-ink-soft lg:border-t-0 lg:border-l lg:pl-6">
             {APPLICATION_FEATURES.map((feature) => (
-              <li key={feature} className="border-t border-rule pt-2">
+              <li key={feature} className="py-2 first:pt-0 lg:first:pt-0">
                 {feature}
               </li>
             ))}
@@ -95,7 +94,7 @@ export default function ElektrikPlanung() {
         </section>
 
         <section id="rechner" aria-labelledby="rechner-titel" className="scroll-mt-20">
-          <h2 id="rechner-titel" className="font-display text-xl font-semibold text-ink">
+          <h2 id="rechner-titel" className="h2 border-b border-rule pb-3">
             Kabelquerschnitt und Absicherung berechnen
           </h2>
           <p className="mt-2 max-w-3xl text-md text-ink-soft">
@@ -118,7 +117,7 @@ export default function ElektrikPlanung() {
         </section>
 
         <section id="grundlagen" aria-labelledby="grundlagen-titel" className="scroll-mt-20">
-          <h2 id="grundlagen-titel" className="font-display text-xl font-semibold text-ink">
+          <h2 id="grundlagen-titel" className="h2 border-b border-rule pb-3">
             Physikalische Grundlagen
           </h2>
 
@@ -189,7 +188,7 @@ export default function ElektrikPlanung() {
               Verlegeart B2, 30 °C und zwei belastete Adern — ohne Häufung mehrerer Leitungen.
             </p>
             <div
-              className="mt-4 overflow-x-auto"
+              className="mt-4 overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
               role="region"
               aria-labelledby="belastbarkeit-titel"
               tabIndex={0}
@@ -200,31 +199,34 @@ export default function ElektrikPlanung() {
                 </caption>
                 <thead>
                   <tr className="border-b border-rule-strong text-left">
-                    <th scope="col" className="py-2 pr-4 font-medium text-ink">
+                    <th scope="col" className="px-3 py-2 font-medium text-ink">
                       Querschnitt
                     </th>
-                    <th scope="col" className="py-2 pr-4 font-medium text-ink">
+                    <th scope="col" className="px-3 py-2 font-medium text-ink">
                       Belastbarkeit (Tabelle)
                     </th>
-                    <th scope="col" className="py-2 pr-4 font-medium text-ink">
+                    <th scope="col" className="px-3 py-2 font-medium text-ink">
                       Design-Belastbarkeit (0,7 ×)
                     </th>
-                    <th scope="col" className="py-2 font-medium text-ink">
+                    <th scope="col" className="px-3 py-2 font-medium text-ink">
                       Größte Sicherung
                     </th>
                   </tr>
                 </thead>
                 <tbody className="text-ink-soft">
                   {VDE_SIZES.map((size) => (
-                    <tr key={size} className="border-b border-rule">
-                      <th scope="row" className="py-2 pr-4 font-mono font-normal text-ink">
+                    <tr key={size} className="border-b border-rule last:border-b-0">
+                      <th
+                        scope="row"
+                        className="px-3 py-2 text-left font-mono font-normal text-ink tabular-nums"
+                      >
                         {size.toFixed(1).replace('.', ',')} mm²
                       </th>
-                      <td className="py-2 pr-4 font-mono">{VDE_AMPACITY[size] ?? '—'} A</td>
-                      <td className="py-2 pr-4 font-mono">
+                      <td className="px-3 py-2 font-mono tabular-nums">{VDE_AMPACITY[size] ?? '—'} A</td>
+                      <td className="px-3 py-2 font-mono tabular-nums">
                         {designAmpacity(size).toFixed(1).replace('.', ',')} A
                       </td>
-                      <td className="py-2 font-mono">{FUSE_MAP[size] ?? '—'} A</td>
+                      <td className="px-3 py-2 font-mono tabular-nums">{FUSE_MAP[size] ?? '—'} A</td>
                     </tr>
                   ))}
                 </tbody>
@@ -259,7 +261,7 @@ export default function ElektrikPlanung() {
                   className="flex items-baseline justify-between gap-4 border-t border-rule pt-2"
                 >
                   <dt className="text-ink">{DOD_LABEL[chemie] ?? chemie}</dt>
-                  <dd className="font-mono text-ink-soft">{Math.round(dod * 100)} %</dd>
+                  <dd className="font-mono text-ink-soft tabular-nums">{Math.round(dod * 100)} %</dd>
                 </div>
               ))}
             </dl>
@@ -273,7 +275,7 @@ export default function ElektrikPlanung() {
         </section>
 
         <section id="absicherung" aria-labelledby="absicherung-titel" className="scroll-mt-20">
-          <h2 id="absicherung-titel" className="font-display text-xl font-semibold text-ink">
+          <h2 id="absicherung-titel" className="h2 border-b border-rule pb-3">
             Absicherung und Normen
           </h2>
 
@@ -338,7 +340,7 @@ export default function ElektrikPlanung() {
         </section>
 
         <section aria-labelledby="wissen-vertiefen-titel" className="prose-measure">
-          <h2 id="wissen-vertiefen-titel" className="font-display text-xl font-semibold text-ink">
+          <h2 id="wissen-vertiefen-titel" className="h2 border-b border-rule pb-3">
             Auslegung und Grundlagen vertiefen
           </h2>
           <p className="mt-2 text-md text-ink-soft">
@@ -378,7 +380,7 @@ export default function ElektrikPlanung() {
               derselben Zusage wie vorher, damit `#planer`-Verweise aus den
               Themenseiten weiterhin ein Ziel haben. */}
         <section id="planer" aria-labelledby="planer-titel" className="scroll-mt-20">
-          <h2 id="planer-titel" className="font-display text-xl font-semibold text-ink">
+          <h2 id="planer-titel" className="h2 border-b border-rule pb-3">
             Schaltplan zeichnen und automatisch verdrahten
           </h2>
           <p className="mt-2 max-w-3xl text-md text-ink-soft">
@@ -386,45 +388,49 @@ export default function ElektrikPlanung() {
             Querschnitt, Sicherung und Längen landen gleichzeitig in der Stückliste. Der Plan liegt lokal im
             Browser, du kannst ihn also unterbrechen und später weiterführen.
           </p>
-          <div className="node-card mt-5 max-w-3xl p-5 md:p-6">
+          <div className="mt-5 max-w-3xl border-y border-rule bg-bone px-5 py-5 md:px-6">
             <p className="panel-title">12V-Planer</p>
             <p className="mt-2 text-md text-ink-soft">
               Die Zeichenfläche öffnet als eigene Seite im ganzen Browserfenster: Bauteilkatalog links,
               Schaltplan in der Mitte, Eigenschaften rechts — ohne Textspalte drumherum.
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
-              <Link
-                href="/planer/"
-                className="inline-flex min-h-11 items-center bg-oxide px-4 py-2 text-sm font-medium text-on-signal transition-colors hover:bg-oxide/90"
-              >
+              <Link href="/planer/" className={buttonVariants({ variant: 'default' })}>
                 Planer im Vollbild öffnen
               </Link>
               <Link
                 href="/planer/?template=ladebooster-solar"
-                className="inline-flex min-h-11 items-center border border-rule-strong px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-hover"
+                className={cn(
+                  buttonVariants({ variant: 'outline' }),
+                  'h-auto min-h-11 text-left whitespace-normal'
+                )}
               >
                 Beispiel: LiFePO4 mit Ladebooster und Solar öffnen
               </Link>
               <Link
                 href="/planer/?template=wochenende"
-                className="inline-flex min-h-11 items-center border border-rule-strong px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-hover"
+                className={cn(
+                  buttonVariants({ variant: 'outline' }),
+                  'h-auto min-h-11 text-left whitespace-normal'
+                )}
               >
                 Beispiel: Wochenend-Camper ohne 230V öffnen
               </Link>
               <Link
                 href="/camper-elektrik/schaltplan/"
-                className="inline-flex min-h-11 items-center border border-rule-strong px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-hover"
+                className={cn(
+                  buttonVariants({ variant: 'outline' }),
+                  'h-auto min-h-11 text-left whitespace-normal'
+                )}
               >
                 Aufbau eines Schaltplans lesen
               </Link>
             </div>
           </div>
         </section>
-      </div>
 
-      <div className="container-page space-y-16">
         <section id="faq" aria-labelledby="faq-titel" className="scroll-mt-20">
-          <h2 id="faq-titel" className="font-display text-xl font-semibold text-ink">
+          <h2 id="faq-titel" className="h2 border-b border-rule pb-3">
             Häufige Fragen zur Wohnmobil-Elektrik
           </h2>
           <div className="mt-6 max-w-3xl">
@@ -433,17 +439,22 @@ export default function ElektrikPlanung() {
           <nav aria-label="Weiterführende Themen" className="mt-6">
             <ul className="flex flex-wrap gap-x-6 gap-y-2 text-md">
               <li>
-                <Link href="/guides/camper-ausbauguide" className="underline hover:text-ink">
+                <Link href="/camper-elektrik/" className="underline hover:text-ink">
+                  Camper-Elektrik im Überblick
+                </Link>
+              </li>
+              <li>
+                <Link href="/guides/camper-ausbauguide/" className="underline hover:text-ink">
                   Elektrik im Ausbau-Guide
                 </Link>
               </li>
               <li>
-                <Link href="/tools/heizung" className="underline hover:text-ink">
+                <Link href="/tools/heizung/" className="underline hover:text-ink">
                   Heizlast berechnen
                 </Link>
               </li>
               <li>
-                <Link href="/tools/dach" className="underline hover:text-ink">
+                <Link href="/tools/dach/" className="underline hover:text-ink">
                   Dachfläche belegen
                 </Link>
               </li>

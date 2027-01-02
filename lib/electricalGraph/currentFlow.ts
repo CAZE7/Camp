@@ -62,10 +62,12 @@ import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from '../domain
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { converterEfficiencyFraction } from '../domain/converterEfficiency';
 import type { Edge, Node } from '../domain/graph';
+import { handleDomain } from '../domain/handleDomains';
 import { getSystemVoltage, VDE_SOLAR_VMP_VOLTAGE } from '../vde-standards';
 import { getEdgeDomain } from '../electrical';
 import { COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../materials';
 import {
+  isPvPassthroughType,
   solarArrayTopologyOf,
   solarDropBasisVoltageOf,
   solarOperatingImpOf,
@@ -76,8 +78,10 @@ import { compareIds } from '../sortOrder';
 import { isInterlockedTransferSwitch } from './acSystem';
 import { deriveBatteryBanks, type BatteryBankModel } from './batteryBank';
 import {
+  classifyConverterHandleSide,
   resolveDcdcSideVoltages,
   resolveDcVoltageIslands,
+  type ConverterSide,
   type DcVoltageIslandModel,
 } from './dcVoltageIslands';
 
@@ -164,8 +168,7 @@ export interface CableCurrentExplanation {
   splitMethod: CurrentSplitMethod;
   /** Vertrauensgrad der Verteilung. */
   splitConfidence: CurrentSplitConfidence;
-  /**
-   * Berechnungsmethode (maschinenlesbar):
+  /** Berechnungsmethode (maschinenlesbar):
    *   'explicit-totalAmps' — deklarierte totalAmps (gewinnt)
    *   'solar-panel'        — Panelstrom (String-Kollaps, watts / Vmp)
    *   'flow-model'         — topologischer Fluss (Pfadaufzählung)
@@ -177,6 +180,20 @@ export interface CableCurrentExplanation {
   calculationMethod: string;
   /** Explizit getätigte Annahmen — nie versteckt. */
   assumptions: readonly string[];
+  /** Last-/Entladefluss-Komponente auf dieser Kante in A (nur bei `flow-model`). */
+  readonly loadFlow?: number;
+  /** Alternativer AC-Lastfluss (z. B. Wechselrichter hinter ATS) in A (nur bei `flow-model`). */
+  readonly altLoadFlow?: number;
+  /** Ladefluss-Komponente auf dieser Kante in A (nur bei `flow-model`). */
+  readonly chargeFlow?: number;
+  /** Flussrichtung der Lastfluss-Beiträge relativ zur Zeichenrichtung (nur bei `flow-model`). */
+  readonly loadDirection?: 'forward' | 'reverse' | null;
+  /** Flussrichtung der Ladefluss-Beiträge relativ zur Zeichenrichtung (nur bei `flow-model`). */
+  readonly chargeDirection?: 'forward' | 'reverse' | null;
+  /** Knotenfolge des Lastfluss-Pfads in physikalischer Flussrichtung (nur bei `flow-model`). */
+  readonly loadPath?: readonly string[] | null;
+  /** Knotenfolge des Ladefluss-Pfads in physikalischer Flussrichtung (nur bei `flow-model`). */
+  readonly chargePath?: readonly string[] | null;
 }
 
 /**
@@ -195,10 +212,30 @@ export type DualRoleTopology =
   /** Beide Richtungen möglich (Wechselrichter mit AC-Ein- und -Ausgang). */
   | 'bidirectional-converter';
 
+/**
+ * KCL-Netto-Klemmenstrom EINER Batterie (bzw. ihres Serien-Strings) je
+ * Betriebsregime (Entladen vs. Laden).
+ *
+ * Für parallele Batteriebänke (Daisy-Chain, Diagonal, Sammelschiene) entspricht
+ * dies exakt dem Netto-Strom der jeweiligen Batterie (`I_ausgehend - I_eingehend`
+ * im jeweiligen Regime), ohne Durchgangsstrom benachbarter Batterien doppelt zu
+ * zählen.
+ */
+export interface BatteryNetCurrent {
+  readonly batteryId: string;
+  readonly stringId: string;
+  /** Netto-Entladestrom dieser Batterie in A (Regime Lastfluss). */
+  readonly dischargeA: number;
+  /** Netto-Ladestrom dieser Batterie in A (Regime Ladefluss). */
+  readonly chargeA: number;
+}
+
 /** Das vollständige Strommodell eines Plans. */
 export interface CableCurrentModel {
   /** Kanten-ID → Erklärung (jede Kante genau einmal). */
   byEdgeId: ReadonlyMap<string, CableCurrentExplanation>;
+  /** Batterie-ID → KCL-Netto-Klemmenstrom je Betriebsregime (Entladen / Laden). */
+  byBatteryId: ReadonlyMap<string, BatteryNetCurrent>;
   /** DC-Systemspannung der Auslegung in V. */
   systemVoltageV: number;
   /** Aufgelöste DC-Spannungsinseln desselben Plans (einmalig mitgerechnet). */
@@ -362,12 +399,15 @@ interface FlowNet {
   /** Kanten-ID → Endpunkte (Netzknoten). */
   endpoints: Map<string, { from: string; to: string }>;
   /**
-   * Kanten-ID → Plan-Knoten der beiden Enden. Damit ist entscheidbar, ob ein
-   * Kabel an der EIN- oder AUSGANGSSEITE eines Wandlers hängt (Auftrag
-   * Phase 3) — der Plan zeichnet Leitungen immer von der Quell- zur
-   * Zielseite (`source`/`target` der Kante).
+   * Kanten-ID → Plan-Knoten und Handle-IDs der beiden Enden. Damit ist
+   * entscheidbar, ob ein Kabel an der EIN- oder AUSGANGSSEITE eines Wandlers
+   * hängt (Auftrag Phase 3) — explizite Handle-IDs (`dc_in_*`, `dc_out_*`,
+   * `ac_in`, `ac_out`) haben Vorrang vor der Kantenrichtung (`source`/`target`).
    */
-  planEnds: Map<string, { source: string; target: string }>;
+  planEnds: Map<
+    string,
+    { source: string; target: string; sourceHandle: string | null; targetHandle: string | null }
+  >;
 }
 
 interface BatteryString {
@@ -453,7 +493,7 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
   const batteries = sortedNodes.filter((node) => node.type === 'battery');
   for (const battery of batteries) parent.set(battery.id, battery.id);
 
-  const seriesEdgesByRoot = new Map<string, string[]>();
+  const seriesEdges: Array<{ edgeId: string; batteryId: string }> = [];
   for (const edge of validEdges) {
     const sourceNode = nodeById.get(edge.source);
     const targetNode = nodeById.get(edge.target);
@@ -465,10 +505,7 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
       (sourcePol === 'plus' && targetPol === 'minus') || (sourcePol === 'minus' && targetPol === 'plus');
     if (!isSeries) continue;
     union(sourceNode.id, targetNode.id);
-    const root = find(sourceNode.id);
-    const list = seriesEdgesByRoot.get(root) ?? [];
-    list.push(edge.id);
-    seriesEdgesByRoot.set(root, list);
+    seriesEdges.push({ edgeId: edge.id, batteryId: sourceNode.id });
   }
 
   const stringsById = new Map<string, BatteryString>();
@@ -483,12 +520,10 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
     entry.batteryIds.push(battery.id);
     stringOfBattery.set(battery.id, entry.id);
   }
-  for (const [root, edgeIds] of seriesEdgesByRoot) {
-    const entry = stringsById.get(root);
+  for (const { edgeId, batteryId } of seriesEdges) {
+    const entry = stringsById.get(find(batteryId));
     if (!entry) continue;
-    for (const edgeId of edgeIds) {
-      entry.internalEdgeIds.push(edgeId);
-    }
+    entry.internalEdgeIds.push(edgeId);
   }
   const internalEdgeOfString = new Map<string, string>();
   const strings: BatteryString[] = [];
@@ -692,6 +727,8 @@ const solarTerminalKey = (nodeId: string, polarity: SolarPolarity): string => `$
 interface SolarGraph {
   adjacency: Map<string, Array<{ edgeId: string; other: string }>>;
   isSolarNode: (nodeId: string) => boolean;
+  /** Gehört die Kante zum PV-Teilgraphen (direkte Solar-Kante oder PV-erreichbare Passthrough-Kante)? */
+  isSolarEdge: (edgeId: string) => boolean;
   /** Destinationsknoten (nicht-solar), die von `start` über Solar-Kanten erreichbar sind. */
   targetsOf: (start: string) => string[];
   /** Alle Pfade von `start` (über mind. einen aktiven Pol) zu EINEM Ziel nutzen `edgeId`? */
@@ -714,8 +751,37 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     Array<{ edgeId: string; otherNodeId: string; otherPolarity: SolarPolarity }>
   >();
   const polaritiesByPanel = new Map<string, Set<SolarPolarity>>();
+  const solarEdgeIds = new Set<string>();
 
   const isSolarNode = (nodeId: string): boolean => isSolarType(index.nodeById.get(nodeId)?.type);
+  const isPvBusbarNode = (nodeId: string): boolean => {
+    const type = index.nodeById.get(nodeId)?.type;
+    return type === 'busbar' || type === 'fusedBusbar';
+  };
+  const isPassivePvPassthroughNode = (nodeId: string): boolean => {
+    const type = index.nodeById.get(nodeId)?.type;
+    return !isSolarType(type) && isPvPassthroughType(type);
+  };
+
+  /**
+   * Verhindert das Überqueren von Nicht-Solar-Klemmen (z. B. DC-Ausgang eines
+   * MPPT oder DC-Ein-/Ausgang einer Powerstation) zu passiven PV-Passthrough-
+   * Knoten (Sammelschiene, Sicherung, Leerrohr). Direkte Panel↔Regler-Kanten
+   * bleiben unverändert erlaubt.
+   */
+  const isBlockedControllerEdge = (edge: Edge<CableEdgeData>): boolean => {
+    const sourceNode = index.nodeById.get(edge.source);
+    const targetNode = index.nodeById.get(edge.target);
+    if (!sourceNode || !targetNode) return false;
+    if (isSolarType(sourceNode.type) || isSolarType(targetNode.type)) return false;
+    if (sourceNode.type === 'mpptController' || sourceNode.type === 'powerstation') {
+      if (handleDomain(sourceNode.type, edge.sourceHandle, 'source') !== 'Solar') return true;
+    }
+    if (targetNode.type === 'mpptController' || targetNode.type === 'powerstation') {
+      if (handleDomain(targetNode.type, edge.targetHandle, 'target') !== 'Solar') return true;
+    }
+    return false;
+  };
 
   const recordPanelPolarity = (nodeId: string, polarity: SolarPolarity): void => {
     if (!isSolarNode(nodeId)) return;
@@ -724,8 +790,105 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     polaritiesByPanel.set(nodeId, set);
   };
 
+  const panelIds = index.sortedNodes.filter((node) => isSolarType(node.type)).map((node) => node.id);
+
+  // 1) Direkte Solar-Kanten und potenzielle Passthrough-zu-Passthrough-Kanten sammeln,
+  //    dann per polaritätsbewusster BFS ab allen Panels nur PV-erreichbare
+  //    Passthrough-Kanten (z. B. fuse → busbar im PV-Kreis) aufnehmen.
+  const candidateAdj = new Map<
+    string,
+    Array<{
+      edge: Edge<CableEdgeData>;
+      otherNodeId: string;
+      otherPolarity: SolarPolarity;
+      isPassthroughBridge: boolean;
+    }>
+  >();
+
+  const addCandidateEdge = (edge: Edge<CableEdgeData>, isPassthroughBridge: boolean): void => {
+    const pSource: SolarPolarity = handlePolarity(edge.sourceHandle) ?? 'unknown';
+    const pTarget: SolarPolarity = handlePolarity(edge.targetHandle) ?? 'unknown';
+    const sourceKey = solarTerminalKey(edge.source, pSource);
+    const targetKey = solarTerminalKey(edge.target, pTarget);
+    const sa = candidateAdj.get(sourceKey) ?? [];
+    sa.push({ edge, otherNodeId: edge.target, otherPolarity: pTarget, isPassthroughBridge });
+    candidateAdj.set(sourceKey, sa);
+    const tb = candidateAdj.get(targetKey) ?? [];
+    tb.push({ edge, otherNodeId: edge.source, otherPolarity: pSource, isPassthroughBridge });
+    candidateAdj.set(targetKey, tb);
+  };
+
+  const directSolarEdges: Edge<CableEdgeData>[] = [];
   for (const edge of index.validEdges) {
-    if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
+    const domain = index.edgeDomain.get(edge.id);
+    if (domain === 'Solar') {
+      if (isBlockedControllerEdge(edge)) continue;
+      directSolarEdges.push(edge);
+      addCandidateEdge(edge, false);
+    } else if (
+      domain !== 'AC_230V' &&
+      isPassivePvPassthroughNode(edge.source) &&
+      isPassivePvPassthroughNode(edge.target)
+    ) {
+      addCandidateEdge(edge, true);
+    }
+  }
+
+  const pvReachableBridgeEdges = new Map<string, Edge<CableEdgeData>>();
+  for (const panelId of panelIds) {
+    for (const startPolarity of SOLAR_TERMINAL_POLARITIES) {
+      const startKey = solarTerminalKey(panelId, startPolarity);
+      if (!candidateAdj.has(startKey)) continue;
+      const seen = new Set<string>([startKey]);
+      const queue: Array<{ nodeId: string; polarity: SolarPolarity }> = [
+        { nodeId: panelId, polarity: startPolarity },
+      ];
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        const key = solarTerminalKey(current.nodeId, current.polarity);
+        for (const step of candidateAdj.get(key) ?? []) {
+          if (!isSolarNode(step.otherNodeId) && !isPassivePvPassthroughNode(step.otherNodeId)) {
+            continue;
+          }
+          if (
+            isPassivePvPassthroughNode(step.otherNodeId) &&
+            startPolarity !== 'unknown' &&
+            step.otherPolarity !== 'unknown' &&
+            step.otherPolarity !== startPolarity
+          ) {
+            continue;
+          }
+          if (step.isPassthroughBridge) {
+            pvReachableBridgeEdges.set(step.edge.id, step.edge);
+          }
+          const nextKey = solarTerminalKey(step.otherNodeId, step.otherPolarity);
+          if (!seen.has(nextKey)) {
+            seen.add(nextKey);
+            queue.push({ nodeId: step.otherNodeId, polarity: step.otherPolarity });
+          }
+          if (isPassivePvPassthroughNode(step.otherNodeId) && !isPvBusbarNode(step.otherNodeId)) {
+            if (startPolarity !== 'unknown' && step.otherPolarity === 'unknown') {
+              const matchedKey = solarTerminalKey(step.otherNodeId, startPolarity);
+              if (!seen.has(matchedKey)) {
+                seen.add(matchedKey);
+                queue.push({ nodeId: step.otherNodeId, polarity: startPolarity });
+              }
+            } else if (startPolarity !== 'unknown' && step.otherPolarity === startPolarity) {
+              const unknownKey = solarTerminalKey(step.otherNodeId, 'unknown');
+              if (!seen.has(unknownKey)) {
+                seen.add(unknownKey);
+                queue.push({ nodeId: step.otherNodeId, polarity: 'unknown' });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const indexSolarEdge = (edge: Edge<CableEdgeData>): void => {
+    if (solarEdgeIds.has(edge.id)) return;
+    solarEdgeIds.add(edge.id);
     const a = adjacency.get(edge.source) ?? [];
     a.push({ edgeId: edge.id, other: edge.target });
     adjacency.set(edge.source, a);
@@ -746,9 +909,12 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     const pb = polarizedAdjacency.get(targetKey) ?? [];
     pb.push({ edgeId: edge.id, otherNodeId: edge.source, otherPolarity: pSource });
     polarizedAdjacency.set(targetKey, pb);
-  }
+  };
 
-  const panelIds = index.sortedNodes.filter((node) => isSolarType(node.type)).map((node) => node.id);
+  for (const edge of directSolarEdges) indexSolarEdge(edge);
+  for (const edge of [...pvReachableBridgeEdges.values()].sort((a, b) => compareIds(a.id, b.id))) {
+    indexSolarEdge(edge);
+  }
 
   /**
    * Erreichbare nicht-solare Zielknoten ausgehend von einem Pol `(start, startPolarity)`.
@@ -758,8 +924,11 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
    * - Rückleiter (`minus`): Eintritt am `plus`-Pol eines Serien-Panels führt intern zum `minus`-Pol.
    * - Unpolarisiert (`unknown`): kein interner Polwechsel.
    *
-   * Dadurch wird der gegenpolige Rückleiter nie als Parallelpfad zum Hinleiter behandelt,
-   * während Serienverbindungen (`plus`↔`minus`) über beliebig viele Module durchgängig bleiben.
+   * Passive PV-Passthrough-Knoten (`busbar`, `fusedBusbar`, `fuse`, `conduit`) werden
+   * durchquert statt als Ziel-Sink zu terminieren:
+   * - `busbar`/`fusedBusbar` isolieren `plus`- und `minus`-Schienen strikt.
+   * - `fuse`/`conduit` erlauben unpolarisierte Übergänge (`unknown` ↔ `startPolarity`),
+   *   ohne je zwischen `plus` und `minus` zu wechseln.
    */
   const targetsOfTerminal = (
     start: string,
@@ -779,29 +948,66 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
       const key = solarTerminalKey(current.nodeId, current.polarity);
       for (const edge of polarizedAdjacency.get(key) ?? []) {
         if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
-        if (!isSolarNode(edge.otherNodeId)) {
-          targets.add(edge.otherNodeId);
+        if (isSolarNode(edge.otherNodeId)) {
+          const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
+          if (!seen.has(nextKey)) {
+            seen.add(nextKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
+          }
+          // Gerichteter interner Serien-Übergang durch das nächste Solarmodul.
+          if (startPolarity === 'plus' && edge.otherPolarity === 'minus') {
+            const oppKey = solarTerminalKey(edge.otherNodeId, 'plus');
+            if (!seen.has(oppKey)) {
+              seen.add(oppKey);
+              queue.push({ nodeId: edge.otherNodeId, polarity: 'plus' });
+            }
+          } else if (startPolarity === 'minus' && edge.otherPolarity === 'plus') {
+            const oppKey = solarTerminalKey(edge.otherNodeId, 'minus');
+            if (!seen.has(oppKey)) {
+              seen.add(oppKey);
+              queue.push({ nodeId: edge.otherNodeId, polarity: 'minus' });
+            }
+          }
           continue;
         }
-        const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
-        if (!seen.has(nextKey)) {
-          seen.add(nextKey);
-          queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
-        }
-        // Gerichteter interner Serien-Übergang durch das nächste Solarmodul.
-        if (startPolarity === 'plus' && edge.otherPolarity === 'minus') {
-          const oppKey = solarTerminalKey(edge.otherNodeId, 'plus');
-          if (!seen.has(oppKey)) {
-            seen.add(oppKey);
-            queue.push({ nodeId: edge.otherNodeId, polarity: 'plus' });
+        if (isPassivePvPassthroughNode(edge.otherNodeId)) {
+          if (
+            startPolarity !== 'unknown' &&
+            edge.otherPolarity !== 'unknown' &&
+            edge.otherPolarity !== startPolarity
+          ) {
+            continue;
           }
-        } else if (startPolarity === 'minus' && edge.otherPolarity === 'plus') {
-          const oppKey = solarTerminalKey(edge.otherNodeId, 'minus');
-          if (!seen.has(oppKey)) {
-            seen.add(oppKey);
-            queue.push({ nodeId: edge.otherNodeId, polarity: 'minus' });
+          const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
+          if (!seen.has(nextKey)) {
+            seen.add(nextKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
           }
+          if (!isPvBusbarNode(edge.otherNodeId) && startPolarity !== 'unknown') {
+            if (edge.otherPolarity === 'unknown') {
+              const matchedKey = solarTerminalKey(edge.otherNodeId, startPolarity);
+              if (!seen.has(matchedKey)) {
+                seen.add(matchedKey);
+                queue.push({ nodeId: edge.otherNodeId, polarity: startPolarity });
+              }
+            } else if (edge.otherPolarity === startPolarity) {
+              const unknownKey = solarTerminalKey(edge.otherNodeId, 'unknown');
+              if (!seen.has(unknownKey)) {
+                seen.add(unknownKey);
+                queue.push({ nodeId: edge.otherNodeId, polarity: 'unknown' });
+              }
+            }
+          }
+          continue;
         }
+        if (
+          startPolarity !== 'unknown' &&
+          edge.otherPolarity !== 'unknown' &&
+          edge.otherPolarity !== startPolarity
+        ) {
+          continue;
+        }
+        targets.add(edge.otherNodeId);
       }
     }
     return [...targets].sort();
@@ -864,6 +1070,7 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
   return {
     adjacency,
     isSolarNode,
+    isSolarEdge: (edgeId: string) => solarEdgeIds.has(edgeId),
     targetsOf,
     allPathsUseEdge,
     panelsFeeding,
@@ -927,7 +1134,7 @@ function buildSolarCableCurrent(
   }
 
   for (const edge of index.validEdges) {
-    if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
+    if (!graph.isSolarEdge(edge.id)) continue;
     if (ambiguousComponents.has(edge.source) || ambiguousComponents.has(edge.target)) {
       currentOf.set(edge.id, null);
       continue;
@@ -945,7 +1152,11 @@ function buildSolarCableCurrent(
         continue;
       }
       // Isolierter/offener Solar-Kreis ohne Sink: 0 A bei deklarierter Panel-Angabe, sonst null.
-      const anyPanelDeclared = [edge.source, edge.target].some((nodeId) => {
+      const declarationCandidates =
+        graph.isSolarNode(edge.source) || graph.isSolarNode(edge.target)
+          ? [edge.source, edge.target]
+          : [...component];
+      const anyPanelDeclared = declarationCandidates.some((nodeId) => {
         if (!graph.isSolarNode(nodeId)) return false;
         const data = index.nodeById.get(nodeId)?.data as Record<string, unknown> | undefined;
         return graph.panelWatts(nodeId) !== null || numberField(data, 'amps') !== null;
@@ -987,7 +1198,7 @@ function buildFlowNet(
   solarGraph: SolarGraph,
   dcIslands: DcVoltageIslandModel,
   hasExplicitVoltageOverride: boolean,
-  dcdcSideVoltagesCache: Map<string, { vIn: number; vOut: number }>
+  dcdcSideVoltagesCache: Map<string, { vIn: number; vOut: number } | undefined>
 ): FlowNet {
   const nodeDcVoltageOf = (nodeId: string, converterSide?: 'input' | 'output'): number | null => {
     if (hasExplicitVoltageOverride) return systemVoltageV;
@@ -1062,7 +1273,8 @@ function buildFlowNet(
     // sonst der deklarierte Ausgangsstrom (A) bzw. die Leistung (W).
     const hasSolar = index.validEdges.some(
       (edge) =>
-        index.edgeDomain.get(edge.id) === 'Solar' && (edge.source === node.id || edge.target === node.id)
+        (index.edgeDomain.get(edge.id) === 'Solar' || solarGraph.isSolarEdge(edge.id)) &&
+        (edge.source === node.id || edge.target === node.id)
     );
     if (hasSolar) {
       const feeding = solarGraph.panelsFeedingNode(node.id);
@@ -1138,7 +1350,10 @@ function buildFlowNet(
     Array<{ edgeId: string; other: string; fromHandle: string | null; toHandle: string | null }>
   >();
   const endpoints = new Map<string, { from: string; to: string }>();
-  const planEnds = new Map<string, { source: string; target: string }>();
+  const planEnds = new Map<
+    string,
+    { source: string; target: string; sourceHandle: string | null; targetHandle: string | null }
+  >();
 
   const memberFor = (node: Node, kind: NetKind): NetMember => {
     const type = node.type ?? '';
@@ -1253,10 +1468,11 @@ function buildFlowNet(
       case 'mpptController':
       case 'charger':
       case 'dcdcCharger':
-        // DC-Netz: fixe Quelle (Ladestrom-Ausgang). Eingangsbezug ist nur
-        // eine LAST, wenn die Speisung aus dem Batterienetz kommt (DC-DC
-        // ohne Solar-String): dann Last ≈ Ausgang/η. Mit Solar-String ist
-        // der Eingang die PV-Seite (separat berechnet) — kein Batteriebezug.
+        // DC-Netz: fixe Quelle (Ladestrom-Ausgang). Nur DC-gespeiste Wandler
+        // (`dcdcCharger` bzw. Legacy-`charger` ohne Solar-String) beziehen
+        // Leistung aus dem DC-Netz (Last ≈ Ausgang/η). Ein `mpptController`
+        // speist ausschließlich über seine Solar-Eingänge (handleDomains.ts)
+        // und ist im DC-Netz immer nur Quelle — auch ohne angeschlossenes Panel.
         if (kind === 'ac')
           return {
             ...base,
@@ -1269,17 +1485,30 @@ function buildFlowNet(
           };
         {
           const supply = chargerSupplyOf(node);
+          if (type === 'mpptController') {
+            return {
+              ...base,
+              nodeId: node.id,
+              isFlexibleSource: false,
+              isFixedSource: supply !== null,
+              isSink: false,
+              loadDemand: null,
+              supply,
+            };
+          }
           const hasSolarFeed = solarGraph.panelsFeedingNode(node.id).length > 0;
           const efficiency = numberField(node.data as Record<string, unknown>, 'efficiency');
           const eta = converterEfficiencyFraction(
-            type === 'mpptController' ? 'mpptController' : type === 'dcdcCharger' ? 'dcdcCharger' : 'charger',
+            type === 'dcdcCharger' ? 'dcdcCharger' : 'charger',
             efficiency
           );
           let loadDemand: number | null = null;
           if (supply !== null && !hasSolarFeed) {
             if (type === 'dcdcCharger') {
-              let sideVoltages = dcdcSideVoltagesCache.get(node.id);
-              if (!sideVoltages) {
+              let sideVoltages: { vIn: number; vOut: number } | undefined;
+              if (dcdcSideVoltagesCache.has(node.id)) {
+                sideVoltages = dcdcSideVoltagesCache.get(node.id);
+              } else {
                 sideVoltages = resolveDcdcSideVoltages(
                   node.id,
                   index.sortedNodes,
@@ -1289,10 +1518,12 @@ function buildFlowNet(
                 );
                 dcdcSideVoltagesCache.set(node.id, sideVoltages);
               }
-              const { vIn, vOut } = sideVoltages;
-              loadDemand = roundCurrent(
-                calculateBoosterInputCurrent({ outputAmps: supply, efficiency, vIn, vOut })
-              );
+              if (sideVoltages !== undefined) {
+                const { vIn, vOut } = sideVoltages;
+                loadDemand = roundCurrent(
+                  calculateBoosterInputCurrent({ outputAmps: supply, efficiency, vIn, vOut })
+                );
+              }
             } else {
               loadDemand = roundCurrent(supply / eta);
             }
@@ -1420,7 +1651,7 @@ function buildFlowNet(
   for (const edge of index.validEdges) {
     const domain = index.edgeDomain.get(edge.id);
     if (domain === undefined) continue;
-    if (domain === 'Solar') continue; // separat berechnet
+    if (domain === 'Solar' || solarGraph.isSolarEdge(edge.id)) continue; // separat berechnet
     const sourceNode = index.nodeById.get(edge.source);
     const targetNode = index.nodeById.get(edge.target);
     if (!sourceNode || !targetNode) continue;
@@ -1459,7 +1690,12 @@ function buildFlowNet(
 
     cables.push({ edgeId: edge.id, from: sourceMember.nodeId, to: targetMember.nodeId });
     endpoints.set(edge.id, { from: sourceMember.nodeId, to: targetMember.nodeId });
-    planEnds.set(edge.id, { source: sourceNode.id, target: targetNode.id });
+    planEnds.set(edge.id, {
+      source: sourceNode.id,
+      target: targetNode.id,
+      sourceHandle: edge.sourceHandle ?? null,
+      targetHandle: edge.targetHandle ?? null,
+    });
     const adjA = adjacency.get(sourceMember.nodeId) ?? [];
     adjA.push({
       edgeId: edge.id,
@@ -1510,14 +1746,15 @@ function enumeratePaths(
   net: FlowNet,
   start: string,
   isTerminus: (nodeId: string) => boolean,
-  canPass: (nodeId: string) => boolean
+  canPass: (nodeId: string) => boolean,
+  canContinueThroughTerminus?: (fromNodeId: string, toNodeId: string) => boolean
 ): PathResult[] {
   const paths: PathResult[] = [];
   const visited = new Set<string>([start]);
   const nodeStack: string[] = [start];
   const edgeStack: string[] = [];
 
-  const dfs = (current: string, entryHandle: string | null): void => {
+  const dfs = (current: string, entryHandle: string | null, inTerminusChain: boolean): void => {
     if (paths.length >= PATH_CAP) return;
     const entryInput = transferSwitchInputHandleOf(entryHandle);
     for (const edge of net.adjacency.get(current) ?? []) {
@@ -1527,13 +1764,21 @@ function enumeratePaths(
       if (visited.has(next)) continue;
       const member = net.members.get(next);
       if (!member) continue;
+      if (inTerminusChain) {
+        if (!isTerminus(next) || !canContinueThroughTerminus?.(current, next)) continue;
+      }
       edgeStack.push(edge.edgeId);
       nodeStack.push(next);
       if (isTerminus(next)) {
         paths.push({ nodes: [...nodeStack], edges: [...edgeStack] });
+        if (canContinueThroughTerminus) {
+          visited.add(next);
+          dfs(next, edge.toHandle, true);
+          visited.delete(next);
+        }
       } else if (canPass(next)) {
         visited.add(next);
-        dfs(next, edge.toHandle);
+        dfs(next, edge.toHandle, false);
         visited.delete(next);
       }
       nodeStack.pop();
@@ -1541,7 +1786,7 @@ function enumeratePaths(
     }
   };
 
-  if (!isTerminus(start)) dfs(start, null);
+  if (!isTerminus(start)) dfs(start, null, false);
   return paths;
 }
 
@@ -1555,7 +1800,8 @@ function canReach(
   start: string,
   isTerminus: (nodeId: string) => boolean,
   canPass: (nodeId: string) => boolean,
-  excludedEdgeId?: string
+  excludedEdgeId?: string,
+  allowFirstEdge?: (edgeId: string) => boolean
 ): boolean {
   if (isTerminus(start)) return false;
   const isInterlockedAts = (nodeId: string): boolean =>
@@ -1574,6 +1820,7 @@ function canReach(
     const enteredInput = current.atsInputs.get(current.nodeId) ?? null;
     for (const edge of net.adjacency.get(current.nodeId) ?? []) {
       if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
+      if (current.nodeId === start && allowFirstEdge && !allowFirstEdge(edge.edgeId)) continue;
       if (isBlockedNetTransferSwitchTransition(net, current.nodeId, enteredInput, edge.fromHandle)) {
         continue;
       }
@@ -1694,6 +1941,36 @@ function commonEdgeIds(paths: readonly PathResult[]): Set<string> {
   return common;
 }
 
+/** Innenwiderstand und Batterie-String-Kennung eines Zielknotens. */
+interface TerminusBatteryInfo {
+  isBatteryString: boolean;
+  /** Summe der Batterie-Innenwiderstände des Strings in Ω; `null` wenn unvollständig (Regel M). */
+  internalResistanceOhm: number | null;
+}
+
+/**
+ * Widerstand des pfad-eigenen (abzweigenden) Anteils: Summe der Kabel, die
+ * nicht in allen Parallelpfaden liegen. Gibt `0` zurück, wenn alle Kanten des
+ * Pfads im gemeinsamen Trunk liegen (z. B. Klemmenbatterie einer Daisy-Chain).
+ */
+function nonCommonCableResistanceOhm(
+  dataFor: (edgeId: string) => CableConductance,
+  path: PathResult,
+  common: ReadonlySet<string>
+): { resistanceOhm: number | null; hasNonCommonEdge: boolean } {
+  let sum = 0;
+  let hasNonCommonEdge = false;
+  for (const edgeId of path.edges) {
+    if (common.has(edgeId)) continue;
+    hasNonCommonEdge = true;
+    const data = dataFor(edgeId);
+    const resistance = data.resistanceOhm;
+    if (resistance === null) return { resistanceOhm: null, hasNonCommonEdge: true };
+    sum += resistance;
+  }
+  return { resistanceOhm: sum, hasNonCommonEdge };
+}
+
 /**
  * Widerstand des pfad-eigenen (abzweigenden) Anteils: Summe der Kabel, die
  * nicht in allen Parallelpfaden liegen.
@@ -1703,15 +1980,9 @@ function pathResistanceOhm(
   path: PathResult,
   common: ReadonlySet<string>
 ): number | null {
-  let sum = 0;
-  for (const edgeId of path.edges) {
-    if (common.has(edgeId)) continue;
-    const data = dataFor(edgeId);
-    const resistance = data.resistanceOhm;
-    if (resistance === null) return null;
-    sum += resistance;
-  }
-  return sum === 0 ? null : sum;
+  const { resistanceOhm, hasNonCommonEdge } = nonCommonCableResistanceOhm(dataFor, path, common);
+  if (!hasNonCommonEdge || resistanceOhm === null) return null;
+  return resistanceOhm === 0 ? null : resistanceOhm;
 }
 
 /**
@@ -1728,9 +1999,13 @@ function pathResistanceOhm(
  *        I_Pfad = I_gesamt · G_Pfad / Σ G
  *      (bei gleichen Kabeln ergibt das exakt den Equal-Split — die alte
  *      Regel ist damit ein Spezialfall, kein eigener Pfad).
+ *      Für parallele Batteriebänke (verschiedene Batterie-Strings) fließt
+ *      zusätzlich der Batterie-Innenwiderstand `internalResistance` in R_Pfad
+ *      ein, sobald alle Stränge und Querverbindungen vollständig vermessen sind.
  *   3. **Alle Pfade gleichwertig, aber ohne Messwerte** (gleiche Anzahl
  *      Kabel und je Position gleiche — auch gleichermaßen fehlende —
- *      Parametern): Equal-Split, ausgewiesen als ANNAHME
+ *      Parametern; oder parallele Batteriestränge mit einheitlich fehlendem
+ *      oder gleichem Innenwiderstand): Equal-Split, ausgewiesen als ANNAHME
  *      (`confidence: 'assumed'`). Das betrifft z. B. zwei baugleiche
  *      Batteriezuführungen ohne eingetragene Länge.
  *   4. **Datenlage der Pfade unterschiedlich** → keine erfundene Präzision:
@@ -1744,7 +2019,8 @@ function pathResistanceOhm(
  */
 function splitPathsDeterministic(
   dataFor: (edgeId: string) => CableConductance,
-  paths: PathResult[]
+  paths: PathResult[],
+  batteryInfoFor?: (nodeId: string) => TerminusBatteryInfo
 ): SplitDecision {
   if (paths.length === 0) {
     return { method: 'not-applicable', confidence: 'unknown', shares: [], factors: [], note: null };
@@ -1760,6 +2036,95 @@ function splitPathsDeterministic(
   }
 
   const common = commonEdgeIds(paths);
+
+  // ── Parallele Batteriestränge (Daisy-Chain, Diagonal, Sammelschiene) ────
+  if (batteryInfoFor) {
+    const termini = paths.map((path) => path.nodes[path.nodes.length - 1] ?? '');
+    const infos = termini.map((nodeId) => batteryInfoFor(nodeId));
+    const allBatteryTermini = infos.every((info) => info.isBatteryString);
+    const distinctTermini = new Set(termini).size;
+    if (allBatteryTermini && distinctTermini >= 2) {
+      const cableParts = paths.map((path) => nonCommonCableResistanceOhm(dataFor, path, common));
+      const hasPrefixPath = cableParts.some((part) => !part.hasNonCommonEdge);
+      const batRs = infos.map((info) => info.internalResistanceOhm);
+      const allCableMeasured = cableParts.every((part) => part.resistanceOhm !== null);
+      const allBatMeasured = batRs.every((value): value is number => value !== null && value > 0);
+
+      // 1) Vollständige Daten (Kabel + Batterie-Innenwiderstände): G = 1 / (R_Kabel + R_i)
+      if (allCableMeasured && allBatMeasured) {
+        const totalRs = cableParts.map((part, index) => (part.resistanceOhm as number) + batRs[index]!);
+        const conductances = totalRs.map((value) => 1 / value);
+        const sum = conductances.reduce((acc, value) => acc + value, 0);
+        const factors = conductances.map((value) => value / sum);
+        return {
+          method: 'conductance-weighted',
+          confidence: 'computed',
+          shares: factors,
+          factors,
+          note: `Stromverteilung über ${paths.length} parallele Batteriestränge nach Leitwert G = 1/(R_Kabel + R_i) aus den gespeicherten Querverbindungen (ρ·L/A) und Batterie-Innenwiderständen.`,
+        };
+      }
+
+      const allBatMissing = batRs.every((value) => value === null);
+      const allBatEqual =
+        allBatMeasured && batRs.every((value) => Math.abs((value as number) - (batRs[0] as number)) <= 1e-9);
+
+      // 2) Sammelschienen-Parallelbank ohne Innenwiderstände: bestehende Kabel-Leitwert-Regel beibehalten.
+      if (!hasPrefixPath && allBatMissing && allCableMeasured) {
+        const pureCableRs = cableParts.map((part) => part.resistanceOhm as number);
+        if (pureCableRs.every((value) => value > 0)) {
+          const conductances = pureCableRs.map((value) => 1 / value);
+          const sum = conductances.reduce((acc, value) => acc + value, 0);
+          const factors = conductances.map((value) => value / sum);
+          return {
+            method: 'conductance-weighted',
+            confidence: 'computed',
+            shares: factors,
+            factors,
+            note: `Stromverteilung über ${paths.length} Parallelpfade nach Leitwert G = 1/R (R = ρ·L/A des pfad-eigenen Anteils, aus den gespeicherten Kabellängen und -querschnitten; der gemeinsame Abschnitt trägt den Gesamtstrom und kürzt sich heraus).`,
+          };
+        }
+      }
+
+      // 3) Einheitliche (oder einheitlich fehlende) Batterie- und Querverbindungsdaten
+      //    bei Präfix-Batterieketten (Daisy-Chain / Diagonal): Equal-Split als explizite Annahme.
+      if (hasPrefixPath) {
+        const nonCommonEdgeIds = new Set<string>();
+        for (const path of paths) {
+          for (const edgeId of path.edges) {
+            if (!common.has(edgeId)) nonCommonEdgeIds.add(edgeId);
+          }
+        }
+        const nonCommonStates = [...nonCommonEdgeIds].map((edgeId) => dataFor(edgeId).resistanceOhm !== null);
+        const uniformJumperData =
+          nonCommonStates.length === 0 ||
+          nonCommonStates.every((measured) => measured) ||
+          nonCommonStates.every((measured) => !measured);
+        const uniformBatteryData = allBatMissing || allBatEqual;
+
+        if (uniformBatteryData && uniformJumperData) {
+          const factor = 1 / paths.length;
+          return {
+            method: 'equal-equivalent-paths',
+            confidence: 'assumed',
+            shares: paths.map(() => factor),
+            factors: paths.map(() => factor),
+            note: `Gleiche Aufteilung auf ${paths.length} parallele Batteriestränge (Annahme): Batterie-Innenwiderstände oder Querverbindungsparameter sind einheitlich nicht angegeben bzw. identisch — ohne vollständige Widerstandswerte ist der Equal-Split eine dokumentierte Annahme, keine Messung.`,
+          };
+        }
+
+        // 4) Asymmetrisch fehlende Daten (Regel M): keine erfundene Präzision.
+        return {
+          method: 'full-per-path-unknown',
+          confidence: 'unknown',
+          shares: paths.map(() => 1),
+          factors: paths.map(() => 1),
+          note: `Parallele Batteriestränge mit UNTERSCHIEDLICHER Datenlage (Regel M): Für mindestens eine Batterie fehlt der Innenwiderstand oder für mindestens eine Querverbindung fehlen Länge/Querschnitt — konservative Annahme: jeder Zweig kann den vollen Strom führen (gemeinsamer Hauptstrang bleibt auf 100 % begrenzt).`,
+        };
+      }
+    }
+  }
+
   const resistances = paths.map((path) => pathResistanceOhm(dataFor, path, common));
   const allMeasured = resistances.every((value): value is number => value !== null && value > 0);
   if (allMeasured) {
@@ -1832,6 +2197,36 @@ interface EdgeSplitInfo {
   amount: number;
 }
 
+/** KCL-Netto-Stromzustand eines Batterie-Strings in einem Netz (Entladen & Laden). */
+interface TerminusFlowState {
+  dischargeByComponent: Map<string, { label: string; sum: number; cap: number }>;
+  chargeByComponent: Map<string, { label: string; sum: number; cap: number }>;
+  sources: Set<string>;
+  loads: Set<string>;
+}
+
+const newTerminusFlowState = (): TerminusFlowState => ({
+  dischargeByComponent: new Map(),
+  chargeByComponent: new Map(),
+  sources: new Set(),
+  loads: new Set(),
+});
+
+function computeBatteryStringResistanceOhm(index: PlanIndex, string: BatteryString): number | null {
+  if (string.batteryIds.length === 0) return null;
+  let totalMilliOhm = 0;
+  for (const batteryId of string.batteryIds) {
+    const batteryNode = index.nodeById.get(batteryId);
+    const riMilliOhm = numberField(
+      batteryNode?.data as Record<string, unknown> | undefined,
+      'internalResistance'
+    );
+    if (riMilliOhm === null || !(riMilliOhm > 0)) return null;
+    totalMilliOhm += riMilliOhm;
+  }
+  return totalMilliOhm / 1000;
+}
+
 /**
  * Trägt einen Fluss auf seine Pfade auf und schreibt die Kanten-Zustände.
  *
@@ -1841,11 +2236,15 @@ interface EdgeSplitInfo {
  * (`equal-equivalent-paths`) oder ausdrücklich unbekannt
  * (`full-per-path-unknown`).
  *
- * `traversedFromStart` = der Pfad wurde von der LAST (Lastfluss) bzw. von
- * der QUELLE (Ladefluss) aus aufgezeichnet; daraus folgt die physikalische
- * Stromrichtung je Netzart (Plus/Minus sind Spiegelbilder):
- *   Lastfluss (Pfad Last→Quelle):   plus/AC: Quelle→Last, minus: Last→Quelle
- *   Ladefluss (Pfad Quelle→Batterie): plus/AC: Quelle→Batterie, minus: Batterie→Quelle
+ * `pathOrder` beschreibt die Aufzählungsrichtung von `path.nodes`
+ * (`'sink-to-source'` ab Last bzw. `'source-to-sink'` ab Quelle); daraus
+ * folgt die physikalische Stromrichtung je Netzart (Plus/Minus sind
+ * Spiegelbilder):
+ *   sink-to-source (Pfad Last→Quelle):   plus/AC: Quelle→Last (umkehren), minus: Last→Quelle
+ *   source-to-sink (Pfad Quelle→Senke):  plus/AC: Quelle→Senke,            minus: Senke→Quelle (umkehren)
+ *
+ * `flowClass` bestimmt ausschließlich die Ziel-Akkumulatoren
+ * (`loadFlow`, `altLoadFlow` oder `chargeFlow`).
  */
 function applyFlow(
   net: FlowNet,
@@ -1856,34 +2255,53 @@ function applyFlow(
   componentLabel: string,
   componentRole: 'load' | 'source',
   flowClass: 'load' | 'charge' | 'alt-load',
+  pathOrder: 'sink-to-source' | 'source-to-sink',
   splitInfo: Map<string, EdgeSplitInfo>,
-  dataFor: (edgeId: string) => CableConductance
+  dataFor: (edgeId: string) => CableConductance,
+  batteryInfoFor?: (nodeId: string) => TerminusBatteryInfo,
+  terminusFlows?: Map<string, TerminusFlowState>
 ): void {
   if (paths.length === 0 || !(amountA > 0)) return;
-  const decision = splitPathsDeterministic(dataFor, paths);
+  const decision = splitPathsDeterministic(dataFor, paths, batteryInfoFor);
+
+  // Pro Kante innerhalb DIESES Beitrags aggregieren und auf `amountA` deckeln,
+  // damit gemeinsame Hauptstränge (Trunk / Präfixpfade) auch bei konservativem
+  // `full-per-path-unknown` (Faktor 1 je Zweig) niemals doppelt gezählt werden.
+  const perEdge = new Map<
+    string,
+    {
+      shareSum: number;
+      direction: 'forward' | 'reverse';
+      trimmedPath: string[];
+    }
+  >();
 
   for (const [pathIndex, path] of paths.entries()) {
     const share = amountA * (decision.factors[pathIndex] ?? 0);
-    for (const edgeId of path.edges) {
-      const previous = splitInfo.get(edgeId);
-      // Der Beitrag mit dem größten Anteil bestimmt die ausgewiesene Regel;
-      // bei Gleichstand bleibt der erste (sortierte Pfadreihenfolge ⇒ stabil).
-      if (previous === undefined || share > previous.amount + 1e-9) {
-        splitInfo.set(edgeId, {
-          method: decision.method,
-          confidence: decision.confidence,
-          note: decision.note,
-          amount: share,
+
+    // KCL-Netto-Zurechnung am Ziel-Batterie-String (Terminus des Pfads).
+    if (terminusFlows && share > 1e-9) {
+      const terminusId = path.nodes[path.nodes.length - 1];
+      if (terminusId !== undefined && net.members.get(terminusId)?.nodeType === 'battery') {
+        const tState = terminusFlows.get(terminusId) ?? newTerminusFlowState();
+        terminusFlows.set(terminusId, tState);
+        const targetMap = flowClass === 'charge' ? tState.chargeByComponent : tState.dischargeByComponent;
+        const prev = targetMap.get(componentId);
+        targetMap.set(componentId, {
+          label: componentLabel,
+          sum: (prev?.sum ?? 0) + share,
+          cap: prev ? Math.max(prev.cap, amountA) : amountA,
         });
+        if (componentRole === 'load') tState.loads.add(componentId);
+        else tState.sources.add(componentId);
       }
     }
+
     for (let i = 0; i < path.edges.length; i += 1) {
       const edgeId = path.edges[i];
       if (edgeId === undefined) continue;
       const endpoint = net.endpoints.get(edgeId);
       if (!endpoint) continue;
-      const flowState = flows.get(edgeId) ?? newCableFlowState();
-      flows.set(edgeId, flowState);
 
       // Knoten in Pfadfolge um Kante i: nodes[i] → nodes[i+1].
       const nodeA = path.nodes[i];
@@ -1891,27 +2309,15 @@ function applyFlow(
       if (nodeA === undefined || nodeB === undefined) continue;
 
       // Physikalische Stromrichtung (konventionell) auf der Kante: `currentFrom`
-      // ist der Knoten, von dem der Strom herkommt.
-      let currentFrom: string;
-      if (flowClass === 'load') {
-        currentFrom = net.kind === 'minus' ? nodeA : nodeB;
-      } else {
-        currentFrom = net.kind === 'minus' ? nodeB : nodeA;
-      }
+      // ist der Knoten, von dem der Strom herkommt. Sie hängt ausschließlich an
+      // der Pfad-Aufzählungsrichtung (`pathOrder`) und der Netzart
+      // (Plus/AC vs. Minus als Spiegelbild) — nicht an `flowClass`.
+      const reversePath = (pathOrder === 'sink-to-source') !== (net.kind === 'minus');
+      const currentFrom = reversePath ? nodeB : nodeA;
       const direction = endpoint.from === currentFrom ? 'forward' : 'reverse';
 
-      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4): Die
-      // Aufzählung läuft immer vom Startknoten (Last bzw. Quelle) — die
-      // physikalische Richtung hängt an Netzart (Plus/Minus sind
-      // Spiegelbilder) und Flussklasse.
-      const physicalPath =
-        flowClass === 'load'
-          ? net.kind === 'minus'
-            ? [...path.nodes]
-            : [...path.nodes].reverse()
-          : net.kind === 'minus'
-            ? [...path.nodes].reverse()
-            : [...path.nodes];
+      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4).
+      const physicalPath = reversePath ? [...path.nodes].reverse() : [...path.nodes];
       // Der Pfad dieser Kante reicht von der Quelle BIS ZU IHR (nicht weiter):
       // „Warum fließt dieser Strom über dieses Kabel?" beantwortet die
       // Strecke, die der Strom bis hierher genommen hat — nicht ein fremder
@@ -1921,36 +2327,61 @@ function applyFlow(
       const cutIndex = physicalPath.indexOf(farEnd);
       const trimmedPath = cutIndex >= 0 ? physicalPath.slice(0, cutIndex + 1) : physicalPath;
 
-      if (flowClass === 'load') {
-        flowState.loadFlow += share;
-        if (flowState.loadDirection === null) flowState.loadDirection = direction;
-        if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
-      } else if (flowClass === 'alt-load') {
-        flowState.altLoadFlow += share;
-        if (flowState.loadDirection === null) flowState.loadDirection = direction;
-        if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
+      const acc = perEdge.get(edgeId);
+      if (acc) {
+        acc.shareSum += share;
       } else {
-        flowState.chargeFlow += share;
-        if (flowState.chargeDirection === null) flowState.chargeDirection = direction;
-        if (flowState.chargePath === null) flowState.chargePath = trimmedPath;
+        perEdge.set(edgeId, { shareSum: share, direction, trimmedPath });
       }
-
-      const existing = flowState.contributions.find(
-        (entry) => entry.componentId === componentId && entry.role === componentRole
-      );
-      if (existing) existing.contribution = roundCurrent(existing.contribution + share);
-      else
-        flowState.contributions.push({
-          componentId,
-          label: componentLabel,
-          role: componentRole,
-          current: roundCurrent(amountA),
-          contribution: roundCurrent(share),
-        });
-
-      if (componentRole === 'load') flowState.loads.add(componentId);
-      else flowState.sources.add(componentId);
     }
+  }
+
+  for (const [edgeId, { shareSum, direction, trimmedPath }] of perEdge) {
+    const edgeShare = Math.min(amountA, shareSum);
+    const previous = splitInfo.get(edgeId);
+    // Der Beitrag mit dem größten Anteil bestimmt die ausgewiesene Regel;
+    // bei Gleichstand bleibt der erste (sortierte Pfadreihenfolge ⇒ stabil).
+    if (previous === undefined || edgeShare > previous.amount + 1e-9) {
+      splitInfo.set(edgeId, {
+        method: decision.method,
+        confidence: decision.confidence,
+        note: decision.note,
+        amount: edgeShare,
+      });
+    }
+
+    const flowState = flows.get(edgeId) ?? newCableFlowState();
+    flows.set(edgeId, flowState);
+
+    if (flowClass === 'load') {
+      flowState.loadFlow += edgeShare;
+      if (flowState.loadDirection === null) flowState.loadDirection = direction;
+      if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
+    } else if (flowClass === 'alt-load') {
+      flowState.altLoadFlow += edgeShare;
+      if (flowState.loadDirection === null) flowState.loadDirection = direction;
+      if (flowState.loadPath === null) flowState.loadPath = trimmedPath;
+    } else {
+      flowState.chargeFlow += edgeShare;
+      if (flowState.chargeDirection === null) flowState.chargeDirection = direction;
+      if (flowState.chargePath === null) flowState.chargePath = trimmedPath;
+    }
+
+    const existing = flowState.contributions.find(
+      (entry) => entry.componentId === componentId && entry.role === componentRole
+    );
+    if (existing) existing.contribution = roundCurrent(existing.contribution + edgeShare);
+    else
+      flowState.contributions.push({
+        componentId,
+        label: componentLabel,
+        role: componentRole,
+        current: roundCurrent(amountA),
+        contribution: roundCurrent(edgeShare),
+      });
+
+    if (componentRole === 'load') flowState.loads.add(componentId);
+    else flowState.sources.add(componentId);
   }
 }
 
@@ -1964,16 +2395,33 @@ const DIRECTED_CONVERTER_TYPES = new Set([
   'dcdcCharger',
 ]);
 
+function edgeMatchesConverterSide(
+  ends: {
+    source: string;
+    target: string;
+    sourceHandle: string | null;
+    targetHandle: string | null;
+  },
+  nodeId: string,
+  expectedSide: ConverterSide
+): boolean {
+  if (ends.target === nodeId && classifyConverterHandleSide(ends.targetHandle, 'target') === expectedSide) {
+    return true;
+  }
+  if (ends.source === nodeId && classifyConverterHandleSide(ends.sourceHandle, 'source') === expectedSide) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Beschränkt die Pfade eines Wandler-Bauteils auf seine EIN- bzw.
  * AUSGANGSSEITE (Auftrag Phase 3).
  *
- * Der Plan zeichnet jede Leitung von einem Quell- zu einem Zielhandle. Für
- * einen Wandler gilt damit:
- *   - Der Lastbezug (Eingang) läuft über Kabel, an deren ZIEL der Wandler
- *     hängt (`planEnds.target === node`).
- *   - Die Speisung (Ausgang) läuft über Kabel, an deren QUELLE der Wandler
- *     hängt (`planEnds.source === node`).
+ * Explizite Wandler-Handles (`dc_in_*`, `ac_in` → Eingang; `dc_out_*`,
+ * `ac_out` → Ausgang) haben Vorrang vor der Kantenrichtung. Für generische
+ * Handles (`plus`, `minus`, `null`) fällt die Zuordnung auf `planEnds.target`
+ * (Eingang) bzw. `planEnds.source` (Ausgang) zurück.
  *
  * Ohne diese Trennung wäre „Wandler“ nur ein Knoten im Netz, und ein
  * Leistungsfluss könnte über die falsche Seite geführt werden — genau der
@@ -1997,12 +2445,13 @@ function restrictToConverterSide(
     return { paths: [...paths], note: null };
   }
   const nodeId = member.node;
+  const expectedSide: ConverterSide = role === 'sink' ? 'input' : 'output';
   const matchesSide = (path: PathResult): boolean => {
     const first = path.edges[0];
     if (first === undefined) return false;
     const ends = net.planEnds.get(first);
     if (!ends) return false;
-    return role === 'sink' ? ends.target === nodeId : ends.source === nodeId;
+    return edgeMatchesConverterSide(ends, nodeId, expectedSide);
   };
   const preferred = paths.filter(matchesSide);
   if (preferred.length === 0) {
@@ -2010,6 +2459,18 @@ function restrictToConverterSide(
     // Keine Rückspeisung über `ac_in` und kein Landstrombezug über `ac_out`.
     if (member.nodeType === 'powerstation' && net.kind === 'ac') {
       return { paths: [], note: null };
+    }
+    // DC-DC-Wandler mit verdrahteter Zielseite (z. B. batterielose Ausgangsinsel):
+    // Keine Rückspeisung von Ausgangs-Ladestrom über die Eingangsleitung.
+    if (member.nodeType === 'dcdcCharger') {
+      const incident = net.adjacency.get(member.nodeId) ?? [];
+      const hasExpectedSideEdge = incident.some(({ edgeId }) => {
+        const ends = net.planEnds.get(edgeId);
+        return ends !== undefined && edgeMatchesConverterSide(ends, nodeId, expectedSide);
+      });
+      if (hasExpectedSideEdge) {
+        return { paths: [], note: null };
+      }
     }
     return {
       paths: [...paths],
@@ -2033,7 +2494,9 @@ function runNetFlows(
   notes: string[],
   splitInfo: Map<string, EdgeSplitInfo>,
   dataFor: (edgeId: string) => CableConductance,
-  dcIslands?: DcVoltageIslandModel
+  dcIslands?: DcVoltageIslandModel,
+  batteryInfoFor?: (nodeId: string) => TerminusBatteryInfo,
+  terminusFlows?: Map<string, TerminusFlowState>
 ): void {
   const flexibleSources: string[] = [];
   const fixedSources: string[] = [];
@@ -2057,6 +2520,37 @@ function runNetFlows(
     );
   };
   const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
+
+  // Parallele Batterie-Querverbindungen (`plus`-zu-`plus` im Plusnetz,
+  // `minus`-zu-`minus` im Minusnetz) innerhalb derselben DC-Spannungsinsel
+  // dürfen nach Erreichen einer Batterie weiter traversiert werden, damit
+  // Daisy-Chain- und Diagonal-Batteriebänke alle Stränge aufteilen.
+  // Getrennte DC-Inseln (z. B. Starter- und Aufbaubatterie über DC-DC-Wandler)
+  // werden niemals überbrückt.
+  const canContinueParallelBattery = (
+    isTerminus: (nodeId: string) => boolean
+  ): ((fromNodeId: string, toNodeId: string) => boolean) | undefined => {
+    if (net.kind === 'ac') return undefined;
+    return (fromNodeId: string, toNodeId: string): boolean => {
+      if (!isTerminus(toNodeId)) return false;
+      const fromMember = net.members.get(fromNodeId);
+      const toMember = net.members.get(toNodeId);
+      if (
+        fromMember?.nodeType !== 'battery' ||
+        toMember?.nodeType !== 'battery' ||
+        !fromMember.isFlexibleSource ||
+        !toMember.isFlexibleSource
+      ) {
+        return false;
+      }
+      if (dcIslands) {
+        const fromIsland = dcIslands.islandIdByNodeId.get(fromMember.node);
+        const toIsland = dcIslands.islandIdByNodeId.get(toMember.node);
+        if (!fromIsland || fromIsland !== toIsland) return false;
+      }
+      return true;
+    };
+  };
 
   // Bei geteilten Minus-Sammelschienen / Fahrzeugmasse kehrt der Rückstrom einer
   // DC-Last bzw. eines Wandlers nur zu den Batterien SEINER DC-Insel zurück (KCL).
@@ -2088,7 +2582,14 @@ function runNetFlows(
     const demand = member.loadDemand;
     if (demand === null || !(demand > 0)) continue; // Datenlücke → unten ausgewiesen
     if (flexibleSources.length === 0) continue; // (a2) übernimmt die Speisung
-    const paths = enumeratePaths(net, sinkId, isFlexibleInIsland(member, 'sink'), passThrough);
+    const isTerminus = isFlexibleInIsland(member, 'sink');
+    const paths = enumeratePaths(
+      net,
+      sinkId,
+      isTerminus,
+      passThrough,
+      canContinueParallelBattery(isTerminus)
+    );
     if (paths.length === 0) {
       notes.push(
         `Last „${member.label}“ (${sinkId}) hat keinen Versorgungspfad zu einer flexiblen Quelle — ihr Strom wird nicht eingeordnet.`
@@ -2103,7 +2604,21 @@ function runNetFlows(
     // und in den Annahmen der betroffenen Leitungen.
     const restricted = restrictToConverterSide(net, member, paths, 'sink');
     if (restricted.note !== null) notes.push(restricted.note);
-    applyFlow(net, flows, restricted.paths, demand, sinkId, member.label, 'load', 'load', splitInfo, dataFor);
+    applyFlow(
+      net,
+      flows,
+      restricted.paths,
+      demand,
+      sinkId,
+      member.label,
+      'load',
+      'load',
+      'sink-to-source',
+      splitInfo,
+      dataFor,
+      batteryInfoFor,
+      terminusFlows
+    );
   }
 
   // (a) Fixe Quellen. Priorität:
@@ -2117,9 +2632,6 @@ function runNetFlows(
   //   erreichbaren Lasten Pro-Rata ihrer Versorgungsfähigkeit, gedeckelt auf
   //   ihre eigene Versorgungsfähigkeit (Regel A3).
   if (fixedSources.length > 0) {
-    const totalSupply = fixedSources.reduce((sum, id) => sum + (net.members.get(id)?.supply ?? 0), 0);
-    const totalDemand = sinks.reduce((sum, id) => sum + (net.members.get(id)?.loadDemand ?? 0), 0);
-
     /** Erreicht eine flexible Quelle die Last `sinkId` OHNE Knoten `avoidId`? */
     const hasBypassCache = new Map<string, boolean>();
     const hasBypass = (sinkId: string, avoidId: string): boolean => {
@@ -2153,6 +2665,14 @@ function runNetFlows(
       return total;
     };
 
+    const unhandledFixedSources: Array<{
+      sourceId: string;
+      member: NetMember;
+      supply: number;
+      reachable: Array<{ sinkId: string; demand: number; paths: PathResult[] }>;
+    }> = [];
+    const competingSupplyBySink = new Map<string, number>();
+
     for (const sourceId of fixedSources) {
       const member = net.members.get(sourceId);
       if (!member) continue;
@@ -2161,11 +2681,13 @@ function runNetFlows(
 
       let handled = false;
       if (net.kind !== 'ac' && flexibleSources.length > 0) {
+        const isChargeTerminus = isFlexibleInIsland(member, 'source');
         const chargePathsRaw = enumeratePaths(
           net,
           sourceId,
-          isFlexibleInIsland(member, 'source'),
-          passThrough
+          isChargeTerminus,
+          passThrough,
+          canContinueParallelBattery(isChargeTerminus)
         );
         const chargeRestricted = restrictToConverterSide(net, member, chargePathsRaw, 'source');
         if (chargeRestricted.note !== null) notes.push(chargeRestricted.note);
@@ -2185,8 +2707,11 @@ function runNetFlows(
             member.label,
             'source',
             'charge',
+            'source-to-sink',
             splitInfo,
-            dataFor
+            dataFor,
+            batteryInfoFor,
+            terminusFlows
           );
           handled = true;
           // (a4b) Pflichtspeisung: Lasten, die nur über diese Quelle
@@ -2214,6 +2739,7 @@ function runNetFlows(
                 member.label,
                 'source',
                 'load',
+                'source-to-sink',
                 splitInfo,
                 dataFor
               );
@@ -2222,10 +2748,7 @@ function runNetFlows(
         }
       }
       if (!handled) {
-        // (a2): eigener Output = min(eigene Versorgung, Pro-Rata-Anteil an der
-        // erreichbaren Netznachfrage); auf die erreichbaren Lasten anteilig nach Nachfrage.
-        const weight = totalSupply > 0 ? supply / totalSupply : 1;
-        let reachableDemand = 0;
+        // (a2): erreichbare Lasten und je Last konkurrierende (a2)-Versorgung sammeln.
         const reachable: Array<{ sinkId: string; demand: number; paths: PathResult[] }> = [];
         for (const sinkId of sinks) {
           if (sinkId === sourceId) continue;
@@ -2234,38 +2757,55 @@ function runNetFlows(
           if (demand === null || !(demand > 0)) continue;
           const rawPaths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
           const restricted =
-            net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')
+            (net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')) ||
+            member.nodeType === 'dcdcCharger'
               ? restrictToConverterSide(net, member, rawPaths, 'source')
               : { paths: rawPaths, note: null };
           if (restricted.paths.length === 0) continue;
           reachable.push({ sinkId, demand, paths: restricted.paths });
-          reachableDemand += demand;
+          competingSupplyBySink.set(sinkId, (competingSupplyBySink.get(sinkId) ?? 0) + supply);
         }
-        const output = Math.min(supply, weight * Math.min(totalDemand, reachableDemand));
-        if (output <= 1e-9) continue;
         if (reachable.length === 0) {
           notes.push(
             `Quelle „${member.label}“ (${sourceId}) speist weder Batterie noch Last (kein Pfad) — ihr Strom wird nicht eingeordnet.`
           );
           continue;
         }
-        for (const { sinkId, demand, paths } of reachable) {
-          const amount = output * (reachableDemand > 0 ? demand / reachableDemand : 1);
-          if (!(amount > 1e-9)) continue;
-          const isAltAcMode = net.kind === 'ac' && flexibleSources.length > 0 && hasBypass(sinkId, sourceId);
-          applyFlow(
-            net,
-            flows,
-            paths,
-            amount,
-            sourceId,
-            member.label,
-            'source',
-            isAltAcMode ? 'alt-load' : 'load',
-            splitInfo,
-            dataFor
-          );
-        }
+        unhandledFixedSources.push({ sourceId, member, supply, reachable });
+      }
+    }
+
+    for (const { sourceId, member, supply, reachable } of unhandledFixedSources) {
+      // (a2): Pro-Rata je Last nur über die (a2)-Quellen, die diese Last erreichen,
+      // gedeckelt auf die eigene Versorgungsfähigkeit (Regel A3).
+      let totalShare = 0;
+      const shares: Array<{ sinkId: string; share: number; paths: PathResult[] }> = [];
+      for (const { sinkId, demand, paths } of reachable) {
+        const sinkSupply = competingSupplyBySink.get(sinkId) ?? 0;
+        const sinkShare = demand * (sinkSupply > 0 ? supply / sinkSupply : 1);
+        shares.push({ sinkId, share: sinkShare, paths });
+        totalShare += sinkShare;
+      }
+      const output = Math.min(supply, totalShare);
+      if (output <= 1e-9 || totalShare <= 1e-9) continue;
+      const scale = output / totalShare;
+      for (const { sinkId, share, paths } of shares) {
+        const amount = share * scale;
+        if (!(amount > 1e-9)) continue;
+        const isAltAcMode = net.kind === 'ac' && flexibleSources.length > 0 && hasBypass(sinkId, sourceId);
+        applyFlow(
+          net,
+          flows,
+          paths,
+          amount,
+          sourceId,
+          member.label,
+          'source',
+          isAltAcMode ? 'alt-load' : 'load',
+          'source-to-sink',
+          splitInfo,
+          dataFor
+        );
       }
     }
   }
@@ -2302,9 +2842,26 @@ function undeterminedEdge(net: FlowNet, edgeId: string): boolean {
   };
 
   for (const sinkId of nullSinks) {
+    const sinkMember = net.members.get(sinkId);
+    let allowFirstEdge: ((eid: string) => boolean) | undefined;
+    if (
+      sinkMember &&
+      DIRECTED_CONVERTER_TYPES.has(sinkMember.nodeType) &&
+      !((sinkMember.nodeType === 'inverter' || sinkMember.nodeType === 'powerstation') && net.kind !== 'ac')
+    ) {
+      const incidentEdges = net.adjacency.get(sinkId) ?? [];
+      const isInputEdge = (eid: string): boolean => {
+        const ends = net.planEnds.get(eid);
+        return ends !== undefined && edgeMatchesConverterSide(ends, sinkMember.node, 'input');
+      };
+      const hasInputEdge = incidentEdges.some((e) => isInputEdge(e.edgeId));
+      if (hasInputEdge || (sinkMember.nodeType === 'powerstation' && net.kind === 'ac')) {
+        allowFirstEdge = isInputEdge;
+      }
+    }
     const isTarget = (nodeId: string): boolean => nodeId !== sinkId && isSource(nodeId);
-    if (!canReach(net, sinkId, isTarget, canPass)) continue;
-    const anySourceReachable = canReach(net, sinkId, isTarget, canPass, edgeId);
+    if (!canReach(net, sinkId, isTarget, canPass, undefined, allowFirstEdge)) continue;
+    const anySourceReachable = canReach(net, sinkId, isTarget, canPass, edgeId, allowFirstEdge);
     if (!anySourceReachable) return true;
   }
   return false;
@@ -2338,7 +2895,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   const acIslandWattsOf = buildAcIslandWatts(index);
   const solarGraph = buildSolarGraph(index);
   const solarTopology = solarArrayTopologyOf(index.sortedNodes, index.validEdges);
-  const dcdcSideVoltagesCache = new Map<string, { vIn: number; vOut: number }>();
+  const dcdcSideVoltagesCache = new Map<string, { vIn: number; vOut: number } | undefined>();
   const plusNet = buildFlowNet(
     index,
     'plus',
@@ -2374,12 +2931,29 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   const flows = new Map<string, CableFlowState>();
   const splitInfo = new Map<string, EdgeSplitInfo>();
   const dataFor = (edgeId: string): CableConductance => conductanceOfIndex(index, edgeId);
+  const batteryResistanceByStringId = new Map<string, number | null>(
+    index.strings.map((entry) => [entry.id, computeBatteryStringResistanceOhm(index, entry)])
+  );
+  const batteryInfoFor = (nodeId: string): TerminusBatteryInfo => {
+    if (!batteryResistanceByStringId.has(nodeId)) {
+      return { isBatteryString: false, internalResistanceOhm: null };
+    }
+    return {
+      isBatteryString: true,
+      internalResistanceOhm: batteryResistanceByStringId.get(nodeId) ?? null,
+    };
+  };
   const nets: Array<[NetKind, FlowNet]> = [
     ['plus', plusNet],
     ['minus', minusNet],
     ['ac', acNet],
   ];
-  for (const [, net] of nets) runNetFlows(net, flows, notes, splitInfo, dataFor, dcIslands);
+  const terminusFlowsByNet = new Map<NetKind, Map<string, TerminusFlowState>>();
+  for (const [kind, net] of nets) {
+    const netTerminusFlows = new Map<string, TerminusFlowState>();
+    terminusFlowsByNet.set(kind, netTerminusFlows);
+    runNetFlows(net, flows, notes, splitInfo, dataFor, dcIslands, batteryInfoFor, netTerminusFlows);
+  }
 
   // ── Dual-Rollen-Klassifikation (Auftrag Phase 3) ────────────────────────
   // Erst hier, nach dem Bau aller drei Netze, ist entscheidbar, WIE ein
@@ -2393,39 +2967,46 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     );
   }
 
-  // ── String-Interne: tragen den vollen Stringstrom ───────────────────────
-  // Der Stringstrom ist der Strom seiner ZULEITUNG: Summe über alle
-  // Zuleitungskabel JE Netz, Maximum über die Netze (plus- und minus-Seite
-  // tragen denselben Strom — nie Summe beider Seiten).
+  // ── KCL-Netto-Klemmenstrom je Batterie-String & String-Interne ──────────
+  // Jeder Batterie-String trägt seinen Netto-Strom (`I_ausgehend - I_eingehend`
+  // je Betriebsregime, gedeckelt je Komponente), Maximum über Plus-/Minusnetz
+  // (nie Summe beider Seiten und ohne Durchgangsstrom benachbarter Batterien).
   const stringFlows = new Map<string, CableFlowState>();
-  const netsByPriority: Array<[NetKind, FlowNet]> = nets;
+  const byBatteryId = new Map<string, BatteryNetCurrent>();
   for (const string of index.strings) {
+    let bestDischargeA = 0;
+    let bestChargeA = 0;
     let best: { total: number; state: CableFlowState } | undefined;
-    for (const [, net] of netsByPriority) {
+    for (const [kind] of nets) {
+      const tState = terminusFlowsByNet.get(kind)?.get(string.id);
+      if (!tState) continue;
       let loadFlow = 0;
-      let chargeFlow = 0;
       const contributions: CurrentContribution[] = [];
-      const sources = new Set<string>();
-      const loads = new Set<string>();
-      let hasEntry = false;
-      for (const cable of net.cables) {
-        if (cable.from !== string.id && cable.to !== string.id) continue;
-        const perEdge = flows.get(cable.edgeId);
-        if (!perEdge) continue;
-        hasEntry = true;
-        loadFlow += perEdge.loadFlow;
-        chargeFlow += perEdge.chargeFlow;
-        for (const entry of perEdge.contributions) {
-          const existing = contributions.find(
-            (e) => e.componentId === entry.componentId && e.role === entry.role
-          );
-          if (existing) existing.contribution = roundCurrent(existing.contribution + entry.contribution);
-          else contributions.push({ ...entry });
-        }
-        for (const source of perEdge.sources) sources.add(source);
-        for (const load of perEdge.loads) loads.add(load);
+      for (const [componentId, entry] of tState.dischargeByComponent) {
+        const capped = Math.min(entry.sum, entry.cap);
+        loadFlow += capped;
+        contributions.push({
+          componentId,
+          label: entry.label,
+          role: 'load',
+          current: roundCurrent(entry.cap),
+          contribution: roundCurrent(capped),
+        });
       }
-      if (!hasEntry) continue;
+      let chargeFlow = 0;
+      for (const [componentId, entry] of tState.chargeByComponent) {
+        const capped = Math.min(entry.sum, entry.cap);
+        chargeFlow += capped;
+        contributions.push({
+          componentId,
+          label: entry.label,
+          role: 'source',
+          current: roundCurrent(entry.cap),
+          contribution: roundCurrent(capped),
+        });
+      }
+      if (loadFlow > bestDischargeA) bestDischargeA = loadFlow;
+      if (chargeFlow > bestChargeA) bestChargeA = chargeFlow;
       const total = Math.max(loadFlow, chargeFlow);
       if (best === undefined || total > best.total + 1e-9) {
         best = {
@@ -2435,8 +3016,8 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
             chargeFlow,
             altLoadFlow: 0,
             contributions,
-            sources,
-            loads,
+            sources: new Set(tState.sources),
+            loads: new Set(tState.loads),
             loadDirection: null,
             chargeDirection: null,
             loadPath: null,
@@ -2446,6 +3027,16 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
       }
     }
     if (best !== undefined) stringFlows.set(string.id, best.state);
+    const dischargeRounded = bestDischargeA > 1e-9 ? roundCurrent(bestDischargeA) : 0;
+    const chargeRounded = bestChargeA > 1e-9 ? roundCurrent(bestChargeA) : 0;
+    for (const batteryId of string.batteryIds) {
+      byBatteryId.set(batteryId, {
+        batteryId,
+        stringId: string.id,
+        dischargeA: dischargeRounded,
+        chargeA: chargeRounded,
+      });
+    }
   }
 
   // ── Kanten-Erklärungen ──────────────────────────────────────────────────
@@ -2497,7 +3088,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     }
 
     // 2) Solar-Kabel: NsMp-Topologie (String-Imp je Serienstrang, Summe paralleler Stränge).
-    if (domain === 'Solar') {
+    if (domain === 'Solar' || solarGraph.isSolarEdge(edge.id)) {
       const current = solarCurrents.get(edge.id) ?? null;
       const feeding = solarGraph.panelsFeeding(edge.id);
       const panelIds =
@@ -2659,6 +3250,17 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
           path: flowPathOf(flow),
           splitMethod: split?.method ?? (known > 1e-9 ? 'single-path' : 'not-applicable'),
           splitConfidence: split?.confidence ?? (known > 1e-9 ? 'computed' : 'unknown'),
+          ...(method === 'flow-model'
+            ? {
+                loadFlow: loadFlow > 1e-9 ? roundCurrent(loadFlow) : 0,
+                altLoadFlow: altLoadFlow > 1e-9 ? roundCurrent(altLoadFlow) : 0,
+                chargeFlow: chargeFlow > 1e-9 ? roundCurrent(chargeFlow) : 0,
+                loadDirection: flow?.loadDirection ?? null,
+                chargeDirection: flow?.chargeDirection ?? null,
+                loadPath: flow?.loadPath ? [...flow.loadPath] : null,
+                chargePath: flow?.chargePath ? [...flow.chargePath] : null,
+              }
+            : {}),
         }
       )
     );
@@ -2676,7 +3278,229 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     );
   }
 
-  return { byEdgeId, systemVoltageV, dcVoltageIslands: dcIslands, dualRoleTopology, notes };
+  return { byEdgeId, byBatteryId, systemVoltageV, dcVoltageIslands: dcIslands, dualRoleTopology, notes };
+}
+
+/**
+ * Minimale Leitungsbeschreibung für die Durchgangsstrom-Berechnung an einem
+ * Knoten (Sammelschiene, Sicherungsverteiler, Batterie-Shunt).
+ *
+ * `CableCurrentExplanation` erfüllt dieses Interface direkt.
+ */
+export interface NodeThroughCurrentCable {
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+  readonly operatingCurrent: number | null;
+  readonly flowDirection: FlowDirection;
+  readonly path?: readonly string[];
+  readonly loadFlow?: number;
+  readonly altLoadFlow?: number;
+  readonly chargeFlow?: number;
+  readonly loadDirection?: 'forward' | 'reverse' | null;
+  readonly chargeDirection?: 'forward' | 'reverse' | null;
+  readonly loadPath?: readonly string[] | null;
+  readonly chargePath?: readonly string[] | null;
+}
+
+/** Ergebnis der richtungstreuen Durchgangsstrom-Summierung an einem Knoten. */
+export interface NodeThroughCurrentSummary {
+  /** Maximaler Strom aus eingehender und ausgehender Flussseite in A. */
+  readonly currentA: number;
+  /** Summe der physikalisch in den Knoten fließenden Ströme in A. */
+  readonly incomingA: number;
+  /** Summe der physikalisch aus dem Knoten fließenden Ströme in A. */
+  readonly outgoingA: number;
+  /** `true`, wenn mindestens eine Leitung `operatingCurrent === null` hat (Regel M). */
+  readonly hasUnknown: boolean;
+}
+
+function resolveNodeFlowSideFromDirection(
+  fromNodeId: string,
+  toNodeId: string,
+  direction: FlowDirection | null | undefined,
+  path: readonly string[] | null | undefined,
+  nodeId: string
+): 'incoming' | 'outgoing' | null {
+  if (fromNodeId !== nodeId && toNodeId !== nodeId) return null;
+
+  if (direction === 'forward') {
+    return toNodeId === nodeId ? 'incoming' : 'outgoing';
+  }
+  if (direction === 'reverse') {
+    return fromNodeId === nodeId ? 'incoming' : 'outgoing';
+  }
+
+  // Bei `bidirectional`, `unknown` oder fehlender Richtung bestimmt das
+  // letzte Knotenpaar von `path` die Richtung des Flusses.
+  if (path && path.length >= 2) {
+    const prev = path[path.length - 2];
+    const last = path[path.length - 1];
+    if (last === nodeId && prev !== nodeId) return 'incoming';
+    if (prev === nodeId && last !== nodeId) return 'outgoing';
+  }
+
+  // Fallback ohne Flussrichtung/Pfad (z. B. `explicit-totalAmps` oder minimale Test-Fixtures).
+  return toNodeId === nodeId ? 'incoming' : 'outgoing';
+}
+
+function resolveNodeFlowSide(cable: NodeThroughCurrentCable, nodeId: string): 'incoming' | 'outgoing' | null {
+  return resolveNodeFlowSideFromDirection(
+    cable.fromNodeId,
+    cable.toNodeId,
+    cable.flowDirection,
+    cable.path,
+    nodeId
+  );
+}
+
+function hasPerRegimeFlow(cable: NodeThroughCurrentCable): boolean {
+  return cable.loadFlow !== undefined || cable.altLoadFlow !== undefined || cable.chargeFlow !== undefined;
+}
+
+function resolveRegimeFlowSide(
+  cable: NodeThroughCurrentCable,
+  regimeDirection: 'forward' | 'reverse' | null | undefined,
+  regimePath: readonly string[] | null | undefined,
+  nodeId: string
+): 'incoming' | 'outgoing' | null {
+  const effectiveDirection =
+    regimeDirection ??
+    (cable.flowDirection === 'forward' || cable.flowDirection === 'reverse' ? cable.flowDirection : null);
+  return resolveNodeFlowSideFromDirection(
+    cable.fromNodeId,
+    cable.toNodeId,
+    effectiveDirection,
+    regimePath ?? cable.path,
+    nodeId
+  );
+}
+
+/**
+ * Summiert eingehende und ausgehende Ströme an einem Durchgangsknoten anhand
+ * der physikalischen Flussrichtung (`flowDirection` / `path`) statt der
+ * gezeichneten Kantenrichtung (`fromNodeId` / `toNodeId`).
+ *
+ * Wenn mindestens eine Leitung getrennte Betriebsregime (`loadFlow`,
+ * `altLoadFlow`, `chargeFlow`) mitführt, wird die Knotenregel (KCL) je
+ * Betriebsregime getrennt ausgewertet und der ungünstigste Fall
+ * (`max(I_load, I_altLoad, I_charge)`) zurückgegeben, damit sich gegenseitig
+ * ausschließende Entlade- und Ladeströme nie addiert werden.
+ */
+export function summarizeNodeThroughCurrent(
+  cables: readonly NodeThroughCurrentCable[],
+  nodeId: string
+): NodeThroughCurrentSummary {
+  if (cables.length === 0) {
+    return { currentA: 0, incomingA: 0, outgoingA: 0, hasUnknown: false };
+  }
+  if (cables.some((cable) => cable.operatingCurrent === null)) {
+    return { currentA: 0, incomingA: 0, outgoingA: 0, hasUnknown: true };
+  }
+
+  const anyPerRegime = cables.some((cable) => cable.fromNodeId !== cable.toNodeId && hasPerRegimeFlow(cable));
+
+  if (!anyPerRegime) {
+    let incomingA = 0;
+    let outgoingA = 0;
+
+    for (const cable of cables) {
+      // Selbstschleifen (fromNodeId === toNodeId) dürfen nicht doppelt gezählt werden.
+      if (cable.fromNodeId === cable.toNodeId) continue;
+
+      const current = cable.operatingCurrent ?? 0;
+      const side = resolveNodeFlowSide(cable, nodeId);
+      if (side === 'incoming') {
+        incomingA += current;
+      } else if (side === 'outgoing') {
+        outgoingA += current;
+      }
+    }
+
+    return {
+      currentA: Math.max(incomingA, outgoingA),
+      incomingA,
+      outgoingA,
+      hasUnknown: false,
+    };
+  }
+
+  const regimes = {
+    load: { incomingA: 0, outgoingA: 0 },
+    altLoad: { incomingA: 0, outgoingA: 0 },
+    charge: { incomingA: 0, outgoingA: 0 },
+  };
+  const fallback = { incomingA: 0, outgoingA: 0 };
+
+  const addTo = (
+    bucket: { incomingA: number; outgoingA: number },
+    side: 'incoming' | 'outgoing' | null,
+    amountA: number
+  ): void => {
+    if (side === 'incoming') {
+      bucket.incomingA += amountA;
+    } else if (side === 'outgoing') {
+      bucket.outgoingA += amountA;
+    }
+  };
+
+  for (const cable of cables) {
+    // Selbstschleifen (fromNodeId === toNodeId) dürfen nicht doppelt gezählt werden.
+    if (cable.fromNodeId === cable.toNodeId) continue;
+
+    if (hasPerRegimeFlow(cable)) {
+      const loadA = cable.loadFlow ?? 0;
+      if (loadA > 1e-9) {
+        addTo(regimes.load, resolveRegimeFlowSide(cable, cable.loadDirection, cable.loadPath, nodeId), loadA);
+      }
+
+      const altLoadA = cable.altLoadFlow ?? 0;
+      if (altLoadA > 1e-9) {
+        addTo(
+          regimes.altLoad,
+          resolveRegimeFlowSide(cable, cable.loadDirection, cable.loadPath, nodeId),
+          altLoadA
+        );
+      }
+
+      const chargeA = cable.chargeFlow ?? 0;
+      if (chargeA > 1e-9) {
+        addTo(
+          regimes.charge,
+          resolveRegimeFlowSide(cable, cable.chargeDirection, cable.chargePath, nodeId),
+          chargeA
+        );
+      }
+    } else {
+      // Leitungen ohne Regime-Aufschlüsselung (z. B. explicit-totalAmps, solar-panel,
+      // string-internal oder minimale Test-Fixtures) dürfen nicht still entfallen.
+      const current = cable.operatingCurrent ?? 0;
+      if (current > 1e-9) {
+        addTo(fallback, resolveNodeFlowSide(cable, nodeId), current);
+      }
+    }
+  }
+
+  let bestIncomingA = regimes.load.incomingA + fallback.incomingA;
+  let bestOutgoingA = regimes.load.outgoingA + fallback.outgoingA;
+  let bestCurrentA = Math.max(bestIncomingA, bestOutgoingA);
+
+  for (const bucket of [regimes.altLoad, regimes.charge]) {
+    const incomingA = bucket.incomingA + fallback.incomingA;
+    const outgoingA = bucket.outgoingA + fallback.outgoingA;
+    const currentA = Math.max(incomingA, outgoingA);
+    if (currentA > bestCurrentA) {
+      bestCurrentA = currentA;
+      bestIncomingA = incomingA;
+      bestOutgoingA = outgoingA;
+    }
+  }
+
+  return {
+    currentA: bestCurrentA,
+    incomingA: bestIncomingA,
+    outgoingA: bestOutgoingA,
+    hasUnknown: false,
+  };
 }
 
 function netContaining(
@@ -2736,6 +3560,13 @@ interface ExplanationContext {
   path: readonly string[];
   splitMethod: CurrentSplitMethod;
   splitConfidence: CurrentSplitConfidence;
+  loadFlow?: number;
+  altLoadFlow?: number;
+  chargeFlow?: number;
+  loadDirection?: 'forward' | 'reverse' | null;
+  chargeDirection?: 'forward' | 'reverse' | null;
+  loadPath?: readonly string[] | null;
+  chargePath?: readonly string[] | null;
 }
 
 /**
@@ -2780,6 +3611,15 @@ function buildExplanation(
     splitConfidence: context.splitConfidence,
     calculationMethod,
     assumptions,
+    ...(context.loadFlow !== undefined ? { loadFlow: context.loadFlow } : {}),
+    ...(context.altLoadFlow !== undefined ? { altLoadFlow: context.altLoadFlow } : {}),
+    ...(context.chargeFlow !== undefined ? { chargeFlow: context.chargeFlow } : {}),
+    ...(context.loadDirection !== undefined ? { loadDirection: context.loadDirection } : {}),
+    ...(context.chargeDirection !== undefined ? { chargeDirection: context.chargeDirection } : {}),
+    ...(context.loadPath !== undefined ? { loadPath: context.loadPath ? [...context.loadPath] : null } : {}),
+    ...(context.chargePath !== undefined
+      ? { chargePath: context.chargePath ? [...context.chargePath] : null }
+      : {}),
   };
 }
 

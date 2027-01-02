@@ -43,6 +43,7 @@ export const NUDGE_THRESHOLD = 10;
 export const NUDGE_MIN_OVERLAP = ROUTING_TOKENS.cableClearance; // WP-1: Token `cableClearance`
 const MAX_NUDGE_REFLOW_STEPS = 3;
 const MAX_NUDGE_REFLOW_PASSES = 2;
+const CLUSTER_ALONG_CELL_SIZE = 128;
 
 const EPS = 1e-6;
 
@@ -128,24 +129,27 @@ const clustersOf = (segs: Seg[]): number[][] => {
   };
 
   const cells = new Map<number, Map<number, number[]>>();
-  const seen = new Set<number>();
+  const seenStamp = new Uint32Array(n);
+  let stamp = 0;
   const candidateIndices: number[] = [];
-  const alongCellSize = NUDGE_MIN_OVERLAP;
 
   for (let i = 0; i < n; i++) {
     const segment = at(segs, i);
-    if (segment.hi - segment.lo < alongCellSize) continue;
+    if (segment.hi - segment.lo < NUDGE_MIN_OVERLAP) continue;
     const perpendicularCell = Math.floor(segment.perp / NUDGE_THRESHOLD);
-    const minAlongCell = Math.floor(segment.lo / alongCellSize);
-    const maxAlongCell = Math.floor(segment.hi / alongCellSize);
-    seen.clear();
+    const minAlongCell = Math.floor(segment.lo / CLUSTER_ALONG_CELL_SIZE);
+    const maxAlongCell = Math.floor(segment.hi / CLUSTER_ALONG_CELL_SIZE);
+    if (++stamp === 0xffffffff) {
+      seenStamp.fill(0);
+      stamp = 1;
+    }
     candidateIndices.length = 0;
 
     // Any pair close enough in the perpendicular axis occupies either the
-    // same perpendicular cell or one of its neighbors. Overlap >= one along
-    // cell guarantees at least one shared along cell. Restore ascending input
-    // order before unioning so component roots and downstream lane order match
-    // the previous all-pairs scan exactly.
+    // same perpendicular cell or one of its neighbors. Any overlapping pair
+    // shares at least one along cell regardless of bucket width. Restore
+    // ascending input order before unioning so component roots and downstream
+    // lane order match the previous all-pairs scan exactly.
     for (let neighborPerp = perpendicularCell - 1; neighborPerp <= perpendicularCell + 1; neighborPerp++) {
       const perpBuckets = cells.get(neighborPerp);
       if (!perpBuckets) continue;
@@ -154,13 +158,15 @@ const clustersOf = (segs: Seg[]): number[][] => {
         if (!bucket) continue;
         for (let bucketIndex = 0; bucketIndex < bucket.length; bucketIndex++) {
           const j = at(bucket, bucketIndex);
-          if (seen.has(j)) continue;
-          seen.add(j);
+          if (seenStamp[j] === stamp) continue;
+          seenStamp[j] = stamp;
           candidateIndices.push(j);
         }
       }
     }
-    candidateIndices.sort((a, b) => a - b);
+    if (candidateIndices.length > 1) {
+      candidateIndices.sort((a, b) => a - b);
+    }
     for (let candidateIndex = 0; candidateIndex < candidateIndices.length; candidateIndex++) {
       const j = at(candidateIndices, candidateIndex);
       const other = at(segs, j);
@@ -263,7 +269,12 @@ const pathHitsIndexedObstacles = (
   return false;
 };
 
-const groupSegmentsAt = (points: Point[], segs: Seg[], indices: number[], axis: 'h' | 'v'): Seg[] => {
+const groupSegmentsAt = (
+  points: Point[],
+  segs: readonly Seg[],
+  indices: number[],
+  axis: 'h' | 'v'
+): Seg[] => {
   const out: Seg[] = [];
   for (let i = 0; i < indices.length; i++) {
     const seg = at(segs, at(indices, i));
@@ -285,6 +296,7 @@ type PathSegmentIndexContext = {
   readonly index: MutableSpatialGridIndex<IndexedSegment>;
   readonly segmentsByPath: Segment[][];
   readonly slotsByPath: number[][];
+  readonly modifiedPaths: Uint8Array;
   readonly queryScratch: SpatialQueryScratch;
   readonly countedState: SpatialQueryScratch;
   readonly candidates: number[];
@@ -307,6 +319,7 @@ const createPathSegmentIndexContext = (paths: readonly Point[][]): PathSegmentIn
     index,
     segmentsByPath,
     slotsByPath,
+    modifiedPaths: new Uint8Array(paths.length),
     queryScratch: createSpatialQueryScratch(index.slotCapacity),
     countedState: createSpatialQueryScratch(index.slotCapacity),
     candidates: [],
@@ -328,6 +341,28 @@ const updatePathSegmentIndex = (
     newSlots[si] = ctx.index.insert(createIndexedSegment(pathIdx, si, at(newSegments, si)));
   }
   ctx.slotsByPath[pathIdx] = newSlots;
+  ctx.modifiedPaths[pathIdx] = 1;
+};
+
+const fillSegmentsInto = (points: readonly Point[], out: Segment[], pool: [Point, Point][]): Segment[] => {
+  let count = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = at(points, i);
+    const b = at(points, i + 1);
+    if (a.x === b.x && a.y === b.y) continue;
+    let seg = pool[count];
+    if (!seg) {
+      seg = [a, b];
+      pool.push(seg);
+    } else {
+      seg[0] = a;
+      seg[1] = b;
+    }
+    out[count] = seg;
+    count++;
+  }
+  out.length = count;
+  return out;
 };
 
 const segmentsOverlapOrCross = (a: Segment, b: Segment): boolean => {
@@ -513,6 +548,22 @@ const candidateIsSafe = (
   original: Point[],
   context: CandidateSafetyContext
 ): Point[] | null => {
+  if (context.obstacles.index.size > 0 && candidate.length === original.length) {
+    for (let i = 0; i < candidate.length - 1; i++) {
+      const a = at(candidate, i);
+      const b = at(candidate, i + 1);
+      const dx = Math.abs(a.x - b.x);
+      const dy = Math.abs(a.y - b.y);
+      // Skip diagonal segments (replaced by elbows in stitchOrthogonal) and zero-length segments.
+      if ((dx > EPS && dy > EPS) || (dx <= EPS && dy <= EPS)) continue;
+      const origA = at(original, i);
+      const origB = at(original, i + 1);
+      if (a.x === origA.x && a.y === origA.y && b.x === origB.x && b.y === origB.y) continue;
+      if (segmentHitsIndexedObstacles(a, b, context.start, context.end, context.obstacles)) {
+        return null;
+      }
+    }
+  }
   const repaired = stitchOrthogonal(candidate);
   if (!isOrthogonalPath(repaired) || !hasMinimumStubs(repaired)) return null;
   if (context.obstacles.index.size > 0) {
@@ -524,6 +575,21 @@ const candidateIsSafe = (
   return routeDefectScore(repaired) <= context.originalDefect + EPS ? repaired : null;
 };
 
+type AxisCluster = {
+  readonly byPath: Map<number, number[]>;
+  readonly pathOrder: number[];
+  readonly mean: number;
+};
+
+type AxisPassScratch = {
+  readonly movedScratch: SpatialQueryScratch;
+  readonly movedIndices: number[];
+  readonly pointPool: Point[];
+  readonly candidateScratch: Point[];
+  readonly segmentPool: [Point, Point][];
+  readonly candidateSegments: Segment[];
+};
+
 const applyAxisPass = (
   clones: Point[][],
   originals: Point[][],
@@ -532,47 +598,17 @@ const applyAxisPass = (
   gap: number,
   safetyByPath: CandidateSafetyContext[],
   fixedIds: ReadonlySet<string>,
-  segmentContext: PathSegmentIndexContext
+  segmentContext: PathSegmentIndexContext,
+  segs: readonly Seg[],
+  clusters: readonly AxisCluster[],
+  scratch: AxisPassScratch
 ): boolean => {
   let changed = false;
-  const segs: Seg[] = [];
-  for (let p = 0; p < originals.length; p++) {
-    const found = collectInterior(at(originals, p), axis);
-    for (let k = 0; k < found.length; k++) {
-      const seg = at(found, k);
-      seg.path = p;
-      segs.push(seg);
-    }
-  }
-  if (segs.length < 2) return false;
+  const { movedScratch, movedIndices, pointPool, candidateScratch, segmentPool, candidateSegments } = scratch;
 
-  const movedScratch = createSpatialQueryScratch(16);
-  const movedIndices: number[] = [];
-  const groups = clustersOf(segs);
-  for (let g = 0; g < groups.length; g++) {
-    const group = at(groups, g);
-    const byPath = new Map<number, number[]>();
-    for (let t = 0; t < group.length; t++) {
-      const si = at(group, t);
-      const p = at(segs, si).path;
-      const list = byPath.get(p);
-      if (list) list.push(si);
-      else byPath.set(p, [si]);
-    }
-    if (byPath.size < 2) continue;
-
+  for (let g = 0; g < clusters.length; g++) {
+    const { byPath, pathOrder, mean } = at(clusters, g);
     const firstSegIndexOf = (pathIdx: number): number => at(byPath.get(pathIdx)!, 0);
-    const pathOrder = Array.from(byPath.keys()).sort((pa, pb) => {
-      const da = at(segs, firstSegIndexOf(pa)).perp - at(segs, firstSegIndexOf(pb)).perp;
-      if (Math.abs(da) > EPS) return da;
-      return compareIds(at(pathIds, pa), at(pathIds, pb));
-    });
-
-    let mean = 0;
-    for (let i = 0; i < pathOrder.length; i++) {
-      mean += at(segs, firstSegIndexOf(at(pathOrder, i))).perp;
-    }
-    mean /= pathOrder.length;
 
     // A centered assignment can be locally impossible: the lane may shorten
     // a target stub below stubMin, or an obstacle may occupy it. Reflow in
@@ -660,23 +696,39 @@ const applyAxisPass = (
           if (movedIndices.length === 0) {
             candidate = currentPath;
           } else {
-            candidate = new Array<Point>(currentPath.length);
-            for (let ci = 0; ci < currentPath.length; ci++) {
+            const pathLen = currentPath.length;
+            while (pointPool.length < pathLen) {
+              pointPool.push({ x: 0, y: 0 });
+            }
+            candidateScratch.length = pathLen;
+            for (let ci = 0; ci < pathLen; ci++) {
               const pt = at(currentPath, ci);
-              candidate[ci] = { x: pt.x, y: pt.y };
+              const dst = at(pointPool, ci);
+              dst.x = pt.x;
+              dst.y = pt.y;
+              candidateScratch[ci] = dst;
             }
             for (let mi = 0; mi < movedIndices.length; mi++) {
               const idx = at(movedIndices, mi);
-              if (axis === 'h') at(candidate, idx).y += delta;
-              else at(candidate, idx).x += delta;
+              if (axis === 'h') at(candidateScratch, idx).y += delta;
+              else at(candidateScratch, idx).x += delta;
             }
+            candidate = candidateScratch;
           }
 
           const repaired = candidateIsSafe(candidate, originalPath, at(safetyByPath, p));
           if (!repaired) continue;
-          const repairedSameAsCurrent =
-            repaired.length === currentPath.length &&
-            repaired.every((pt, idx) => pt.x === at(currentPath, idx).x && pt.y === at(currentPath, idx).y);
+          let repairedSameAsCurrent = repaired.length === currentPath.length;
+          if (repairedSameAsCurrent) {
+            for (let idx = 0; idx < repaired.length; idx++) {
+              const rp = at(repaired, idx);
+              const cp = at(currentPath, idx);
+              if (rp.x !== cp.x || rp.y !== cp.y) {
+                repairedSameAsCurrent = false;
+                break;
+              }
+            }
+          }
           if (!repairedSameAsCurrent) {
             if (currentCrossings === undefined) {
               currentCrossings = crossingOrOverlapCountIndexed(
@@ -686,7 +738,7 @@ const applyAxisPass = (
               );
             }
             const candidateCrossings = crossingOrOverlapCountIndexed(
-              waypointsToSegments(repaired),
+              fillSegmentsInto(repaired, candidateSegments, segmentPool),
               p,
               segmentContext,
               currentCrossings
@@ -700,17 +752,21 @@ const applyAxisPass = (
       }
 
       if (accepted && acceptedSegments) {
-        let pathChanged = false;
-        for (let i = 0; i < currentPath.length; i++) {
-          if (at(currentPath, i).x !== at(accepted, i).x || at(currentPath, i).y !== at(accepted, i).y) {
-            pathChanged = true;
-            changed = true;
+        if (accepted !== currentPath) {
+          let pathChanged = false;
+          for (let i = 0; i < currentPath.length; i++) {
+            const dst = at(currentPath, i);
+            const src = at(accepted, i);
+            if (dst.x !== src.x || dst.y !== src.y) {
+              pathChanged = true;
+              changed = true;
+            }
+            dst.x = src.x;
+            dst.y = src.y;
           }
-          at(currentPath, i).x = at(accepted, i).x;
-          at(currentPath, i).y = at(accepted, i).y;
-        }
-        if (pathChanged) {
-          updatePathSegmentIndex(segmentContext, p, waypointsToSegments(currentPath));
+          if (pathChanged) {
+            updatePathSegmentIndex(segmentContext, p, waypointsToSegments(currentPath));
+          }
         }
         addPlacedSegments(placed, acceptedSegments);
       } else {
@@ -737,10 +793,68 @@ const applyAxis = (
   gap: number,
   safetyByPath: CandidateSafetyContext[],
   fixedIds: ReadonlySet<string>,
-  segmentContext: PathSegmentIndexContext
+  segmentContext: PathSegmentIndexContext,
+  scratch: AxisPassScratch
 ): void => {
+  const segs: Seg[] = [];
+  for (let p = 0; p < originals.length; p++) {
+    const found = collectInterior(at(originals, p), axis);
+    for (let k = 0; k < found.length; k++) {
+      const seg = at(found, k);
+      seg.path = p;
+      segs.push(seg);
+    }
+  }
+  if (segs.length < 2) return;
+
+  const groups = clustersOf(segs);
+  const clusters: AxisCluster[] = [];
+  for (let g = 0; g < groups.length; g++) {
+    const group = at(groups, g);
+    const byPath = new Map<number, number[]>();
+    for (let t = 0; t < group.length; t++) {
+      const si = at(group, t);
+      const p = at(segs, si).path;
+      const list = byPath.get(p);
+      if (list) list.push(si);
+      else byPath.set(p, [si]);
+    }
+    if (byPath.size < 2) continue;
+
+    const firstSegIndexOf = (pathIdx: number): number => at(byPath.get(pathIdx)!, 0);
+    const pathOrder = Array.from(byPath.keys()).sort((pa, pb) => {
+      const da = at(segs, firstSegIndexOf(pa)).perp - at(segs, firstSegIndexOf(pb)).perp;
+      if (Math.abs(da) > EPS) return da;
+      return compareIds(at(pathIds, pa), at(pathIds, pb));
+    });
+
+    let mean = 0;
+    for (let i = 0; i < pathOrder.length; i++) {
+      mean += at(segs, firstSegIndexOf(at(pathOrder, i))).perp;
+    }
+    mean /= pathOrder.length;
+    clusters.push({ byPath, pathOrder, mean });
+  }
+  if (clusters.length === 0) return;
+
   for (let pass = 0; pass < MAX_NUDGE_REFLOW_PASSES; pass++) {
-    if (!applyAxisPass(clones, originals, pathIds, axis, gap, safetyByPath, fixedIds, segmentContext)) break;
+    if (
+      !applyAxisPass(
+        clones,
+        originals,
+        pathIds,
+        axis,
+        gap,
+        safetyByPath,
+        fixedIds,
+        segmentContext,
+        segs,
+        clusters,
+        scratch
+      )
+    ) {
+      break;
+    }
   }
 };
 
@@ -866,15 +980,37 @@ const segmentsCrossFast = (a: Segment, b: Segment): boolean => {
   return segmentsCross(a, b);
 };
 
+const needsSimplify = (points: readonly Point[]): boolean => {
+  if (points.length <= 2) return false;
+  for (let i = 1; i < points.length; i++) {
+    const prev = at(points, i - 1);
+    const curr = at(points, i);
+    if (Math.abs(prev.x - curr.x) <= EPS && Math.abs(prev.y - curr.y) <= EPS) {
+      return true;
+    }
+    if (i >= 2) {
+      const a = at(points, i - 2);
+      const vertical = Math.abs(a.x - prev.x) <= EPS && Math.abs(prev.x - curr.x) <= EPS;
+      const horizontal = Math.abs(a.y - prev.y) <= EPS && Math.abs(prev.y - curr.y) <= EPS;
+      if (vertical || horizontal) {
+        const sameDir = vertical
+          ? (prev.y - a.y) * (curr.y - prev.y) >= -EPS
+          : (prev.x - a.x) * (curr.x - prev.x) >= -EPS;
+        if (sameDir) return true;
+      }
+    }
+  }
+  return false;
+};
+
 const countQualityForChangedPaths = (
-  index: MutableSpatialGridIndex<IndexedNudgeSegment>,
-  slotsByPath: readonly (readonly number[])[],
+  ctx: PathSegmentIndexContext,
   changedIndices: readonly number[],
   isChanged: Uint8Array,
-  scratch: SpatialQueryScratch,
-  candidates: number[],
   overlapEdgeStamp: Uint32Array
 ): { overlaps: number; crossings: number } => {
+  const { index, segmentsByPath, slotsByPath, queryScratch, candidates } = ctx;
+  const items = index.items;
   let overlaps = 0;
   let crossings = 0;
   let edgeStamp = 0;
@@ -884,20 +1020,23 @@ const countQualityForChangedPaths = (
     const i = at(changedIndices, ci);
     const slots = at(slotsByPath, i);
     if (slots.length === 0) continue;
+    const itemSegCount = at(segmentsByPath, i).length;
     const currentStamp = ++edgeStamp;
     for (let si = 0; si < slots.length; si++) {
-      const item = index.items[at(slots, si)];
+      const item = items[at(slots, si)];
       if (!item) continue;
-      index.queryBoundsInto(item.minX, item.maxX, item.minY, item.maxY, 0, candidates, scratch);
+      const itemIsInterior = item.segmentIndex > 0 && item.segmentIndex < itemSegCount - 1;
+      index.queryBoundsInto(item.minX, item.maxX, item.minY, item.maxY, 0, candidates, queryScratch);
       for (let ki = 0; ki < candidates.length; ki++) {
-        const cand = index.items[candidates[ki]!];
+        const cand = items[candidates[ki]!];
         if (!cand) continue;
         const j = cand.edgeIndex;
         if (j === i) continue;
         if (isChanged[j] && j <= i) continue;
         if (
-          item.isInterior &&
-          cand.isInterior &&
+          itemIsInterior &&
+          cand.segmentIndex > 0 &&
+          cand.segmentIndex < at(segmentsByPath, j).length - 1 &&
           overlapEdgeStamp[j] !== currentStamp &&
           hasCollinearOverlap(item.segment, cand.segment)
         ) {
@@ -917,89 +1056,43 @@ const countQualityForChangedPaths = (
 const nudgeImprovesQualityDelta = (
   originals: readonly Point[][],
   finalPaths: readonly Point[][],
-  changedIndices: readonly number[]
+  changedIndices: readonly number[],
+  segmentContext: PathSegmentIndexContext
 ): boolean => {
   let overlapsDelta = 0;
   let crossingsDelta = 0;
 
   if (originals.length >= 2 && changedIndices.length > 0) {
-    const index = new MutableSpatialGridIndex<IndexedNudgeSegment>();
-    const slotsByPath = new Array<number[]>(originals.length);
-    for (let i = 0; i < originals.length; i++) {
-      const segs = waypointsToSegments(simplifyWaypoints(at(originals, i)));
-      const slots = new Array<number>(segs.length);
-      for (let si = 0; si < segs.length; si++) {
-        const seg = at(segs, si);
-        const a = seg[0];
-        const b = seg[1];
-        slots[si] = index.insert({
-          edgeIndex: i,
-          segmentIndex: si,
-          segment: seg,
-          minX: Math.min(a.x, b.x),
-          maxX: Math.max(a.x, b.x),
-          minY: Math.min(a.y, b.y),
-          maxY: Math.max(a.y, b.y),
-          isInterior: si > 0 && si < segs.length - 1,
-        });
-      }
-      slotsByPath[i] = slots;
-    }
-
     const isChanged = new Uint8Array(originals.length);
     for (let ci = 0; ci < changedIndices.length; ci++) {
       isChanged[at(changedIndices, ci)] = 1;
     }
 
-    const scratch = createSpatialQueryScratch(index.slotCapacity);
-    const candidates: number[] = [];
-    const overlapEdgeStamp = new Uint32Array(originals.length);
-
-    const before = countQualityForChangedPaths(
-      index,
-      slotsByPath,
-      changedIndices,
-      isChanged,
-      scratch,
-      candidates,
-      overlapEdgeStamp
-    );
+    // Resync unchanged paths only if they were mutated during applyAxis (then
+    // reverted) or contain redundant collinear/duplicate points that
+    // simplifyWaypoints would merge, shifting isInterior indices.
+    for (let i = 0; i < originals.length; i++) {
+      if (isChanged[i]) continue;
+      const original = at(originals, i);
+      if (segmentContext.modifiedPaths[i] || needsSimplify(original)) {
+        updatePathSegmentIndex(segmentContext, i, waypointsToSegments(simplifyWaypoints(original)));
+      }
+    }
 
     for (let ci = 0; ci < changedIndices.length; ci++) {
       const i = at(changedIndices, ci);
-      const oldSlots = at(slotsByPath, i);
-      for (let si = 0; si < oldSlots.length; si++) {
-        index.remove(at(oldSlots, si));
-      }
-      const segs = waypointsToSegments(simplifyWaypoints(at(finalPaths, i)));
-      const newSlots = new Array<number>(segs.length);
-      for (let si = 0; si < segs.length; si++) {
-        const seg = at(segs, si);
-        const a = seg[0];
-        const b = seg[1];
-        newSlots[si] = index.insert({
-          edgeIndex: i,
-          segmentIndex: si,
-          segment: seg,
-          minX: Math.min(a.x, b.x),
-          maxX: Math.max(a.x, b.x),
-          minY: Math.min(a.y, b.y),
-          maxY: Math.max(a.y, b.y),
-          isInterior: si > 0 && si < segs.length - 1,
-        });
-      }
-      slotsByPath[i] = newSlots;
+      updatePathSegmentIndex(segmentContext, i, waypointsToSegments(simplifyWaypoints(at(finalPaths, i))));
     }
 
-    const after = countQualityForChangedPaths(
-      index,
-      slotsByPath,
-      changedIndices,
-      isChanged,
-      scratch,
-      candidates,
-      overlapEdgeStamp
-    );
+    const overlapEdgeStamp = new Uint32Array(originals.length);
+    const after = countQualityForChangedPaths(segmentContext, changedIndices, isChanged, overlapEdgeStamp);
+
+    for (let ci = 0; ci < changedIndices.length; ci++) {
+      const i = at(changedIndices, ci);
+      updatePathSegmentIndex(segmentContext, i, waypointsToSegments(simplifyWaypoints(at(originals, i))));
+    }
+
+    const before = countQualityForChangedPaths(segmentContext, changedIndices, isChanged, overlapEdgeStamp);
 
     overlapsDelta = after.overlaps - before.overlaps;
     crossingsDelta = after.crossings - before.crossings;
@@ -1056,8 +1149,16 @@ export function nudgeOrthogonalPaths(
     };
   });
   const segmentContext = createPathSegmentIndexContext(clones);
-  applyAxis(clones, originals, ids, 'h', gap, safetyByPath, fixedIds, segmentContext);
-  applyAxis(clones, originals, ids, 'v', gap, safetyByPath, fixedIds, segmentContext);
+  const axisPassScratch: AxisPassScratch = {
+    movedScratch: createSpatialQueryScratch(16),
+    movedIndices: [],
+    pointPool: [],
+    candidateScratch: [],
+    segmentPool: [],
+    candidateSegments: [],
+  };
+  applyAxis(clones, originals, ids, 'h', gap, safetyByPath, fixedIds, segmentContext, axisPassScratch);
+  applyAxis(clones, originals, ids, 'v', gap, safetyByPath, fixedIds, segmentContext, axisPassScratch);
 
   for (let i = 0; i < paths.length; i++) {
     const id = at(ids, i);
@@ -1108,7 +1209,10 @@ export function nudgeOrthogonalPaths(
     }
     if (isDifferent) changedIndices.push(index);
   }
-  if (changedIndices.length > 0 && !nudgeImprovesQualityDelta(originals, finalPaths, changedIndices)) {
+  if (
+    changedIndices.length > 0 &&
+    !nudgeImprovesQualityDelta(originals, finalPaths, changedIndices, segmentContext)
+  ) {
     for (let i = 0; i < paths.length; i++) out.set(at(ids, i), at(originals, i));
   }
   return out;

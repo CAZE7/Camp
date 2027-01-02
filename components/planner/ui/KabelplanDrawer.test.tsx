@@ -798,4 +798,159 @@ describe('KabelplanDrawer', () => {
       window.removeEventListener('planner-action-feedback', feedbackListener);
     }
   });
+
+  it('rendert unverifizierbaren Spannungsfall als Gedankenstrich und sortiert null-Werte hinter Zahlen', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setNodes([
+        {
+          id: 'b12',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie 12V', nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+        },
+        {
+          id: 'b24',
+          type: 'battery',
+          position: { x: 0, y: 120 },
+          data: { label: 'Batterie 24V', nominalVoltage: 25.6, chemistry: 'LiFePO4' },
+        },
+        {
+          id: 'bus',
+          type: 'busbar',
+          position: { x: 240, y: 60 },
+          data: { label: 'Plus-Schiene' },
+        },
+        {
+          id: 'shore-1',
+          type: 'shorePower',
+          position: { x: 0, y: 300 },
+          data: { label: 'Landstrom CEE 230V' },
+        },
+        {
+          id: 'ac-1',
+          type: 'consumer230v',
+          position: { x: 240, y: 300 },
+          data: { label: 'Steckdose', watts: 1200, hours: 1 },
+        },
+      ]);
+      store.setEdges([
+        {
+          id: 'e-conflict',
+          source: 'b12',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-conflict-2',
+          source: 'b24',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-ac-ok',
+          source: 'shore-1',
+          target: 'ac-1',
+          sourceHandle: 'ac-out',
+          targetHandle: 'ac-in',
+          type: 'cableEdge',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ]);
+    });
+
+    render(<KabelplanDrawer />);
+
+    const conflictRow = screen.getByTestId('kabelplan-row-e-conflict');
+    expect(conflictRow).toHaveTextContent('—');
+    expect(conflictRow).not.toHaveTextContent('— %');
+    expect(screen.getByTestId('kabelplan-status-e-conflict')).toHaveTextContent('Spannungskonflikt');
+
+    const sortBtn = screen.getByRole('button', { name: /ΔU \(%\)/ });
+    // Ascending: numeric AC row first, null DC conflict rows after
+    fireEvent.click(sortBtn);
+    const ascRows = screen.getAllByTestId(/^kabelplan-row-/);
+    expect(ascRows[0]).toHaveAttribute('data-testid', 'kabelplan-row-e-ac-ok');
+
+    // Descending: numeric AC row STILL before null DC conflict rows
+    fireEvent.click(sortBtn);
+    const descRows = screen.getAllByTestId(/^kabelplan-row-/);
+    expect(descRows[0]).toHaveAttribute('data-testid', 'kabelplan-row-e-ac-ok');
+  });
+
+  it('reserviert mindestens 960 px Tabellenbreite und 172 px für die Verbindung-Spalte auf Desktop und lässt die Tabelle im phoneSheet-Modus weg', () => {
+    const { unmount } = render(<KabelplanDrawer />);
+
+    const scrollContainer = screen.getByTestId('kabelplan-scroll-container');
+    expect(scrollContainer).toHaveClass('overflow-auto');
+
+    const table = screen.getByRole('table', { name: 'Kabelplan' });
+    expect(table).toHaveClass('w-full', 'min-w-[960px]', 'table-fixed');
+
+    const connectionHeader = screen.getByRole('columnheader', { name: /Verbindung/ });
+    expect(connectionHeader).toHaveClass('min-w-[172px]');
+
+    unmount();
+
+    render(<KabelplanDrawer phoneSheet />);
+    expect(screen.queryByRole('table', { name: 'Kabelplan' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-card-list')).toBeInTheDocument();
+  });
+
+  it('fokussiert im phoneSheet-Modus beim Öffnen den Drawer, bricht in LengthCellInput beim ersten Escape nur den Entwurf ab und stellt beim zweiten Escape den Fokus auf action-kabelplan wieder her', () => {
+    act(() => {
+      usePlannerStore.getState().setKabelplanOpen(false);
+    });
+
+    function MobileKabelplanHost() {
+      const isOpen = usePlannerStore((state) => state.isKabelplanOpen);
+      const setOpen = usePlannerStore((state) => state.setKabelplanOpen);
+      return (
+        <div>
+          {!isOpen && (
+            <button type="button" data-testid="action-kabelplan" onClick={() => setOpen(true)}>
+              Kabelplan
+            </button>
+          )}
+          {isOpen && <KabelplanDrawer phoneSheet />}
+        </div>
+      );
+    }
+
+    render(<MobileKabelplanHost />);
+    const trigger = screen.getByTestId('action-kabelplan');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const drawer = screen.getByTestId('kabelplan-drawer');
+    expect(drawer).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(drawer);
+
+    const lengthInput = screen.getByTestId('kabelplan-length-e-dc-fridge');
+    act(() => {
+      lengthInput.focus();
+    });
+    fireEvent.change(lengthInput, { target: { value: '9,5' } });
+
+    // Erstes Escape im Längenfeld bricht nur den Entwurf ab und hält das Blatt offen
+    fireEvent.keyDown(lengthInput, { key: 'Escape', bubbles: true });
+    expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
+
+    // Zweites Escape schließt den mobilen Kabelplan und gibt den Fokus an action-kabelplan zurück
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('action-kabelplan'));
+  });
 });

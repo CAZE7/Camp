@@ -7,8 +7,14 @@
  * abgewiesen statt still auf Defaults zurückzufallen.
  */
 
+import { BUILTIN_COMPONENT_DEFAULTS } from './componentDefaults';
 import { normalizeElectroblockNodeData } from './electroblock';
-import { sanitizeNodeDataBySchema, stripInstanceScopedNodeData } from '../nodeSchema';
+import {
+  getNumericFieldBounds,
+  sanitizeNodeDataBySchema,
+  stripInstanceScopedNodeData,
+  type NumericFieldBounds,
+} from '../nodeSchema';
 import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../storageKeys';
 import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
 
@@ -85,6 +91,328 @@ export function modeForCustomPresetType(type: CustomPresetNodeType): 'electric' 
   return type === 'pump' ? 'water' : 'electric';
 }
 
+const CUSTOM_PRESET_FORM_SELECT_DEFAULTS: Partial<
+  Record<CustomPresetNodeType, Readonly<Record<string, string>>>
+> = {
+  battery: { chemistry: 'LiFePO4' },
+  dcdcCharger: { controlSignal: 'dplus' },
+  busbar: { role: 'positive' },
+  fuse: { fuseType: 'midi' },
+  shorePower: { systemForm: 'TN-S' },
+  powerstation: { chemistry: 'LiFePO4' },
+};
+
+/**
+ * Liefert vollständige Startwerte für das Custom-Preset-Formular inkl. aller
+ * im Formular angezeigten Dropdown-Vorbelegungen, ohne `BUILTIN_COMPONENT_DEFAULTS`
+ * für reguläre Canvas-Bauteile zu verändern.
+ */
+export function getDefaultCustomPresetData(
+  type: CustomPresetNodeType
+): Record<string, CustomPresetDataValue> {
+  const base: Record<string, CustomPresetDataValue> =
+    type === 'pump'
+      ? { watts: 90, kind: 'fresh' }
+      : {
+          ...((BUILTIN_COMPONENT_DEFAULTS as Readonly<Record<string, Record<string, CustomPresetDataValue>>>)[
+            type
+          ] ?? {}),
+        };
+  return normalizeCustomPresetFormData(type, base);
+}
+
+/**
+ * Ergänzt fehlende Dropdown-Defaults (z. B. `controlSignal`, `fuseType`,
+ * `systemForm`, `rcdType` bei aktiviertem FI) beim Laden gespeicherter Presets
+ * im Formular und übernimmt bei Wechselrichtern eine vorhandene positive
+ * `systemVoltageV` als `nominalVoltage`.
+ */
+export function normalizeCustomPresetFormData(
+  type: CustomPresetNodeType,
+  rawData: Record<string, unknown>
+): Record<string, CustomPresetDataValue> {
+  const out: Record<string, CustomPresetDataValue> = {};
+  for (const [key, value] of Object.entries(rawData)) {
+    if (
+      value === null ||
+      value === undefined ||
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean' ||
+      (Array.isArray(value) && value.every((entry) => typeof entry === 'string'))
+    ) {
+      out[key] = value as CustomPresetDataValue;
+    }
+  }
+
+  const selectDefaults = CUSTOM_PRESET_FORM_SELECT_DEFAULTS[type];
+  if (selectDefaults) {
+    for (const [key, fallback] of Object.entries(selectDefaults)) {
+      const current = out[key];
+      if (typeof current !== 'string' || current.trim() === '') {
+        out[key] = fallback;
+      }
+    }
+  }
+
+  if (type === 'shorePower' || type === 'inverter' || type === 'powerstation') {
+    if (out.hasRcd === true) {
+      const currentRcdType = out.rcdType;
+      if (typeof currentRcdType !== 'string' || currentRcdType.trim() === '') {
+        out.rcdType = 'A';
+      }
+    } else {
+      delete out.rcdType;
+      delete out.rcdProofNoSmoothDc;
+    }
+  }
+
+  if (type === 'inverter') {
+    const nominal = out.nominalVoltage;
+    const hasPositiveNominal = typeof nominal === 'number' && Number.isFinite(nominal) && nominal > 0;
+    const systemV = out.systemVoltageV;
+    if (!hasPositiveNominal && typeof systemV === 'number' && Number.isFinite(systemV) && systemV > 0) {
+      out.nominalVoltage = systemV;
+    }
+    const continuous = out.continuousPower;
+    const hasPositiveContinuous =
+      typeof continuous === 'number' && Number.isFinite(continuous) && continuous > 0;
+    const watts = out.watts;
+    if (!hasPositiveContinuous && typeof watts === 'number' && Number.isFinite(watts) && watts > 0) {
+      out.continuousPower = watts;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Bereinigt rohe Formulardaten für die Schema-Validierung vor dem Speichern:
+ * entfernt leere/undefinierte Werte sowie abgeleitete Spiegelfelder
+ * (z. B. `watts` und `systemVoltageV` bei Wechselrichtern), damit geleerte
+ * Eingaben keine Altwerte hinterlassen und Fehler nicht doppelt gemeldet werden.
+ */
+export function cleanCustomPresetFormDataForValidation(
+  type: CustomPresetNodeType,
+  formData: Record<string, unknown>
+): Record<string, CustomPresetDataValue> {
+  const cleanData: Record<string, CustomPresetDataValue> = {};
+  for (const [k, v] of Object.entries(formData)) {
+    if (
+      v !== undefined &&
+      v !== '' &&
+      (v === null ||
+        typeof v === 'string' ||
+        typeof v === 'number' ||
+        typeof v === 'boolean' ||
+        (Array.isArray(v) && v.every((entry) => typeof entry === 'string')))
+    ) {
+      cleanData[k] = v as CustomPresetDataValue;
+    }
+  }
+
+  if (type === 'inverter') {
+    delete cleanData.watts;
+    delete cleanData.systemVoltageV;
+  }
+
+  return cleanData;
+}
+
+/**
+ * Wendet typspezifische Feld-Synchronisation auf bereinigte Speicherdaten an
+ * (z. B. `continuousPower` → `watts` und `nominalVoltage` → `systemVoltageV`
+ * bei Wechselrichtern sowie Bereinigung von FI-Detailfeldern ohne aktiven FI).
+ */
+export function synchronizeCustomPresetSaveData(
+  type: CustomPresetNodeType,
+  cleanData: Record<string, CustomPresetDataValue>
+): Record<string, CustomPresetDataValue> {
+  const out: Record<string, CustomPresetDataValue> = { ...cleanData };
+
+  if (type === 'inverter') {
+    if (
+      typeof out.continuousPower === 'number' &&
+      Number.isFinite(out.continuousPower) &&
+      out.continuousPower > 0
+    ) {
+      out.watts = out.continuousPower;
+    } else {
+      delete out.watts;
+    }
+    if (
+      typeof out.nominalVoltage === 'number' &&
+      Number.isFinite(out.nominalVoltage) &&
+      out.nominalVoltage > 0
+    ) {
+      out.systemVoltageV = out.nominalVoltage;
+    } else {
+      delete out.systemVoltageV;
+    }
+  }
+
+  if (type === 'shorePower' || type === 'inverter' || type === 'powerstation') {
+    if (out.hasRcd !== true) {
+      delete out.rcdType;
+      delete out.rcdProofNoSmoothDc;
+    }
+  }
+
+  return out;
+}
+
+export type PrepareCustomPresetSaveDataResult =
+  | {
+      readonly ok: true;
+      readonly data: Record<string, CustomPresetDataValue>;
+    }
+  | {
+      readonly ok: false;
+      readonly errors: readonly CustomPresetFieldValidationError[];
+      readonly summary: string;
+    };
+
+/**
+ * Bereitet Formulardaten vollständig für das Speichern vor: bereinigt leere und
+ * abgeleitete Felder, prüft gegen `NODE_DATA_SCHEMA` und synchronisiert
+ * typspezifische Spiegelfelder auf dem validierten Ergebnis.
+ */
+export function prepareCustomPresetSaveData(
+  type: CustomPresetNodeType,
+  formData: Record<string, unknown>
+): PrepareCustomPresetSaveDataResult {
+  const cleanData = cleanCustomPresetFormDataForValidation(type, formData);
+  const validation = validateCustomPresetData(type, cleanData);
+  if (!validation.ok) {
+    return {
+      ok: false,
+      errors: validation.errors,
+      summary: validation.summary,
+    };
+  }
+  return {
+    ok: true,
+    data: synchronizeCustomPresetSaveData(type, cleanData),
+  };
+}
+
+const CUSTOM_PRESET_FIELD_LABELS: Readonly<Record<string, string>> = {
+  capacity: 'Kapazität (Ah)',
+  capacityWh: 'Kapazität (Wh)',
+  chemistry: 'Zellchemie',
+  nominalVoltage: 'Nennspannung (V)',
+  systemVoltageV: 'Nennspannung (V)',
+  bmsContinuousDischarge: 'BMS Dauerentladung (A)',
+  bmsPeakDischarge: 'BMS Peak-Entladung (A)',
+  bmsContinuousCharge: 'BMS Dauer-Ladestrom (A)',
+  amps: 'Strom (A)',
+  maxPvVoltage: 'Max. PV-Spannung (V)',
+  maxPvIsc: 'Max. PV-Isc (A)',
+  maxDcInAmps: 'Max. DC-Eingang (A)',
+  maxDcOutAmps: 'Max. DC-Ausgang (A)',
+  efficiency: 'Wirkungsgrad (%)',
+  outputVoltageV: 'Ausgangsspannung (V)',
+  startupVoltageOffset: 'Startspannungs-Offset (V)',
+  controlSignal: 'Steuersignal',
+  watts: 'Leistung (W)',
+  vmp: 'Vmp (V)',
+  voc: 'Voc (V)',
+  isc: 'Isc (A)',
+  continuousPower: 'Dauerleistung (W)',
+  surgePower: 'Spitzenleistung (W)',
+  idleWatts: 'Leerlaufverbrauch (W)',
+  chargerAmps: 'Integrierter Lader (A)',
+  chargerEfficiency: 'Lade-Wirkungsgrad (%)',
+  transferSwitchAmps: 'Transferschalter (A)',
+  acInputLimitAmps: 'AC-Eingangslimit (A)',
+  rating: 'Nennstrom (A)',
+  role: 'Polarität / Rolle',
+  fuseType: 'Bauform',
+  systemForm: 'Netzform',
+  neutralEarthBond: 'Netzform / N-PE',
+  rcdType: 'FI-Typ',
+  slot1Rating: 'Abgang F1 Strom (A)',
+  slot2Rating: 'Abgang F2 Strom (A)',
+  slot3Rating: 'Abgang F3 Strom (A)',
+  slot4Rating: 'Abgang F4 Strom (A)',
+};
+
+function formatSchemaBound(value: number): string {
+  return value.toLocaleString('de-DE');
+}
+
+export function formatNumericBoundsError(bounds: NumericFieldBounds): string {
+  if (bounds.min === 0 && !bounds.allowZero) {
+    return bounds.max !== undefined
+      ? `Muss größer als 0 und höchstens ${formatSchemaBound(bounds.max)} sein.`
+      : 'Muss größer als 0 sein.';
+  }
+  if (bounds.min !== undefined && bounds.max !== undefined) {
+    const base = `Erlaubter Bereich: ${formatSchemaBound(bounds.min)} bis ${formatSchemaBound(bounds.max)}.`;
+    return !bounds.allowZero && bounds.min < 0 && bounds.max > 0 ? `${base} Wert darf nicht 0 sein.` : base;
+  }
+  if (bounds.min !== undefined) {
+    return `Muss mindestens ${formatSchemaBound(bounds.min)} sein.`;
+  }
+  if (bounds.max !== undefined) {
+    return `Darf höchstens ${formatSchemaBound(bounds.max)} sein.`;
+  }
+  return 'Ungültiger Zahlenwert.';
+}
+
+export function isNumericValueWithinBounds(value: number, bounds: NumericFieldBounds): boolean {
+  if (!Number.isFinite(value)) return false;
+  if (!bounds.allowZero && value === 0) return false;
+  if (bounds.min !== undefined && value < bounds.min) return false;
+  if (bounds.max !== undefined && value > bounds.max) return false;
+  return true;
+}
+
+export interface CustomPresetFieldValidationError {
+  readonly field: string;
+  readonly label: string;
+  readonly message: string;
+  readonly bounds: NumericFieldBounds | null;
+}
+
+export type CustomPresetValidationResult =
+  | { readonly ok: true; readonly errors: readonly [] }
+  | {
+      readonly ok: false;
+      readonly errors: readonly CustomPresetFieldValidationError[];
+      readonly summary: string;
+    };
+
+/**
+ * Prüft Custom-Preset-Daten gegen `NODE_DATA_SCHEMA`, ohne ungültige Felder
+ * still zu entfernen. Liefert alle verletzten Felder inkl. deutscher
+ * Fehlermeldungen für Inline-Feedback und Alert-Banner.
+ */
+export function validateCustomPresetData(
+  type: CustomPresetNodeType,
+  data: Record<string, unknown>
+): CustomPresetValidationResult {
+  const { removedFields } = sanitizeNodeDataBySchema(type, data);
+  if (removedFields.length === 0) {
+    return { ok: true, errors: [] };
+  }
+
+  const errors: CustomPresetFieldValidationError[] = removedFields.map((field) => {
+    const bounds = getNumericFieldBounds(type, field);
+    const label = CUSTOM_PRESET_FIELD_LABELS[field] ?? 'Technischer Wert';
+    const message = bounds ? formatNumericBoundsError(bounds) : 'Ungültiger Wert.';
+    return { field, label, message, bounds };
+  });
+
+  const first = errors[0]!;
+  const summary =
+    errors.length === 1
+      ? `Speichern nicht möglich – „${first.label}“: ${first.message}`
+      : `Speichern nicht möglich – ungültige Werte bei: ${errors.map((err) => `„${err.label}“`).join(', ')}.`;
+
+  return { ok: false, errors, summary };
+}
+
 function normalizeVoltages(raw: unknown): CustomPresetVoltage[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const set = new Set<CustomPresetVoltage>();
@@ -159,8 +487,10 @@ export function deriveSpecsSummary(
     case 'dcdcCharger':
     case 'acBatteryCharger': {
       const a = num('amps');
+      const outV = type === 'dcdcCharger' ? num('outputVoltageV') : null;
       const maxPv = num('maxPvVoltage');
       if (a) parts.push(`${a} A`);
+      if (outV) parts.push(`${outV} V`);
       if (maxPv) parts.push(`${maxPv} V PV`);
       break;
     }
@@ -176,6 +506,10 @@ export function deriveSpecsSummary(
       const surge = num('surgePower');
       if (w) parts.push(`${w} W`);
       if (surge) parts.push(`${surge} W Peak`);
+      if (data.hasRcd === true) {
+        const rcdType = str('rcdType');
+        parts.push(rcdType ? `FI/LS Typ ${rcdType}` : 'FI/LS');
+      }
       break;
     }
     case 'fusedBusbar': {
@@ -217,7 +551,10 @@ export function deriveSpecsSummary(
       if (rating) parts.push(`${rating} A`);
       parts.push('230 V AC');
       if (systemForm) parts.push(systemForm);
-      if (data.hasRcd === true) parts.push('FI/LS');
+      if (data.hasRcd === true) {
+        const rcdType = str('rcdType');
+        parts.push(rcdType ? `FI/LS Typ ${rcdType}` : 'FI/LS');
+      }
       break;
     }
     case 'powerstation': {
@@ -320,31 +657,36 @@ export function updateCustomPreset(
   if (index < 0) return { list: [...existing], updated: null };
 
   const previous = existing[index]!;
+  if (draft.type !== previous.type) {
+    throw new Error(
+      'Der Komponententyp eines gespeicherten Modells kann nicht geändert werden. Bitte ein neues Modell anlegen.'
+    );
+  }
   const manufacturer = draft.manufacturer.trim();
   const model = draft.model.trim();
   if (!manufacturer) throw new Error('Hersteller darf nicht leer sein.');
   if (!model) throw new Error('Modellbezeichnung darf nicht leer sein.');
 
   const label = (draft.label?.trim() || `${manufacturer} ${model}`).trim();
-  const mode = modeForCustomPresetType(draft.type);
+  const mode = previous.mode;
   const supportedVoltages: CustomPresetVoltage[] | undefined =
     mode === 'electric'
       ? draft.supportedVoltages && draft.supportedVoltages.length > 0
         ? [...draft.supportedVoltages]
         : [12]
       : undefined;
-  const data = cleanDataRecord(draft.type, draft.data, { id, manufacturer, model });
-  const specsSummary = deriveSpecsSummary(draft.type, data, supportedVoltages);
+  const data = cleanDataRecord(previous.type, draft.data, { id, manufacturer, model });
+  const specsSummary = deriveSpecsSummary(previous.type, data, supportedVoltages);
 
   const updated: CustomHardwarePreset = {
     ...previous,
-    type: draft.type,
+    type: previous.type,
     mode,
     label,
     manufacturer,
     model,
     description:
-      draft.description?.trim() || `Eigenes Modell (${CUSTOM_PRESET_TYPE_LABELS[draft.type]}): ${label}.`,
+      draft.description?.trim() || `Eigenes Modell (${CUSTOM_PRESET_TYPE_LABELS[previous.type]}): ${label}.`,
     specsSummary,
     ...(supportedVoltages ? { supportedVoltages } : { supportedVoltages: undefined }),
     data,
@@ -487,7 +829,8 @@ export type CustomPresetImportResult =
 function validateRawPreset(
   raw: unknown,
   index: number,
-  nowIso: string
+  nowIso: string,
+  options?: { strict?: boolean }
 ): { ok: true; preset: CustomHardwarePreset } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: `Eintrag #${index + 1} ist kein gültiges Objekt.` };
@@ -535,9 +878,34 @@ function validateRawPreset(
     return { ok: false, error: `Eintrag #${index + 1} („${label}“): Feld „data“ muss ein Objekt sein.` };
   }
 
-  const rawId = typeof obj.id === 'string' && obj.id.trim() !== '' ? obj.id.trim() : '';
+  const strict = options?.strict === true;
+  const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+  if (strict && obj.id !== undefined) {
+    const suffix = rawId.startsWith('custom-') ? rawId.slice('custom-'.length).trim() : '';
+    if (!rawId.startsWith('custom-') || suffix === '') {
+      return {
+        ok: false,
+        error: `Eintrag #${index + 1} („${label}“): Ungültige Modell-ID – eigene Modelle müssen mit „custom-“ beginnen und eine Kennung enthalten.`,
+      };
+    }
+  }
   const id = rawId || `custom-${slugify(`${manufacturer}-${model}`) || `import-${index + 1}`}`;
-  const data = cleanDataRecord(obj.type, (obj.data as Record<string, unknown> | undefined) ?? {}, {
+  const rawData = (obj.data as Record<string, unknown> | undefined) ?? {};
+  const normalizedData = normalizeElectroblockNodeData(obj.type, rawData);
+  if (strict) {
+    const validation = validateCustomPresetData(obj.type, normalizedData);
+    if (!validation.ok) {
+      const details =
+        validation.errors.length === 1
+          ? `„${validation.errors[0]!.label}“: ${validation.errors[0]!.message}`
+          : `ungültige Datenblatt-Werte bei: ${validation.errors.map((err) => `„${err.label}“`).join(', ')}.`;
+      return {
+        ok: false,
+        error: `Eintrag #${index + 1} („${label}“): ${details}`,
+      };
+    }
+  }
+  const data = cleanDataRecord(obj.type, normalizedData, {
     id,
     manufacturer,
     model,
@@ -608,7 +976,7 @@ export function importCustomPresetsJson(
 
   const validated: CustomHardwarePreset[] = [];
   for (let i = 0; i < envelope.presets.length; i += 1) {
-    const res = validateRawPreset(envelope.presets[i], i, nowIso);
+    const res = validateRawPreset(envelope.presets[i], i, nowIso, { strict: true });
     if (!res.ok) return res;
     validated.push(res.preset);
   }
@@ -628,11 +996,25 @@ export function importCustomPresetsJson(
 
   const merged = [...existing];
   const byId = new Map(merged.map((p, idx) => [p.id, idx]));
+  const usedIds = new Set(byId.keys());
   for (const preset of validated) {
     const existingIdx = byId.get(preset.id);
     if (existingIdx !== undefined) {
-      merged[existingIdx] = preset;
+      const current = merged[existingIdx]!;
+      if (current.type === preset.type) {
+        merged[existingIdx] = preset;
+      } else {
+        const nextId = uniqueId(slugify(`${preset.manufacturer}-${preset.model}`), usedIds);
+        usedIds.add(nextId);
+        byId.set(nextId, merged.length);
+        merged.push({
+          ...preset,
+          id: nextId,
+          data: { ...preset.data, presetId: nextId },
+        });
+      }
     } else {
+      usedIds.add(preset.id);
       byId.set(preset.id, merged.length);
       merged.push(preset);
     }
@@ -735,6 +1117,29 @@ export function extractUsedCustomPresets(
 }
 
 /**
+ * Führt zwei Custom-Preset-Listen rein funktional zusammen, ohne Speicherzugriffe.
+ * Bestehende lokale Modelle mit gleicher ID bleiben unverändert erhalten.
+ */
+export function mergeCustomPresetLists(
+  existing: readonly CustomHardwarePreset[],
+  incoming: readonly CustomHardwarePreset[]
+): { presets: CustomHardwarePreset[]; addedCount: number } {
+  if (incoming.length === 0) {
+    return { presets: [...existing], addedCount: 0 };
+  }
+  const byId = new Set(existing.map((preset) => preset.id));
+  const merged = [...existing];
+  let addedCount = 0;
+  for (const preset of incoming) {
+    if (byId.has(preset.id)) continue;
+    byId.add(preset.id);
+    merged.push(preset);
+    addedCount += 1;
+  }
+  return { presets: merged, addedCount };
+}
+
+/**
  * Führt importierte Custom-Presets (z. B. aus einer Projektdatei) in den lokalen
  * Speicher ein, ohne bestehende lokale Modelle zu überschreiben.
  */
@@ -743,17 +1148,8 @@ export function mergeImportedCustomPresets(
   storage?: MinimalStorage | null
 ): CustomHardwarePreset[] {
   const existing = loadCustomPresets(storage);
-  if (incoming.length === 0) return existing;
-  const byId = new Set(existing.map((preset) => preset.id));
-  const merged = [...existing];
-  let changed = false;
-  for (const preset of incoming) {
-    if (byId.has(preset.id)) continue;
-    byId.add(preset.id);
-    merged.push(preset);
-    changed = true;
-  }
-  if (changed) {
+  const { presets: merged, addedCount } = mergeCustomPresetLists(existing, incoming);
+  if (addedCount > 0) {
     saveCustomPresets(merged, storage);
   }
   return merged;

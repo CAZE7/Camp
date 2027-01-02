@@ -39,10 +39,10 @@ import {
   structuredDataImagesForPage,
 } from '../../lib/seo/previewImages';
 import { escapeXml, generateBoardPinsRssFeeds, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
-import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
+import { AI_CRAWLER_USER_AGENTS, robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
-import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
+import { SITE_AUTHOR_PROFILE_PATH, SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
   expectedOgTypeFor,
@@ -56,6 +56,7 @@ import { THIN_CONTENT_KINDS } from '../../lib/seo/types';
 import {
   type Finding,
   type HeavyLibrary,
+  checkAppIconsAndManifest,
   checkCalculatorBundles,
   checkCapabilityParity,
   checkContentRevisionTime,
@@ -146,6 +147,7 @@ const CAPABILITY_PARITY_ROUTES = new Set<string>([
   '/planer/',
   '/beispiele/',
   '/camper-elektrik/schaltplan-programme/',
+  '/ki-assistent/',
 ]);
 
 /** Wortzahl, unter der eine Inhaltsseite als dünn gilt (Hinweis, kein Fehler). */
@@ -257,6 +259,7 @@ function main(): void {
   const expectedRssHref = `${SITE_BASE_PATH}/rss.xml`;
   const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
   const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
+  const dataCatalogRoutes = new Set(['/', '/ueber-12v-planer/']);
   const expectedSoftwareHelpUrls = [
     siteUrl('/ueber-12v-planer/#methodik'),
     siteUrl('/data/capabilities.json'),
@@ -303,6 +306,7 @@ function main(): void {
     const preview = entry
       ? previewImagesForPage(entry)
       : { openGraphImages: [DEFAULT_PREVIEW_IMAGE], twitterImage: DEFAULT_PREVIEW_IMAGE };
+    const expectedOgType = entry ? expectedOgTypeFor(entry) : 'website';
     findings.push(
       ...checkPage(page, html, {
         canonical,
@@ -324,7 +328,8 @@ function main(): void {
         expectedTwitterImage: siteUrl(preview.twitterImage.path),
         expectedTwitterImageAlt: preview.twitterImage.alt,
         expectedSocialSiteName: SITE_NAME,
-        expectedOgType: entry ? expectedOgTypeFor(entry) : 'website',
+        expectedOgType,
+        expectedArticleAuthor: expectedOgType === 'article' ? siteUrl(SITE_AUTHOR_PROFILE_PATH) : undefined,
         expectedH1: entry?.h1,
       })
     );
@@ -346,11 +351,12 @@ function main(): void {
     const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
     const expectedItemListCount = expectedItemListCounts.get(path);
     const expectedPrimaryImageUrl = entry ? structuredDataImagesForPage(entry).primaryImageUrl : undefined;
+    const hasDataCatalog = dataCatalogRoutes.has(path);
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
         basePath: SITE_BASE_PATH,
-        expectedDatasetUrls,
+        ...(hasDataCatalog ? { expectedDatasetUrls } : { forbidDataCatalog: true }),
         ...(entry?.indexability === 'index'
           ? {
               expectedTypes: entry.structuredData,
@@ -599,6 +605,16 @@ function main(): void {
         });
       }
     }
+    for (const bot of AI_CRAWLER_USER_AGENTS) {
+      if (!new RegExp(`^User-Agent:\\s*${bot}$`, 'mi').test(robots)) {
+        findings.push({
+          severity: 'fehler',
+          file: join(OUT, 'robots.txt'),
+          rule: 'robots-ai-crawler',
+          message: `robots.txt enthält keine explizite User-Agent-Regel für KI-Crawler "${bot}".`,
+        });
+      }
+    }
   }
 
   const expectedLlmsTxt = generateLlmsTxt(SITE_BASE_PATH);
@@ -762,7 +778,23 @@ function main(): void {
     `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde (${TOOL_DEEP_LINKS.length} Werkzeug-Deep-Links).\n`
   );
 
-  findings.push(...checkFontAssets(OUT, listExportPaths(OUT)));
+  const exportPathsForAssets = listExportPaths(OUT);
+  const rootIndexFile = join(OUT, 'index.html');
+  const manifestFile = join(OUT, 'manifest.webmanifest');
+  if (existsSync(rootIndexFile)) {
+    findings.push(
+      ...checkAppIconsAndManifest({
+        rootFile: rootIndexFile,
+        rootHtml: readFileSync(rootIndexFile, 'utf8'),
+        manifestFile,
+        manifestRaw: existsSync(manifestFile) ? readFileSync(manifestFile, 'utf8') : null,
+        exportPaths: exportPathsForAssets,
+        basePath: SITE_BASE_PATH,
+      })
+    );
+  }
+
+  findings.push(...checkFontAssets(OUT, exportPathsForAssets));
   findings.push(...checkUnlinkedSourceNorms(CONTENT_PAGES));
 
   if (!existsSync(join(OUT, '.nojekyll'))) {

@@ -63,7 +63,7 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         ) : (
           <div
             data-testid="shunt-rating"
-            {...getEditableFieldProps('rating', data.rating ?? '', 'font-mono text-[11px] tabular-nums')}
+            {...getEditableFieldProps('rating', data.rating ?? '', 'font-mono text-xs tabular-nums')}
           >
             {ratingA !== null ? `Dauerstrom: ${ratingA} A` : 'Dauerstrom: nicht angegeben'}
           </div>

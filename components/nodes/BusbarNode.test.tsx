@@ -238,5 +238,27 @@ describe('BusbarNode Component', () => {
       expect(handles.filter((h) => h.getAttribute('id') === 'plus')).toHaveLength(2);
       expect(handles.filter((h) => h.getAttribute('id') === 'minus')).toHaveLength(2);
     });
+
+    it('renders Zweipolig (+/-) and both plus/minus handles for Blue Sea DualBus Plus 150A', () => {
+      render(
+        <BusbarNode
+          id="dualbus-1"
+          data={{
+            label: 'Blue Sea DualBus Plus 150A',
+            role: 'dual',
+            rating: 150,
+          }}
+          isConnectable={true}
+        />
+      );
+
+      expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Zweipolig (+/-)');
+      expect(screen.getByText('Max Strom: 150 A')).toBeInTheDocument();
+
+      const handles = screen.getAllByTestId('react-flow-handle');
+      expect(handles).toHaveLength(4);
+      expect(handles.filter((h) => h.getAttribute('id') === 'plus')).toHaveLength(2);
+      expect(handles.filter((h) => h.getAttribute('id') === 'minus')).toHaveLength(2);
+    });
   });
 });

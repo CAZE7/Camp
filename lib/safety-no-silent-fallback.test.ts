@@ -11,6 +11,10 @@ import {
   isThermallyOverloaded,
 } from './electrical';
 import { evaluateAcEdgeProtection, type AcTripVerdict } from './acProtection';
+import { verificationOptions } from './verify/context';
+import { buildConductionGraph } from './verify/graph';
+import { fixtureEdge, fixtureNode } from './verify/planFixtures';
+import { checkLoopImpedance } from './verify/protection';
 
 /**
  * lib/safety-no-silent-fallback.test.ts — **Regel M als Test** (AUDIT Hebel 1).
@@ -230,6 +234,93 @@ describe('Regel M — fehlende Eingabe ist UNKNOWN, niemals PASS', () => {
       }),
       propertyConfig
     );
+  });
+
+  it('fehlende oder 0-gesetzte Länge/Querschnitt auf vorgelagerter AC-Zuleitung ergibt UNVERIFIABLE statt stillem 0-Ω-PASS', () => {
+    const topologies = [
+      {
+        name: 'transferSwitch',
+        middleNode: fixtureNode('ats1', 'transferSwitch', {
+          label: 'Netzvorrangschaltung',
+          transferSwitchAmps: 16,
+          interlocked: true,
+        }),
+        feederTargetHandle: 'ac_shore_in',
+        branchSourceHandle: 'ac_out',
+        feederId: 'e-shore-ats',
+        branchId: 'e-ats-load',
+      },
+      {
+        name: 'busbar',
+        middleNode: fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+        feederTargetHandle: 'plus',
+        branchSourceHandle: 'plus',
+        feederId: 'e-shore-bus',
+        branchId: 'e-bus-load',
+      },
+    ] as const;
+
+    for (const topology of topologies) {
+      for (const gap of [
+        { length: undefined },
+        { length: 0 },
+        { crossSection: undefined },
+        { crossSection: 0 },
+      ]) {
+        const nodes = [
+          fixtureNode('shore1', 'shorePower', {
+            label: 'Landstrom',
+            rating: 16,
+            hasRcd: false,
+            systemForm: 'TN-S',
+          }),
+          topology.middleNode,
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 1000, hours: 1 }),
+        ];
+        const edges = [
+          fixtureEdge(
+            topology.feederId,
+            'shore1',
+            'plus',
+            topology.middleNode.id,
+            topology.feederTargetHandle,
+            {
+              edgeDomain: 'AC_230V',
+              crossSection: 2.5,
+              length: 10,
+              fuseSize: 16,
+              acProtection: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+              ...gap,
+            }
+          ),
+          fixtureEdge(
+            topology.branchId,
+            topology.middleNode.id,
+            topology.branchSourceHandle,
+            'load1',
+            'plus',
+            {
+              edgeDomain: 'AC_230V',
+              crossSection: 2.5,
+              length: 5,
+              fuseSize: 16,
+              acProtection: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+            }
+          ),
+        ];
+        const check = checkLoopImpedance({
+          nodes,
+          edges,
+          graph: buildConductionGraph(nodes, edges),
+          options: verificationOptions(),
+        });
+        expect(check.status, `${topology.name} ${JSON.stringify(gap)}`).toBe('UNPROVABLE');
+        const branchEvent = check.events.find((event) => event.entity.id === topology.branchId);
+        expect(branchEvent, `${topology.name} ${JSON.stringify(gap)}`).toBeDefined();
+        expect(branchEvent?.kind).toBe('UNVERIFIABLE');
+        expect(branchEvent?.message).toContain(topology.feederId);
+      }
+    }
   });
 });
 

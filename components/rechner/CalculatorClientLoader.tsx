@@ -4,6 +4,7 @@ import { lazy, Suspense } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 
 import type { CalculatorId } from '@/lib/seo/types';
+import { ToolChunkErrorBoundary } from '@/components/ToolChunkErrorBoundary';
 
 const CALCULATORS: Record<CalculatorId, LazyExoticComponent<ComponentType>> = {
   kabelquerschnitt: lazy(() =>
@@ -48,8 +49,10 @@ export function CalculatorClientLoader({
 }) {
   const Calculator = CALCULATORS[calculator];
   return (
-    <Suspense fallback={fallback}>
-      <Calculator />
-    </Suspense>
+    <ToolChunkErrorBoundary toolName="Rechner" variant="panel" preservedContent={fallback}>
+      <Suspense fallback={fallback}>
+        <Calculator />
+      </Suspense>
+    </ToolChunkErrorBoundary>
   );
 }

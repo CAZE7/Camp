@@ -6,6 +6,7 @@ import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../../lib/verify/acScope';
+import * as verificationAdapter from './utils/verificationWarnings';
 import { ConfirmDialogHost } from '../ui/ConfirmDialog';
 import { hasPendingAutoFit, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
 
@@ -427,7 +428,7 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
 
     const cableRuns = screen.getByTestId('onboarding-cable-runs');
-    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Batterie → Sammelschiene (Hauptstrang)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('0,5 m')).toBeInTheDocument();
     expect(
       within(cableRuns).getByText('Weitere Leitungen erscheinen, sobald Quellen oder Geräte gewählt sind.')
@@ -435,7 +436,7 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     expect(within(cableRuns).queryByText('Starter → Aufbau (Ladebooster)')).not.toBeInTheDocument();
     expect(within(cableRuns).queryByText('Dach → MPPT-Regler (Solar)')).not.toBeInTheDocument();
     expect(within(cableRuns).queryByText('Verbraucher-Abzweige')).not.toBeInTheDocument();
-    expect(within(cableRuns).queryByText('Wechselrichter → Busbar')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Wechselrichter → Sammelschiene')).not.toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: 'Mit Beispielplan starten' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
@@ -466,11 +467,11 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
 
     let cableRuns = screen.getByTestId('onboarding-cable-runs');
-    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Batterie → Sammelschiene (Hauptstrang)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('Dach → MPPT-Regler (Solar)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('Verbraucher-Abzweige')).toBeInTheDocument();
     expect(within(cableRuns).queryByText('Starter → Aufbau (Ladebooster)')).not.toBeInTheDocument();
-    expect(within(cableRuns).queryByText('Wechselrichter → Busbar')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Wechselrichter → Sammelschiene')).not.toBeInTheDocument();
     expect(
       within(cableRuns).queryByText('Weitere Leitungen erscheinen, sobald Quellen oder Geräte gewählt sind.')
     ).not.toBeInTheDocument();
@@ -483,9 +484,9 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
 
     cableRuns = screen.getByTestId('onboarding-cable-runs');
-    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Batterie → Sammelschiene (Hauptstrang)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('Starter → Aufbau (Ladebooster)')).toBeInTheDocument();
-    expect(within(cableRuns).getByText('Wechselrichter → Busbar')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Wechselrichter → Sammelschiene')).toBeInTheDocument();
     expect(within(cableRuns).queryByText('Dach → MPPT-Regler (Solar)')).not.toBeInTheDocument();
     expect(within(cableRuns).queryByText('Verbraucher-Abzweige')).not.toBeInTheDocument();
   });
@@ -574,29 +575,43 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       expect(successEvent?.message).toContain('DIN VDE 0100-721');
       unmount();
 
-      // 12V plan with solar + booster + 3 consumers without vehicle template triggers VDR-002 -> warning toast
-      useAppStore.setState({ hasOnboarded: false });
-      usePlannerStore.setState({
-        nodes: [],
-        edges: [],
-        waterNodes: [],
-        waterEdges: [],
-        vehicleTemplateId: null,
-      });
-      render(<OnboardingWizard />);
-      fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
-      fireEvent.click(screen.getByLabelText('Solar'));
-      fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
-      fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
-      fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
-      fireEvent.click(screen.getByLabelText('Standheizung'));
-      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+      // 12V plan with solar + booster + 3 consumers is now VDR-002-clean at 70 °C;
+      // simulate a NON_COMPLIANT verification report to verify the warning toast branch.
+      const spy = vi.spyOn(verificationAdapter, 'verificationReportFor').mockReturnValue({
+        verdict: 'NON_COMPLIANT',
+        events: [
+          {
+            kind: 'VIOLATION',
+            ruleId: 'VDR-002-voltage-drop-path',
+          },
+        ],
+      } as unknown as ReturnType<typeof verificationAdapter.verificationReportFor>);
+      try {
+        useAppStore.setState({ hasOnboarded: false });
+        usePlannerStore.setState({
+          nodes: [],
+          edges: [],
+          waterNodes: [],
+          waterEdges: [],
+          vehicleTemplateId: null,
+        });
+        render(<OnboardingWizard />);
+        fireEvent.click(screen.getByRole('button', { name: 'Ohne Fahrzeug fortfahren' }));
+        fireEvent.click(screen.getByLabelText('Solar'));
+        fireEvent.click(screen.getByLabelText('Lichtmaschine mit Ladebooster'));
+        fireEvent.click(screen.getByLabelText('Kompressorkühlschrank'));
+        fireEvent.click(screen.getByLabelText('LED-Beleuchtung'));
+        fireEvent.click(screen.getByLabelText('Standheizung'));
+        fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
 
-      await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
-      const warningEvent = events[events.length - 1];
-      expect(warningEvent?.type).toBe('warning');
-      expect(warningEvent?.message).toContain('Warnzentrum');
+        await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+        const warningEvent = events[events.length - 1];
+        expect(warningEvent?.type).toBe('warning');
+        expect(warningEvent?.message).toContain('Warnzentrum');
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       window.removeEventListener('planner-action-feedback', listener);
     }
@@ -837,5 +852,117 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       resetViewportIntentForTests();
       usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
     }
+  });
+
+  it('zeigt bei fixierten Leitungen eine sichtbare Inline-Fehlermeldung im geöffneten Assistenten und leert sie bei Schritt- oder Optionswechsel', async () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ] as never,
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ] as never,
+    });
+
+    const onComplete = vi.fn();
+    render(
+      <>
+        <OnboardingWizard onComplete={onComplete} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const errorBanner = screen.getByTestId('onboarding-action-error');
+    expect(errorBanner).toHaveAttribute('role', 'alert');
+    expect(errorBanner).toHaveAttribute('aria-live', 'assertive');
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+
+    // 1) Feste Vorlage anwenden -> blockiert durch fixierte Leitung -> Inline-Fehler, Dialog bleibt offen
+    fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
+    const templatesRegion = screen.getByRole('region', { name: 'Feste Vorlagen' });
+    fireEvent.click(within(templatesRegion).getByRole('button', { name: /Kastenwagen/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+    expect(errorBanner).toHaveTextContent(/Die Vorlage wurde nicht geladen.*fest verdrahtete Leitungen/);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Ansicht zurück wechseln leert den Inline-Fehler
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück zur Konfiguration' }));
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+
+    // 2) Individuellen Schaltplan erstellen -> blockiert -> Inline-Fehler, Dialog bleibt offen
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+    expect(errorBanner).toHaveTextContent(/Der Schaltplan wurde nicht erstellt.*fest verdrahtete Leitungen/);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Schrittwechsel zurück leert den Inline-Fehler
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+  });
+
+  it('übergibt den Tastaturfokus beim Schließen der Inline-Fehlermeldung an die Schritt-Überschrift im Dialog', async () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ] as never,
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ] as never,
+    });
+
+    render(
+      <>
+        <OnboardingWizard onComplete={vi.fn()} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const errorBanner = screen.getByTestId('onboarding-action-error');
+    fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
+    const templatesRegion = screen.getByRole('region', { name: 'Feste Vorlagen' });
+    fireEvent.click(within(templatesRegion).getByRole('button', { name: /Kastenwagen/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+
+    const dismissButton = screen.getByRole('button', { name: 'Fehlermeldung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+    const dialog = screen.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toBe('H3');
   });
 });

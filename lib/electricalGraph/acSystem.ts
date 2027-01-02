@@ -403,14 +403,17 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
 }
 
 /**
- * Liefert für jede verriegelte Netzvorrangschaltung (ATS) die speisenden
- * AC-Quellen je Ziel-Klemmenbucket (`ac_shore_in`, `ac_inv_in` oder `__unknown__`).
+ * Vorberechneter AC-Kontext für wiederholte Landstrom-Abfragen (`isShoreOnlyConsumer230v`)
+ * über alle `consumer230v`-Knoten eines Plans.
  */
-export function getTransferSwitchInputSources(
-  nodes: readonly Node[],
-  edges: readonly Edge[]
+export interface ShoreOnlyAcContext {
+  model: AcSystemModel;
+  transferSwitchInputs: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+}
+
+function toSortedTransferSwitchInputs(
+  transferSwitchTerminalSources: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>
 ): ReadonlyMap<string, ReadonlyMap<string, readonly string[]>> {
-  const { transferSwitchTerminalSources } = analyzeAcSystem(nodes, edges);
   const result = new Map<string, ReadonlyMap<string, readonly string[]>>();
   const sortedAtsIds = [...transferSwitchTerminalSources.keys()].sort(compareIds);
   for (const atsId of sortedAtsIds) {
@@ -422,6 +425,115 @@ export function getTransferSwitchInputSources(
     result.set(atsId, sortedTerminals);
   }
   return result;
+}
+
+/**
+ * Erzeugt einen wiederverwendbaren AC-Kontext für `isShoreOnlyConsumer230v`.
+ * Wird ein vorhandenes `AcSystemModel` übergeben (z. B. `context.graph.ac`),
+ * wird nur bei vorhandenen verriegelten Netzvorrangschaltungen (`transfer-switch`)
+ * die Eingangs-Zuordnung ermittelt.
+ */
+export function createShoreOnlyAcContext(
+  nodes: readonly Node[],
+  edges: readonly Edge[],
+  precomputedModel?: AcSystemModel
+): ShoreOnlyAcContext {
+  if (precomputedModel) {
+    const hasTransferSwitch = precomputedModel.sources.some((source) => source.kind === 'transfer-switch');
+    return {
+      model: precomputedModel,
+      transferSwitchInputs: hasTransferSwitch ? getTransferSwitchInputSources(nodes, edges) : new Map(),
+    };
+  }
+  const { model, transferSwitchTerminalSources } = analyzeAcSystem(nodes, edges);
+  return {
+    model,
+    transferSwitchInputs: toSortedTransferSwitchInputs(transferSwitchTerminalSources),
+  };
+}
+
+function isSourceExclusivelyShore(
+  sourceId: string,
+  sourceById: ReadonlyMap<string, AcSource>,
+  transferSwitchInputs: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>,
+  visited: ReadonlySet<string>
+): boolean {
+  const source = sourceById.get(sourceId);
+  if (!source) return false;
+  if (source.kind === 'shore') return true;
+  if (source.kind === 'inverter') return false;
+  if (visited.has(sourceId)) return false;
+
+  const byTerminal = transferSwitchInputs.get(sourceId);
+  if (!byTerminal) return false;
+
+  const upstreamIds = new Set<string>();
+  for (const sourcesOnTerminal of byTerminal.values()) {
+    for (const upstreamId of sourcesOnTerminal) {
+      if (upstreamId !== sourceId) {
+        upstreamIds.add(upstreamId);
+      }
+    }
+  }
+  if (upstreamIds.size === 0) return false;
+
+  const nextVisited = new Set(visited);
+  nextVisited.add(sourceId);
+  for (const upstreamId of [...upstreamIds].sort(compareIds)) {
+    if (!isSourceExclusivelyShore(upstreamId, sourceById, transferSwitchInputs, nextVisited)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Prüft deterministisch, ob ein `consumer230v`-Knoten ausschließlich über
+ * Landstrom (`shorePower`) gespeist wird — ohne Pfad von einem Wechselrichter
+ * (`inverter`) oder einer Powerstation (`powerstation`).
+ *
+ * Konservativ (Regel M): Mehrdeutige, doppelt gespeiste, nicht zuordenbare
+ * oder über einen Wechselrichter bzw. eine ATS mit Wechselrichter-Eingang
+ * gespeiste 230-V-Verbraucher liefern `false` und verbleiben im DC-Batteriebedarf.
+ */
+export function isShoreOnlyConsumer230v(
+  loadId: string,
+  nodes: readonly Node[],
+  edges: readonly Edge[] = [],
+  acContext?: ShoreOnlyAcContext
+): boolean {
+  const node = nodes.find((entry) => entry.id === loadId);
+  if (!node || node.type !== 'consumer230v') return false;
+
+  const ctx = acContext ?? createShoreOnlyAcContext(nodes, edges);
+  const resolvedSourceId = resolveAcSourceForLoad(loadId, ctx.model);
+  if (!resolvedSourceId) return false;
+
+  const sourceById = new Map(ctx.model.sources.map((source) => [source.id, source]));
+
+  // Physischer Pfad von einem Wechselrichter, einer Powerstation oder einer
+  // nicht rein landstromgespeisten ATS darf nicht durch eine logische `acSourceId`
+  // auf `shorePower` maskiert werden.
+  for (const circuit of ctx.model.circuits) {
+    if (!circuit.loadIds.includes(loadId)) continue;
+    if (!isSourceExclusivelyShore(circuit.sourceId, sourceById, ctx.transferSwitchInputs, new Set())) {
+      return false;
+    }
+  }
+
+  return isSourceExclusivelyShore(resolvedSourceId, sourceById, ctx.transferSwitchInputs, new Set());
+}
+
+/**
+ * Liefert für jede verriegelte Netzvorrangschaltung (ATS) die speisenden
+ * AC-Quellen je Ziel-Klemmenbucket (`ac_shore_in`, `ac_inv_in` oder `__unknown__`).
+ */
+export function getTransferSwitchInputSources(
+  nodes: readonly Node[],
+  edges: readonly Edge[]
+): ReadonlyMap<string, ReadonlyMap<string, readonly string[]>> {
+  const { transferSwitchTerminalSources } = analyzeAcSystem(nodes, edges);
+  return toSortedTransferSwitchInputs(transferSwitchTerminalSources);
 }
 
 /**

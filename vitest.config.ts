@@ -40,18 +40,21 @@ export default defineConfig({
       thresholds: {
         'lib/**': {
           lines: 90,
-          branches: 85,
+          branches: 90,
           functions: 90,
           statements: 95,
         },
+        'components/edges/utils/voltageDrop.ts': {
+          branches: 90,
+        },
         'components/planner/hooks/useLiveValidation.ts': {
-          branches: 85,
+          branches: 90,
         },
         'components/planner/utils/bom.ts': {
-          branches: 85,
+          branches: 90,
         },
         'components/planner/utils/circuitTable.ts': {
-          branches: 85,
+          branches: 90,
         },
       },
     },

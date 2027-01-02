@@ -121,8 +121,9 @@
           "crossSection": 16,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
+          "fuseBreakingCapacity": 10000,
+          "fuseMaxVoltageV": 32,
           "fuseSize": 10,
-          "fuseType": "classT",
           "fuseWarning": false,
           "length": 0.2
         },
@@ -339,16 +340,16 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:plus-schiene": 0.083,
-      "auto:1:minus-schiene": 0.145,
-      "auto:2:smart-shunt": 0.041,
-      "auto:3:batterie-hauptschalter": 0.041,
+      "auto:0:plus-schiene": 0.1,
+      "auto:1:minus-schiene": 0.175,
+      "auto:2:smart-shunt": 0.05,
+      "auto:3:batterie-hauptschalter": 0.05,
       "battery-1": 0,
-      "cons-cool": 0.248,
-      "cons-light": 0.218,
-      "cons-usb": 0.277,
-      "fusebox-1": 0.086,
-      "ground-1": 0.041
+      "cons-cool": 0.301,
+      "cons-light": 0.265,
+      "cons-usb": 0.336,
+      "fusebox-1": 0.105,
+      "ground-1": 0.05
     },
     "edgeCurrents": {
       "e-auto-1": 8.98,
@@ -372,8 +373,9 @@
       {
         "data": {
           "crossSection": 16,
+          "fuseBreakingCapacity": 10000,
+          "fuseMaxVoltageV": 32,
           "fuseSize": 25,
-          "fuseType": "classT",
           "length": 0.2
         },
         "id": "e-batt-fuse",

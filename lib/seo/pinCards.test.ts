@@ -87,12 +87,21 @@ describe('pinCards manifest & generated PNG assets', () => {
       const source = readFileSync(pageFile, 'utf8');
       if (/\b(PinPreviewSection|SeoPage)\b/.test(source)) return true;
 
-      // Prüfe lokal eingebundene *SeoContent-Komponenten (z. B. DachSeoContent, HeizungSeoContent)
+      // Prüfe lokal oder über `@/` eingebundene *SeoContent-Komponenten (z. B. DachSeoContent, HeizungSeoContent, PlanerSeoContent)
       const localImports = [...source.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)];
       for (const match of localImports) {
         const imported = match[1];
         if (!imported) continue;
         const candidate = join(pageFile, '..', `${imported}.tsx`);
+        if (existsSync(candidate) && /\bPinPreviewSection\b/.test(readFileSync(candidate, 'utf8'))) {
+          return true;
+        }
+      }
+      const aliasImports = [...source.matchAll(/from\s+['"]@\/([^'"]+)['"]/g)];
+      for (const match of aliasImports) {
+        const imported = match[1];
+        if (!imported) continue;
+        const candidate = join(process.cwd(), `${imported}.tsx`);
         if (existsSync(candidate) && /\bPinPreviewSection\b/.test(readFileSync(candidate, 'utf8'))) {
           return true;
         }
@@ -148,7 +157,7 @@ describe('pinCards manifest & generated PNG assets', () => {
   it('ordnet Routen über pinCardsForPath zuverlässig zu', () => {
     expect(pinCardsForPath('/camper-elektrik/kabelquerschnitt/')).toHaveLength(1);
     expect(pinCardsForPath('/beispiele/autarker-kastenwagen/')).toHaveLength(1);
-    expect(pinCardsForPath('/beispiele/')).toHaveLength(0);
+    expect(pinCardsForPath('/beispiele/')).toHaveLength(1);
     expect(pinCardsForPath('/nicht-vorhanden/')).toHaveLength(0);
 
     for (const template of PLANNER_TEMPLATES) {
@@ -198,6 +207,10 @@ describe('pinCards manifest & generated PNG assets', () => {
       '/camper-elektrik/agm/',
       '/camper-elektrik/wechselrichter/',
       '/camper-elektrik/schaltplan-programme/',
+      '/camper-elektrik/netzvorrangschaltung/',
+      '/camper-elektrik/ebl-integration/',
+      '/planer/',
+      '/beispiele/',
     ];
     for (const route of requiredCoveredRoutes) {
       expect(pinCardsForPath(route).length, `Keine Pin-Karte für Route ${route}`).toBeGreaterThanOrEqual(1);

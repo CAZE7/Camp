@@ -55,7 +55,7 @@ import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 
 import type { Node } from './domain/graph';
 import { deriveBatteryBanks, type BatteryBank, type BatteryBankModel } from './electricalGraph/batteryBank';
-import { DEFAULT_SYSTEM_VOLTAGE } from './vde-standards';
+import { DEFAULT_SYSTEM_VOLTAGE, getBaseBatteryVoltage } from './vde-standards';
 import { normalizeBatteryChemistry } from './peukert';
 
 /**
@@ -67,9 +67,9 @@ import { normalizeBatteryChemistry } from './peukert';
 const COPPER_CONDUCTIVITY = COPPER_CONDUCTIVITY_MS_PER_MM2;
 
 /** Bauformen mit typischem DC-Abschaltvermögen — s. Dateikopf (UNVERIFIED). */
-export type FuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
+export type FuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | 'gpv';
 
-export const FUSE_TYPES: readonly FuseType[] = ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT'];
+export const FUSE_TYPES: readonly FuseType[] = ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT', 'gpv'];
 
 /** Spannungsband-Eintrag für das DC-Abschaltvermögen einer Sicherungsbauform. */
 export interface FuseVoltageBand {
@@ -104,6 +104,8 @@ export interface FuseSpec {
  *   - `anl` (Littelfuse / Blue Sea ANL): konservativ 35–500 A
  *   - `mrbf` (Blue Sea / Bussmann MRBF 5175–5191): 30–300 A
  *   - `classT` (Littelfuse JLLN / Bussmann JJN 160 VDC / Blue Sea 5112–5121): 100–400 A
+ *   - `gpv` (IEC 60269-6 10×38 mm PV-Zylindersicherung, z. B. Bussmann PV-xxA10F,
+ *     Mersen HP10M, Littelfuse SPF): konservativ 1–30 A, bis 1 000 V DC / 10 kA
  */
 export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   ato: {
@@ -146,6 +148,12 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
     maxCurrentA: 400,
     breakingCapacityByVoltage: [{ maxVolts: 160, capacity: 20_000 }],
   },
+  gpv: {
+    maxVoltageV: 1000,
+    minCurrentA: 1,
+    maxCurrentA: 30,
+    breakingCapacityByVoltage: [{ maxVolts: 1000, capacity: 10_000 }],
+  },
 };
 
 /**
@@ -164,6 +172,7 @@ export const FUSE_BREAKING_CAPACITY_A: Record<FuseType, number> = {
   anl: FUSE_SPECS.anl.breakingCapacityByVoltage[0]!.capacity,
   mrbf: FUSE_SPECS.mrbf.breakingCapacityByVoltage[0]!.capacity,
   classT: FUSE_SPECS.classT.breakingCapacityByVoltage[0]!.capacity,
+  gpv: FUSE_SPECS.gpv.breakingCapacityByVoltage[0]!.capacity,
 };
 
 /** MRBF-Abschaltvermögen (A) je Nennspannungskorridor — Blue-Sea-Datenblatt. */
@@ -178,6 +187,7 @@ export const FUSE_TYPE_LABELS: Record<FuseType, string> = {
   anl: 'ANL-Sicherung',
   mrbf: 'Pol-Sicherung (MRBF)',
   classT: 'Class T',
+  gpv: 'PV-Zylindersicherung (gPV 10×38 mm)',
 };
 
 export const isFuseType = (value: unknown): value is FuseType =>
@@ -220,6 +230,17 @@ export function explicitInternalResistanceMilliOhmOf(node: Node | undefined): nu
 }
 
 /**
+ * Chemie-Referenzspannung (V) eines Blocks (`BATTERY_REFERENCE_VOLTAGE_V`),
+ * z. B. 12,0 V für AGM/Gel/Blei und 12,8 V für LiFePO4. Unbekannte oder
+ * fehlende Chemie fällt konservativ auf `DEFAULT_SYSTEM_VOLTAGE` (12,8 V) zurück.
+ */
+function referenceVoltageOf(node: Node | undefined): number {
+  const chemistry = normalizeBatteryChemistry(dataOf(node)?.chemistry);
+  if (chemistry === null) return DEFAULT_SYSTEM_VOLTAGE;
+  return BATTERY_REFERENCE_VOLTAGE_V[chemistry] ?? DEFAULT_SYSTEM_VOLTAGE;
+}
+
+/**
  * Geschätzter Innenwiderstand (mΩ) EINES Batterieblocks:
  * Datenblatt (internalResistance) schlägt Faustformel
  * RI(100 Ah, 12 V) × (100 / Kapazität(Ah)) × (U_nom / U_ref).
@@ -235,15 +256,20 @@ export function internalResistanceMilliOhmOf(node: Node | undefined): number | n
   if (capacity === null) return null;
   const chemistry = normalizeBatteryChemistry(dataOf(node)?.chemistry) ?? 'LiFePO4';
   const ri100 = BATTERY_RI_MILLIOHM_AT_100AH[chemistry] ?? BATTERY_RI_MILLIOHM_AT_100AH['LiFePO4']!;
-  const referenceVoltageV = BATTERY_REFERENCE_VOLTAGE_V[chemistry] ?? BATTERY_REFERENCE_VOLTAGE_V['LiFePO4']!;
-  const nominalVoltageV = finitePositive(dataOf(node)?.nominalVoltage) ?? referenceVoltageV;
+  const referenceVoltageV = referenceVoltageOf(node);
+  const nominalVoltageV = nominalVoltageOf(node);
   return ((ri100 * 100) / capacity) * (nominalVoltageV / referenceVoltageV);
 }
 
-/** Nennspannung des Blocks (data.nominalVoltage), sonst Systemdefault. */
+/**
+ * Nennspannung des Blocks (`data.nominalVoltage`), sonst die
+ * Chemie-Referenzspannung (`BATTERY_REFERENCE_VOLTAGE_V`: 12,0 V für
+ * AGM/Gel/Blei, 12,8 V für LiFePO4) bzw. `DEFAULT_SYSTEM_VOLTAGE` bei
+ * fehlender oder unbekannter Chemie.
+ */
 function nominalVoltageOf(node: Node | undefined): number {
   const v = finitePositive(dataOf(node)?.nominalVoltage);
-  return v ?? DEFAULT_SYSTEM_VOLTAGE;
+  return v ?? referenceVoltageOf(node);
 }
 
 /** Kurzschlussstrom (A) eines Blocks an seinen Polklemmen (U_nom / Ri). */
@@ -282,7 +308,7 @@ function resolveTargetBank(
   const batteryNodes = batteries.filter((node) => node.type === 'battery');
   if (batteryNodes.length === 0) return null;
 
-  const model = bankModel ?? deriveBatteryBanks(batteryNodes, DEFAULT_SYSTEM_VOLTAGE);
+  const model = bankModel ?? deriveBatteryBanks(batteryNodes, getBaseBatteryVoltage(batteryNodes));
   let bank: BatteryBank | undefined;
   if (bankId !== undefined) {
     bank = model.banks.find((candidate) => candidate.id === bankId);
@@ -359,9 +385,11 @@ export function bankEquivalentRiMilliOhm(
  *
  * Die Toleranz (10 mV) fängt nur die Gleitkommarepräsentation derselben
  * Nennspannung ab — sie ist keine fachliche Bandbreite. Fehlt `nominalVoltage`
- * bei einzelnen Blöcken, greift der Systemdefault (12,8 V): ein nicht
- * deklarierter Block ist nicht „gemischt", sondern undeklariert, und dafür
- * bleibt das bisherige Verhalten erhalten (Golden-Master-neutral).
+ * bei einzelnen Blöcken, greift die Chemie-Referenzspannung (12,0 V für
+ * AGM/Gel/Blei, 12,8 V für LiFePO4 bzw. Systemdefault bei unbekannter oder
+ * fehlender Chemie): ein nicht deklarierter Block derselben Chemie stimmt so
+ * mit explizit deklarierten Blöcken überein, während gemischte Chemien
+ * (z. B. 12,8 V LiFePO4 + 12,0 V AGM) weiterhin ehrlich `null` liefern.
  */
 function bankVoltage({ bank, members }: ResolvedBank): number | null {
   const voltages = members.map(nominalVoltageOf);
@@ -373,6 +401,19 @@ function bankVoltage({ bank, members }: ResolvedBank): number | null {
     return bank.seriesCount * reference;
   }
   return reference;
+}
+
+/**
+ * Nennspannung (V) der aufgelösten Batteriebank für das Kurzschlussmodell.
+ * Gibt `null` zurück, wenn die Bank fehlt, `unassigned` oder gemischtspannig ist.
+ */
+export function bankNominalVoltageV(
+  batteries: readonly Node[],
+  bankModel?: BatteryBankModel,
+  bankId?: string
+): number | null {
+  const resolved = resolveTargetBank(batteries, bankModel, bankId);
+  return resolved ? bankVoltage(resolved) : null;
 }
 
 /**
@@ -396,15 +437,24 @@ export function bankShortCircuitCurrentA(
   return voltage / (ri / 1000);
 }
 
+/** Leitungswiderstand (Ω) eines einzelnen Kupferleiters (L / (κ · A)). Fehlt Länge oder Querschnitt → 0 Ω (konservativ). */
+export function cableSingleConductorResistanceOhm(lengthM: number, crossSectionMm2: number): number {
+  if (!(lengthM > 0) || !(crossSectionMm2 > 0)) return 0;
+  return lengthM / (COPPER_CONDUCTIVITY * crossSectionMm2);
+}
+
 /** Leitungswiderstand (Ω) des Leitungspaars Batteriepol → Sicherung (Hin+Rück). */
 export function cableLoopResistanceOhm(lengthM: number, crossSectionMm2: number): number {
   if (!(lengthM >= 0) || !(crossSectionMm2 > 0)) return 0;
-  return (lengthM * 2) / (COPPER_CONDUCTIVITY * crossSectionMm2);
+  return cableSingleConductorResistanceOhm(lengthM, crossSectionMm2) * 2;
 }
 
 /**
  * Kurzschlussstrom (A) am Sicherungseinbauort: Ik = U / (Ri_bank + R_Leitung).
  * `fuseOffsetM` fehlt → 0 m (Polnähe = ungünstigster Fall, s. Dateikopf).
+ * Fehlt `crossSectionMm2` oder ist nicht positiv/endlich bei positivem
+ * `fuseOffsetM`, wird konservativ mit 0 Ω Leitungswiderstand (`I_k(0 m)`)
+ * gerechnet (Regel M — kein stiller Querschnitt-Fallback).
  * Mit optionaler `bankId` wird genau diese Bank (Starter oder Aufbau) berechnet.
  * null, wenn die Bank nicht schätzbar ist.
  */
@@ -422,11 +472,11 @@ export function shortCircuitAtFuseA(
   if (ri === null) return null;
   const length =
     typeof fuseOffsetM === 'number' && Number.isFinite(fuseOffsetM) && fuseOffsetM > 0 ? fuseOffsetM : 0;
-  const cs =
-    typeof crossSectionMm2 === 'number' && Number.isFinite(crossSectionMm2) && crossSectionMm2 > 0
-      ? crossSectionMm2
-      : 16;
-  const rTotal = ri / 1000 + cableLoopResistanceOhm(length, cs);
+  const hasValidCrossSection =
+    typeof crossSectionMm2 === 'number' && Number.isFinite(crossSectionMm2) && crossSectionMm2 > 0;
+  const loopResistanceOhm =
+    length > 0 && hasValidCrossSection ? cableLoopResistanceOhm(length, crossSectionMm2) : 0;
+  const rTotal = ri / 1000 + loopResistanceOhm;
   const voltage = bankVoltage(resolved);
   if (voltage === null) return null;
   return voltage / rTotal;

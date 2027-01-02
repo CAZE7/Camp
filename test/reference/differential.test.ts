@@ -1338,7 +1338,16 @@ describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Re
         fc.constantFrom(100, 150, 200, 400),
         fc.boolean(),
         fc.integer({ min: 0, max: 50 }),
-        (dailyEnergyWh, yieldKwhPerKwpDay, systemVoltageV, panelWatts, winterDesign, deratePercent) => {
+        fc.double({ min: 0.5, max: 1.0, noNaN: true }),
+        (
+          dailyEnergyWh,
+          yieldKwhPerKwpDay,
+          systemVoltageV,
+          panelWatts,
+          winterDesign,
+          deratePercent,
+          mpptEfficiency
+        ) => {
           const prod = sizeSolarArray({
             dailyEnergyWh,
             yieldKwhPerKwpDay,
@@ -1346,6 +1355,7 @@ describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Re
             panelWatts,
             winterDesign,
             deratePercent,
+            mpptEfficiency,
           });
           const ref = refSizeSolarArray({
             dailyEnergyWh,
@@ -1354,7 +1364,9 @@ describe('RM-5 erweitert — Solar-Sizing & 12/24/48-V-Strings: Produktiv ↔ Re
             panelWatts,
             winterDesign,
             deratePercent,
+            mpptEfficiency,
           });
+          expect(closeTo(prod.requiredPeakWatts, ref.requiredPeakWatts)).toBe(true);
           expect(prod.panelCount).toBe(ref.panelCount);
           expect(prod.recommendedPeakWatts).toBe(ref.recommendedPeakWatts);
           expect(prod.effectiveMppVoltageV).toBeCloseTo(ref.effectiveMppVoltageV, 9);
@@ -1669,9 +1681,11 @@ describe('Höhere Module — BOM, CircuitTable, DashboardMetrics & SizingHandoff
     expect(bom.fuses?.some((f) => f.ratingA === 15 && f.count === 1)).toBe(true);
 
     const forum = computeForumMetrics(nodes);
+    // c2 hängt ausschließlich an Landstrom (shore1, kein Wechselrichter) und belastet
+    // daher nicht die DC-Aufbaubatterie — nur c1 (64 W × 10 h = 640 Wh) zählt im DC-Bedarf.
     const refCons = refDailyConsumptionAh({
       dcConsumers: [{ watts: 64, hours: 10 }],
-      acConsumers: [{ watts: 1000, hours: 1 }],
+      acConsumers: [],
       systemVoltageV: 25.6,
       isWinter: false,
     });

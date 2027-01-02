@@ -1,6 +1,6 @@
 import type React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { cleanup, render, screen, fireEvent, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HeatingCalculatorPage from './page';
 import { HEIZUNG_BOUNDS } from '@/components/rechner/inputBounds';
 
@@ -36,6 +36,11 @@ if (typeof window !== 'undefined' && !window.PointerEvent) {
   }
   (window as unknown as { PointerEvent: unknown }).PointerEvent = PointerEvent;
 }
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+});
 
 describe('HeatingCalculatorPage', () => {
   beforeEach(() => {
@@ -223,7 +228,7 @@ describe('Heizlast — keine erfundene Leistung bei ΔT ≤ 0', () => {
     fireEvent.change(inside(), { target: { value: '20' } });
     fireEvent.change(outside(), { target: { value: '19' } });
 
-    expect(screen.getByText(/Benötigte Heizleistung/i)).toBeInTheDocument();
+    expect(screen.getByText('Benötigte Heizleistung')).toBeInTheDocument();
     expect(screen.queryByText(/Kein Heizbedarf/i)).toBeNull();
   });
 });
@@ -281,6 +286,26 @@ describe('Heizlast — Eingabegrenzen sind geprüft, nicht beschriftet', () => {
       expect(Number(input?.getAttribute('min')), `#${id} min`).toBe(bounds.min);
       expect(Number(input?.getAttribute('max')), `#${id} max`).toBe(bounds.max);
     }
+  });
+
+  it('rendert BoundedField-Fehlermeldungen im normalen Dokumentfluss statt absolut positioniert (WCAG 3.3.1 / 1.4.10)', () => {
+    render(<HeatingCalculatorPage />);
+
+    const tempInsideInput = screen.getByRole('textbox', { name: 'Innentemperatur' });
+    expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-einheit');
+    expect(tempInsideInput).not.toHaveAttribute('aria-invalid');
+    expect(document.getElementById('temp-inside-fehler')).toBeNull();
+
+    fireEvent.change(tempInsideInput, { target: { value: '999' } });
+
+    const errorEl = document.getElementById('temp-inside-fehler');
+    expect(errorEl).not.toBeNull();
+    expect(errorEl).toHaveAttribute('role', 'alert');
+    expect(errorEl?.textContent).toMatch(/Wunsch-Temperatur liegt zwischen 5 und 30 °C/i);
+    expect(errorEl).not.toHaveClass('absolute');
+    expect(errorEl).not.toHaveClass('top-full');
+    expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-fehler');
+    expect(tempInsideInput).toHaveAttribute('aria-invalid', 'true');
   });
 });
 
@@ -343,7 +368,8 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
     const summaries = Array.from(document.querySelectorAll('details > summary')).filter(
       (el) =>
         !el.closest('[aria-labelledby="heizung-faq-titel"]') &&
-        el.parentElement?.getAttribute('data-testid') !== 'heizung-details-disclosure'
+        el.parentElement?.getAttribute('data-testid') !== 'heizung-details-disclosure' &&
+        el.parentElement?.getAttribute('data-testid') !== 'heizung-advanced-disclosure'
     );
     expect(summaries).toHaveLength(expectedTitles.length);
 

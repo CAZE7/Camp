@@ -183,7 +183,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     rcdType: { type: 'string', enumValues: ['AC', 'A', 'F', 'B'] },
     rcdProofNoSmoothDc: { type: 'boolean' },
     hasTransferSwitch: { type: 'boolean' },
-    transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    transferSwitchAmps: { type: 'number', allowZero: false, min: 0, max: 1_000 },
     acInputLimitAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     chargerAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     chargerEfficiency: { type: 'number', min: 1, max: 100 },
@@ -252,6 +252,8 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     ...COMMON_FIELDS,
     amps: { type: 'number', allowZero: true, min: 0, max: 10_000 },
     efficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
+    /** Nenn-Ausgangsspannung des DC-DC-Wandlers in V (z. B. 12, 24 oder 48 V) für batterielose Ausgangsinseln. */
+    outputVoltageV: { type: 'number', allowZero: false, min: 0, max: 1_000 },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     /** Steuersignal zur Motorlauferkennung (D+, IGN/Klemme 15, Spannungserkennung, keines). */
     controlSignal: { type: 'string', enumValues: DCDC_CONTROL_SIGNALS },
@@ -302,7 +304,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     chargerAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     chargerEfficiency: { type: 'number', allowZero: true, min: 0, max: 100 },
     hasTransferSwitch: { type: 'boolean' },
-    transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    transferSwitchAmps: { type: 'number', allowZero: false, min: 0, max: 1_000 },
     acInputLimitAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
   },
   shorePower: {
@@ -316,7 +318,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
   },
   transferSwitch: {
     ...COMMON_FIELDS,
-    transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    transferSwitchAmps: { type: 'number', allowZero: false, min: 0, max: 1_000 },
     interlocked: { type: 'boolean' },
   },
   electroblock: {

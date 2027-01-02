@@ -11,6 +11,7 @@ import {
   webPageNode,
   type BreadcrumbItem,
   type HowToStep,
+  type JsonLdNode,
   type SoftwareHelpReference,
 } from '@/lib/seo/jsonLd';
 import { pageByPath } from '@/lib/seo/inventory';
@@ -41,6 +42,7 @@ export function PageStructuredData({
   collectionItems,
   citations,
   softwareHelp,
+  extraJsonLdNodes,
 }: {
   path: string;
   faqEntries?: readonly FaqEntry[];
@@ -49,6 +51,7 @@ export function PageStructuredData({
   collectionItems?: readonly { name: string; path: string }[];
   citations?: readonly NormEntry[];
   softwareHelp?: readonly SoftwareHelpReference[];
+  extraJsonLdNodes?: readonly JsonLdNode[];
 }) {
   const page = pageByPath(path);
   if (!page) throw new Error(`Strukturierte Daten: Route "${path}" fehlt im SEO-Inventar.`);
@@ -155,6 +158,7 @@ export function PageStructuredData({
       ? [collectionItemListNode({ path: page.path, name: page.h1, items: collectionItems })]
       : []),
     ...(hasBreadcrumb ? [breadcrumbNode({ path: page.path, items: breadcrumbItems })] : []),
+    ...(extraJsonLdNodes ?? []),
   ];
 
   return (

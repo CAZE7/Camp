@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type React from 'react';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FlowCanvas } from './FlowCanvas';
 import { PANE_WAIT_FRAMES } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { PLANNER_DISABLED_COPY } from '../../store/plannerCapabilities';
 import { useAppStore, type AppState } from '../../lib/store';
 import { useDashboardMetrics } from './hooks/useDashboardMetrics';
 import { withSelector } from '../../test-helpers/reactflowMocks';
@@ -17,6 +18,7 @@ import {
 } from './utils/connectionFeedback';
 import { PRESENTATION_ONLY_FLAG } from '../edges/utils/routableNodes';
 import { noteUserViewportChange, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
+import { CANVAS_SEARCH_STATE_EVENT, OPEN_CANVAS_SEARCH_EVENT } from './utils/canvasSearch';
 
 type MockPanelProps = {
   children?: React.ReactNode;
@@ -257,6 +259,7 @@ const mockOnCustomDropFromStore = vi.fn();
 const mockEvaluateConnection = vi.fn().mockReturnValue({ allowed: true });
 const mockIsValidConnection = vi.fn().mockReturnValue(true);
 const mockOnConnect = vi.fn();
+const mockReconnectEdge = vi.fn().mockReturnValue({ status: 'reconnected', unlockedRoute: false });
 
 const mockStructureAutoWiring = vi.fn(async () => {});
 
@@ -275,6 +278,7 @@ const defaultPlannerStoreState = {
   onWaterNodesChange: vi.fn(),
   onWaterEdgesChange: vi.fn(),
   onConnect: mockOnConnect,
+  reconnectEdge: mockReconnectEdge,
   evaluateConnection: mockEvaluateConnection,
   isValidConnection: mockIsValidConnection,
   onSelectionChange: vi.fn(),
@@ -304,6 +308,7 @@ const defaultPlannerStoreState = {
   selectedEdges: [],
   setSelectedNodes: vi.fn(),
   setSelectedEdges: vi.fn(),
+  clearSelection: vi.fn(),
   calculatePathVoltageDrop: vi.fn(() => 0),
 } as unknown as PlannerState;
 
@@ -867,6 +872,21 @@ describe('FlowCanvas', () => {
       expect(screen.getByText('Test Water Warning')).toBeInTheDocument();
     });
 
+    it('hides water warning when viewMode is electric even if waterWarning is set', () => {
+      Object.assign(usePlannerStore, { getState: () => defaultPlannerStoreState });
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...defaultPlannerStoreState,
+          viewMode: 'electric',
+          waterWarning: 'Test Water Warning',
+        })
+      );
+
+      render(<FlowCanvas />);
+
+      expect(screen.queryByText('Test Water Warning')).not.toBeInTheDocument();
+    });
+
     it('displays electric system calculations panel when viewMode is electric', () => {
       render(<FlowCanvas />);
 
@@ -1039,6 +1059,116 @@ describe('FlowCanvas · ELK-Strukturierung nach dem Auto-Wire', () => {
     const view = renderWith({ nodes: [node({ width: 192, height: 126 })] });
     await act(async () => {});
     expect(mockStructureAutoWiring).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  const singleLineFixture = (options?: { consumerMeasured?: boolean }) => {
+    const measured = { width: 192, height: 126 };
+    const consumerMeasured = options?.consumerMeasured ?? true;
+    const nodes = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' }, measured },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus-Schiene' },
+        measured,
+      },
+      // Im Einlinienplan ausgeblendet: React Flow mountet diesen Knoten nie, er bekommt keine `measured`-Maße.
+      { id: 'busbar-minus', type: 'busbar', position: { x: 200, y: 200 }, data: { label: 'Minus-Schiene' } },
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 500, y: 100 },
+        data: { label: 'Kühlbox', watts: 45 },
+        ...(consumerMeasured ? { measured } : {}),
+      },
+    ] as unknown as PlannerState['nodes'];
+    const edges = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'bus-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-bat-minus',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'busbar-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-c1-plus',
+        source: 'bus-plus',
+        sourceHandle: 'plus',
+        target: 'c-1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+      {
+        id: 'e-c1-minus',
+        source: 'busbar-minus',
+        sourceHandle: 'minus',
+        target: 'c-1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+    ] as unknown as PlannerState['edges'];
+    return { nodes, edges };
+  };
+
+  it('wartet im Einlinienplan auf sichtbare Knoten und startet trotz ungemessener ausgeblendeter Minus-Schiene (Vorlage)', async () => {
+    const unmeasuredVisible = singleLineFixture({ consumerMeasured: false });
+    const view = renderWith({
+      viewMode: 'electric',
+      planView: 'single-line',
+      templateStructurePending: true,
+      nodes: unmeasuredVisible.nodes,
+      edges: unmeasuredVisible.edges,
+      electricalRevision: 101,
+    });
+
+    // Auch nach dem Laden der Einlinien-Projektion bleibt der Riegel zu, solange ein sichtbarer Knoten ungemessen ist.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockStructureAutoWiring).not.toHaveBeenCalled();
+
+    const measuredVisible = singleLineFixture({ consumerMeasured: true });
+    const nextState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric' as const,
+      planView: 'single-line' as const,
+      templateStructurePending: true,
+      nodes: measuredVisible.nodes,
+      edges: measuredVisible.edges,
+      electricalRevision: 101,
+    };
+    vi.mocked(usePlannerStore).mockImplementation(
+      (selector: (s: typeof defaultPlannerStoreState) => unknown) => selector(nextState)
+    );
+    view.rerender(<FlowCanvas />);
+
+    await waitFor(() => expect(mockStructureAutoWiring).toHaveBeenCalledTimes(1));
+    view.unmount();
+  });
+
+  it('startet Auto-Wire-Strukturierung im Einlinienplan trotz ungemessener ausgeblendeter Minus-Schiene', async () => {
+    const measuredVisible = singleLineFixture({ consumerMeasured: true });
+    const view = renderWith({
+      viewMode: 'electric',
+      planView: 'single-line',
+      autoStructurePending: true,
+      nodes: measuredVisible.nodes,
+      edges: measuredVisible.edges,
+      electricalRevision: 102,
+    });
+
+    await waitFor(() => expect(mockStructureAutoWiring).toHaveBeenCalledTimes(1));
     view.unmount();
   });
 });
@@ -1333,6 +1463,244 @@ describe('FlowCanvas — gezieltes Verbindungsfeedback bei onConnectEnd', () => 
   });
 });
 
+describe('FlowCanvas — gezieltes Verbindungsfeedback bei onReconnectEnd', () => {
+  beforeEach(() => {
+    mockEvaluateConnection.mockClear();
+    mockReconnectEdge.mockClear();
+  });
+
+  it('zeigt keinen Fehler beim Abbrechen eines Umhängens auf leerer Zeichenfläche', () => {
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'sol1', target: 'mppt1' },
+          'target'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'sol1', target: 'mppt1' },
+          'target',
+          {
+            fromNode: { id: 'sol1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: null,
+            toHandle: null,
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).not.toHaveBeenCalled();
+      expect(received).toEqual([]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('normalisiert Rückwärts-Ziehen (target → source) mit ignoreEdgeId vor der Regelauswertung', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: false, reason: 'water-direction' });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-water-1', source: 'gray-1', target: 'sink-1' },
+          'source'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-water-1', source: 'gray-1', target: 'sink-1' },
+          'source',
+          {
+            fromNode: { id: 'sink-1' },
+            fromHandle: { id: 'in', type: 'target' },
+            toNode: { id: 'gray-1' },
+            toHandle: { id: 'out', type: 'source' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).toHaveBeenCalledWith(
+        {
+          source: 'gray-1',
+          target: 'sink-1',
+          sourceHandle: 'out',
+          targetHandle: 'in',
+        },
+        { ignoreEdgeId: 'e-water-1' }
+      );
+      expect(received).toEqual([connectionRejectionMessage('water-direction')]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('meldet gleiche Anschlussrichtung beim Umhängen, wenn beide Handles denselben Typ haben', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: true });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target',
+          {
+            fromNode: { id: 'bat1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: { id: 'bat2' },
+            toHandle: { id: 'plus', type: 'source' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).toHaveBeenCalledWith(
+        {
+          source: 'bat1',
+          target: 'bat2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+        },
+        { ignoreEdgeId: 'e-1' }
+      );
+      expect(received).toEqual([sameHandleDirectionMessage('source')]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('zeigt den generischen Fallback-Fehler, wenn das Umhängen trotz erlaubter Regelauswertung scheitert', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: true });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target',
+          {
+            fromNode: { id: 'bat1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: { id: 'con2' },
+            toHandle: { id: 'plus', type: 'target' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).toHaveBeenCalledWith(
+        {
+          source: 'bat1',
+          target: 'con2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+        },
+        { ignoreEdgeId: 'e-1' }
+      );
+      expect(received).toEqual([GENERIC_CONNECTION_ERROR]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('sendet keine Fehlermeldung nach einem erfolgreichen Umhängen', () => {
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target'
+        );
+        capturedOnReconnect?.(
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          {
+            source: 'bat1',
+            target: 'con2',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+          }
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target',
+          {
+            fromNode: { id: 'bat1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: { id: 'con2' },
+            toHandle: { id: 'plus', type: 'target' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).not.toHaveBeenCalled();
+      expect(received).toEqual([]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+});
+
 describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
   it('zeigt PlanViewSwitch und blendet PlannerModeSwitch in der Stromkreise-Ansicht aus', () => {
     const mockStore = vi.mocked(usePlannerStore);
@@ -1490,21 +1858,65 @@ describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
       expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
 
-      // 4. Wechsel zu Einlinien: Elektrik-EmptyState bleibt sichtbar
+      // 4. Wechsel zu Einlinien: Batterie hinzufügen wird ausgeblendet, stattdessen Hinweis + Zum Detailplan
+      const addNodeSpy = vi.fn();
+      const setPlanViewSpy = vi.fn();
       const singleLineEditable = {
         ...baseEmptyElectric,
         planView: 'single-line',
         readOnlyShare: false,
+        addNode: addNodeSpy,
+        setPlanView: setPlanViewSpy,
       } as unknown as PlannerState;
       mockStore.mockImplementation((selector) => selector(singleLineEditable));
       usePlannerStore.getState = () => singleLineEditable;
       rerender(<FlowCanvas />);
 
       expect(screen.queryByTestId('circuit-table-empty')).not.toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
+      const singleLineEmptyHeading = screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' });
+      expect(singleLineEmptyHeading).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Batterie hinzufügen' })).not.toBeInTheDocument();
+      const emptyStateCard = singleLineEmptyHeading.closest('div');
+      expect(emptyStateCard).not.toBeNull();
+      expect(
+        within(emptyStateCard!).getByText(PLANNER_DISABLED_COPY.detailPlanOnlyReason)
+      ).toBeInTheDocument();
+      const switchToDetailButton = within(emptyStateCard!).getByRole('button', { name: 'Zum Detailplan' });
+      fireEvent.click(switchToDetailButton);
+      expect(setPlanViewSpy).toHaveBeenCalledWith('detail');
+      expect(addNodeSpy).not.toHaveBeenCalled();
 
-      // 5. Schreibgeschützter leerer Detailplan zeigt weiterhin den Read-Only-EmptyState
+      // placeAtCanvasCenter blockiert Platzierung in Einlinien ohne addNode oder Toast
+      const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-add-at-canvas-center', {
+            detail: { type: 'battery', label: 'Batterie' },
+          })
+        );
+      });
+      expect(addNodeSpy).not.toHaveBeenCalled();
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(screen.queryByText(/wurde in der aktuellen Ansicht hinzugefügt/i)).not.toBeInTheDocument();
+      rafSpy.mockRestore();
+
+      // 5. Schreibgeschützter leerer Einlinien-Plan zeigt Read-Only-EmptyState ohne Zum Detailplan
+      const singleLineReadOnly = {
+        ...baseEmptyElectric,
+        planView: 'single-line',
+        readOnlyShare: true,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(singleLineReadOnly));
+      usePlannerStore.getState = () => singleLineReadOnly;
+      rerender(<FlowCanvas />);
+
+      const singleLineReadOnlyHeading = screen.getByRole('heading', {
+        name: 'Keine Bauteile im geteilten Plan',
+      });
+      expect(singleLineReadOnlyHeading).toBeInTheDocument();
+      expect(within(singleLineReadOnlyHeading.closest('div')!).queryByRole('button')).not.toBeInTheDocument();
+
+      // 6. Schreibgeschützter leerer Detailplan zeigt weiterhin den Read-Only-EmptyState
       const detailReadOnly = {
         ...baseEmptyElectric,
         planView: 'detail',
@@ -1905,6 +2317,64 @@ describe('FlowCanvas — Schreibgeschützte Ansicht (readOnlyShare)', () => {
       }
     }
   });
+
+  it('zeigt am Desktop in Detailplan und Einlinien-Ansicht den Schreibschutz-Hinweis für Hauptstromkreis', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const origGetState = usePlannerStore.getState;
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 2047.98px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          onchange: null,
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      for (const planView of ['detail', 'single-line'] as const) {
+        const mockSetBackboneGrouping = vi.fn();
+        const readOnlyState = {
+          ...defaultPlannerStoreState,
+          readOnlyShare: true,
+          viewMode: 'electric',
+          planView,
+          backboneGrouping: true,
+          setBackboneGrouping: mockSetBackboneGrouping,
+        } as unknown as PlannerState;
+
+        mockStore.mockImplementation((selector) => selector(readOnlyState));
+        usePlannerStore.getState = () => readOnlyState;
+
+        const { unmount } = render(<FlowCanvas />);
+
+        fireEvent.click(screen.getByTestId('canvas-display-options'));
+
+        const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+        expect(backboneBtn).toBeDisabled();
+        expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+        expect(backboneBtn).toHaveAttribute(
+          'aria-label',
+          `Hauptstromkreis — ${PLANNER_DISABLED_COPY.readOnlyReason}`
+        );
+
+        const disabledNote = screen.getByTestId('backbone-grouping-disabled-note');
+        expect(disabledNote).toHaveTextContent(PLANNER_DISABLED_COPY.readOnlyReason);
+        expect(disabledNote).not.toHaveTextContent(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+
+        fireEvent.click(backboneBtn);
+        expect(mockSetBackboneGrouping).not.toHaveBeenCalled();
+
+        unmount();
+      }
+    } finally {
+      matchMediaSpy.mockRestore();
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
 });
 
 describe('FlowCanvas — Kontextmenü', () => {
@@ -2177,6 +2647,54 @@ describe('FlowCanvas — Kontextmenü', () => {
     expect(mockSetBackboneGrouping).not.toHaveBeenCalled();
   });
 
+  it('zeigt im kompakten Desktop-Darstellungs-Popover der bearbeitbaren Einlinien-Ansicht den Detailplan-Hinweis für Hauptstromkreis', () => {
+    const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+    const mockSetBackboneGrouping = vi.fn();
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 2047.98px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          onchange: null,
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...baseState,
+        viewMode: 'electric',
+        planView: 'single-line',
+        readOnlyShare: false,
+        setBackboneGrouping: mockSetBackboneGrouping,
+      }) as unknown as typeof usePlannerStore
+    );
+
+    try {
+      render(<FlowCanvas />);
+
+      fireEvent.click(screen.getByTestId('canvas-display-options'));
+
+      const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+      expect(backboneBtn).toBeDisabled();
+      expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+      expect(backboneBtn).toHaveAttribute(
+        'aria-label',
+        `Hauptstromkreis — ${PLANNER_DISABLED_COPY.detailPlanOnlyReason}`
+      );
+      expect(screen.getByTestId('backbone-grouping-disabled-note')).toHaveTextContent(
+        PLANNER_DISABLED_COPY.detailPlanOnlyReason
+      );
+
+      fireEvent.click(backboneBtn);
+      expect(mockSetBackboneGrouping).not.toHaveBeenCalled();
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
+  });
+
   it('zeigt die schwebende Anordnungsleiste am Desktop ab 2 ausgewählten Bauteilen und führt Aktionen aus', () => {
     const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
     const mockAlign = vi.fn();
@@ -2244,5 +2762,133 @@ describe('FlowCanvas — Kontextmenü', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('rf-minimap')).not.toBeInTheDocument();
+  });
+
+  it('erhält Canvas-Suche und Fokus beim Sprung aus Stromkreise in den Detailplan sowie beim Rückwechsel über PlanViewSwitch', async () => {
+    const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+    const nodes = [
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 16, y: 32 },
+        data: { label: 'Kühlbox Vorne', watts: 45 },
+      },
+      {
+        id: 'c-2',
+        type: 'consumer',
+        position: { x: 256, y: 96 },
+        data: { label: 'Kühlbox Hinten', watts: 35 },
+      },
+    ] as PlannerState['nodes'];
+
+    const setCanvasSearchOpen = vi.fn();
+    let currentState: PlannerState;
+
+    const applyState = (patch: Partial<PlannerState>) => {
+      currentState = { ...currentState, ...patch } as PlannerState;
+      Object.assign(usePlannerStore, { getState: () => currentState });
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector(currentState) as unknown as typeof usePlannerStore
+      );
+    };
+
+    const focusElement = vi.fn((_id: string, _elementType: 'node' | 'edge') => {
+      if (currentState.viewMode === 'electric' && currentState.planView === 'circuits') {
+        applyState({ planView: 'detail' });
+      }
+    });
+
+    const setPlanView = vi.fn((next: 'detail' | 'single-line' | 'circuits') => {
+      applyState({ planView: next });
+    });
+
+    currentState = {
+      ...baseState,
+      viewMode: 'electric',
+      planView: 'circuits',
+      nodes,
+      edges: [],
+      contentRevision: 1,
+      electricalRevision: 1,
+      setCanvasSearchOpen,
+      focusElement,
+      setPlanView,
+    } as unknown as PlannerState;
+    applyState({});
+
+    const { rerender, unmount } = render(<FlowCanvas />);
+    expect(screen.getByTestId('circuit-table-view')).toBeInTheDocument();
+
+    // Suche in Stromkreise öffnen und nach "Kühlbox" suchen
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const circuitsInput = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(circuitsInput).toHaveFocus();
+    });
+
+    fireEvent.change(circuitsInput, { target: { value: 'Kühlbox' } });
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('1 / 2');
+
+    // Enter springt zum ersten Treffer und wechselt in den Detailplan
+    setCanvasSearchOpen.mockClear();
+    fireEvent.keyDown(circuitsInput, { key: 'Enter' });
+    expect(focusElement).toHaveBeenCalledWith('c-1', 'node');
+    rerender(<FlowCanvas />);
+
+    expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    expect(setCanvasSearchOpen).not.toHaveBeenCalledWith(false);
+
+    const detailInput = screen.getByTestId('canvas-search-input');
+    expect(detailInput).toHaveValue('Kühlbox');
+    expect(detailInput).toHaveFocus();
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('1 / 2');
+
+    // Zweites Enter springt direkt zum zweiten Treffer
+    fireEvent.keyDown(detailInput, { key: 'Enter' });
+    expect(focusElement).toHaveBeenCalledWith('c-2', 'node');
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('2 / 2');
+
+    // Klick auf PlanViewSwitch "Stromkreise" hält die Suche offen und lässt den Fokus auf dem Tab
+    const circuitsTab = screen.getByTestId('plan-view-circuits');
+    circuitsTab.focus();
+    fireEvent.click(circuitsTab);
+    rerender(<FlowCanvas />);
+
+    expect(screen.getByTestId('circuit-table-view')).toBeInTheDocument();
+    const circuitsInputAfterReturn = screen.getByTestId('canvas-search-input');
+    expect(circuitsInputAfterReturn).toHaveValue('Kühlbox');
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('2 / 2');
+    expect(circuitsInputAfterReturn).not.toHaveFocus();
+
+    // Escape schließt die Suche
+    circuitsInputAfterReturn.focus();
+    fireEvent.keyDown(circuitsInputAfterReturn, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(setCanvasSearchOpen).toHaveBeenCalledWith(false);
+
+    // Unmount von FlowCanvas bei offener Suche räumt isCanvasSearchOpen und State-Event auf
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    await screen.findByTestId('canvas-search-input');
+    setCanvasSearchOpen.mockClear();
+
+    const stateEvents: boolean[] = [];
+    const onState = (event: Event) => {
+      stateEvents.push((event as CustomEvent<{ open: boolean }>).detail.open);
+    };
+    window.addEventListener(CANVAS_SEARCH_STATE_EVENT, onState);
+    try {
+      unmount();
+      expect(setCanvasSearchOpen).toHaveBeenCalledWith(false);
+      expect(stateEvents).toContain(false);
+    } finally {
+      window.removeEventListener(CANVAS_SEARCH_STATE_EVENT, onState);
+    }
   });
 });

@@ -30,6 +30,10 @@ const store = vi.hoisted(() => {
     setSelectedEdges: vi.fn((next: Edge[]) => {
       state.selectedEdges = next;
     }),
+    clearSelection: vi.fn(() => {
+      state.selectedNodes = [];
+      state.selectedEdges = [];
+    }),
     setPlannerMessage: vi.fn((msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
       state.plannerMessage = msg;
     }),
@@ -79,6 +83,10 @@ describe('CanvasContextMenu', () => {
     });
     store.setSelectedEdges.mockImplementation((next: Edge[]) => {
       store.selectedEdges = next;
+    });
+    store.clearSelection.mockImplementation(() => {
+      store.selectedNodes = [];
+      store.selectedEdges = [];
     });
     store.setPlannerMessage.mockImplementation(
       (msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
@@ -818,7 +826,7 @@ describe('CanvasContextMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toBeInTheDocument();
   });
 
-  it('hides duplicate, copy, and delete and disables paste with a Detailplan hint in single-line view', () => {
+  it('hides duplicate, copy, paste, and delete on nodes and hides paste with its separator on pane in single-line view', () => {
     store.nodes = [
       { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
       { id: 'inv-1', type: 'inverter', position: { x: 300, y: 0 }, data: { label: 'WR' } },
@@ -865,12 +873,14 @@ describe('CanvasContextMenu', () => {
 
     expect(screen.queryByRole('menuitem', { name: /duplizieren/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /kopieren/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /löschen/i })).not.toBeInTheDocument();
 
-    const pasteBtn = screen.getByRole('menuitem', { name: 'Einfügen' });
-    expect(pasteBtn).toBeDisabled();
-    expect(pasteBtn).toHaveAttribute('aria-disabled', 'true');
-    expect(pasteBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    rerender(<CanvasContextMenu state={{ x: 100, y: 100, targetType: 'pane' }} onClose={vi.fn()} />);
+
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
   });
 
   it('sets tabIndex=-1 on all menuitems, supports 2D horizontal nudge arrows, and dismisses on Tab/Shift+Tab without restoring focus', () => {
@@ -959,5 +969,24 @@ describe('CanvasContextMenu', () => {
     } finally {
       outsideButton.remove();
     }
+  });
+
+  it('routes Auswahl aufheben in the pane menu through clearSelection', () => {
+    store.selectedNodes = [store.nodes[0]!];
+    const onClose = vi.fn();
+
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'pane', label: 'Arbeitsfläche' }}
+        onClose={onClose}
+      />
+    );
+
+    const clearButton = screen.getByRole('menuitem', { name: 'Auswahl aufheben' });
+    expect(clearButton).toBeEnabled();
+    fireEvent.click(clearButton);
+
+    expect(store.clearSelection).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

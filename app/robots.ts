@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-import { ROBOTS_ALLOW, ROBOTS_DISALLOW } from '@/lib/seo/robotsPolicy';
+import { AI_CRAWLER_USER_AGENTS, ROBOTS_ALLOW, ROBOTS_DISALLOW } from '@/lib/seo/robotsPolicy';
 import { siteUrl } from '@/lib/site';
 
 /**
@@ -15,6 +15,7 @@ import { siteUrl } from '@/lib/site';
  * Was gesperrt ist, steht in `lib/seo/robotsPolicy.ts`: Next-RSC-Dateien
  * (`index.txt`, `__next*.txt`, `*.rsc`) und `?_rsc`/`&_rsc`. Seiten, llms.txt,
  * der IndexNow-Schlüssel, die Sitemap und die Render-Assets bleiben erlaubt.
+ * Relevante KI-Crawler erhalten zusätzlich explizite Allow-Regeln.
  */
 export const dynamic = 'force-static';
 
@@ -23,6 +24,11 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
+        allow: [...ROBOTS_ALLOW],
+        disallow: [...ROBOTS_DISALLOW],
+      },
+      {
+        userAgent: [...AI_CRAWLER_USER_AGENTS],
         allow: [...ROBOTS_ALLOW],
         disallow: [...ROBOTS_DISALLOW],
       },

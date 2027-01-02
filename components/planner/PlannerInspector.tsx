@@ -1,6 +1,7 @@
 import React from 'react';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import Inspector from '../Inspector';
+import type { EdgeEndpointsOpenRequest } from '../inspector/EdgeInspector';
 import type { PlannerState } from '../../store/slices/types';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities, selectPlannerContentCapabilities } from '../../store/plannerCapabilities';
@@ -29,7 +30,15 @@ function selectInspectorGraphInvalidationKey(state: PlannerState): string {
   return `${state.viewMode}:${state.electricalRevision ?? 0}:${state.nodes?.length ?? 0}:${state.edges?.length ?? 0}:${state.waterNodes?.length ?? 0}:${state.waterEdges?.length ?? 0}`;
 }
 
-function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
+function PlannerInspectorBody({
+  hideHeader,
+  edgeEndpointsOpenRequest,
+  onConsumeEdgeEndpointsOpenRequest,
+}: {
+  hideHeader: boolean;
+  edgeEndpointsOpenRequest?: EdgeEndpointsOpenRequest | null;
+  onConsumeEdgeEndpointsOpenRequest?: (nonce: number) => void;
+}) {
   const {
     rawElectricalRevision,
     electricalRevision,
@@ -153,6 +162,8 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
   });
   const capabilities = usePlannerStore(selectPlannerCapabilities);
   const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const canArrangeNodes = capabilities.canMutatePlan && !isCircuitsView;
 
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
@@ -183,19 +194,13 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
           onChangeFuseI2={handleChangeFuseI2}
           onChangeAcProtection={handleChangeAcProtection}
           onChangeIntent={handleChangeIntent}
-          onChangeLockedWaypoints={
-            readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
-              ? undefined
-              : setEdgeLockedWaypoints
-          }
-          onReconnectEdge={
-            readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
-              ? undefined
-              : reconnectEdge
-          }
-          allowRouteReset={!(viewMode === 'electric' && planView === 'single-line')}
-          onAlign={alignSelectedNodes}
-          onDistribute={distributeSelectedNodes}
+          onChangeLockedWaypoints={capabilities.canEditDetailTopology ? setEdgeLockedWaypoints : undefined}
+          onReconnectEdge={capabilities.canEditDetailTopology ? reconnectEdge : undefined}
+          allowRouteReset={capabilities.canEditDetailTopology}
+          edgeEndpointsOpenRequest={edgeEndpointsOpenRequest}
+          onConsumeEdgeEndpointsOpenRequest={onConsumeEdgeEndpointsOpenRequest}
+          onAlign={canArrangeNodes ? alignSelectedNodes : undefined}
+          onDistribute={canArrangeNodes ? distributeSelectedNodes : undefined}
           onDuplicate={capabilities.canEditGraphElements ? duplicateSelected : undefined}
           onDelete={capabilities.canEditGraphElements ? deleteSelected : undefined}
           onUpdateNodeData={updateNodeData}
@@ -215,7 +220,15 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
   );
 }
 
-export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean } = {}) {
+export function PlannerInspector({
+  hideHeader = false,
+  edgeEndpointsOpenRequest,
+  onConsumeEdgeEndpointsOpenRequest,
+}: {
+  hideHeader?: boolean;
+  edgeEndpointsOpenRequest?: EdgeEndpointsOpenRequest | null;
+  onConsumeEdgeEndpointsOpenRequest?: (nonce: number) => void;
+} = {}) {
   const { isInspectorOpen, toggleInspector } = usePlannerStore(
     useShallow((state) => ({
       isInspectorOpen: state.isInspectorOpen,
@@ -253,7 +266,13 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
         )}
       </button>
 
-      {isInspectorOpen && <PlannerInspectorBody hideHeader={hideHeader} />}
+      {isInspectorOpen && (
+        <PlannerInspectorBody
+          hideHeader={hideHeader}
+          edgeEndpointsOpenRequest={edgeEndpointsOpenRequest}
+          onConsumeEdgeEndpointsOpenRequest={onConsumeEdgeEndpointsOpenRequest}
+        />
+      )}
     </>
   );
 }

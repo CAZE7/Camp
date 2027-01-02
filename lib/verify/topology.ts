@@ -170,6 +170,10 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
     link(cable.to.key, { to: cable.from.key, kind: 'cable', cableId: cable.edgeId });
   }
 
+  for (const edges of adjacency.values()) {
+    edges.sort((a, b) => `${a.kind}:${a.to}`.localeCompare(`${b.kind}:${b.to}`));
+  }
+
   return { ports, adjacency };
 }
 
@@ -532,14 +536,14 @@ function findSeriesBatteryTargets(
 }
 
 /**
- * Erkennt geschlossene Reihenschleifen über Batterieknoten (z. B. B1+ → B2−
- * und B2+ → B1−): ein Kurzschluss über die gesamte Batteriebank.
+ * Sammelt gerichtete Batterie-Serienverbindungen (B_low+ → B_high−) über
+ * alle Batterieknoten, deterministisch nach Quell- und Zielknoten geordnet.
  */
-function findClosedSeriesBatteryLoops(
+function collectSeriesBatteryLinks(
   graph: ConductionGraph,
   portGraph: PortGraph,
   sourcePlusPorts: readonly PortRef[]
-): Array<{ startNodeId: string; endNodeId: string; ports: PortKey[] }> {
+): Map<string, Map<string, PortKey[]>> {
   const seriesLinks = new Map<string, Map<string, PortKey[]>>();
   for (const start of sourcePlusPorts) {
     if (!graph.batteryNodes.has(start.nodeId)) continue;
@@ -554,7 +558,63 @@ function findClosedSeriesBatteryLoops(
       if (!map.has(target.toNodeId)) map.set(target.toNodeId, target.ports);
     }
   }
+  return seriesLinks;
+}
 
+/**
+ * Berechnet die Serienstufe (Tier 0 = Bank-Minus, Tier 1 = erster Mittelpunkt
+ * usw.) jeder Batterie aus den gerichteten Serienverbindungen. Begrenzt gegen
+ * Zyklen, damit geschlossene Schleifen terminieren.
+ */
+function computeSeriesBatteryTiers(
+  seriesLinks: ReadonlyMap<string, ReadonlyMap<string, PortKey[]>>
+): Map<string, number> {
+  const nodes = new Set<string>();
+  const inDegree = new Map<string, number>();
+
+  for (const [fromId, targets] of seriesLinks.entries()) {
+    nodes.add(fromId);
+    if (!inDegree.has(fromId)) inDegree.set(fromId, 0);
+    for (const toId of targets.keys()) {
+      nodes.add(toId);
+      inDegree.set(toId, (inDegree.get(toId) ?? 0) + 1);
+    }
+  }
+
+  const tiers = new Map<string, number>();
+  const queue: string[] = [...nodes].filter((nodeId) => (inDegree.get(nodeId) ?? 0) === 0).sort();
+  for (const rootId of queue) {
+    tiers.set(rootId, 0);
+  }
+
+  const maxTier = nodes.size;
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head] as string;
+    head += 1;
+    const currentTier = tiers.get(current) ?? 0;
+    if (currentTier >= maxTier) continue;
+    const nextIds = [...(seriesLinks.get(current)?.keys() ?? [])].sort();
+    for (const nextId of nextIds) {
+      const candidateTier = currentTier + 1;
+      const existing = tiers.get(nextId);
+      if (existing === undefined || candidateTier > existing) {
+        tiers.set(nextId, candidateTier);
+        queue.push(nextId);
+      }
+    }
+  }
+
+  return tiers;
+}
+
+/**
+ * Erkennt geschlossene Reihenschleifen über Batterieknoten (z. B. B1+ → B2−
+ * und B2+ → B1−): ein Kurzschluss über die gesamte Batteriebank.
+ */
+function findClosedSeriesBatteryLoops(
+  seriesLinks: ReadonlyMap<string, ReadonlyMap<string, PortKey[]>>
+): Array<{ startNodeId: string; endNodeId: string; ports: PortKey[] }> {
   const loops: Array<{ startNodeId: string; endNodeId: string; ports: PortKey[] }> = [];
   const seenCycles = new Set<string>();
   const batteryIds = [...seriesLinks.keys()].sort();
@@ -610,6 +670,106 @@ function findClosedSeriesBatteryLoops(
   }
 
   return loops;
+}
+
+/**
+ * Erkennt leitende Rückwege von einem spannungsführenden Reihen-Mittelpunkt
+ * (`B_high::minus`, gespeist von `B_low::plus`) zu einem Massepunkt (`REFERENCE`)
+ * oder einem Quellen-Minuspol auf anderem Potentialniveau bzw. außerhalb der Bank.
+ *
+ * Zulässige Ausgleichsbrücken zwischen Mittelpunkten derselben Serienstufe
+ * derselben `series-parallel`-Bank (z. B. B2− ↔ B4− in 2S2P) werden nicht
+ * beanstandet, solange sie weder Masse noch eine andere Stufe erreichen.
+ */
+function findSeriesMidpointShorts(
+  graph: ConductionGraph,
+  portGraph: PortGraph,
+  seriesLinks: ReadonlyMap<string, ReadonlyMap<string, PortKey[]>>
+): Array<{ lowNodeId: string; midpointNodeId: string; targetNodeId: string; ports: PortKey[] }> {
+  if (seriesLinks.size === 0) return [];
+
+  const batteryTiers = computeSeriesBatteryTiers(seriesLinks);
+
+  const midpointEntries = new Map<string, { lowNodeId: string; seriesPorts: PortKey[] }>();
+  for (const lowNodeId of [...seriesLinks.keys()].sort()) {
+    const targets = seriesLinks.get(lowNodeId);
+    if (!targets) continue;
+    for (const [midpointNodeId, seriesPorts] of [...targets.entries()].sort(([a], [b]) =>
+      a.localeCompare(b)
+    )) {
+      if (!midpointEntries.has(midpointNodeId)) {
+        midpointEntries.set(midpointNodeId, { lowNodeId, seriesPorts });
+      }
+    }
+  }
+
+  const findings: Array<{
+    lowNodeId: string;
+    midpointNodeId: string;
+    targetNodeId: string;
+    ports: PortKey[];
+  }> = [];
+  const seenPairs = new Set<string>();
+
+  for (const midpointNodeId of [...midpointEntries.keys()].sort()) {
+    const entry = midpointEntries.get(midpointNodeId);
+    if (!entry) continue;
+    const midpointMinusPorts = minusPortsOf(graph, midpointNodeId).filter((port) => port.domain === 'DC_ELV');
+    if (midpointMinusPorts.length === 0) continue;
+
+    const midpointBankId = graph.batteryBanks.bankOfBattery.get(midpointNodeId);
+    const midpointTier = batteryTiers.get(midpointNodeId);
+
+    const isMidpointFaultGoal = (port: PortRef): boolean => {
+      const behavior = behaviorOf(graph, port.nodeId);
+      if (behavior.kind === 'REFERENCE') return true;
+      if (behavior.kind !== 'SOURCE') return false;
+      if (port.polarity !== 'negative' || port.domain !== 'DC_ELV') return false;
+      if (port.nodeId === midpointNodeId) return false;
+
+      const targetBankId = graph.batteryBanks.bankOfBattery.get(port.nodeId);
+      const targetTier = batteryTiers.get(port.nodeId);
+      const sameBank = midpointBankId !== undefined && targetBankId === midpointBankId;
+      const sameTier =
+        sameBank && midpointTier !== undefined && targetTier !== undefined && midpointTier === targetTier;
+      return !sameTier;
+    };
+
+    const result = walk(portGraph, midpointMinusPorts, isMidpointFaultGoal, {
+      acceptCable: (cableId) => {
+        if (cableId === null) return true;
+        const cable = graph.cableById.get(cableId);
+        return cable !== undefined && cable.domain === 'DC_ELV';
+      },
+      acceptIntermediate: (port) => {
+        const behavior = behaviorOf(graph, port.nodeId);
+        if (
+          behavior.kind === 'PASSIVE' ||
+          behavior.kind === 'PROTECTION' ||
+          behavior.kind === 'MEASUREMENT'
+        ) {
+          return true;
+        }
+        return behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true && port.domain === 'DC_ELV';
+      },
+    });
+    if (!result) continue;
+
+    const targetPort = portGraph.ports.get(result.target);
+    const targetNodeId = targetPort ? targetPort.nodeId : (result.target.split('::')[0] ?? result.target);
+    const dedupKey = [midpointNodeId, targetNodeId].sort().join('|');
+    if (seenPairs.has(dedupKey)) continue;
+    seenPairs.add(dedupKey);
+
+    findings.push({
+      lowNodeId: entry.lowNodeId,
+      midpointNodeId,
+      targetNodeId,
+      ports: [...entry.seriesPorts, ...result.ports],
+    });
+  }
+
+  return findings;
 }
 
 /**
@@ -692,7 +852,9 @@ function checkShortPathWithoutLoad(graph: ConductionGraph, portGraph: PortGraph)
     );
   }
 
-  for (const loop of findClosedSeriesBatteryLoops(graph, portGraph, sourcePlusPorts)) {
+  const seriesLinks = collectSeriesBatteryLinks(graph, portGraph, sourcePlusPorts);
+
+  for (const loop of findClosedSeriesBatteryLoops(seriesLinks)) {
     const path = describePath(graph, loop.ports, portGraph);
     events.push(
       auditEvent({
@@ -703,6 +865,25 @@ function checkShortPathWithoutLoad(graph: ConductionGraph, portGraph: PortGraph)
         message: `Geschlossene Batterie-Reihenschleife ohne Last (${path.join(' → ')}). Die Batterien schließen sich gegenseitig kurz.`,
         autoFixRemedy:
           'Schließende Serienbrücke entfernen: Eine Reihenschaltung bleibt an den beiden äußeren Bank-Polen (Gesamt-Plus und Gesamt-Minus) offen und führt nur über Sicherung und Verbraucher zusammen.',
+        counterexample: path,
+      })
+    );
+  }
+
+  for (const midpointShort of findSeriesMidpointShorts(graph, portGraph, seriesLinks)) {
+    const path = describePath(graph, midpointShort.ports, portGraph);
+    events.push(
+      auditEvent({
+        ruleId: 'TOPO-001-short-path',
+        entity: {
+          kind: 'path',
+          id: `series-midpoint:${midpointShort.midpointNodeId}→${midpointShort.targetNodeId}`,
+        },
+        calculatedValue: null,
+        allowedLimit: null,
+        message: `Spannungsführender Reihen-Mittelpunkt der Batteriebank ist mit Masse oder einem niedrigeren Minuspol verbunden (${path.join(' → ')}). Dadurch wird mindestens eine Batterie der Reihenschaltung direkt kurzgeschlossen.`,
+        autoFixRemedy:
+          'Verbindung vom Reihen-Mittelpunkt zu Masse bzw. Minus-Sammelschiene entfernen: Bei einer Reihenschaltung darf ausschließlich der Gesamt-Minuspol der gesamten Batteriebank an Masse oder die zentrale Minus-Sammelschiene angeschlossen werden.',
         counterexample: path,
       })
     );
@@ -1249,7 +1430,7 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
  * Motor eine Parallelschleife zwischen Starter- und LiFePO4-Aufbaubatterie
  * (Rückstrom / Überlastung der EBL-Klemmen).
  */
-function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
+export function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
   if (graph.electroblocks.length === 0) {
     return passedCheck('TOPO-007-ebl-trennrelais-loop', 0);
   }
@@ -1346,8 +1527,10 @@ function checkEblInternalShuntConflict(graph: ConductionGraph): CheckResult {
 }
 
 /** Pass 2 vollständig. */
-export function runPass2(graph: ConductionGraph): CheckResult[] {
-  const portGraph = buildPortGraph(graph);
+export function runPass2(
+  graph: ConductionGraph,
+  portGraph: PortGraph = buildPortGraph(graph)
+): CheckResult[] {
   return [
     checkPolarityCross(graph),
     checkPositiveToReference(graph),

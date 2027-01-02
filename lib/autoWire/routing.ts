@@ -21,6 +21,7 @@ import {
 import { isStarterBattery, looksLikeMinusBusbar, looksLikePlusBusbar } from './validation';
 import { isIntentPinned } from '../electricalGraph/intent';
 import { isInterlockedTransferSwitch } from '../electricalGraph/acSystem';
+import { busbarRoleOf } from '../domain/connectionPolicy';
 import { handleDomain } from '../domain/handleDomains';
 import { portSpecsForKind } from '../planner/layout-engine/ports';
 import { compareIds } from '../sortOrder';
@@ -150,7 +151,8 @@ export function addDcEdge(
   return edge;
 }
 
-export type FusedBusbarBranchRole = 'inverter' | 'dcdcCharger' | 'mpptController' | 'charger' | 'fuse';
+export type FusedBusbarBranchRole =
+  'inverter' | 'dcdcCharger' | 'mpptController' | 'charger' | 'fuse' | 'consumer';
 
 const FUSED_BUSBAR_ROLE_LABEL_PATTERNS: Readonly<Record<FusedBusbarBranchRole, RegExp>> = {
   inverter: /wechselrichter|inverter|\bwr\b/i,
@@ -158,6 +160,7 @@ const FUSED_BUSBAR_ROLE_LABEL_PATTERNS: Readonly<Record<FusedBusbarBranchRole, R
   mpptController: /mppt|solar|laderegler|lader|charger/i,
   charger: /mppt|solar|laderegler|lader|charger/i,
   fuse: /verbraucher|verteiler|sicherung|fuse|bordnetz|12v|24v|48v/i,
+  consumer: /verbraucher|consumer|last|load|bordnetz|12v|24v|48v/i,
 };
 
 const FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, FusedBusbarSlotNumber>> = {
@@ -166,6 +169,7 @@ const FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, 
   mpptController: 3,
   charger: 3,
   fuse: 4,
+  consumer: 4,
 };
 
 const FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, number>> = {
@@ -174,6 +178,7 @@ const FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE: Readonly<Record<FusedBusbarBranchRole
   mpptController: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
   charger: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
   fuse: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot4Rating,
+  consumer: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot4Rating,
 };
 
 function labelMatchesOtherRole(label: string, role: FusedBusbarBranchRole): boolean {
@@ -184,7 +189,9 @@ function labelMatchesOtherRole(label: string, role: FusedBusbarBranchRole): bool
     if (otherRole === role) continue;
     if (
       (role === 'mpptController' && otherRole === 'charger') ||
-      (role === 'charger' && otherRole === 'mpptController')
+      (role === 'charger' && otherRole === 'mpptController') ||
+      (role === 'fuse' && otherRole === 'consumer') ||
+      (role === 'consumer' && otherRole === 'fuse')
     ) {
       continue;
     }
@@ -257,10 +264,18 @@ export class FusedBusbarSlotAllocator {
       return leftDist - rightDist || left.slot - right.slot;
     };
 
+    const byLowestRating = (left: FusedBusbarSlotConfig, right: FusedBusbarSlotConfig): number => {
+      const leftRating = left.rating ?? Number.POSITIVE_INFINITY;
+      const rightRating = right.rating ?? Number.POSITIVE_INFINITY;
+      return leftRating - rightRating || left.slot - right.slot;
+    };
+
+    const slotComparator = role === 'consumer' ? byLowestRating : byRatingDistance;
+
     // 1. Expliziter Label-Treffer für die Zweig-Rolle
     const labelMatches = freeSlots.filter((cfg) => cfg.label !== '' && labelPattern.test(cfg.label));
     if (labelMatches.length > 0) {
-      const chosen = [...labelMatches].sort(byRatingDistance)[0]!;
+      const chosen = [...labelMatches].sort(slotComparator)[0]!;
       return this.claim(nodeId, chosen.slot);
     }
 
@@ -272,10 +287,10 @@ export class FusedBusbarSlotAllocator {
       return this.claim(nodeId, canonical.slot);
     }
 
-    // 3. Nächstliegender Nennstrom zum Standard-Slot der Rolle (bevorzugt unbeschriftete/passende Plätze)
+    // 3. Nächstliegender Nennstrom (bzw. kleinster Nennstrom bei Verbrauchern) zum Standard-Slot der Rolle
     const unlabeledOrNeutral = freeSlots.filter((cfg) => !labelMatchesOtherRole(cfg.label, role));
     const ratingPool = unlabeledOrNeutral.length > 0 ? unlabeledOrNeutral : freeSlots;
-    const chosen = [...ratingPool].sort(byRatingDistance)[0]!;
+    const chosen = [...ratingPool].sort(slotComparator)[0]!;
     return this.claim(nodeId, chosen.slot);
   }
 
@@ -341,6 +356,90 @@ export function addAcEdge(
 }
 
 export type Rails = { plus: Node; minus: Node };
+
+export interface PowerstationDcEndpoint {
+  nodeId: string;
+  handle: string;
+}
+
+export interface PowerstationDcDistribution {
+  /** Vorhandener zweipoliger Sicherungsverteiler (`fusedBusbar`), falls vorhanden. */
+  fusedBusbar?: Node;
+  /** Gewählte Plus-Sammelschiene (oder `fusedBusbar`), falls vorhanden. */
+  plusBusbar?: Node;
+  /** Gewählte Minus-Sammelschiene (oder `fusedBusbar`), falls vorhanden. */
+  minusBusbar?: Node;
+  /** Gewählter 12-V-Sicherungskasten (`fuse`), falls vorhanden. */
+  fuseBox?: Node;
+  /** Verteilpunkt für Plus-Abgänge zu 12-V-Verbrauchern. */
+  plusDist: PowerstationDcEndpoint;
+  /** Verteilpunkt für Minus-Rückleiter zu 12-V-Verbrauchern und Masse. */
+  minusDist: PowerstationDcEndpoint;
+}
+
+export interface ResolvePowerstationDcDistributionInput {
+  powerstation: Node;
+  dcBusbars: readonly Node[];
+  fusedBusbars: readonly Node[];
+  fuseBox?: Node;
+}
+
+/**
+ * Löst Plus- und Minus-DC-Verteilpunkte für einen Powerstation-Plan unabhängig
+ * voneinander anhand der deklarierten Sammelschienen-Rolle (`busbarRoleOf`) und
+ * der einpoligen Bauteilregeln (`fuse` ist streng Plus-polig) auf.
+ *
+ * Legt keine neuen Knoten an — ohne geeignete Sammelschiene fällt der jeweilige
+ * Pol direkt auf `powerstation:dc_out_plus` bzw. `powerstation:dc_out_minus` zurück.
+ */
+export function resolvePowerstationDcDistribution(
+  input: ResolvePowerstationDcDistributionInput
+): PowerstationDcDistribution {
+  const { powerstation, dcBusbars, fusedBusbars, fuseBox } = input;
+  const primaryFusedBusbar = fusedBusbars[0];
+
+  let plusBusbar: Node | undefined;
+  let minusBusbar: Node | undefined;
+
+  if (primaryFusedBusbar) {
+    plusBusbar = primaryFusedBusbar;
+    minusBusbar = primaryFusedBusbar;
+  } else if (dcBusbars.length > 0) {
+    const classified = dcBusbars.map((node) => ({
+      node,
+      role: busbarRoleOf(node.data as Record<string, unknown> | undefined),
+    }));
+
+    plusBusbar =
+      classified.find((entry) => entry.role === 'positive')?.node ??
+      classified.find((entry) => entry.role === 'dual')?.node ??
+      classified.find((entry) => entry.role === 'unknown')?.node;
+
+    minusBusbar =
+      classified.find((entry) => entry.role === 'negative')?.node ??
+      classified.find((entry) => entry.role === 'dual')?.node ??
+      classified.find((entry) => entry.role === 'unknown' && entry.node.id !== plusBusbar?.id)?.node;
+  }
+
+  const plusDist: PowerstationDcEndpoint = fuseBox
+    ? { nodeId: fuseBox.id, handle: 'plus' }
+    : plusBusbar
+      ? { nodeId: plusBusbar.id, handle: 'plus' }
+      : { nodeId: powerstation.id, handle: 'dc_out_plus' };
+
+  const minusDist: PowerstationDcEndpoint = minusBusbar
+    ? { nodeId: minusBusbar.id, handle: 'minus' }
+    : { nodeId: powerstation.id, handle: 'dc_out_minus' };
+
+  return {
+    fusedBusbar: primaryFusedBusbar,
+    plusBusbar,
+    minusBusbar,
+    fuseBox,
+    plusDist,
+    minusDist,
+  };
+}
 
 /** @internal für Unit-Tests exportiert. */
 
@@ -610,8 +709,9 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
     }
 
     // AUDIT ELE-002: Solar-Kanten nur zwischen Panels (String) oder Panel
-    // → Laderegler/MPPT. Direktverbindungen zu Batterie/Verbraucher sind
-    // fachlich falsch und werden beim AutoWire-Lauf entfernt.
+    // → Laderegler/MPPT bzw. Powerstation-PV-Eingang (`pv_plus`/`pv_minus`).
+    // Direktverbindungen zu Batterie/Verbraucher sowie Nicht-PV-Ports einer
+    // Powerstation sind fachlich falsch und werden beim AutoWire-Lauf entfernt.
     const isSolarType = (type?: string): boolean => type === 'solar' || type === 'roofSolar';
     const sourceSolar = isSolarType(sourceNode?.type);
     const targetSolar = isSolarType(targetNode?.type);
@@ -619,7 +719,11 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       const other = sourceSolar ? targetNode : sourceNode;
       const solarPair = sourceSolar && targetSolar;
       const otherIsController = other?.type === 'mpptController' || other?.type === 'charger';
-      if (!solarPair && !otherIsController) {
+      const powerstationPvTarget =
+        sourceSolar &&
+        targetNode?.type === 'powerstation' &&
+        handleDomain('powerstation', edge.targetHandle, 'target') === 'Solar';
+      if (!solarPair && !otherIsController && !powerstationPvTarget) {
         heal(
           'ELE-002',
           'Solarmodul ohne Laderegler verbunden — die Modulspannung liegt ungeregelt am Ziel an.',
@@ -727,25 +831,55 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       // Issue 5b: Ladegeräte hängen nie direkt an der Batterie-Plus-Klemme.
       // Richtung normalisieren (charger -> Plus-Schiene); dedupliziert gegen
       // die Auto-Zuleitung, statt sie parallel zu verdoppeln.
-      if (targetNode && chargerTypeSet.has(targetNode.type || '')) {
+      // AC-Ladeeingänge (`acBatteryCharger`, `electroblock:ac_in`) gehören nicht
+      // in diese DC-Umkehrung — sie fallen unten unter `ELE-AC-DIRECT`.
+      if (
+        targetNode &&
+        chargerTypeSet.has(targetNode.type || '') &&
+        targetNode.type !== 'acBatteryCharger' &&
+        handleDomain(targetNode.type, edge.targetHandle, 'target') !== 'AC_230V'
+      ) {
         heal(
           'AUTO-RAIL-NORMALISE',
           'Ladequelle speist über die Plus-Schiene, nicht direkt auf die Batterieklemme.',
           'warning',
-          { source: edge.target, target: plusRailId }
+          { source: edge.target, target: plusRailId, sourceHandle: 'plus', targetHandle: 'plus' }
         );
         continue;
       }
       // Issue 5a: Eine 12-V-Batterie speist nie direkt eine 230-V-Seite.
-      // Existiert ein Wechselrichter, hängt die Kante an dessen AC-Ausgang;
-      // sonst entfällt sie — als Direktabgang war sie fachlich nie zulässig,
-      // und eine erhaltene Leiche würde die Validierung nur verwirren.
+      // Landstrom ist eine reine Quelle (kein Eingang) und darf weder von der
+      // Batterie noch von einem Wechselrichter gespeist werden.
+      if (targetNode?.type === 'shorePower') {
+        heal(
+          'ELE-AC-DIRECT',
+          'Landstromanschluss direkt an der 12-V-Batterie — Landstrom ist eine reine 230-V-Quelle und darf nicht gespeist werden.',
+          'critical',
+          'drop'
+        );
+        continue;
+      }
+      // 230-V-Ladeeingänge (`acBatteryCharger`, `electroblock:ac_in`) dürfen
+      // weder direkt von der Batterie noch über einen Wechselrichter gespeist
+      // werden (Rückkopplungskreis Batterie → Wechselrichter → Ladegerät).
       if (
-        targetNode?.type === 'consumer230v' ||
-        targetNode?.type === 'shorePower' ||
         targetNode?.type === 'acBatteryCharger' ||
-        targetNode?.type === 'transferSwitch'
+        (targetNode?.type === 'electroblock' &&
+          handleDomain(targetNode.type, edge.targetHandle, 'target') === 'AC_230V')
       ) {
+        heal(
+          'ELE-AC-DIRECT',
+          '230-V-Ladeeingang direkt an der 12-V-Batterie — ein Netz-Ladegerät darf weder von der Batterie noch vom Wechselrichter gespeist werden.',
+          'critical',
+          'drop'
+        );
+        continue;
+      }
+      // Existiert ein Wechselrichter (bzw. eine verriegelte ATS), hängt die
+      // Kante an dessen AC-Ausgang; sonst entfällt sie — als Direktabgang war
+      // sie fachlich nie zulässig, und eine erhaltene Leiche würde die
+      // Validierung nur verwirren.
+      if (targetNode?.type === 'consumer230v' || targetNode?.type === 'transferSwitch') {
         const transferSwitches = [...nodeMap.values()]
           .filter((nd) => nd.type === 'transferSwitch')
           .sort((left, right) => compareIds(left.id, right.id));

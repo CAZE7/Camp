@@ -5,7 +5,10 @@
  *
  * Vorrangregel:
  *   1. Explizites `page.ogImage` (statische Routen wie `/elektrik-planung/`)
- *      gilt unverändert für Open Graph, Twitter/X und JSON-LD.
+ *      steht immer an erster Stelle für Open Graph sowie allein für Twitter/X
+ *      und JSON-LD. Existiert zusätzlich eine Pin-Karte mit abweichendem Pfad
+ *      in `lib/seo/pins.manifest.json`, wird diese 1000×1500-Pin-Grafik als
+ *      zweites `og:image` für Pinterest angehängt.
  *   2. Routen ohne `page.ogImage`, aber mit Pin-Karte(n) in
  *      `lib/seo/pins.manifest.json`, nutzen die primäre 1000×1500-Pin-Grafik
  *      als erstes `og:image` und im JSON-LD; `DEFAULT_PREVIEW_IMAGE` bleibt
@@ -48,7 +51,10 @@ export const DEFAULT_PREVIEW_IMAGE = {
 
 /**
  * Leitet die Open-Graph- und Twitter-Vorschaubilder einer Route ab:
- * 1. Explizites `page.ogImage` (statische Routen) gilt für Open Graph und Twitter.
+ * 1. Explizites `page.ogImage` (statische Routen) steht an erster Stelle für
+ *    Open Graph und gilt allein für Twitter/X. Existiert zusätzlich eine
+ *    primäre Pin-Karte mit abweichendem Pfad, wird diese 1000×1500-Pin-Grafik
+ *    als zweites `og:image` angehängt.
  * 2. Routen ohne `page.ogImage`, aber mit Pin-Karte(n), liefern die primäre
  *    1000×1500-Pin-Grafik als erstes `og:image`, gefolgt von `DEFAULT_PREVIEW_IMAGE`
  *    als horizontalem Open-Graph-Fallback und alleinigem `twitter:image`.
@@ -58,21 +64,25 @@ export function previewImagesForPage(page: Pick<PageEntry, 'path' | 'ogImage'>):
   readonly openGraphImages: readonly PreviewImage[];
   readonly twitterImage: PreviewImage;
 } {
+  const primaryPin = pinCardsForPath(page.path)[0];
+  const pinImage: PreviewImage | undefined = primaryPin
+    ? {
+        path: `/pins/${primaryPin.filename}`,
+        width: PIN_WIDTH,
+        height: PIN_HEIGHT,
+        alt: primaryPin.alt,
+      }
+    : undefined;
+
   if (page.ogImage) {
     return {
-      openGraphImages: [page.ogImage],
+      openGraphImages:
+        pinImage && pinImage.path !== page.ogImage.path ? [page.ogImage, pinImage] : [page.ogImage],
       twitterImage: page.ogImage,
     };
   }
 
-  const primaryPin = pinCardsForPath(page.path)[0];
-  if (primaryPin) {
-    const pinImage: PreviewImage = {
-      path: `/pins/${primaryPin.filename}`,
-      width: PIN_WIDTH,
-      height: PIN_HEIGHT,
-      alt: primaryPin.alt,
-    };
+  if (pinImage) {
     return {
       openGraphImages: [pinImage, DEFAULT_PREVIEW_IMAGE],
       twitterImage: DEFAULT_PREVIEW_IMAGE,

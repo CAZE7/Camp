@@ -525,22 +525,20 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {copyLabel}
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={ITEM_CLASS}
+                disabled={pasteDisabled}
+                aria-disabled={pasteDisabled ? 'true' : undefined}
+                title={pasteTooltip}
+                onClick={pasteTarget}
+              >
+                <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Einfügen
+              </button>
             </>
-          )}
-          {!capabilities.isReadOnly && state.targetType === 'node' && state.targetId && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className={ITEM_CLASS}
-              disabled={pasteDisabled}
-              aria-disabled={pasteDisabled ? 'true' : undefined}
-              title={pasteTooltip}
-              onClick={pasteTarget}
-            >
-              <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Einfügen
-            </button>
           )}
           {canReconnectInInspector && (
             <button
@@ -586,7 +584,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         </>
       )}
 
-      {!capabilities.isReadOnly && state.targetType === 'pane' && (
+      {canEditGraphElements && state.targetType === 'pane' && (
         <>
           <button
             type="button"
@@ -628,9 +626,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         disabled={clearSelectionDisabled}
         aria-disabled={clearSelectionDisabled ? 'true' : undefined}
         onClick={() => {
-          const store = usePlannerStore.getState();
-          store.setSelectedNodes([]);
-          store.setSelectedEdges([]);
+          usePlannerStore.getState().clearSelection();
           closeMenu(true);
         }}
       >

@@ -6,6 +6,7 @@ import {
   plannerErrorCategoryFromValidation,
 } from '../../../lib/planner/plannerError';
 import { isRouteLocked } from '../../../lib/electricalGraph/intent';
+import { evaluateAcConverterContinuousOverload } from '../../../lib/inverterSizing';
 import { verifyWaterPlan, type WaterFinding, type WaterPipeGraphEdge } from '../../../lib/water';
 import type { Node as DomainNode } from '../../../lib/domain/graph';
 
@@ -172,30 +173,27 @@ export function buildDomainWarnings({
   // Landstrom/RCD wird nicht dupliziert: die kanonische Regel `missing-rcd-*`
   // liefert useLiveValidation (Rule A2) — inklusive Node-Fokus.
   nodes
-    .filter((node) => node.type === 'inverter')
+    .filter((node) => node.type === 'inverter' || node.type === 'powerstation')
     .forEach((node) => {
-      const concurrent = node.data?.concurrentDevices;
-      const selectedDeviceIds = new Set<string>(Array.isArray(concurrent) ? (concurrent as string[]) : []);
-      const total = nodes.reduce(
-        (sum, candidate) =>
-          selectedDeviceIds.has(candidate.id) ? sum + (Number(candidate.data?.watts) || 0) : sum,
-        0
-      );
-      const continuousPower = Number(node.data?.continuousPower) || 0;
-      if (continuousPower > 0 && total > continuousPower)
+      const overload = evaluateAcConverterContinuousOverload(node, nodes);
+      if (overload.isOverloaded && overload.continuousPower !== null) {
+        const isPowerstation = node.type === 'powerstation';
         supplemental.push({
-          id: `inverter-overload-${node.id}`,
+          id: isPowerstation ? `powerstation-overload-${node.id}` : `inverter-overload-${node.id}`,
           category: 'safety',
           type: 'critical',
-          title: 'Wechselrichter überlastet',
+          title: isPowerstation ? 'Powerstation überlastet' : 'Wechselrichter überlastet',
           focusId: node.id,
           focusType: 'node',
           // AUD-005: Diese Prüfung betrifft die Dauerleistung des Geräts.
           // Kabel und Schutzorgane werden unabhängig davon für die volle
           // angeschlossene Insel-Last ausgelegt — der Hinweis sagt das, damit
           // Karte, Warn-Zentrale und Kabelauslegung nicht zweierlei erzählen.
-          message: `Die gleichzeitig ausgewählten Geräte benötigen ${total} W, der Wechselrichter liefert dauerhaft nur ${continuousPower} W. Reduziere die gleichzeitige Nutzung oder plane ein stärkeres Gerät. Hinweis: Kabel und Sicherung werden für alle angeschlossenen 230-V-Verbraucher dieser Insel ausgelegt, nicht nur für die Auswahl.`,
+          message: isPowerstation
+            ? `Die gleichzeitig ausgewählten Geräte benötigen ${overload.selectedWatts} W, die Powerstation liefert dauerhaft nur ${overload.continuousPower} W. Reduziere die gleichzeitige Nutzung oder plane eine stärkere Powerstation. Hinweis: Kabel und Sicherung werden für alle angeschlossenen 230-V-Verbraucher dieser Insel ausgelegt, nicht nur für die Auswahl.`
+            : `Die gleichzeitig ausgewählten Geräte benötigen ${overload.selectedWatts} W, der Wechselrichter liefert dauerhaft nur ${overload.continuousPower} W. Reduziere die gleichzeitige Nutzung oder plane ein stärkeres Gerät. Hinweis: Kabel und Sicherung werden für alle angeschlossenen 230-V-Verbraucher dieser Insel ausgelegt, nicht nur für die Auswahl.`,
         });
+      }
     });
 
   const duplicateWaterWarnings = (waterReport?.findings ?? [])

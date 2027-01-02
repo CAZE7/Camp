@@ -10,7 +10,7 @@
  * Konstante.
  */
 export const STATIC_CONTENT_REVISIONS = {
-  '/': '2026-11',
+  '/': '2026-12',
   '/elektrik-planung/': '2026-12',
   '/planer/': '2026-12',
   '/tools/dach/': '2026-12',
@@ -18,7 +18,7 @@ export const STATIC_CONTENT_REVISIONS = {
   '/guides/ausbau-fahrplan/': '2026-12',
   '/guides/camper-ausbauguide/': '2026-12',
   '/guides/holzausbau/': '2026-10',
-  '/guides/': '2026-10',
+  '/guides/': '2026-12',
   '/impressum/': '2026-11',
   '/datenschutz/': '2026-12',
 } as const satisfies Record<string, string>;

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,6 +16,7 @@ import {
   DACH_TRACTION_THRESHOLDS,
   DEFAULT_DACH_CSV_PATH,
   derivePinKeywords,
+  discoverPublishedPins,
   escapeCsvField,
   evaluateDachTractionGate,
   executeApprovedPublish,
@@ -26,10 +29,12 @@ import {
   MAX_BOARD_DESCRIPTION_LENGTH,
   MAX_BOARD_NAME_LENGTH,
   MAX_BULK_CSV_DESCRIPTION_LENGTH,
+  MAX_BULK_CSV_SCHEDULE_DAYS,
   MAX_PIN_ALT_TEXT_LENGTH,
   MAX_PIN_DESCRIPTION_LENGTH,
   MAX_PIN_TITLE_LENGTH,
   MAX_PINS_PER_RUN_HARD_CAP,
+  mergePublishedPins,
   normalizeBoardName,
   normalizePinDestinationForDedup,
   parseIsoCalendarDate,
@@ -43,10 +48,12 @@ import {
   resolveDachBoardForRoute,
   serializePublishBatch,
   serializePublishBatchCsv,
+  serializePublishBatchCsvWaves,
   sumMetricSummaries,
   VALID_PLANNER_TEMPLATE_KEYS,
   validateBoardDraft,
   validateBulkCsvPinDraft,
+  validateBulkCsvScheduleOffset,
   validateImageUrl,
   validateOAuthScopes,
   validatePinDestinationUrl,
@@ -359,7 +366,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(serializePublishBatch(batchA)).toBe(serializePublishBatch(batchB));
     expect(batchA.boards).toHaveLength(6);
     expect(batchA.pins).toHaveLength(PIN_CARDS.length);
-    expect(batchA.pins).toHaveLength(51);
+    expect(batchA.pins).toHaveLength(55);
 
     for (const board of DACH_BOARDS) {
       const boardPins = batchA.pins.filter((pin) => pin.boardName === board.name);
@@ -395,6 +402,64 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(plan.deferredPins).toHaveLength(PIN_CARDS.length - 25);
   });
 
+  it('keeps docs/marketing/pinterest-publishing-workflow.md in sync with buildDachPublishBatch() board counts and example payload', () => {
+    const runbookPath = resolve(process.cwd(), 'docs/marketing/pinterest-publishing-workflow.md');
+    const runbook = readFileSync(runbookPath, 'utf8');
+    const batch = buildDachPublishBatch();
+    const totalPins = batch.pins.length;
+
+    // Every DACH board RSS feed line must list its exact board name and live pin count
+    for (const board of DACH_BOARDS) {
+      const expectedCount = batch.pins.filter((pin) => pin.boardName === board.name).length;
+      const expectedLine = `- \`https://12v-planer.de/pins/rss/${board.slug}.xml\` -> **${board.name}** (${expectedCount} pins)`;
+      expect(
+        runbook,
+        `Runbook drift in docs/marketing/pinterest-publishing-workflow.md for board "${board.slug}": update RSS line to "${expectedLine}"`
+      ).toContain(expectedLine);
+    }
+
+    // No stale 43-pin count may remain anywhere in the runbook
+    expect(
+      runbook,
+      'Stale 43-pin count found in docs/marketing/pinterest-publishing-workflow.md'
+    ).not.toMatch(
+      /\b43\s+(?:vertical\s+`\/pins\/\*\.png`\s+entries|pins|validated\s+rows|rows|PNG\s+files)\b/i
+    );
+    expect(
+      runbook,
+      'Stale "validated 43 pins" reference found in docs/marketing/pinterest-publishing-workflow.md'
+    ).not.toContain('validated 43 pins');
+
+    // All explicit total pin/row/PNG counts in the runbook must match buildDachPublishBatch().pins.length
+    const totalCountPatterns = [
+      /\ball (\d+) vertical `\/pins\/\*\.png` entries\b/g,
+      /\bvalidated (\d+) pins\b/g,
+      /\bwith (\d+) validated rows\b/g,
+      /\ball (\d+) rows\b/g,
+      /\ball (\d+) pins\b/g,
+      /\ball (\d+) PNG files\b/g,
+    ];
+    let matchedTotals = 0;
+    for (const pattern of totalCountPatterns) {
+      for (const match of runbook.matchAll(pattern)) {
+        matchedTotals++;
+        expect(
+          Number(match[1]),
+          `Runbook total count "${match[0]}" in docs/marketing/pinterest-publishing-workflow.md drifted from buildDachPublishBatch() (${totalPins} pins)`
+        ).toBe(totalPins);
+      }
+    }
+    expect(matchedTotals).toBeGreaterThanOrEqual(8);
+
+    // Example blueprint-autark-24v payload must match the live board and /beispiele/ destination URL
+    const livePin24v = batch.pins.find((pin) => pin.imageUrl.endsWith('/pins/blueprint-autark-24v.png'));
+    expect(livePin24v).toBeDefined();
+    if (!livePin24v) return;
+    expect(runbook).toContain(`"boardName": "${livePin24v.boardName}"`);
+    expect(runbook).toContain(`"destinationUrl": "${livePin24v.destinationUrl}"`);
+    expect(runbook).not.toContain('/planer/?template=autark-24v');
+  });
+
   it('falls back to /planer/?template=<id> on schaltplan-vorlagen when a blueprint pin route does not match template.detailPath', () => {
     const blueprint24v = PIN_CARDS.find((card) => card.id === 'blueprint-autark-24v');
     expect(blueprint24v).toBeDefined();
@@ -426,7 +491,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(escapeCsvField('Zeile 1\r\nZeile 2')).toBe('"Zeile 1\r\nZeile 2"');
   });
 
-  it('serializes buildDachPublishBatch into deterministic Pinterest Bulk Create CSV with 51 valid rows across 6 boards', () => {
+  it('serializes buildDachPublishBatch into deterministic Pinterest Bulk Create CSV with 55 valid rows across 6 boards', () => {
     expect(DEFAULT_DACH_CSV_PATH).toBe('docs/marketing/pinterest-dach-launch-batch.csv');
     const batch = buildDachPublishBatch();
     const csvA = serializePublishBatchCsv(batch);
@@ -438,7 +503,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     const lines = csvA.trimEnd().split('\n');
     expect(lines[0]).toBe('Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords');
     expect(PINTEREST_BULK_CSV_HEADERS).toHaveLength(8);
-    expect(lines).toHaveLength(52);
+    expect(lines).toHaveLength(56);
 
     // Every DACH board appears in the CSV rows and every row has UTM-tagged 12v-planer.de link & /pins/*.png media
     for (const board of DACH_BOARDS) {
@@ -534,51 +599,208 @@ describe('DACH board catalog and deterministic batch generator', () => {
       expect(keywords.split(', ').length).toBeGreaterThanOrEqual(5);
     }
 
-    const scheduledCsv = serializePublishBatchCsv(batch, {
+    // Rejects scheduled single-file export when dates exceed Pinterest's 30-day window
+    expect(() =>
+      serializePublishBatchCsv(batch, {
+        startDate: '2026-05-01',
+        cadence: 'playbook',
+      })
+    ).toThrow(/exceeds Pinterest Bulk Create CSV scheduling limit of 30 days/);
+    expect(() =>
+      serializePublishBatchCsv(batch, {
+        startDate: '2026-05-01',
+        cadence: 'daily',
+      })
+    ).toThrow(/exceeds Pinterest Bulk Create CSV scheduling limit of 30 days/);
+    expect(() =>
+      serializePublishBatchCsv(batch, {
+        startDate: '2026-05-01',
+        cadence: 'every-2-days',
+      })
+    ).toThrow(/exceeds Pinterest Bulk Create CSV scheduling limit of 30 days/);
+
+    // Single-file export succeeds when all scheduled pins fit within 30 days (31 daily pins -> offsets 0..30)
+    const thirtyOneDailyBatch: PublishBatchInput = {
+      boards: batch.boards,
+      pins: batch.pins.slice(0, 31),
+    };
+    const withinWindowCsv = serializePublishBatchCsv(thirtyOneDailyBatch, {
+      startDate: '2026-05-01',
+      cadence: 'daily',
+    });
+    const withinWindowRows = withinWindowCsv.trimEnd().split('\n').slice(1);
+    expect(withinWindowRows).toHaveLength(31);
+    expect(withinWindowRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(withinWindowRows[30]).toContain(',2026-05-31T09:00:00,');
+
+    // 32 daily pins (offset 31) throws under default 30-day cap
+    expect(() =>
+      serializePublishBatchCsv(
+        { boards: batch.boards, pins: batch.pins.slice(0, 32) },
+        { startDate: '2026-05-01', cadence: 'daily' }
+      )
+    ).toThrow(/scheduling limit of 30 days/);
+
+    // cadence without startDate throws
+    expect(() => serializePublishBatchCsv(batch, { cadence: 'daily' })).toThrow(
+      /requires an explicit "startDate"/
+    );
+
+    // Non-positive or non-integer maxWindowDays throws
+    expect(() => serializePublishBatchCsv(batch, { startDate: '2026-05-01', maxWindowDays: 0 })).toThrow(
+      /maxWindowDays/
+    );
+    expect(() => serializePublishBatchCsv(batch, { startDate: '2026-05-01', maxWindowDays: -5 })).toThrow(
+      /maxWindowDays/
+    );
+    expect(() => serializePublishBatchCsv(batch, { startDate: '2026-05-01', maxWindowDays: 10.5 })).toThrow(
+      /maxWindowDays/
+    );
+  });
+
+  it('validates 30-day Bulk Create CSV schedule offsets at 0, 30, 31, and -1 day boundaries', () => {
+    expect(MAX_BULK_CSV_SCHEDULE_DAYS).toBe(30);
+
+    expect(validateBulkCsvScheduleOffset(0, 0)).toBeNull();
+    expect(validateBulkCsvScheduleOffset(30, 5)).toBeNull();
+
+    const overCap = validateBulkCsvScheduleOffset(31, 6);
+    expect(overCap).not.toBeNull();
+    expect(overCap?.field).toBe('publishDate');
+    expect(overCap?.index).toBe(6);
+    expect(overCap?.message).toContain('+31 days');
+    expect(overCap?.message).toContain('30 days');
+
+    const negative = validateBulkCsvScheduleOffset(-1, 2);
+    expect(negative).not.toBeNull();
+    expect(negative?.field).toBe('publishDate');
+    expect(negative?.index).toBe(2);
+    expect(negative?.message).toContain('-1');
+
+    const nonInteger = validateBulkCsvScheduleOffset(1.5, 3);
+    expect(nonInteger).not.toBeNull();
+    expect(nonInteger?.field).toBe('publishDate');
+
+    expect(() => validateBulkCsvScheduleOffset(0, 0, 0)).toThrow(/positive integer maxWindowDays/);
+    expect(() => validateBulkCsvScheduleOffset(0, 0, -10)).toThrow(/positive integer maxWindowDays/);
+
+    const pinDraft = buildDachPublishBatch().pins[0]!;
+    expect(validateBulkCsvPinDraft(pinDraft, 0, { scheduleOffsetDays: 0 }).issues).toEqual([]);
+    expect(validateBulkCsvPinDraft(pinDraft, 0, { scheduleOffsetDays: 30 }).issues).toEqual([]);
+
+    const draftOverCap = validateBulkCsvPinDraft(pinDraft, 4, { scheduleOffsetDays: 31 });
+    expect(draftOverCap.issues).toHaveLength(1);
+    expect(draftOverCap.issues[0]?.field).toBe('publishDate');
+    expect(draftOverCap.issues[0]?.index).toBe(4);
+
+    const draftNegative = validateBulkCsvPinDraft(pinDraft, 7, { scheduleOffsetDays: -1 });
+    expect(draftNegative.issues).toHaveLength(1);
+    expect(draftNegative.issues[0]?.field).toBe('publishDate');
+  });
+
+  it('splits scheduled CSV exports into compliant 30-day waves across playbook, daily, and every-2-days cadences', () => {
+    const batch = buildDachPublishBatch();
+
+    // Helper to extract YYYY-MM-DD from each CSV data row
+    const extractDates = (csv: string): string[] =>
+      csv
+        .trimEnd()
+        .split('\n')
+        .slice(1)
+        .map((row) => {
+          const match = /,(\d{4}-\d{2}-\d{2})T09:00:00,/.exec(row);
+          if (!match?.[1]) {
+            throw new Error(`Missing Publish date in row: ${row}`);
+          }
+          return match[1];
+        });
+
+    const daysBetween = (startIso: string, endIso: string): number => {
+      for (let d = 0; d <= 120; d += 1) {
+        if (addDaysToIsoDate(startIso, d) === endIso) return d;
+      }
+      throw new Error(`Date ${endIso} not within 120 days of ${startIso}`);
+    };
+
+    // 1. Playbook cadence: 55 pins across 3 compliant waves, preserving global dates and round-robin board order
+    const playbookWaves = serializePublishBatchCsvWaves(batch, {
       startDate: '2026-05-01',
       cadence: 'playbook',
     });
-    const rows = scheduledCsv.trimEnd().split('\n').slice(1);
-    expect(rows).toHaveLength(51);
+    expect(playbookWaves).toHaveLength(3);
+    expect(playbookWaves.reduce((sum, w) => sum + w.pinCount, 0)).toBe(55);
+
+    const allPlaybookRows: string[] = [];
+    for (const [idx, wave] of playbookWaves.entries()) {
+      expect(wave.waveNumber).toBe(idx + 1);
+      expect(wave.totalWaves).toBe(3);
+      expect(wave.csv.endsWith('\n')).toBe(true);
+      const lines = wave.csv.trimEnd().split('\n');
+      expect(lines[0]).toBe(
+        'Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords'
+      );
+      expect(lines.length - 1).toBe(wave.pinCount);
+      const dates = extractDates(wave.csv);
+      expect(dates[0]).toBe(wave.startDate);
+      expect(dates[dates.length - 1]).toBe(wave.endDate);
+      expect(daysBetween(wave.startDate, wave.endDate)).toBeLessThanOrEqual(MAX_BULK_CSV_SCHEDULE_DAYS);
+      allPlaybookRows.push(...lines.slice(1));
+    }
+    expect(allPlaybookRows).toHaveLength(55);
+    expect(new Set(allPlaybookRows).size).toBe(55);
 
     // First 6 scheduled rows rotate across all 6 distinct DACH boards (round-robin)
-    const firstSixBoards = rows.slice(0, 6).map((row) => {
+    const firstSixBoards = allPlaybookRows.slice(0, 6).map((row) => {
       const boardMatch = DACH_BOARDS.find((board) => row.includes(board.name));
       return boardMatch?.slug;
     });
     expect(new Set(firstSixBoards).size).toBe(6);
 
-    // Weeks 1-2 (slots 0..13): 1 pin/day -> 2026-05-01..2026-05-14
-    expect(rows[0]).toContain(',2026-05-01T09:00:00,');
-    expect(rows[13]).toContain(',2026-05-14T09:00:00,');
-    // Post-launch pacing (slot 14): +2 days -> 2026-05-16
-    expect(rows[14]).toContain(',2026-05-16T09:00:00,');
+    // Weeks 1-2 (slots 0..13): 1 pin/day -> 2026-05-01..2026-05-14; slot 14: +2 days -> 2026-05-16
+    expect(allPlaybookRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(allPlaybookRows[13]).toContain(',2026-05-14T09:00:00,');
+    expect(allPlaybookRows[14]).toContain(',2026-05-16T09:00:00,');
+    // Wave 1 ends on 2026-05-30 (day +29), Wave 2 starts on 2026-06-01 (day +31, preserving +2 step)
+    expect(playbookWaves[0]?.startDate).toBe('2026-05-01');
+    expect(playbookWaves[0]?.endDate).toBe('2026-05-30');
+    expect(playbookWaves[1]?.startDate).toBe('2026-06-01');
 
-    // Daily cadence increments by 1 day per pin
-    const dailyRows = serializePublishBatchCsv(batch, {
+    // 2. Daily cadence: 55 pins -> Wave 1 (31 pins, days 0..30), Wave 2 (24 pins, days 31..54)
+    const dailyWaves = serializePublishBatchCsvWaves(batch, {
       startDate: '2026-05-01',
       cadence: 'daily',
-    })
-      .trimEnd()
-      .split('\n')
-      .slice(1);
-    expect(dailyRows[0]).toContain(',2026-05-01T09:00:00,');
-    expect(dailyRows[42]).toContain(',2026-06-12T09:00:00,');
+    });
+    expect(dailyWaves).toHaveLength(2);
+    expect(dailyWaves[0]?.pinCount).toBe(31);
+    expect(dailyWaves[0]?.startDate).toBe('2026-05-01');
+    expect(dailyWaves[0]?.endDate).toBe('2026-05-31');
+    expect(dailyWaves[1]?.pinCount).toBe(24);
+    expect(dailyWaves[1]?.startDate).toBe('2026-06-01');
+    expect(dailyWaves[1]?.endDate).toBe('2026-06-24');
+    const allDailyRows = dailyWaves.flatMap((w) => w.csv.trimEnd().split('\n').slice(1));
+    expect(allDailyRows).toHaveLength(55);
+    expect(allDailyRows[42]).toContain(',2026-06-12T09:00:00,');
 
-    // Every-2-days cadence increments by 2 days per pin
-    const twoDayRows = serializePublishBatchCsv(batch, {
+    // 3. Every-2-days cadence: 55 pins -> 4 waves (16, 16, 16, 7), each <= 30 days
+    const twoDayWaves = serializePublishBatchCsvWaves(batch, {
       startDate: '2026-05-01',
       cadence: 'every-2-days',
-    })
-      .trimEnd()
-      .split('\n')
-      .slice(1);
-    expect(twoDayRows[0]).toContain(',2026-05-01T09:00:00,');
-    expect(twoDayRows[1]).toContain(',2026-05-03T09:00:00,');
+    });
+    expect(twoDayWaves).toHaveLength(4);
+    expect(twoDayWaves.map((w) => w.pinCount)).toEqual([16, 16, 16, 7]);
+    for (const wave of twoDayWaves) {
+      expect(daysBetween(wave.startDate, wave.endDate)).toBeLessThanOrEqual(MAX_BULK_CSV_SCHEDULE_DAYS);
+    }
+    const allTwoDayRows = twoDayWaves.flatMap((w) => w.csv.trimEnd().split('\n').slice(1));
+    expect(allTwoDayRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(allTwoDayRows[1]).toContain(',2026-05-03T09:00:00,');
 
-    // cadence without startDate throws
-    expect(() => serializePublishBatchCsv(batch, { cadence: 'daily' })).toThrow(
-      /requires an explicit "startDate"/
+    // Empty batch returns empty wave array; non-positive maxWindowDays throws
+    expect(
+      serializePublishBatchCsvWaves({ boards: batch.boards, pins: [] }, { startDate: '2026-05-01' })
+    ).toEqual([]);
+    expect(() => serializePublishBatchCsvWaves(batch, { startDate: '2026-05-01', maxWindowDays: 0 })).toThrow(
+      /maxWindowDays/
     );
   });
 });
@@ -1525,7 +1747,7 @@ describe('Pinterest analytics aggregation and DACH traction gate evaluation', ()
       pinAnalytics: [],
     });
     const emptyMd = formatTractionReportMarkdown(emptyReport);
-    expect(emptyMd).toContain('_No published pins found in publish log._');
+    expect(emptyMd).toContain('_No published pins found in publish log or live pin discovery._');
     expect(emptyMd).toContain('_No pins to report._');
 
     const fallbackLog = parsePublishLogJsonl(
@@ -1580,5 +1802,148 @@ describe('Pinterest analytics aggregation and DACH traction gate evaluation', ()
     });
     expect(tiedReport.pins.map((p) => p.pinId)).toEqual(['p-a', 'p-b']);
     expect(tiedReport.boards.map((b) => b.boardName)).toEqual(['Custom Board Alias', 'Unmatched Board']);
+  });
+
+  it('discovers live 12v-planer.de pins, strips utm_* while preserving ?template=, filters unrelated links, and merges with --log precedence', () => {
+    const boards: PinterestBoard[] = [
+      { id: 'b-vorlagen', name: '12V Schaltplan Vorlagen für Camper & Kastenwagen', privacy: 'PUBLIC' },
+      { id: 'b-kabel', name: '  12V Kabelquerschnitt,   Spannungsfall & Sicherungen ', privacy: 'PUBLIC' },
+      { id: 'b-unrelated', name: 'Rezepte & Sonstiges', privacy: 'PUBLIC' },
+    ];
+    const livePins: PinterestPin[] = [
+      {
+        id: 'pin-planer',
+        boardId: 'b-vorlagen',
+        title: 'Kastenwagen 12V Schaltplan',
+        link: 'https://12v-planer.de/planer/?utm_campaign=schaltplan-vorlagen&template=kastenwagen&utm_source=pinterest&utm_medium=organic',
+      },
+      {
+        id: 'pin-kabel',
+        boardId: 'b-kabel',
+        title: 'Kabelquerschnitt Tabelle',
+        link: 'https://12v-planer.de/camper-elektrik/kabelquerschnitt?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner',
+      },
+      {
+        // Duplicate pinId in live response should be deduplicated
+        id: 'pin-kabel',
+        boardId: 'b-kabel',
+        title: 'Duplicate ignored',
+        link: 'https://12v-planer.de/camper-elektrik/kabelquerschnitt/',
+      },
+      {
+        // Pin whose boardId is absent from boards list still attributes via manifest/DACH route
+        id: 'pin-fallback-board',
+        boardId: 'b-missing',
+        title: 'Autark 24 V',
+        link: 'https://12v-planer.de/beispiele/autark-24v/?utm_source=pinterest&utm_medium=organic&utm_campaign=beispiel-schaltplaene',
+      },
+      {
+        // Unrelated external link on unrelated board must be filtered out
+        id: 'pin-external',
+        boardId: 'b-unrelated',
+        title: 'External Recipe',
+        link: 'https://example.com/recipe',
+      },
+      {
+        // Pin without link must be filtered out
+        id: 'pin-no-link',
+        boardId: 'b-vorlagen',
+        title: 'No link',
+      },
+    ];
+
+    const discovered = discoverPublishedPins(boards, livePins, { discoveredAt: '2026-11-30T00:00:00.000Z' });
+    expect(discovered).toHaveLength(3);
+
+    expect(discovered[0]).toEqual({
+      pinId: 'pin-planer',
+      boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+      boardId: 'b-vorlagen',
+      destinationUrl: 'https://12v-planer.de/planer/?template=kastenwagen',
+      routePath: '/planer/',
+      boardSlug: 'schaltplan-vorlagen',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      runId: 'live-discovery',
+    });
+
+    expect(discovered[1]).toEqual({
+      pinId: 'pin-kabel',
+      boardName: '12V Kabelquerschnitt,   Spannungsfall & Sicherungen',
+      boardId: 'b-kabel',
+      destinationUrl: 'https://12v-planer.de/camper-elektrik/kabelquerschnitt',
+      routePath: '/camper-elektrik/kabelquerschnitt/',
+      boardSlug: 'kabel-sicherungen-rechner',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      runId: 'live-discovery',
+    });
+
+    expect(discovered[2]).toEqual({
+      pinId: 'pin-fallback-board',
+      boardName: 'Fertige Camper-Schaltpläne & Beispiel-Setups',
+      boardId: 'b-missing',
+      destinationUrl: 'https://12v-planer.de/beispiele/autark-24v/',
+      routePath: '/beispiele/autark-24v/',
+      boardSlug: 'beispiel-schaltplaene',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      runId: 'live-discovery',
+    });
+
+    // Merging keeps --log metadata for overlapping pinId and appends newly discovered pins
+    const logged = [
+      {
+        pinId: 'pin-planer',
+        boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+        boardId: 'b-vorlagen',
+        destinationUrl:
+          'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+        routePath: '/planer/',
+        boardSlug: 'schaltplan-vorlagen',
+        timestamp: '2026-10-01T10:00:00.000Z',
+        runId: 'api-run-42',
+      },
+    ];
+
+    const merged = mergePublishedPins(logged, discovered);
+    expect(merged).toHaveLength(3);
+    expect(merged[0]?.runId).toBe('api-run-42');
+    expect(merged[0]?.timestamp).toBe('2026-10-01T10:00:00.000Z');
+    expect(merged[1]?.pinId).toBe('pin-kabel');
+    expect(merged[2]?.pinId).toBe('pin-fallback-board');
+  });
+
+  it('triggers Day 90 NO-GO gate at 60 discovered pins without any publish log entries', () => {
+    const boards: PinterestBoard[] = [
+      { id: 'b-1', name: '12V Schaltplan Vorlagen für Camper & Kastenwagen', privacy: 'PUBLIC' },
+    ];
+    const pins: PinterestPin[] = Array.from({ length: 60 }, (_, idx) => ({
+      id: `csv-pin-${idx + 1}`,
+      boardId: 'b-1',
+      title: `CSV Pin ${idx + 1}`,
+      link: 'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+    }));
+
+    const discovered = discoverPublishedPins(boards, pins);
+    const merged = mergePublishedPins([], discovered);
+    expect(merged).toHaveLength(60);
+
+    const report = buildTractionReport({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      checkpointDay: 90,
+      loggedPins: merged,
+      pinAnalytics: [],
+      accountAnalytics: {
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+        summary: computeMetricSummary({ impressions: 4000, saves: 20, pinClicks: 40, outboundClicks: 30 }),
+        dailyMetrics: [],
+      },
+    });
+
+    expect(report.gate.publishedPinCount).toBe(60);
+    expect(report.gate.verdict).toBe('NO-GO');
+    expect(report.boards).toHaveLength(1);
+    expect(report.boards[0]?.boardSlug).toBe('schaltplan-vorlagen');
+    expect(report.topRoutes[0]?.routePath).toBe('/planer/');
   });
 });
