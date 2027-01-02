@@ -1486,6 +1486,44 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     }
   });
 
+  it('erkennt Typabweichungen in compareNodeToPreset (isTypeMismatch) und blockiert Cross-Type-Patches in buildHardwarePresetPatch', () => {
+    const inverterPreset = HARDWARE_PRESETS.find((preset) => preset.type === 'inverter');
+    expect(inverterPreset).toBeDefined();
+
+    const batteryWithInverterPreset = {
+      type: 'battery',
+      data: {
+        label: 'Aufbaubatterie',
+        presetId: inverterPreset!.id,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      },
+    };
+
+    const comparison = compareNodeToPreset(batteryWithInverterPreset);
+    expect(comparison.isTypeMismatch).toBe(true);
+    expect(comparison.hasPresetId).toBe(true);
+    expect(comparison.preset).toBeNull();
+    expect(comparison.mismatchedPreset?.id).toBe(inverterPreset!.id);
+    expect(comparison.isModified).toBe(false);
+    expect(comparison.changedFields).toEqual([
+      { field: 'type', presetValue: 'inverter', actualValue: 'battery' },
+    ]);
+
+    const refusedPatch = buildHardwarePresetPatch(
+      inverterPreset!,
+      batteryWithInverterPreset.data,
+      undefined,
+      undefined,
+      'battery'
+    );
+    expect(refusedPatch).toEqual({});
+    expect(refusedPatch).not.toHaveProperty('continuousPower');
+    expect(refusedPatch).not.toHaveProperty('surgePower');
+    expect(refusedPatch).not.toHaveProperty('hasTransferSwitch');
+  });
+
   it('bevorzugt customPresets vor eingebauten Presets bei ID-Kollision in resolveHardwarePreset und compareNodeToPreset', () => {
     const builtin = getHardwarePreset('victron-lifepo4-12-100-smart')!;
     expect(builtin.data.capacity).toBe(100);
