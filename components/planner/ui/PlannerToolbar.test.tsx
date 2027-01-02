@@ -6,9 +6,11 @@
  * der Knopf war sichtbar, das Menü im DOM, aber unsichtbar und nicht
  * anklickbar. Es hängt jetzt am `body`; diese Suite hält das fest.
  */
+import { useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PlannerToolbar, type PlannerToolbarProps } from './PlannerToolbar';
+import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_DISABLED_COPY, resolvePlannerDisabledReasons } from '../../../store/plannerCapabilities';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
@@ -36,6 +38,41 @@ function renderToolbar(overrides: Partial<PlannerToolbarProps> = {}) {
   const onLoadTemplate = vi.fn();
   render(<PlannerToolbar {...baseProps} onLoadTemplate={onLoadTemplate} {...overrides} />);
   return { onLoadTemplate, trigger: screen.getByTestId('action-templates') };
+}
+
+async function expectAccessibleTooltip(button: HTMLElement, expectedText: string | RegExp) {
+  expect(button).not.toHaveAttribute('title');
+  expect(button).not.toHaveAttribute('data-tooltip');
+
+  const isNativeDisabled = button.hasAttribute('disabled');
+  const trigger = isNativeDisabled ? (button.parentElement ?? button) : button;
+  if (isNativeDisabled) {
+    fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(trigger);
+    fireEvent.mouseMove(trigger);
+  } else {
+    fireEvent.focus(trigger);
+  }
+
+  const tooltip = await screen.findByRole('tooltip');
+  if (typeof expectedText === 'string') {
+    expect(tooltip).toHaveTextContent(expectedText);
+  } else {
+    expect(tooltip.textContent ?? '').toMatch(expectedText);
+  }
+  expect(tooltip.id).not.toBe('');
+  expect(trigger.getAttribute('aria-describedby')?.split(/\s+/) ?? []).toContain(tooltip.id);
+  expect(screen.getByTestId('planner-toolbar').contains(tooltip)).toBe(false);
+  expect(document.body.contains(tooltip)).toBe(true);
+
+  if (isNativeDisabled) {
+    fireEvent.mouseLeave(trigger);
+    fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
+  } else {
+    fireEvent.blur(trigger);
+  }
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(trigger.getAttribute('aria-describedby')?.split(/\s+/) ?? []).not.toContain(tooltip.id);
 }
 
 describe('Vorlagenmenü der Werkzeugleiste', () => {
@@ -132,6 +169,85 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     const shiftTabNotCanceled = fireEvent.keyDown(reopenedMenu, { key: 'Tab', shiftKey: true });
     expect(shiftTabNotCanceled).toBe(true);
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+  });
+
+  it('schließt das geöffnete Menü beim erneuten Klick auf den Auslöser ohne sofortiges Wiederöffnen', () => {
+    const { trigger } = renderToolbar();
+
+    fireEvent.click(trigger);
+    const firstItem = screen.getByTestId('toolbar-template-minimalist');
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(firstItem).toHaveFocus();
+
+    fireEvent.pointerDown(trigger);
+    fireEvent.blur(firstItem, { relatedTarget: trigger });
+    fireEvent.click(trigger);
+
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('schließt das Menü, wenn der Fokus aus Menü oder Auslöser nach außen wandert', () => {
+    const { trigger } = renderToolbar();
+    const outsideButton = screen.getByTestId('action-more');
+
+    // Fokus wandert aus dem portalierten Menü auf ein externes Element.
+    fireEvent.click(trigger);
+    const firstItem = screen.getByTestId('toolbar-template-minimalist');
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.blur(firstItem, { relatedTarget: outsideButton });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Fokus wandert zuerst auf den Auslöser (z. B. Mousedown ohne Click) und dann nach außen.
+    fireEvent.click(trigger);
+    const reopenedFirstItem = screen.getByTestId('toolbar-template-minimalist');
+    fireEvent.pointerDown(trigger);
+    fireEvent.blur(reopenedFirstItem, { relatedTarget: trigger });
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.blur(trigger, { relatedTarget: outsideButton });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('fokussiert den Vorlagen-Auslöser vor onOpenEblWizard und open-ebl-wizard', () => {
+    let activeDuringCallback: Element | null = null;
+    const onOpenEblWizard = vi.fn(() => {
+      activeDuringCallback = document.activeElement;
+    });
+    const { trigger } = renderToolbar({ onOpenEblWizard });
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+    expect(onOpenEblWizard).toHaveBeenCalledTimes(1);
+    expect(activeDuringCallback).toBe(trigger);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('fokussiert den Vorlagen-Auslöser vor dem open-ebl-wizard-Ereignis ohne Callback', () => {
+    let activeDuringEvent: Element | null = null;
+    const onOpenEvent = vi.fn(() => {
+      activeDuringEvent = document.activeElement;
+    });
+    window.addEventListener('open-ebl-wizard', onOpenEvent);
+    try {
+      const { trigger } = renderToolbar({ onOpenEblWizard: undefined });
+
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+      expect(onOpenEvent).toHaveBeenCalledTimes(1);
+      expect(activeDuringEvent).toBe(trigger);
+      expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      window.removeEventListener('open-ebl-wizard', onOpenEvent);
+    }
   });
 });
 
@@ -298,7 +414,7 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
 
-  it('sperrt Automatisch verbinden in der Einlinien-Ansicht mit Tooltip und behält Lese-/Ausgabe-Aktionen aktiv', () => {
+  it('sperrt Automatisch verbinden in der Einlinien-Ansicht mit Tooltip und behält Lese-/Ausgabe-Aktionen aktiv', async () => {
     const onAutoWire = vi.fn();
     renderToolbar({
       viewMode: 'electric',
@@ -309,8 +425,7 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', 'Nur im Detailplan verfügbar');
+    await expectAccessibleTooltip(autoWireBtn, 'Nur im Detailplan verfügbar');
     expect(autoWireBtn).toHaveAttribute('aria-label', 'Automatisch verbinden — nur im Detailplan verfügbar');
 
     fireEvent.click(autoWireBtn);
@@ -345,25 +460,59 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(onAutoWire).not.toHaveBeenCalled();
   });
 
-  it('sperrt den Export-Knopf während eines laufenden Exports und animiert das Lade-Symbol', () => {
+  it('hält den Export-Knopf während eines laufenden Exports fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
     const onExport = vi.fn();
-    renderToolbar({ busy: 'export', onExport });
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onExport={onExport} />);
 
     const exportBtn = screen.getByTestId('action-export');
-    expect(exportBtn).toBeDisabled();
+    exportBtn.focus();
+    expect(exportBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="export" onExport={onExport} />);
+
+    expect(exportBtn).not.toBeDisabled();
+    expect(exportBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(exportBtn).toHaveAttribute('aria-busy', 'true');
+    expect(exportBtn).toHaveFocus();
+    fireEvent.click(exportBtn);
+    expect(onExport).not.toHaveBeenCalled();
+
     const icon = exportBtn.querySelector('svg');
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('class')).toContain('animate-spin');
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
   });
 
-  it('sperrt den Export-Knopf in der Stromkreise-Ansicht mit Hinweis auf Schaltplan-Ansicht', () => {
+  it('hält Automatisch verbinden während busy fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
+    const onAutoWire = vi.fn();
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onAutoWire={onAutoWire} />);
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    autoWireBtn.focus();
+    expect(autoWireBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="wire" onAutoWire={onAutoWire} />);
+
+    expect(autoWireBtn).not.toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(autoWireBtn).toHaveAttribute('aria-busy', 'true');
+    expect(autoWireBtn).toHaveFocus();
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
+
+    const icon = autoWireBtn.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('class')).toContain('animate-spin');
+    expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+
+  it('sperrt den Export-Knopf in der Stromkreise-Ansicht mit Hinweis auf Schaltplan-Ansicht', async () => {
     const onExport = vi.fn();
     renderToolbar({ viewMode: 'electric', planView: 'circuits', onExport });
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
-    expect(exportBtn.getAttribute('title') ?? '').toContain('Schaltplan-Ansicht');
+    await expectAccessibleTooltip(exportBtn, /Schaltplan-Ansicht/);
     expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Export');
     expect(exportBtn.getAttribute('aria-label') ?? '').toContain('Schaltplan-Ansicht');
 
@@ -459,12 +608,12 @@ describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
     expect(waterLabel).toHaveClass('hidden', 'lg:inline');
   });
 
-  it('bietet einen Suchknopf (Im Plan suchen, Strg+F), der onSearch oder OPEN_CANVAS_SEARCH_EVENT auslöst', () => {
+  it('bietet einen Suchknopf (Im Plan suchen, Strg+F), der onSearch oder OPEN_CANVAS_SEARCH_EVENT auslöst', async () => {
     const onSearch = vi.fn();
     const { unmount } = render(<PlannerToolbar {...baseProps} onSearch={onSearch} isSearchOpen />);
     const button = screen.getByTestId('action-search');
     expect(button).toHaveAttribute('aria-label', 'Im Plan suchen');
-    expect(button).toHaveAttribute('title', 'Im Plan suchen (Strg+F)');
+    await expectAccessibleTooltip(button, 'Im Plan suchen (Strg+F)');
     expect(button).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(button);
     expect(onSearch).toHaveBeenCalledTimes(1);
@@ -577,7 +726,7 @@ describe('Werkzeugleiste — Planbereich-Tablist (WCAG 4.1.2 / 2.1.1)', () => {
 });
 
 describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
-  it('zeigt im schreibgeschützten Modus Schreibschutz-Tooltips und hält WCAG 2.5.3 auf allen beschrifteten Knöpfen ein', () => {
+  it('zeigt im schreibgeschützten Modus Schreibschutz-Tooltips und hält WCAG 2.5.3 auf allen beschrifteten Knöpfen ein', async () => {
     const { trigger } = renderToolbar({
       readOnly: true,
       disabledReasons: resolvePlannerDisabledReasons({ readOnlyShare: true }),
@@ -585,22 +734,20 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.readOnlyReason);
     expect(autoWireBtn.getAttribute('aria-label')).toContain('Automatisch verbinden');
     expect(autoWireBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.readOnlyReason);
 
     expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
-    expect(trigger).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(trigger, PLANNER_DISABLED_COPY.readOnlyReason);
     expect(trigger.getAttribute('aria-label')).toContain('Vorlage laden');
     expect(trigger.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.readOnlyReason);
 
-    expect(screen.getByTestId('toolbar-undo')).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
-    expect(screen.getByTestId('toolbar-redo')).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(screen.getByTestId('toolbar-undo'), PLANNER_DISABLED_COPY.readOnlyReason);
+    await expectAccessibleTooltip(screen.getByTestId('toolbar-redo'), PLANNER_DISABLED_COPY.readOnlyReason);
   });
 
-  it('zeigt in der Stromkreise-Ansicht Detailplan- bzw. Schaltplan-Tooltips auf Auto-Wire und Export', () => {
+  it('zeigt in der Stromkreise-Ansicht Detailplan- bzw. Schaltplan-Tooltips auf Auto-Wire und Export', async () => {
     renderToolbar({
       viewMode: 'electric',
       planView: 'circuits',
@@ -612,19 +759,17 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.detailPlanOnlyReason);
     expect(autoWireBtn).toHaveAttribute('aria-label', 'Automatisch verbinden — nur im Detailplan verfügbar');
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
-    expect(exportBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.exportCircuitsReason);
-    expect(exportBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.exportCircuitsReason);
+    await expectAccessibleTooltip(exportBtn, PLANNER_DISABLED_COPY.exportCircuitsReason);
     expect(exportBtn.getAttribute('aria-label')).toContain('Export');
     expect(exportBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.exportCircuitsReason);
   });
 
-  it('zeigt auf leerem Plan Leerplan-Tooltips auf Auto-Wire und Export statt aktiver Beschreibung', () => {
+  it('zeigt auf leerem Plan Leerplan-Tooltips auf Auto-Wire und Export statt aktiver Beschreibung', async () => {
     renderToolbar({
       autoWireDisabled: true,
       exportDisabled: true,
@@ -632,37 +777,115 @@ describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
 
     const autoWireBtn = screen.getByTestId('action-autowire');
     expect(autoWireBtn).toBeDisabled();
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.emptyPlanReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.emptyPlanReason);
     expect(autoWireBtn.getAttribute('aria-label')).toContain('Automatisch verbinden');
     expect(autoWireBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.emptyPlanReason);
 
     const exportBtn = screen.getByTestId('action-export');
     expect(exportBtn).toBeDisabled();
-    expect(exportBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanReason);
-    expect(exportBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.emptyPlanReason);
+    await expectAccessibleTooltip(exportBtn, PLANNER_DISABLED_COPY.emptyPlanReason);
     expect(exportBtn.getAttribute('aria-label')).toContain('Export');
     expect(exportBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.emptyPlanReason);
   });
 
-  it('zeigt im Wasserplan Elektrik-Begründungen auf Auto-Wire, Vorlagen und Kabelplan', () => {
+  it('zeigt im Wasserplan Elektrik-Begründungen auf Auto-Wire, Vorlagen und Kabelplan', async () => {
     const { trigger } = renderToolbar({
       viewMode: 'water',
       onToggleKabelplan: vi.fn(),
     });
 
     const autoWireBtn = screen.getByTestId('action-autowire');
-    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterAutoWireReason);
-    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterAutoWireReason);
+    await expectAccessibleTooltip(autoWireBtn, PLANNER_DISABLED_COPY.waterAutoWireReason);
 
     expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterTemplatesReason);
-    expect(trigger).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterTemplatesReason);
+    await expectAccessibleTooltip(trigger, PLANNER_DISABLED_COPY.waterTemplatesReason);
 
     const kabelplanBtn = screen.getByTestId('action-kabelplan');
     expect(kabelplanBtn).toBeDisabled();
-    expect(kabelplanBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
-    expect(kabelplanBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    await expectAccessibleTooltip(kabelplanBtn, PLANNER_DISABLED_COPY.waterElectricOnlyReason);
     expect(kabelplanBtn.getAttribute('aria-label')).toContain('Kabelplan');
+  });
+
+  it('erfüllt WCAG 2.2 SC 1.4.13: Escape schließt den Portal-Tooltip ohne Fokusverlust und entfernt doppelte title-Attribute', async () => {
+    renderToolbar({ canUndo: true });
+
+    const toolbar = screen.getByTestId('planner-toolbar');
+    const buttons = within(toolbar).getAllByRole('button');
+    for (const button of buttons) {
+      expect(button).not.toHaveAttribute('title');
+      expect(button).not.toHaveAttribute('data-tooltip');
+    }
+
+    const undoBtn = screen.getByTestId('toolbar-undo');
+    undoBtn.focus();
+    fireEvent.focus(undoBtn);
+
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Rückgängig (Strg+Z)');
+    expect(tooltip.id).not.toBe('');
+    expect(undoBtn).toHaveAttribute('aria-describedby', tooltip.id);
+    expect(toolbar.contains(tooltip)).toBe(false);
+    expect(document.body.contains(tooltip)).toBe(true);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(undoBtn).not.toHaveAttribute('aria-describedby');
+    expect(undoBtn).toHaveFocus();
+  });
+
+  it('schließt das Vorlagenmenü und fokussierte Tooltips per Escape vor einer offenen Hintergrund-Ebene (LIFO)', async () => {
+    function ToolbarWithBackgroundLayer() {
+      const [cardOpen, setCardOpen] = useState(true);
+      const cardRef = useRef<HTMLDivElement>(null);
+
+      useDismissableLayer({
+        open: cardOpen,
+        refs: [cardRef],
+        escapeCapture: true,
+        preventEscapeDefault: true,
+        stopEscapePropagation: true,
+        ignoreWhenModalOpen: true,
+        onDismiss: () => setCardOpen(false),
+      });
+
+      return (
+        <div>
+          {cardOpen && (
+            <div ref={cardRef} data-testid="background-metrics-card">
+              Kennzahlen
+            </div>
+          )}
+          <PlannerToolbar {...baseProps} canUndo onLoadTemplate={vi.fn()} />
+        </div>
+      );
+    }
+
+    render(<ToolbarWithBackgroundLayer />);
+    expect(screen.getByTestId('background-metrics-card')).toBeInTheDocument();
+
+    // 1) Fokussierter Tooltip über offener Hintergrund-Ebene: Escape schließt nur den Tooltip.
+    const undoBtn = screen.getByTestId('toolbar-undo');
+    undoBtn.focus();
+    fireEvent.focus(undoBtn);
+    expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(undoBtn).toHaveFocus();
+    expect(screen.getByTestId('background-metrics-card')).toBeInTheDocument();
+
+    // 2) Vorlagenmenü über offener Hintergrund-Ebene: Escape schließt nur das Menü und fokussiert den Auslöser.
+    const templateTrigger = screen.getByTestId('action-templates');
+    fireEvent.click(templateTrigger);
+    expect(screen.getByRole('menu', { name: 'Vorlage laden' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(templateTrigger).toHaveFocus();
+    expect(screen.getByTestId('background-metrics-card')).toBeInTheDocument();
+
+    // 3) Nächstes Escape schließt die Hintergrund-Ebene.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('background-metrics-card')).not.toBeInTheDocument();
   });
 });

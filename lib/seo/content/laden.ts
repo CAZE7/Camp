@@ -96,7 +96,7 @@ const LADEN_SECTIONS: readonly ContentSection[] = [
     ],
     callout: {
       tone: 'experience',
-      text: 'Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.',
+      text: 'Ich habe anfangs ein Trennrelais in unserem VW T6 verbaut — bei der intelligenten Lichtmaschine (Euro 6) wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.',
     },
     links: [
       {

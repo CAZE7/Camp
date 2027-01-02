@@ -78,6 +78,23 @@ export const WATER_NODE_TYPES: readonly string[] = [
   'shower',
 ];
 
+/** Wasser-Bauteiltypen, deren Ausgang Abwasser (Grauwasser) führt. */
+export const WATER_GRAY_SOURCE_TYPES: readonly string[] = ['grayWaterTank', 'sink', 'shower'];
+
+/** Wasser-Bauteiltypen, deren Eingang Abwasser (Grauwasser) aufnehmen darf. */
+export const WATER_GRAY_TARGET_TYPES: readonly string[] = ['grayWaterTank'];
+
+/**
+ * Prüft, ob eine Wasserverbindung Abwasser aus einem Grauwasser-Ausgang
+ * (`grayWaterTank`, `sink`, `shower`) in ein Nicht-Grauwasser-Bauteil
+ * zurückführen würde.
+ */
+export function isGrayWaterBackflow(sourceType: string | undefined, targetType: string | undefined): boolean {
+  if (typeof sourceType !== 'string' || sourceType === '') return false;
+  if (typeof targetType !== 'string' || targetType === '') return false;
+  return WATER_GRAY_SOURCE_TYPES.includes(sourceType) && !WATER_GRAY_TARGET_TYPES.includes(targetType);
+}
+
 /**
  * Bekannte, aber bewusst NICHT verbindbare Typen: Dachelemente ohne
  * Anschluss sowie Leerrohre (reine Kabelbündel-Container über

@@ -288,11 +288,9 @@ describe('I-E-04 — Dimensionierung und Prüfung müssen pro Domäne übereinst
     expect(calculateCrossSection(10, 20, undefined, 'AC_230V')).toBe(1.5);
   });
 
-  it('der dokumentierte Grenzfall: Design 3,000 % grün vs. Engine 3,643 % rot', () => {
+  it('der dokumentierte Grenzfall: Design und Engine stimmen bei 70 °C exakt überein (3,643 % rot)', () => {
     // I = 5,22 A, L = 5 m, A = 2,5 mm², U = 12 V.
-    // Design (κ = 58, kalt):   ΔU = 5,22·10/(58·2,5) = 0,360 V ⇒ exakt 3,000 %
-    // Engine (ρ(20 °C)):       ΔU = 5,22·10·0,0175/2,5 = 0,3654 V ⇒ 3,045 %
-    // Engine (ρ bei 70 °C):    0,02094 ⇒ 0,4372 V ⇒ 3,643 %
+    // Einheitliche 70-°C-Betriebsbasis: ρ(70 °C) = 0,02093875 Ω·mm²/m ⇒ 0,4372 V ⇒ 3,643 %
     const design = hasVoltageDropError({
       isAC: false,
       I: 5.22,
@@ -301,14 +299,11 @@ describe('I-E-04 — Dimensionierung und Prüfung müssen pro Domäne übereinst
       sysVoltage: 12,
       cumulativeDropVolts: 0,
     });
-    expect(design.totalDropPercentage).toBeCloseTo(3.0, 6);
-    // Die Anzeige feuert strikt > 3 — bei exakt 3,000 % also NICHT.
-    expect(design.hasDropError).toBe(false);
-
-    // Die Engine rechnet mit ρ(T) und kommt über die Grenze.
     const rho70 = 0.0175 * (1 + 0.00393 * (70 - 20));
     const enginePercent = ((5.22 * 2 * 5 * rho70) / 2.5 / 12) * 100;
-    expect(enginePercent).toBeGreaterThan(3.6);
+    expect(design.totalDropPercentage).toBeCloseTo(enginePercent, 6);
+    expect(design.totalDropPercentage).toBeGreaterThan(3.6);
+    expect(design.hasDropError).toBe(true);
   });
 
   it('DC bleibt bei 3 % — die AC-Reparatur hat den Gleichstrom nicht verschärft', () => {
@@ -336,11 +331,11 @@ describe('I-E-04 — Dimensionierung und Prüfung müssen pro Domäne übereinst
     expect(asDc.hasDropError).toBe(false);
     expect(asAc.hasDropError).toBe(false);
 
-    // Der Unterschied liegt im Band zwischen 2 % und 3 %. Gemessen:
-    // 25 A, 10 m, 1,5 mm², 230 V ⇒ 2·25·10/(58·1,5) = 5,747 V ⇒ 2,499 %.
+    // Der Unterschied liegt im Band zwischen 2 % und 3 %. Bei 70 °C:
+    // 20 A, 10 m, 1,5 mm², 230 V ⇒ 2·20·10·0,02093875/1,5 = 5,584 V ⇒ 2,428 %.
     const betweenDc = hasVoltageDropError({
       isAC: false,
-      I: 25,
+      I: 20,
       length: 10,
       crossSection: 1.5,
       sysVoltage: 230,
@@ -348,15 +343,15 @@ describe('I-E-04 — Dimensionierung und Prüfung müssen pro Domäne übereinst
     });
     const betweenAc = hasVoltageDropError({
       isAC: true,
-      I: 25,
+      I: 20,
       length: 10,
       crossSection: 1.5,
       sysVoltage: 230,
       cumulativeDropVolts: 0,
     });
-    expect(betweenDc.totalDropPercentage).toBeCloseTo(2.5, 2);
-    expect(betweenDc.hasDropError, 'DC-Grenze 3 %: 2,5 % ist zulässig').toBe(false);
-    expect(betweenAc.hasDropError, 'AC-Grenze 2 %: 2,5 % ist ein Verstoß').toBe(true);
+    expect(betweenDc.totalDropPercentage).toBeCloseTo(2.43, 2);
+    expect(betweenDc.hasDropError, 'DC-Grenze 3 %: 2,43 % ist zulässig').toBe(false);
+    expect(betweenAc.hasDropError, 'AC-Grenze 2 %: 2,43 % ist ein Verstoß').toBe(true);
   });
 
   it('BEFUND K-2: AC wird mit der eigenen Grenze (2 %) geprüft', () => {
@@ -368,12 +363,12 @@ describe('I-E-04 — Dimensionierung und Prüfung müssen pro Domäne übereinst
       sysVoltage: 230,
       cumulativeDropVolts: 0,
     });
-    // 2,5 % liegt über der AC-Dimensionierungsgrenze von 2 % ⇒ feuert.
+    // Über der AC-Dimensionierungsgrenze von 2 % ⇒ feuert.
     expect(result.hasDropError).toBe(true);
-    // Knapp darunter nicht — die Grenze ist scharf, nicht pauschal.
+    // Knapp darunter nicht — die Grenze ist scharf, nicht pauschal (13 A bei 70 °C ⇒ 1,89 %).
     const ok = hasVoltageDropError({
       isAC: true,
-      I: 16,
+      I: 13,
       length: 20,
       crossSection: 2.5,
       sysVoltage: 230,
@@ -1099,9 +1094,9 @@ describe('I-E-12 — jeder Befund trägt Einheit, Gleichung und Herkunft', () =>
     // Größen, die das Urteil tragen, jeweils mit dem eingesetzten Wert.
     const trace = vdr!.details?.voltageDropTrace;
     expect(trace).toBeDefined();
-    expect(trace!.lengthM).toBe(20);
+    expect(trace!.lengthM).toBe(40);
     expect(trace!.crossSectionMm2).toBe(1.5);
-    expect(trace!.currentPathFactor).toBe(2);
+    expect(trace!.currentPathFactor).toBe(1);
     expect(trace!.nominalV).toBeCloseTo(12.8, 6);
     // Der Strom folgt aus der Last und der SYSTEMspannung (12 V, nicht der
     // Kabel-Nennspannung 12,8 V): 600 W / 12 V = 50 A. Der Unterschied ist
@@ -1112,7 +1107,7 @@ describe('I-E-12 — jeder Befund trägt Einheit, Gleichung und Herkunft', () =>
     expect(trace!.conductorTemperatureC).toBe(70);
     expect(trace!.resistivityOhmMm2PerM).toBeCloseTo(0.02093875, 8);
     // ΔU aus dem Rechenweg stimmt mit dem ausgewiesenen Prozentsatz überein.
-    expect(trace!.dropV).toBeCloseTo((trace!.currentA * 2 * 20 * trace!.resistivityOhmMm2PerM) / 1.5, 6);
+    expect(trace!.dropV).toBeCloseTo((trace!.currentA * 40 * trace!.resistivityOhmMm2PerM) / 1.5, 6);
     expect((trace!.dropV / trace!.nominalV) * 100).toBeCloseTo(vdr!.calculatedValue!, 6);
     // Die Ursachen-ID bleibt daneben erhalten (Einordnung, nicht Ersatz).
     expect(vdr!.details?.rootCauseId).toBe('OTHER-001');
@@ -1131,6 +1126,14 @@ describe('I-E-12 — jeder Befund trägt Einheit, Gleichung und Herkunft', () =>
           target: 'load',
           sourceHandle: 'plus',
           targetHandle: 'plus',
+          data: { length: 20, crossSection: 1.5 },
+        },
+        {
+          id: 'e2',
+          source: 'load',
+          target: 'bat',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
           data: { length: 20, crossSection: 1.5 },
         },
       ] as never,
@@ -1159,13 +1162,21 @@ describe('I-E-12 — jeder Befund trägt Einheit, Gleichung und Herkunft', () =>
           targetHandle: 'plus',
           data: { length: 20, crossSection: 1.5 },
         },
+        {
+          id: 'e2',
+          source: 'load',
+          target: 'bat',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 20, crossSection: 1.5 },
+        },
       ] as never,
       options: { profile: 'PRACTICE', context: 'VEHICLE' },
     });
     const path = report.events.find((event) => event.ruleId === 'VDR-002-voltage-drop-path');
     expect(path).toBeDefined();
     const trace = path!.details?.voltageDropTrace;
-    expect(trace?.lengthM).toBe(20);
+    expect(trace?.lengthM).toBe(40);
     expect(trace?.crossSectionMm2).toBe(1.5);
     expect(trace?.conductorTemperatureC).toBeGreaterThan(0);
     expect(trace!.resistivityOhmMm2PerM).toBeGreaterThan(0);

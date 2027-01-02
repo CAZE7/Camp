@@ -1,8 +1,9 @@
 'use client';
 
 import { useId, useMemo } from 'react';
-import { InspectorField } from './InspectorField';
+import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
+import { buildSchemaRules } from '../ui/ValidatingInput';
 // Typen direkt aus der Registry, nicht aus NodeInspectors: diese Sektion wird
 // von BatteryInspector gerendert — ein Import zurück wäre ein Zyklus.
 import { type NodeDataPatch, type PlannerFlowNode, type TypedNode } from '../nodes/types';
@@ -40,13 +41,6 @@ const SELECTABLE_TOPOLOGIES = [
   { value: 'series', label: 'Reihe (Serie) — höhere Spannung, gleiche Kapazität' },
   { value: 'series-parallel', label: 'Reihe-Parallel (NsMp) — höhere Spannung & Kapazität' },
 ] as const;
-
-const parsePositiveIntInput = (raw: string): number | undefined => {
-  const trimmed = raw.trim();
-  if (trimmed === '') return undefined;
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 64 ? parsed : undefined;
-};
 
 const isStarterNode = (node: PlannerFlowNode): boolean =>
   node.data?.role === 'starter' || (node.data?.role !== 'house' && isStarterBatteryLabel(node.data?.label));
@@ -95,8 +89,6 @@ export function BatteryBankSection({
   const declaredBankId = typeof node.data?.bankId === 'string' ? node.data.bankId : '';
   const openQuestion = bankModel.questions.find((question) => question.batteryIds.includes(node.id));
   const isBankTopology = topology === 'parallel' || topology === 'series' || topology === 'series-parallel';
-  const bankSeriesValue = typeof node.data?.bankSeries === 'number' ? String(node.data.bankSeries) : '';
-  const bankParallelValue = typeof node.data?.bankParallel === 'number' ? String(node.data.bankParallel) : '';
 
   // Starterbatterien gehören nie zur Aufbaubank — die Sektion erklärt das,
   // statt Felder anzubieten, die das Modell später verwirft.
@@ -178,7 +170,7 @@ export function BatteryBankSection({
     >
       <div className="flex flex-col gap-3">
         {houseBatteries.length > 1 && (
-          <p className="rounded-lg bg-accent p-3 text-xs leading-relaxed text-foreground">
+          <p className="rounded bg-accent p-3 text-xs leading-relaxed text-foreground">
             In diesem Plan liegen {houseBatteries.length} Aufbaubatterien. Der Planer rät ihre Verschaltung
             nicht — er verdrahtet nur, was hier erklärt ist. Ohne Erklärung bleibt eine weitere Batterie
             sichtbar unverbunden.
@@ -209,42 +201,34 @@ export function BatteryBankSection({
 
         {topology === 'series-parallel' && (
           <div className="grid grid-cols-2 gap-3" data-testid="battery-bank-matrix-inputs">
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-bankSeries`}>
-                In Reihe (S)
-              </label>
-              <input
-                id={`${node.id}-bankSeries`}
-                type="number"
-                min={1}
-                max={64}
-                step={1}
-                value={bankSeriesValue}
-                placeholder="z. B. 2"
-                onChange={(event) =>
-                  onUpdateNodeData?.(node.id, { bankSeries: parsePositiveIntInput(event.target.value) })
-                }
-                className="insp-field__input min-h-11"
-              />
-            </div>
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-bankParallel`}>
-                Parallel (P)
-              </label>
-              <input
-                id={`${node.id}-bankParallel`}
-                type="number"
-                min={1}
-                max={64}
-                step={1}
-                value={bankParallelValue}
-                placeholder="z. B. 2"
-                onChange={(event) =>
-                  onUpdateNodeData?.(node.id, { bankParallel: parsePositiveIntInput(event.target.value) })
-                }
-                className="insp-field__input min-h-11"
-              />
-            </div>
+            <InspectorNumberField
+              id={`${node.id}-bankSeries`}
+              label="In Reihe (S)"
+              min="1"
+              max="64"
+              step="1"
+              isFloat={false}
+              allowEmpty
+              value={node.data?.bankSeries ?? ''}
+              placeholder="z. B. 2"
+              rules={buildSchemaRules('battery', 'bankSeries')}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { bankSeries: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { bankSeries: undefined })}
+            />
+            <InspectorNumberField
+              id={`${node.id}-bankParallel`}
+              label="Parallel (P)"
+              min="1"
+              max="64"
+              step="1"
+              isFloat={false}
+              allowEmpty
+              value={node.data?.bankParallel ?? ''}
+              placeholder="z. B. 2"
+              rules={buildSchemaRules('battery', 'bankParallel')}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { bankParallel: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { bankParallel: undefined })}
+            />
           </div>
         )}
 
@@ -298,7 +282,7 @@ export function BatteryBankSection({
         {/* Anzeige folgt der Rechnung: die Kennwerte kommen aus derselben
             Ableitung, die AutoWire und Bericht benutzen. */}
         {ownBank && (
-          <div className="rounded-lg border border-rule p-3 text-xs" data-testid="battery-bank-summary">
+          <div className="rounded border border-rule p-3 text-xs" data-testid="battery-bank-summary">
             <p className="mb-1 font-medium text-foreground">
               Bank „{ownBank.id}“ · {ownBank.batteryIds.length}{' '}
               {ownBank.batteryIds.length === 1 ? 'Batterie' : 'Batterien'}

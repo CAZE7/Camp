@@ -109,20 +109,57 @@ export function effectiveSurgeMultiplier(
   return LOAD_CATEGORY_SURGE_MULTIPLIERS.resistive;
 }
 
-/**
- * Berechnet Dauerleistung, Anlaufspitze und DC-Eingangsstrom für eine Liste
- * gleichzeitig laufender 230-V-Verbraucher.
- */
-export function sizeInverter(input: InverterSizingInput): InverterSizingResult {
-  const { loads, systemVoltageV, efficiency = VDE_INVERTER_EFFICIENCY } = input;
+export interface AcConverterNodeInput {
+  data?: {
+    continuousPower?: unknown;
+    watts?: unknown;
+    surgePower?: unknown;
+    concurrentDevices?: unknown;
+  };
+}
 
-  if (!Number.isFinite(systemVoltageV) || systemVoltageV <= 0) {
-    throw new RangeError('Systemspannung muss eine endliche Zahl größer 0 sein.');
-  }
-  if (!Number.isFinite(efficiency) || efficiency <= 0 || efficiency > 1) {
-    throw new RangeError('Wirkungsgrad muss größer 0 und höchstens 1 sein.');
-  }
+export interface AcConsumerNodeInput {
+  id: string;
+  type?: string;
+  data?: {
+    watts?: unknown;
+    loadCategory?: unknown;
+    surgeMultiplier?: unknown;
+  };
+}
 
+export interface AcConverterContinuousOverloadResult {
+  /** true, wenn eine gültige Dauerleistung (> 0) vorliegt und die Summe der ausgewählten 230-V-Geräte sie überschreitet. */
+  isOverloaded: boolean;
+  /** Summe der Nennleistungen (W) aller ausgewählten 230-V-Verbraucher. */
+  selectedWatts: number;
+  /** Aufgelöste Dauerleistung (`continuousPower ?? watts`) in Watt, oder `null` bei fehlendem/ungültigem Wert. */
+  continuousPower: number | null;
+}
+
+export interface AcConverterOverloadResult extends AcConverterContinuousOverloadResult {
+  /** true, wenn eine gültige Spitzenleistung (> 0) vorliegt und die Anlaufspitze sie überschreitet. */
+  isSurgeOverloaded: boolean;
+  /** Berechnete Anlaufspitze (W) der gleichzeitig ausgewählten 230-V-Verbraucher. */
+  peakSurgeWatts: number;
+  /** Aufgelöste Spitzenleistung (`surgePower`) in Watt, oder `null` bei fehlendem/ungültigem Wert. */
+  surgePower: number | null;
+}
+
+function positiveFiniteNumber(value: unknown): number | null {
+  const numeric =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
+function computeLoadPowerTotals(loads: readonly InverterLoadInput[]): {
+  continuousWatts: number;
+  peakSurgeWatts: number;
+} {
   let continuousWatts = 0;
   let maxExtraSurgeWatts = 0;
 
@@ -141,7 +178,96 @@ export function sizeInverter(input: InverterSizingInput): InverterSizingResult {
     }
   }
 
-  const peakSurgeWatts = continuousWatts + maxExtraSurgeWatts;
+  return {
+    continuousWatts,
+    peakSurgeWatts: continuousWatts + maxExtraSurgeWatts,
+  };
+}
+
+/**
+ * Prüft Dauerlast und Anlaufspitze eines AC-Wandlers (`inverter` oder `powerstation`)
+ * anhand seiner `concurrentDevices`-Auswahl gegen `continuousPower ?? watts` und `surgePower`.
+ *
+ * Erfindet weder für Dauerleistung noch für Spitzenleistung einen Standardwert, wenn die
+ * jeweilige Angabe fehlt oder nicht positiv/endlich ist (`null` bzw. `false`).
+ */
+export function evaluateAcConverterOverload(
+  converter: AcConverterNodeInput,
+  consumerNodes: readonly AcConsumerNodeInput[]
+): AcConverterOverloadResult {
+  const continuousPower = positiveFiniteNumber(converter.data?.continuousPower ?? converter.data?.watts);
+  const surgePower = positiveFiniteNumber(converter.data?.surgePower);
+  const rawConcurrent = converter.data?.concurrentDevices;
+  const selectedIds = new Set<string>(
+    Array.isArray(rawConcurrent) ? rawConcurrent.filter((id): id is string => typeof id === 'string') : []
+  );
+
+  const selectedLoads: InverterLoadInput[] = [];
+  if (selectedIds.size > 0) {
+    for (const consumer of consumerNodes) {
+      if (consumer.type !== 'consumer230v' || !selectedIds.has(consumer.id)) continue;
+      const watts = positiveFiniteNumber(consumer.data?.watts);
+      if (watts === null) continue;
+      selectedLoads.push({
+        watts,
+        loadCategory: isInverterLoadCategory(consumer.data?.loadCategory)
+          ? consumer.data.loadCategory
+          : undefined,
+        surgeMultiplier:
+          typeof consumer.data?.surgeMultiplier === 'number' ? consumer.data.surgeMultiplier : undefined,
+      });
+    }
+  }
+
+  const { continuousWatts, peakSurgeWatts } = computeLoadPowerTotals(selectedLoads);
+
+  return {
+    isOverloaded: continuousPower !== null && continuousWatts > continuousPower + 1e-9,
+    selectedWatts: continuousWatts,
+    continuousPower,
+    isSurgeOverloaded: surgePower !== null && peakSurgeWatts > surgePower + 1e-9,
+    peakSurgeWatts,
+    surgePower,
+  };
+}
+
+/**
+ * Prüft die gleichzeitige Dauerlast eines AC-Wandlers (`inverter` oder `powerstation`)
+ * anhand seiner `concurrentDevices`-Auswahl gegen `continuousPower ?? watts`.
+ *
+ * Erfindet keinen Standardwert, wenn sowohl `continuousPower` als auch `watts`
+ * fehlen oder nicht positiv sind (`continuousPower: null`, `isOverloaded: false`).
+ */
+export function evaluateAcConverterContinuousOverload(
+  converter: AcConverterNodeInput,
+  consumerNodes: readonly AcConsumerNodeInput[]
+): AcConverterContinuousOverloadResult {
+  const { isOverloaded, selectedWatts, continuousPower } = evaluateAcConverterOverload(
+    converter,
+    consumerNodes
+  );
+  return {
+    isOverloaded,
+    selectedWatts,
+    continuousPower,
+  };
+}
+
+/**
+ * Berechnet Dauerleistung, Anlaufspitze und DC-Eingangsstrom für eine Liste
+ * gleichzeitig laufender 230-V-Verbraucher.
+ */
+export function sizeInverter(input: InverterSizingInput): InverterSizingResult {
+  const { loads, systemVoltageV, efficiency = VDE_INVERTER_EFFICIENCY } = input;
+
+  if (!Number.isFinite(systemVoltageV) || systemVoltageV <= 0) {
+    throw new RangeError('Systemspannung muss eine endliche Zahl größer 0 sein.');
+  }
+  if (!Number.isFinite(efficiency) || efficiency <= 0 || efficiency > 1) {
+    throw new RangeError('Wirkungsgrad muss größer 0 und höchstens 1 sein.');
+  }
+
+  const { continuousWatts, peakSurgeWatts } = computeLoadPowerTotals(loads);
   const floorVoltageV = systemVoltageV * VDE_DISCHARGE_VOLTAGE_FACTOR;
   const dcInputAmps = continuousWatts > 0 ? continuousWatts / (floorVoltageV * efficiency) : 0;
   const peakDcInputAmps = peakSurgeWatts > 0 ? peakSurgeWatts / (floorVoltageV * efficiency) : 0;

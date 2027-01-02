@@ -15,9 +15,9 @@ import {
 } from './hardwarePresetMetadata';
 
 describe('hardwarePresetMetadata', () => {
-  it('definiert genau 17 eindeutige kanonische Hersteller und 16 eindeutige Knotentypen', () => {
-    expect(HARDWARE_PRESET_MANUFACTURERS).toHaveLength(17);
-    expect(new Set(HARDWARE_PRESET_MANUFACTURERS).size).toBe(17);
+  it('definiert genau 18 eindeutige kanonische Hersteller und 16 eindeutige Knotentypen', () => {
+    expect(HARDWARE_PRESET_MANUFACTURERS).toHaveLength(18);
+    expect(new Set(HARDWARE_PRESET_MANUFACTURERS).size).toBe(18);
     expect(HARDWARE_PRESET_MANUFACTURERS).not.toContain('Blue Sea');
     expect(HARDWARE_PRESET_MANUFACTURERS).toContain('Blue Sea Systems');
 

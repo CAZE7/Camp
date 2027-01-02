@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { requestCableRouteOptimization, useCableRouteGeneration } from '../../edges/utils/cableRouteStore';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerContentCapabilities } from '../../../store/plannerCapabilities';
+import { selectPlannerContentCapabilities, type PlannerBusyState } from '../../../store/plannerCapabilities';
 
 /**
  * „Kabel optimieren“ — Befehl und Sperrbedingung an EINER Stelle.
@@ -20,15 +20,21 @@ import { selectPlannerContentCapabilities } from '../../../store/plannerCapabili
  * Sperrbedingung. Zwei Beschreibungen derselben Aktion wären zwei
  * Gelegenheiten, sie unterschiedlich zu verdrahten.
  */
-export function useOptimizeRoutingCommand(): { disabled: boolean; run: () => void } {
+export function useOptimizeRoutingCommand(busy: PlannerBusyState = null): {
+  disabled: boolean;
+  run: () => void;
+} {
   const generation = useCableRouteGeneration();
   const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
+  const isBusy = busy !== null;
   const run = useCallback(() => {
+    if (isBusy) return;
     if (!selectPlannerContentCapabilities(usePlannerStore.getState()).canOptimizeRoutingPlan) return;
     requestCableRouteOptimization();
-  }, []);
+  }, [isBusy]);
   return {
     disabled:
+      isBusy ||
       !contentCapabilities.canOptimizeRoutingPlan ||
       !generation ||
       generation.state === 'pending' ||

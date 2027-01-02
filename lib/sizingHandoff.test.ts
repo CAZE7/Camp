@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkHandoffVoltageCompatibility,
+  compareSolarHandoffSources,
   countPendingHandoffs,
   countQueuedNonSolarHandoffs,
   effectiveSolarHandoff,
@@ -445,6 +446,43 @@ describe('lib/sizingHandoff', () => {
           },
         })
       ).toEqual({ watts: 360, source: 'solar' });
+
+      // Explizite Quellenwahl (preferredSource) und Vergleich beider Quellen
+      const bothDifferent: SizingHandoffState = {
+        solar: {
+          recommendedPeakWatts: 600,
+          panelWatts: 200,
+          panelCount: 3,
+          expectedChargeCurrentA: 36,
+          winterDesign: false,
+          updatedAt: 100,
+        },
+        roofSolar: { totalWatts: 400, panelCount: 2, vehicleId: 'vw-t6-kr', updatedAt: 200 },
+      };
+      expect(compareSolarHandoffSources(bothDifferent)).toEqual({
+        roofWatts: 400,
+        calculatorWatts: 600,
+        defaultSource: 'roofSolar',
+        differs: true,
+      });
+      expect(effectiveSolarHandoff(bothDifferent, 0, 'solar')).toEqual({ watts: 600, source: 'solar' });
+      expect(effectiveSolarHandoff(bothDifferent, 0, 'roofSolar')).toEqual({
+        watts: 400,
+        source: 'roofSolar',
+        vehicleId: 'vw-t6-kr',
+      });
+      expect(
+        compareSolarHandoffSources({
+          solar: { ...bothDifferent.solar!, recommendedPeakWatts: 400 },
+          roofSolar: bothDifferent.roofSolar,
+        })
+      ).toEqual({
+        roofWatts: 400,
+        calculatorWatts: 400,
+        defaultSource: 'roofSolar',
+        differs: false,
+      });
+      expect(compareSolarHandoffSources({ solar: bothDifferent.solar })).toBeNull();
 
       // Zählt voltageDrop und cable mit
       expect(
@@ -1498,6 +1536,50 @@ describe('lib/sizingHandoff', () => {
       expect(unchanged.willClearDatasheetFields).toBe(false);
       expect('presetId' in unchanged.patch).toBe(false);
       expect('internalResistance' in unchanged.patch).toBe(false);
+    });
+
+    it('clears legacy solar voltage and powerstation watts aliases when primary sizing changes', () => {
+      const solarReset = buildSizingHandoffPresetResetPatch({
+        nodeType: 'solar',
+        currentData: {
+          label: 'Victron BlueSolar 115W Mono',
+          presetId: 'victron-bluesolar-115w-mono',
+          manufacturer: 'Victron Energy',
+          model: 'BlueSolar 115W-12V Mono',
+          watts: 115,
+          voltage: 21.5,
+          vmp: 19.0,
+        },
+        handoffPatch: { watts: 300, vmp: 18.0 },
+        primarySizingChanged: true,
+      });
+
+      expect(solarReset.willClearDatasheetFields).toBe(true);
+      expect('voltage' in solarReset.patch).toBe(true);
+      expect(solarReset.patch.voltage).toBeUndefined();
+      expect(solarReset.patch.vmp).toBe(18.0);
+      expect(solarReset.patch.watts).toBe(300);
+
+      const powerstationReset = buildSizingHandoffPresetResetPatch({
+        nodeType: 'powerstation',
+        currentData: {
+          label: 'EcoFlow DELTA 2 Max',
+          presetId: 'ecoflow-delta-2-max',
+          manufacturer: 'EcoFlow',
+          model: 'DELTA 2 Max (2048 Wh · 2400 W)',
+          capacityWh: 2048,
+          continuousPower: 2400,
+          watts: 1800,
+        },
+        handoffPatch: { capacityWh: 3600, continuousPower: 3000 },
+        primarySizingChanged: true,
+      });
+
+      expect(powerstationReset.willClearDatasheetFields).toBe(true);
+      expect('watts' in powerstationReset.patch).toBe(true);
+      expect(powerstationReset.patch.watts).toBeUndefined();
+      expect(powerstationReset.patch.continuousPower).toBe(3000);
+      expect(powerstationReset.patch.capacityWh).toBe(3600);
     });
 
     it('collects affected preset components across handoffs and confirmed voltage conversion without touching starter batteries', () => {

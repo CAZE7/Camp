@@ -76,25 +76,30 @@ export default function GuidesOverview() {
         collectionItems={GUIDES_OVERVIEW_ITEMS.map((guide) => ({ name: guide.title, path: guide.href }))}
       />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
-        <header className="border-b border-rule pb-6">
-          <p className="kicker">RATGEBER // ÜBERSICHT</p>
-          <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
-          <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
-            {GUIDES_OVERVIEW_LEAD}
-          </p>
-          <p className="prose-measure mt-4 text-sm leading-relaxed text-ink-soft">
-            {GUIDES_OVERVIEW_DISCLAIMER}
-          </p>
+        <header className="grid gap-6 border-b border-rule pb-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(16rem,0.75fr)] lg:items-end lg:gap-10">
+          <div>
+            <p className="kicker">Ratgeber-Übersicht</p>
+            <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
+            <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
+              {GUIDES_OVERVIEW_LEAD}
+            </p>
+          </div>
+          <div className="border-t border-rule pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+            <p className="panel-title tabular-nums">
+              {GUIDES_OVERVIEW_ITEMS.length} Leitfäden · Selbstausbau
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">{GUIDES_OVERVIEW_DISCLAIMER}</p>
+          </div>
         </header>
 
         <SiteSection
           id="reihenfolge"
-          kicker="LESESTOFF // AUSBAU"
+          kicker="Ausbau-Leitfäden"
           title="In dieser Reihenfolge"
           lead={GUIDES_OVERVIEW_ORDER_LEAD}
-          aside={<span className="panel-title">{GUIDES_OVERVIEW_ITEMS.length} LEITFÄDEN</span>}
+          aside={<span className="panel-title tabular-nums">{GUIDES_OVERVIEW_ITEMS.length} Leitfäden</span>}
         >
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid gap-x-8 gap-y-2 md:grid-cols-2">
             {GUIDES_OVERVIEW_ITEMS.map((guide) => (
               <li key={guide.href} className={guide.featured ? 'md:col-span-2' : undefined}>
                 <GuideCard
@@ -112,24 +117,27 @@ export default function GuidesOverview() {
 
         <SiteSection
           id="vertiefung"
-          kicker="WEITER // THEMEN"
+          kicker="Weiterführende Themen"
           title="Wohin die Guides führen"
           lead={GUIDES_OVERVIEW_TOPICS_LEAD}
         >
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="grid gap-x-8 sm:grid-cols-2">
             {GUIDES_OVERVIEW_TOPICS.map((item) => {
               const Icon = TOPIC_ICONS[item.iconId];
               return (
-                <li key={item.href}>
+                <li key={item.href} className="border-t border-rule">
                   <Link
                     href={item.href}
-                    className="node-card group flex h-full items-start gap-3 rounded p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                    className="group flex h-full items-start gap-3 py-4 transition-colors hover:bg-surface-panel/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-rule bg-surface-raised text-ink">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </span>
+                    <Icon
+                      className="mt-0.5 h-4 w-4 shrink-0 text-ink group-hover:text-oxide"
+                      aria-hidden="true"
+                    />
                     <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-ink">{item.title}</span>
+                      <span className="block text-sm font-semibold text-ink group-hover:text-oxide">
+                        {item.title}
+                      </span>
                       <span className="mt-1 block text-sm leading-relaxed text-ink-soft">{item.body}</span>
                     </span>
                     <ArrowRight
@@ -141,7 +149,7 @@ export default function GuidesOverview() {
               );
             })}
           </ul>
-          <p className="mt-5 text-sm text-ink-soft">
+          <p className="mt-5 border-t border-rule pt-4 text-sm text-ink-soft">
             Zahlen statt Prosa:{' '}
             <InlineLink href={GUIDES_OVERVIEW_RECHNER_LINK.href} variant="accent" className="font-semibold">
               {GUIDES_OVERVIEW_RECHNER_LINK.label}
@@ -150,21 +158,21 @@ export default function GuidesOverview() {
           </p>
         </SiteSection>
 
-        <SiteSection id="haltung" kicker="MASSSTAB // HALTUNG" title="Wie diese Guides geschrieben sind">
-          <div className="prose-measure flex flex-col gap-4 text-sm leading-relaxed text-ink-soft">
+        <SiteSection id="haltung" kicker="Redaktioneller Maßstab" title="Wie diese Guides geschrieben sind">
+          <div className="grid gap-x-8 gap-y-4 text-sm leading-relaxed text-ink-soft md:grid-cols-3">
             {GUIDES_OVERVIEW_PRINCIPLES.map((principle) => (
-              <p key={principle.heading}>
+              <p key={principle.heading} className="border-t border-rule pt-3">
                 <strong className="font-semibold text-ink">{principle.heading}</strong> {principle.body}
               </p>
             ))}
           </div>
         </SiteSection>
 
-        <section className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
+        <section className="grid gap-5 rounded border border-rule bg-bone p-5 text-ink md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
           <div>
-            <p className="panel-title text-ink-on-inverted-muted">VOM LESEN ZUM PLAN</p>
-            <h2 className="h2 mt-2 text-ink-on-inverted">Den Fahrplan in einen Schaltplan übersetzen.</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-on-inverted-muted">
+            <p className="panel-title">Vom Lesen zum Plan</p>
+            <h2 className="h2 mt-2">Den Fahrplan in einen Schaltplan übersetzen.</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
               Bauteile auf die Fläche ziehen, verbinden lassen und Querschnitt, Absicherung und Stückliste
               ablesen. Ohne Konto, im Browser gespeichert.
             </p>

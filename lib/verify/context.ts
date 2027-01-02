@@ -14,6 +14,7 @@
 
 import type { Node } from '../domain/graph';
 import { countDistinctConduitCircuits } from '../conduitAssignments';
+import { resolveDcReturnPairs, type DcReturnPairModel } from '../electricalGraph/dcReturnPairs';
 
 import type { PlanEdge } from './graph';
 import { MAX_CONDUCTOR_TEMPERATURE_C, REFERENCE_AMBIENT_C } from './physics';
@@ -155,6 +156,8 @@ export interface PassContext {
   portGraph?: PortGraph;
   /** Pro-Lauf-Cache für `upstreamChain`, geschlüsselt nach `cable.edgeId`. */
   upstreamChainCache?: Map<string, UpstreamChain>;
+  /** Pro-Lauf-Cache für die DC-Rückleiter-Paarung (`resolveDcReturnPairs`). */
+  dcReturnPairs?: DcReturnPairModel;
 }
 
 const EMPTY_CONDUIT_BUNDLING: Readonly<Record<string, number>> = Object.freeze({});
@@ -245,6 +248,17 @@ export function createPassContext(
   };
 }
 
+/**
+ * Liefert das gemeinsame DC-Rückleiter-Paarungsmodell des aktuellen
+ * `PassContext` und berechnet es bei Bedarf einmalig lazy.
+ */
+export function dcReturnPairsFor(context: PassContext): DcReturnPairModel {
+  if (!context.dcReturnPairs) {
+    context.dcReturnPairs = resolveDcReturnPairs(context.nodes, context.edges);
+  }
+  return context.dcReturnPairs;
+}
+
 function conduitBundlingFor(context: PassContext, edgeId: string): number | undefined {
   const map =
     context.conduitBundlingByEdge ?? deriveConduitBundlingByEdge(context.nodes, context.edges, context.graph);
@@ -283,7 +297,7 @@ export function assumptionStatements(
   const hasConduitGrouping = conduitEntries.length > 0;
   const statements = [
     `Umgebungstemperatur ${options.ampacity.ambientC} °C, Isolierstoff ${options.ampacity.insulation}, Häufung ${options.ampacity.bundledCircuits} Stromkreis(e) — Vorgabe des Laufs, nicht je Kabel gemessen.`,
-    `Spannungsfall mit Leiter-Betriebstemperatur ${options.voltageDropTemperatureC} °C (konservativ gegen den kalten 20-°C-Wert der Dimensionierung).`,
+    `Spannungsfall mit Leiter-Betriebstemperatur ${options.voltageDropTemperatureC} °C (einheitlich für Dimensionierung, Live-Anzeige und Prüfung; 20 °C nur für Kurzschluss- und Nachschlageformeln).`,
     'Leitungen mit eigener Verlegebedingung (Kabel-Inspektor) werden gegen ihre eigene I_z geprüft; Datenblatt-I_z übersteuert die Tabellenrechnung. Preset-Temperaturen und f₃ = 1,0 sind Annahmen, keine Messwerte oder Normzitate (docs/KABEL-VERLEGEBEDINGUNGEN.md).',
   ];
   if (

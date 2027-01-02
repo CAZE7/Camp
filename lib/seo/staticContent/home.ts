@@ -43,7 +43,7 @@ export interface HomeGuideCard {
 }
 
 export const HOME_LEAD =
-  'Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir, den Camper-Ausbau strukturiert vorzubereiten.';
+  '12V-Planer ist dein Camper-Elektroplaner: Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir beim strukturierten Ausbau.';
 
 export const HOME_SUBLEAD =
   'Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.';

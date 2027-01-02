@@ -908,4 +908,49 @@ describe('KabelplanDrawer', () => {
     expect(screen.queryByRole('table', { name: 'Kabelplan' })).not.toBeInTheDocument();
     expect(screen.getByTestId('kabelplan-card-list')).toBeInTheDocument();
   });
+
+  it('fokussiert im phoneSheet-Modus beim Öffnen den Drawer, bricht in LengthCellInput beim ersten Escape nur den Entwurf ab und stellt beim zweiten Escape den Fokus auf action-kabelplan wieder her', () => {
+    act(() => {
+      usePlannerStore.getState().setKabelplanOpen(false);
+    });
+
+    function MobileKabelplanHost() {
+      const isOpen = usePlannerStore((state) => state.isKabelplanOpen);
+      const setOpen = usePlannerStore((state) => state.setKabelplanOpen);
+      return (
+        <div>
+          {!isOpen && (
+            <button type="button" data-testid="action-kabelplan" onClick={() => setOpen(true)}>
+              Kabelplan
+            </button>
+          )}
+          {isOpen && <KabelplanDrawer phoneSheet />}
+        </div>
+      );
+    }
+
+    render(<MobileKabelplanHost />);
+    const trigger = screen.getByTestId('action-kabelplan');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const drawer = screen.getByTestId('kabelplan-drawer');
+    expect(drawer).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(drawer);
+
+    const lengthInput = screen.getByTestId('kabelplan-length-e-dc-fridge');
+    act(() => {
+      lengthInput.focus();
+    });
+    fireEvent.change(lengthInput, { target: { value: '9,5' } });
+
+    // Erstes Escape im Längenfeld bricht nur den Entwurf ab und hält das Blatt offen
+    fireEvent.keyDown(lengthInput, { key: 'Escape', bubbles: true });
+    expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
+
+    // Zweites Escape schließt den mobilen Kabelplan und gibt den Fokus an action-kabelplan zurück
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('action-kabelplan'));
+  });
 });

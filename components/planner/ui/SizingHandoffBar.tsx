@@ -9,11 +9,13 @@ import { NativeSelect } from '@/components/ui/NativeSelect';
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
 import { formatHeaterVoltageLabel } from '@/lib/heaterCatalog';
 import {
+  compareSolarHandoffSources,
   effectiveSolarHandoff,
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
   schematicSolarWattsOf,
   type SizingHandoffState,
+  type SolarHandoffSourceChoice,
   type VoltageConflictPolicy,
 } from '@/lib/sizingHandoff';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '@/lib/cableSizing';
@@ -29,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { getSystemVoltage } from '@/lib/vde-standards';
 import type { PlannerFlowNode } from '@/components/nodes/types';
 import type { ApplySizingHandoffOptions, PowerstationHandoffTarget } from '@/store/slices/types';
+import { useDismissFocusHandoff } from './useDismissFocusHandoff';
 
 /**
  * components/planner/ui/SizingHandoffBar.tsx — kompakte Übergabe-Leiste am
@@ -51,6 +54,8 @@ export interface SizingHandoffBarProps {
   onApply: (options: ApplySizingHandoffOptions) => void;
   onDismiss: () => void;
   onMinimize?: () => void;
+  /** Optionales bevorzugtes Fokusziel beim Übernehmen, Verwerfen oder Minimieren. */
+  resolveReturnFocus?: () => HTMLElement | null;
   variant?: SizingHandoffBarVariant;
 }
 
@@ -62,15 +67,28 @@ export function SizingHandoffBar({
   onApply,
   onDismiss,
   onMinimize,
+  resolveReturnFocus,
   variant = 'floating',
 }: SizingHandoffBarProps) {
+  const { containerRef, wrapDismissAction } = useDismissFocusHandoff<HTMLElement>({
+    visible: true,
+    resolveReturnFocus,
+  });
   const [voltagePolicy, setVoltagePolicy] = useState<VoltageConflictPolicy>('keep-schematic');
   const [userPickedEdgeId, setUserPickedEdgeId] = useState<string | undefined>(undefined);
   const [powerstationTarget, setPowerstationTarget] = useState<PowerstationHandoffTarget>('powerstation');
+  const [userPickedSolarSource, setUserPickedSolarSource] = useState<SolarHandoffSourceChoice | undefined>(
+    undefined
+  );
+
+  const solarComparison = useMemo(() => compareSolarHandoffSources(handoff), [handoff]);
+  const selectedSolarSource = solarComparison?.differs
+    ? (userPickedSolarSource ?? solarComparison.defaultSource)
+    : undefined;
 
   const solarTarget = useMemo(
-    () => effectiveSolarHandoff(handoff, calculatedSolarWatts),
-    [handoff, calculatedSolarWatts]
+    () => effectiveSolarHandoff(handoff, calculatedSolarWatts, selectedSolarSource),
+    [handoff, calculatedSolarWatts, selectedSolarSource]
   );
 
   const schematicVoltageV = useMemo(
@@ -215,6 +233,11 @@ export function SizingHandoffBar({
     if (solarTarget) {
       const currentSolar = schematicSolarWattsOf(nodes);
       const sourceLabel = solarTarget.source === 'solar' ? 'Solarrechner' : 'Dach-Planer';
+      const comparisonSuffix = solarComparison?.differs
+        ? solarTarget.source === 'solar'
+          ? `(Dach-Planer: ${formatFixedDe(solarComparison.roofWatts, 0)} W)`
+          : `(Solarrechner-Ziel: ${formatFixedDe(solarComparison.calculatorWatts, 0)} Wp)`
+        : undefined;
       items.push({
         key: 'solar',
         label: `Solar (${sourceLabel})`,
@@ -222,6 +245,7 @@ export function SizingHandoffBar({
           currentSolar !== null
             ? `${formatFixedDe(currentSolar, 0)} W → ${formatFixedDe(solarTarget.watts, 0)} W`
             : `neu: ${formatFixedDe(solarTarget.watts, 0)} W`,
+        ...(comparisonSuffix ? { suffix: comparisonSuffix } : {}),
         isNew: currentSolar === null,
       });
     }
@@ -321,6 +345,7 @@ export function SizingHandoffBar({
     powerstationDisplayName,
     powerstationTarget,
     resolvedHandoff.battery,
+    solarComparison,
     solarTarget,
   ]);
 
@@ -404,13 +429,16 @@ export function SizingHandoffBar({
   const targetVoltageDisplay =
     voltageCompatibility.targetVoltageV !== null ? formatFixedDe(voltageCompatibility.targetVoltageV, 0) : '';
 
-  const handleApplyClick = () => {
+  const handleApplyClick = wrapDismissAction(() => {
     onApply({
       ...(!voltageCompatibility.compatible ? { voltagePolicy } : {}),
       ...(willUpdateCableEdge ? { targetEdgeId: selectedTargetEdgeId } : { targetEdgeId: null }),
       ...(showPowerstationTargetToggle ? { powerstationTarget } : {}),
+      ...(solarComparison?.differs && selectedSolarSource ? { solarSource: selectedSolarSource } : {}),
     });
-  };
+  });
+  const handleDismissClick = wrapDismissAction(onDismiss);
+  const handleMinimizeClick = onMinimize ? wrapDismissAction(onMinimize) : undefined;
 
   const isDockedDesktop = variant === 'docked-desktop';
   const isDockedMobile = variant === 'docked-mobile';
@@ -452,8 +480,8 @@ export function SizingHandoffBar({
           onClick={() => setVoltagePolicy('keep-schematic')}
           className={
             voltagePolicy === 'keep-schematic'
-              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-[11px] font-semibold text-ink'
-              : 'px-2 py-0.5 text-[11px] font-medium text-ink-soft hover:text-ink'
+              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-xs font-semibold text-ink'
+              : 'px-2 py-0.5 text-xs font-medium text-ink-soft hover:text-ink'
           }
         >
           {schematicVoltageDisplay} V behalten
@@ -465,8 +493,8 @@ export function SizingHandoffBar({
           onClick={() => setVoltagePolicy('apply-handoff')}
           className={
             voltagePolicy === 'apply-handoff'
-              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-[11px] font-semibold text-ink'
-              : 'px-2 py-0.5 text-[11px] font-medium text-ink-soft hover:text-ink'
+              ? 'border border-ink bg-surface-panel px-2 py-0.5 text-xs font-semibold text-ink'
+              : 'px-2 py-0.5 text-xs font-medium text-ink-soft hover:text-ink'
           }
         >
           Auf {targetVoltageDisplay} V umstellen
@@ -516,6 +544,49 @@ export function SizingHandoffBar({
       </button>
     </div>
   ) : null;
+
+  const solarSourceControls =
+    solarComparison?.differs && selectedSolarSource ? (
+      <div
+        data-testid="sizing-handoff-solar-comparison"
+        role="group"
+        aria-label="Solarquelle für den Schaltplan wählen"
+        className={
+          isDockedDesktop
+            ? 'inline-flex flex-wrap items-center gap-1'
+            : 'mx-3.5 mt-2 flex flex-wrap items-center gap-1.5'
+        }
+      >
+        <button
+          type="button"
+          data-testid="solar-source-roof"
+          aria-pressed={selectedSolarSource === 'roofSolar'}
+          onClick={() => setUserPickedSolarSource('roofSolar')}
+          className={cn(
+            'inline-flex min-h-11 items-center rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+            selectedSolarSource === 'roofSolar'
+              ? 'border-ink bg-ink text-paper'
+              : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+          )}
+        >
+          Dach-Planer ({formatFixedDe(solarComparison.roofWatts, 0)} W)
+        </button>
+        <button
+          type="button"
+          data-testid="solar-source-calculator"
+          aria-pressed={selectedSolarSource === 'solar'}
+          onClick={() => setUserPickedSolarSource('solar')}
+          className={cn(
+            'inline-flex min-h-11 items-center rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+            selectedSolarSource === 'solar'
+              ? 'border-ink bg-ink text-paper'
+              : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+          )}
+        >
+          Solarrechner ({formatFixedDe(solarComparison.calculatorWatts, 0)} Wp)
+        </button>
+      </div>
+    ) : null;
 
   const warningsSection = (
     <>
@@ -625,6 +696,7 @@ export function SizingHandoffBar({
   if (isDockedDesktop) {
     return (
       <section
+        ref={containerRef}
         data-testid="sizing-handoff-bar"
         data-variant={variant}
         role="region"
@@ -642,13 +714,14 @@ export function SizingHandoffBar({
             </span>
             {voltageConflictControls}
             {powerstationTargetControls}
+            {solarSourceControls}
           </div>
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={handleDismissClick}
             data-testid="sizing-handoff-dismiss"
             aria-label="Übergabe verwerfen"
-            className="flex h-6 w-6 shrink-0 items-center justify-center border border-rule bg-paper text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+            className="flex h-6 w-6 shrink-0 items-center justify-center border border-control-border bg-paper text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -702,7 +775,7 @@ export function SizingHandoffBar({
                       value={selectedTargetEdgeId}
                       onChange={(e) => setUserPickedEdgeId(e.target.value)}
                       wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-xs font-medium text-ink focus:border-copper"
                     >
                       {eligibleCableEdges.map((edge) => (
                         <option key={edge.id} value={edge.id}>
@@ -715,7 +788,7 @@ export function SizingHandoffBar({
                 ) : (
                   <span
                     data-testid="sizing-handoff-cable-reference-note"
-                    className="border border-rule bg-paper px-2 py-0.5 text-[11px] text-ink-soft"
+                    className="border border-rule bg-paper px-2 py-0.5 text-xs text-ink-soft"
                   >
                     Hinweis · kein DC-Kabel im Plan
                   </span>
@@ -729,7 +802,7 @@ export function SizingHandoffBar({
               type="button"
               size="sm"
               variant="outline"
-              onClick={onDismiss}
+              onClick={handleDismissClick}
               className="h-7 px-3 text-xs"
             >
               Verwerfen
@@ -754,6 +827,7 @@ export function SizingHandoffBar({
 
   return (
     <section
+      ref={containerRef}
       data-testid="sizing-handoff-bar"
       data-variant={variant}
       role="region"
@@ -761,7 +835,7 @@ export function SizingHandoffBar({
       className={
         isDocked
           ? 'w-full shrink-0 border-t border-rule-strong bg-surface-panel text-xs text-foreground'
-          : 'border border-rule-strong bg-surface-panel text-xs text-foreground shadow-lg'
+          : 'border border-rule-strong bg-surface-panel text-xs text-foreground shadow-[var(--cad-shadow-overlay)]'
       }
     >
       {/* Header Row */}
@@ -775,16 +849,16 @@ export function SizingHandoffBar({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {onMinimize && (
+          {handleMinimizeClick && (
             <button
               type="button"
-              onClick={onMinimize}
+              onClick={handleMinimizeClick}
               data-testid="sizing-handoff-minimize"
               aria-label="Übergabe minimieren"
               className={
                 isDockedMobile
-                  ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
-                  : 'flex h-7 w-7 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                  ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                  : 'flex h-7 w-7 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
               }
             >
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -792,13 +866,13 @@ export function SizingHandoffBar({
           )}
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={handleDismissClick}
             data-testid="sizing-handoff-dismiss"
             aria-label="Übergabe verwerfen"
             className={
               isDockedMobile
-                ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
-                : 'flex h-7 w-7 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                : 'flex h-7 w-7 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
             }
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -811,6 +885,9 @@ export function SizingHandoffBar({
 
       {/* Inline Powerstation Target Toggle */}
       {powerstationTargetControls}
+
+      {/* Inline Solar Source Comparison Toggle */}
+      {solarSourceControls}
 
       {/* Node Updates List */}
       {nodePreviewItems.length > 0 && (
@@ -863,7 +940,7 @@ export function SizingHandoffBar({
                 value={selectedTargetEdgeId}
                 onChange={(e) => setUserPickedEdgeId(e.target.value)}
                 wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-xs font-medium text-ink focus:border-copper"
               >
                 {eligibleCableEdges.map((edge) => (
                   <option key={edge.id} value={edge.id}>
@@ -876,7 +953,7 @@ export function SizingHandoffBar({
           ) : (
             <span
               data-testid="sizing-handoff-cable-reference-note"
-              className="border border-rule bg-paper px-2 py-0.5 text-[11px] text-ink-soft"
+              className="border border-rule bg-paper px-2 py-0.5 text-xs text-ink-soft"
             >
               Hinweis · kein DC-Kabel im Plan
             </span>
@@ -892,7 +969,7 @@ export function SizingHandoffBar({
           type="button"
           size="sm"
           variant="outline"
-          onClick={onDismiss}
+          onClick={handleDismissClick}
           className={isDockedMobile ? 'min-h-10 px-3 text-xs' : 'h-8 px-3 text-xs'}
         >
           Verwerfen

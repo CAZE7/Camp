@@ -1,7 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
+import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { cableSizingFor } from '../../../lib/cableConditions';
+import {
+  DERATE_FACTOR,
+  MAX_MODELED_AMPACITY_A,
+  MAX_MODELED_CROSS_SECTION_MM2,
+} from '../../../lib/electrical';
 import { hasVoltageDropError, edgeDropInputs, evaluateCableEdge, resolveCableLength } from './voltageDrop';
+import { edgeVoltageDrop } from '../../../lib/autoWire/primitives';
+import { amps, meters, mm2 } from '../../../lib/units';
+import { verifyPlan } from '../../../lib/verify/pipeline';
 
 describe('hasVoltageDropError', () => {
   it('flaggt eine AC-Leitung oberhalb der 2-%-Grenze (4,6 V von 230 V)', () => {
@@ -23,7 +33,7 @@ describe('hasVoltageDropError', () => {
     const ac = hasVoltageDropError({
       isAC: true,
       I: 10,
-      length: 25,
+      length: 20,
       crossSection: 1.5,
       sysVoltage: 230,
       cumulativeDropVolts: 0,
@@ -31,7 +41,7 @@ describe('hasVoltageDropError', () => {
     const dc = hasVoltageDropError({
       isAC: false,
       I: 10,
-      length: 25,
+      length: 20,
       crossSection: 1.5,
       sysVoltage: 230,
       cumulativeDropVolts: 0,
@@ -331,7 +341,7 @@ describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen',
     expect(inputs.undersized).toBe(false);
 
     const drop = hasVoltageDropError({ ...inputs, cumulativeDropVolts: 0 });
-    expect(drop.totalDropPercentage).toBeCloseTo(1.11, 2);
+    expect(drop.totalDropPercentage).toBeCloseTo(1.35, 2);
     expect(drop.hasDropError).toBe(false);
   });
 
@@ -460,5 +470,590 @@ describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen',
     expect(evaluation.voltageUnverifiable).toBe(true);
     expect(evaluation.sysVoltage).toBe(0);
     expect(evaluation.crossSection).toBe(16);
+  });
+
+  it('deckt sysVoltage <= 0, outside-model ohne Querschnitt und Solar ohne nodes/edges ab', () => {
+    const zeroVoltage = hasVoltageDropError({
+      isAC: false,
+      I: 10,
+      length: 2,
+      crossSection: 2.5,
+      sysVoltage: 0,
+      cumulativeDropVolts: 0.5,
+    });
+    expect(zeroVoltage.totalDropPercentage).toBe(0);
+    expect(zeroVoltage.hasDropError).toBe(false);
+
+    const dcEdge: Edge<CableEdgeData> = {
+      id: 'e-huge',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 1, edgeDomain: 'DC_12V' },
+    };
+    const hugeEval = evaluateCableEdge({
+      edge: dcEdge,
+      sourceNode: { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: {} },
+      targetNode: { id: 'load', type: 'consumer', position: { x: 100, y: 0 }, data: {} },
+      operatingCurrent: 1000,
+      dcSystemVoltage: null,
+    });
+    expect(hugeEval.voltageUnverifiable).toBe(true);
+    expect(hugeEval.selection.beyondModeledRange).toBe(true);
+    expect(hugeEval.selection.requiredTableCurrentA).toBe(1000);
+
+    const solarEdge: Edge<CableEdgeData> = {
+      id: 'e-sol',
+      source: 'sol',
+      target: 'mppt',
+      sourceHandle: 'plus',
+      targetHandle: 'pv_in_plus',
+      data: { length: 2, edgeDomain: 'Solar' },
+    };
+    const solarEval = evaluateCableEdge({
+      edge: solarEdge,
+      sourceNode: { id: 'sol', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200 } },
+      targetNode: { id: 'mppt', type: 'mpptController', position: { x: 100, y: 0 }, data: { amps: 30 } },
+    });
+    expect(solarEval.I).toBe(0);
+    expect(solarEval.sysVoltage).toBeGreaterThan(0);
+  });
+});
+
+describe('PV-Durchführungen auf Solar-Vmp-Basis (solar-panel currentFlow)', () => {
+  it('bewertet solar -> fuse -> mpptController (2S 40 V, 10 A, 3 m, 1,5 mm²) an 40 V mit ~1,724 % Spannungsfall', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: { rating: 15 } },
+      { id: 'm1', type: 'mpptController', position: { x: 300, y: 0 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-f1',
+        source: 's2',
+        target: 'f1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f1-m1',
+        source: 'f1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+      {
+        id: 'e-m1-bat',
+        source: 'm1',
+        target: 'bat1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 10, edgeDomain: 'DC_12V' as const },
+      },
+    ];
+
+    const f1ToM1 = edges[2]!;
+    const evaluation = evaluateCableEdge({
+      edge: f1ToM1,
+      sourceNode: nodes[3],
+      targetNode: nodes[4],
+      nodes,
+      edges,
+    });
+    expect(evaluation.edgeDomain).toBe('Solar');
+    expect(evaluation.sysVoltage).toBeCloseTo(40, 6);
+    expect(evaluation.I).toBeCloseTo(10, 6);
+    expect(evaluation.recommendedCrossSection).toBe(1.5);
+    expect(evaluation.undersized).toBe(false);
+
+    const drop = hasVoltageDropError({ ...evaluation, cumulativeDropVolts: 0 });
+    expect(drop.totalDropPercentage).toBeCloseTo(2.094, 3);
+    expect(drop.hasDropError).toBe(false);
+
+    const cableCurrents = getCableCurrents(nodes, edges);
+    const viaPassContext = edgeDropInputs(f1ToM1, nodes[3], nodes[4], nodes, edges, undefined, {
+      cableCurrents,
+      dcSystemVoltage: 12.8,
+    });
+    expect(viaPassContext.sysVoltage).toBeCloseTo(40, 6);
+    expect(viaPassContext.recommendedCrossSection).toBe(1.5);
+  });
+
+  it('bewertet solar -> fuse -> busbar -> mpptController (2S 40 V) auf allen PV-Zwischenkanten an 40 V', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 500, y: 0 },
+        data: { nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: { rating: 15 } },
+      { id: 'pvBus', type: 'busbar', position: { x: 250, y: 0 }, data: {} },
+      { id: 'm1', type: 'mpptController', position: { x: 350, y: 0 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-f1',
+        source: 's2',
+        target: 'f1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f1-bus',
+        source: 'f1',
+        target: 'pvBus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+      {
+        id: 'e-bus-m1',
+        source: 'pvBus',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+    ];
+
+    const f1ToBus = evaluateCableEdge({
+      edge: edges[2]!,
+      sourceNode: nodes[3],
+      targetNode: nodes[4],
+      nodes,
+      edges,
+    });
+    const busToM1 = evaluateCableEdge({
+      edge: edges[3]!,
+      sourceNode: nodes[4],
+      targetNode: nodes[5],
+      nodes,
+      edges,
+    });
+
+    expect(f1ToBus.edgeDomain).toBe('Solar');
+    expect(f1ToBus.sysVoltage).toBeCloseTo(40, 6);
+    expect(f1ToBus.I).toBeCloseTo(10, 6);
+    expect(busToM1.edgeDomain).toBe('Solar');
+    expect(busToM1.sysVoltage).toBeCloseTo(40, 6);
+    expect(busToM1.I).toBeCloseTo(10, 6);
+  });
+
+  it('bewertet solar -> conduit -> mpptController (2S 40 V) an 40 V', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'c1', type: 'conduit', position: { x: 150, y: 0 }, data: {} },
+      { id: 'm1', type: 'mpptController', position: { x: 300, y: 0 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-c1',
+        source: 's2',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-c1-m1',
+        source: 'c1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+    ];
+
+    const c1ToM1 = evaluateCableEdge({
+      edge: edges[2]!,
+      sourceNode: nodes[3],
+      targetNode: nodes[4],
+      nodes,
+      edges,
+    });
+    expect(c1ToM1.edgeDomain).toBe('Solar');
+    expect(c1ToM1.sysVoltage).toBeCloseTo(40, 6);
+    expect(c1ToM1.I).toBeCloseTo(10, 6);
+  });
+
+  it('nutzt bei Dual-MPPT mit 40 V und 20 V jeweils die String-Vmp der eigenen Kante statt globaler arrayVmp', () => {
+    const nodes: Node[] = [
+      { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200, vmp: 20 } },
+      { id: 's2', type: 'solar', position: { x: 0, y: 80 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: { rating: 15 } },
+      { id: 'm1', type: 'mpptController', position: { x: 300, y: 0 }, data: {} },
+      { id: 's3', type: 'solar', position: { x: 0, y: 200 }, data: { watts: 200, vmp: 20 } },
+      { id: 'f2', type: 'fuse', position: { x: 150, y: 200 }, data: { rating: 15 } },
+      { id: 'm2', type: 'mpptController', position: { x: 300, y: 200 }, data: {} },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-s1-s2',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-s2-f1',
+        source: 's2',
+        target: 'f1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f1-m1',
+        source: 'f1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+      {
+        id: 'e-s3-f2',
+        source: 's3',
+        target: 'f2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      {
+        id: 'e-f2-m2',
+        source: 'f2',
+        target: 'm2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 1.5 },
+      },
+    ];
+
+    const evalMppt1 = evaluateCableEdge({
+      edge: edges[2]!,
+      sourceNode: nodes[2],
+      targetNode: nodes[3],
+      nodes,
+      edges,
+    });
+    const evalMppt2 = evaluateCableEdge({
+      edge: edges[4]!,
+      sourceNode: nodes[5],
+      targetNode: nodes[6],
+      nodes,
+      edges,
+    });
+
+    expect(evalMppt1.edgeDomain).toBe('Solar');
+    expect(evalMppt1.sysVoltage).toBeCloseTo(40, 6);
+    expect(evalMppt2.edgeDomain).toBe('Solar');
+    expect(evalMppt2.sysVoltage).toBeCloseTo(20, 6);
+  });
+
+  it('behält den solarDropBasisVoltageOf-Fallback bei direkter Solar-Kante ohne nodes/edges', () => {
+    const evaluation = evaluateCableEdge({
+      edge: {
+        id: 'e-solar-standalone',
+        source: 's1',
+        target: 'm1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 3, crossSection: 4, edgeDomain: 'Solar' as const },
+      },
+      sourceNode: { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 200 } },
+      targetNode: { id: 'm1', type: 'mpptController', position: { x: 100, y: 0 }, data: {} },
+    });
+
+    expect(evaluation.edgeDomain).toBe('Solar');
+    expect(evaluation.sysVoltage).toBe(18);
+  });
+});
+
+describe('evaluateCableEdge — Thermisches Derating bei unbestimmbarer DC-Spannung (dcSystemVoltage: null)', () => {
+  const sourceNode: Node = { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: {} };
+  const targetNode: Node = { id: 'load', type: 'consumer', position: { x: 100, y: 0 }, data: {} };
+
+  it('wendet Verlegebedingungen (55 °C, 4 gebündelte Stromkreise) bei 45 A / 16 mm² auch bei dcSystemVoltage: null an', () => {
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-derated',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        crossSection: 16,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 55,
+        bundledCircuits: 4,
+      },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    const expectedMax = cableSizingFor({ ambientC: 55, bundledCircuits: 4 }).thermalCrossSection(
+      45
+    ).maximumModeledCurrentA;
+    expect(evaluation.voltageUnverifiable).toBe(true);
+    expect(evaluation.sysVoltage).toBe(0);
+    expect(evaluation.crossSection).toBe(16);
+    expect(evaluation.recommendedCrossSection).toBe(50);
+    expect(evaluation.undersized).toBe(true);
+    expect(evaluation.selection.conditionsValid).toBe(true);
+    expect(evaluation.selection.beyondModeledRange).toBe(false);
+    expect(evaluation.selection.requiredTableCurrentA).toBeNull();
+    expect(evaluation.selection.maximumModeledCurrentA).toBeCloseTo(expectedMax, 6);
+    expect(evaluation.selection.maximumModeledCurrentA).toBeLessThan(MAX_MODELED_AMPACITY_A * DERATE_FACTOR);
+  });
+
+  it('erkennt beyondModeledRange anhand der reduzierten 185-mm²-Grenze statt der Referenzgrenze', () => {
+    const deratedMax = cableSizingFor({ ambientC: 55, bundledCircuits: 4 }).thermalCrossSection(
+      0
+    ).maximumModeledCurrentA;
+    const referenceMax = MAX_MODELED_AMPACITY_A * DERATE_FACTOR;
+    const currentBetweenLimits = Math.ceil(deratedMax + 10);
+    expect(currentBetweenLimits).toBeGreaterThan(deratedMax);
+    expect(currentBetweenLimits).toBeLessThan(referenceMax);
+
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-derated-limit',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 1,
+        crossSection: 185,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 55,
+        bundledCircuits: 4,
+      },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      operatingCurrent: currentBetweenLimits,
+      dcSystemVoltage: null,
+    });
+
+    expect(evaluation.voltageUnverifiable).toBe(true);
+    expect(evaluation.selection.conditionsValid).toBe(true);
+    expect(evaluation.selection.beyondModeledRange).toBe(true);
+    expect(evaluation.selection.requiredTableCurrentA).toBe(currentBetweenLimits);
+    expect(evaluation.selection.maximumModeledCurrentA).toBeCloseTo(deratedMax, 6);
+    expect(evaluation.recommendedCrossSection).toBe(MAX_MODELED_CROSS_SECTION_MM2);
+  });
+
+  it('bleibt unter Standard-Referenzbedingungen bei dcSystemVoltage: null identisch zur Referenz-Thermik', () => {
+    const edge: Edge<CableEdgeData> = {
+      id: 'e-reference',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        crossSection: 16,
+        edgeDomain: 'DC_12V' as const,
+      },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    expect(evaluation.voltageUnverifiable).toBe(true);
+    expect(evaluation.crossSection).toBe(16);
+    expect(evaluation.recommendedCrossSection).toBe(16);
+    expect(evaluation.undersized).toBe(false);
+    expect(evaluation.selection.conditionsValid).toBe(true);
+    expect(evaluation.selection.beyondModeledRange).toBe(false);
+    expect(evaluation.selection.requiredTableCurrentA).toBeNull();
+    expect(evaluation.selection.maximumModeledCurrentA).toBeCloseTo(
+      MAX_MODELED_AMPACITY_A * DERATE_FACTOR,
+      6
+    );
+  });
+
+  it('meldet ungültige Verlegebedingungen (ambientC: 999) nach Regel M auch bei dcSystemVoltage: null', () => {
+    const withStored: Edge<CableEdgeData> = {
+      id: 'e-invalid-stored',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        crossSection: 16,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 999,
+      },
+    };
+
+    const evalWithStored = evaluateCableEdge({
+      edge: withStored,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    expect(evalWithStored.voltageUnverifiable).toBe(true);
+    expect(evalWithStored.selection.conditionsValid).toBe(false);
+    expect(evalWithStored.selection.conditionsError).toBeTruthy();
+    expect(evalWithStored.selection.beyondModeledRange).toBe(false);
+    expect(evalWithStored.selection.requiredTableCurrentA).toBeNull();
+    expect(evalWithStored.selection.maximumModeledCurrentA).toBe(0);
+    expect(evalWithStored.recommendedCrossSection).toBe(1.5);
+    expect(evalWithStored.crossSection).toBe(16);
+    expect(evalWithStored.selection.crossSectionIsStored).toBe(true);
+    expect(evalWithStored.undersized).toBe(false);
+
+    const withoutStored: Edge<CableEdgeData> = {
+      id: 'e-invalid-unstored',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        length: 2,
+        edgeDomain: 'DC_12V' as const,
+        ambientC: 999,
+      },
+    };
+
+    const evalWithoutStored = evaluateCableEdge({
+      edge: withoutStored,
+      sourceNode,
+      targetNode,
+      operatingCurrent: 45,
+      dcSystemVoltage: null,
+    });
+
+    expect(evalWithoutStored.selection.conditionsValid).toBe(false);
+    expect(evalWithoutStored.selection.conditionsError).toBeTruthy();
+    expect(evalWithoutStored.recommendedCrossSection).toBe(1.5);
+    expect(evalWithoutStored.crossSection).toBe(1.5);
+    expect(evalWithoutStored.selection.crossSectionIsStored).toBe(false);
+    expect(evalWithoutStored.undersized).toBe(false);
+  });
+
+  it('70-°C-Parität: hasVoltageDropError stimmt exakt mit edgeVoltageDrop und verifyPlan überein', () => {
+    const I = 10;
+    const length = 5;
+    const crossSection = 4;
+    const sysVoltage = 12.8;
+
+    const uiDrop = hasVoltageDropError({
+      isAC: false,
+      I,
+      length,
+      crossSection,
+      sysVoltage,
+      cumulativeDropVolts: 0,
+    });
+    const autoWireDropPct = (edgeVoltageDrop(amps(I), meters(length), mm2(crossSection)) / sysVoltage) * 100;
+    expect(uiDrop.totalDropPercentage).toBeCloseTo(autoWireDropPct, 6);
+    expect(uiDrop.hasDropError).toBe(true); // 4,09 % > 3 % bei 70 °C
+
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 500, y: 0 },
+        data: { label: 'Kühlbox', watts: 120, hours: 4 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-p',
+        source: 'bat',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length, crossSection, fuseSize: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'e-m',
+        source: 'load',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length, crossSection },
+      },
+    ];
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    const vdr1 = report.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION'
+    );
+    expect(vdr1).toBeDefined();
+    expect(vdr1!.calculatedValue).toBeCloseTo(uiDrop.totalDropPercentage, 4);
   });
 });

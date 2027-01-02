@@ -38,7 +38,7 @@ const MENU_WIDTH = 232;
 const VIEWPORT_MARGIN = 8;
 const NUDGE_STEP = 16;
 const ITEM_BASE_CLASS =
-  'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground disabled:opacity-50 disabled:hover:bg-transparent';
+  'flex min-h-11 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground disabled:opacity-50 disabled:hover:bg-transparent';
 const ITEM_CLASS = `${ITEM_BASE_CLASS} text-foreground`;
 
 /**
@@ -464,7 +464,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                   type="button"
                   role="menuitem"
                   tabIndex={-1}
-                  className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="flex h-11 w-11 items-center justify-center rounded text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(0, -NUDGE_STEP)}
                   aria-label={`${nudgeTargetLabel} nach oben verschieben`}
                 >
@@ -476,7 +476,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                   role="menuitem"
                   tabIndex={-1}
                   data-menu-axis="horizontal"
-                  className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="flex h-11 w-11 items-center justify-center rounded text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(-NUDGE_STEP, 0)}
                   aria-label={`${nudgeTargetLabel} nach links verschieben`}
                 >
@@ -488,7 +488,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                   role="menuitem"
                   tabIndex={-1}
                   data-menu-axis="horizontal"
-                  className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="flex h-11 w-11 items-center justify-center rounded text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(NUDGE_STEP, 0)}
                   aria-label={`${nudgeTargetLabel} nach rechts verschieben`}
                 >
@@ -499,7 +499,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                   type="button"
                   role="menuitem"
                   tabIndex={-1}
-                  className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="flex h-11 w-11 items-center justify-center rounded text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(0, NUDGE_STEP)}
                   aria-label={`${nudgeTargetLabel} nach unten verschieben`}
                 >
@@ -525,22 +525,20 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {copyLabel}
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={ITEM_CLASS}
+                disabled={pasteDisabled}
+                aria-disabled={pasteDisabled ? 'true' : undefined}
+                title={pasteTooltip}
+                onClick={pasteTarget}
+              >
+                <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Einfügen
+              </button>
             </>
-          )}
-          {!capabilities.isReadOnly && state.targetType === 'node' && state.targetId && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className={ITEM_CLASS}
-              disabled={pasteDisabled}
-              aria-disabled={pasteDisabled ? 'true' : undefined}
-              title={pasteTooltip}
-              onClick={pasteTarget}
-            >
-              <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Einfügen
-            </button>
           )}
           {canReconnectInInspector && (
             <button
@@ -586,7 +584,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         </>
       )}
 
-      {!capabilities.isReadOnly && state.targetType === 'pane' && (
+      {canEditGraphElements && state.targetType === 'pane' && (
         <>
           <button
             type="button"
@@ -628,9 +626,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         disabled={clearSelectionDisabled}
         aria-disabled={clearSelectionDisabled ? 'true' : undefined}
         onClick={() => {
-          const store = usePlannerStore.getState();
-          store.setSelectedNodes([]);
-          store.setSelectedEdges([]);
+          usePlannerStore.getState().clearSelection();
           closeMenu(true);
         }}
       >

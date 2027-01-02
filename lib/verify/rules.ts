@@ -27,6 +27,8 @@
  * die Einschränkung in `limitation`.
  */
 
+import { EBL_TRENNRELAIS_MODES } from '../domain/electroblock';
+import { RCD_SELECTIVITY_RATIO_HEURISTIC } from './physics';
 import {
   VERIFICATION_PROFILES,
   type InstallationContext,
@@ -68,6 +70,9 @@ export interface RuleSpec {
 
 const ALL_CONTEXTS: readonly InstallationContext[] = ['VEHICLE', 'MARINE', 'STATIONARY'];
 const CRAFT_CONTEXTS: readonly InstallationContext[] = ['VEHICLE', 'MARINE'];
+const PASSING_EBL_TRENNRELAIS_MODES = EBL_TRENNRELAIS_MODES.filter((mode) => mode !== 'active')
+  .map((mode) => `'${mode}'`)
+  .join(', ');
 
 /**
  * Die vollständige Regelmatrix. Reihenfolge = Pass-Reihenfolge; innerhalb
@@ -314,9 +319,9 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
-    formalTest: '∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl)) ⇒ ¬∃ booster ∈ DC_DC',
+    formalTest: `∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl) ∧ trennrelaisMode = 'active') ⇒ ¬∃ booster ∈ DC_DC (trennrelaisMode ∈ {${PASSING_EBL_TRENNRELAIS_MODES}} bestehen)`,
     abortCriterion:
-      'Aktives internes EBL-Trennrelais bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)',
+      "Aktives internes EBL-Trennrelais (trennrelaisMode = 'active', nicht stillgelegt/eingeschleift) bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)",
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
@@ -382,7 +387,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'I_2 liefert laut §433.1 der Hersteller bzw. die Produktnorm. Fehlt der Wert und ist er für die Bauform nicht belegt (Bolzensicherungen, Class T), meldet die Engine UNPROVABLE statt zu schätzen.',
+      'I_2 liefert laut §433.1 der Hersteller bzw. die Produktnorm. Für Class T (UL 248-15, 1,35 × In) und gPV (IEC 60269-6, 1,45 × In) wertet die Engine den Produktnormwert als VERIFIED_NORM aus. Fehlt der Datenblattwert (`i2A`) und fehlt die Bauform (`fuseType`) oder handelt es sich um eine Bolzensicherung ohne belegten Produktnorm-Prüfstrom (MIDI, MEGA, ANL, MRBF), meldet die Engine UNPROVABLE statt zu schätzen.',
   },
   {
     id: 'AMP-003-source-protection-position',
@@ -409,19 +414,22 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 3,
     title: 'Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit',
     requirement:
-      'Das Schutzorgan muss für die DC-Systemspannung zugelassen sein (U_max,DC ≥ U_sys, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom an seinem Einbauort sicher abschalten (I_cn ≥ I_k).',
-    standard: 'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts)',
+      'Das Schutzorgan muss für die anliegende DC-Spannung zugelassen sein (Batteriekreis: U_max,DC ≥ U_sys; PV-Kreis: U_max,DC ≥ Kalt-Voc, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom am eigenen Einbauort sicher abschalten (Batteriekreis: I_cn ≥ I_k oder qualifizierter vorgelagerter Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1; PV-Kreis: I_cn ≥ I_sc).',
+    standard:
+      'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle / IEC 60364-4-43 §434.5.1 (CAMP-Modell lib/shortCircuit.ts, lib/electricalGraph/shortCircuitPath.ts & lib/solar.ts)',
     clause: null,
     provenance: 'VERIFIED_DATASHEET',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
-    abortCriterion: '∃ Schutzorgan mit U_max,DC < U_sys ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
+    formalTest:
+      '∀ Schutzorgan am eigenen Einbauort (DC: U = U_sys, I_fault = I_k(Schleifenimpedanz); PV: U = Kalt-Voc, I_fault = I_sc): U_max,DC ≥ U ∧ (fuseType gesetzt ⇒ isFuseTypeRatedForCurrent(fuseType, I_n)) ∧ (I_cn(U) ≥ I_fault ∨ qualifizierter Back-up-Schutz nach §434.5.1)',
+    abortCriterion:
+      '∃ Schutzorgan mit U_max,DC < U ∨ (fuseType gesetzt ∧ ¬isFuseTypeRatedForCurrent(fuseType, I_n)) ∨ (I_cn < I_fault ohne qualifizierten Back-up-Schutz) → FAIL (CRITICAL_SAFETY); Back-up-Schutz ohne Hersteller-I²t-Nachweis, fehlende PV-Voc, fehlendes I_k, DC-Insel-Spannungskonflikt (inkl. DC-DC-Ausgangsspannungskonflikt) oder unentschiedene Banktopologie → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Datenblattwerte des konkreten Produkts (`fuseBreakingCapacity`, `fuseMaxVoltageV`) schlagen die Tabelle.',
+      'Batterie-I_k ist eine standortbezogene Schleifenimpedanz-Schätzung (Bank-Innenwiderstand nach Topologie bei 20 °C, vorgelagerte Plus- und gepaarte Minus-Zuleitungen, lokaler fuseOffset sowie konservative Übergangs-/Vorsicherungs-Pauschalen als MODEL_ASSUMPTION; fehlende Kabelmaße gehen mit 0 Ω ein). Vorgelagerter Back-up-Schutz nach IEC 60364-4-43 Abschnitt 434.5.1 wird als Hinweis (UNVERIFIABLE) angerechnet, ersetzt aber keinen Hersteller-I²t-Nachweis. PV-Kalt-Voc nutzt die dokumentierte Modellannahme −20 °C und −0,35 %/K Standard-Temperaturkoeffizient (lib/solar.ts). Katalog-Bauformen im Modell: Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC, MRBF bis 58 V DC (30–300 A), Class T bis 160 V DC (100–400 A) und gPV (10×38 mm, 1–30 A) bis 1 000 V DC / 10 kA. Explizite Datenblattwerte (`fuseBreakingCapacity`, `fuseMaxVoltageV`) umgehen die Katalog-Nennstromprüfung nur, wenn `fuseType` zuvor geleert wurde.',
   },
   {
     id: 'AMP-005-selectivity',
@@ -487,16 +495,17 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-008-transfer-switch-ampacity',
     pass: 3,
-    title: 'Dauerstrom-Belastbarkeit der Netzvorrangschaltung (ATS)',
+    title: 'Dauerstrom-Belastbarkeit der Netzvorrangschaltung (ATS / Kombi-Wechselrichter / Powerstation)',
     requirement:
-      'Der AC-Durchleitungs- bzw. Eingangsstrom einer Netzvorrangschaltung (separat oder im Kombi-Wechselrichter integriert) darf deren Nennstrom (transferSwitchAmps) nicht überschreiten.',
-    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Netzvorrangschaltung / Kombi-Wechselrichter)',
+      'Der AC-Durchleitungs- bzw. Eingangsstrom einer Netzvorrangschaltung (separat oder in Kombi-Wechselrichter bzw. Powerstation integriert) darf deren Nennstrom (transferSwitchAmps) nicht überschreiten.',
+    standard:
+      'Herstellerangabe Dauerstrom-Belastbarkeit (Netzvorrangschaltung / Kombi-Wechselrichter / Powerstation)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'I_AC,ATS ≤ I_n,ATS',
     abortCriterion:
-      '∃ Netzvorrangschaltung / Kombi-Wechselrichter mit I_AC > transferSwitchAmps → FAIL (CODE_VIOLATION); fehlender Nennstrom oder fehlender AC-Strom → UNPROVABLE',
+      '∃ Netzvorrangschaltung / Kombi-Wechselrichter / Powerstation mit I_AC > transferSwitchAmps → FAIL (CODE_VIOLATION); fehlender Nennstrom oder fehlender AC-Strom → UNPROVABLE',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
@@ -507,16 +516,17 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-009-ac-input-limit',
     pass: 3,
-    title: 'AC-Eingangslimit des Kombi-Wechselrichters',
+    title: 'AC-Eingangslimit des Kombi-Wechselrichters / der Powerstation',
     requirement:
-      'Der AC-Landstrom-Eingangsstrom eines Kombi-Wechselrichters (Durchleitung plus Ladegerät) darf das eingestellte AC-Eingangslimit (acInputLimitAmps) nicht überschreiten.',
-    standard: 'Herstellerangabe AC-Eingangsstromgrenze (Kombi-Wechselrichter / Landstrom-Absicherung)',
+      'Der AC-Landstrom-Eingangsstrom eines Kombi-Wechselrichters oder einer Powerstation (Durchleitung plus Ladegerät) darf das eingestellte AC-Eingangslimit (acInputLimitAmps) nicht überschreiten.',
+    standard:
+      'Herstellerangabe AC-Eingangsstromgrenze (Kombi-Wechselrichter / Powerstation / Landstrom-Absicherung)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'I_AC,in ≤ I_limit,AC',
     abortCriterion:
-      '∃ Kombi-Wechselrichter mit I_AC,in > acInputLimitAmps → FAIL (CODE_VIOLATION); fehlendes Limit oder unbestimmbarer Eingangsstrom bei angeschlossenem ac_in → UNPROVABLE',
+      '∃ Kombi-Wechselrichter / Powerstation mit I_AC,in > acInputLimitAmps → FAIL (CODE_VIOLATION); fehlendes Limit oder unbestimmbarer Eingangsstrom bei angeschlossenem ac_in → UNPROVABLE',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
@@ -593,7 +603,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 4,
     title: 'Spannungsfall einer Leitung',
     requirement:
-      'Der Spannungsfall einer Leitung darf das Budget ihrer Lastklasse nicht überschreiten (Ladekreise/Sensorik 1 %, Standard 3 %).',
+      'Der Spannungsfall einer Leitung darf das Budget ihrer Lastklasse bzw. Domäne nicht überschreiten (DC: Ladekreise/Sensorik 1 %, Standard 3 %; 230 V AC: 2 %).',
     standard: 'CAMP-Planungsvorgabe ΔU-Budget (DIN VDE 0298-4 enthält keine Spannungsfall-Grenzwerte)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
@@ -605,14 +615,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Die Grenzwerte 1 %/3 % sind Planungsvorgaben (fachüblich), keine Normzitate; ρ(T) wird mit der Leiter-Betriebstemperatur gerechnet.',
+      'Die Grenzwerte 1 %/3 % (DC) bzw. 2 % (230 V AC) sind Planungsvorgaben (fachüblich), keine Normzitate; ρ(T) wird mit der Leiter-Betriebstemperatur gerechnet.',
   },
   {
     id: 'VDR-002-voltage-drop-path',
     pass: 4,
     title: 'Spannungsfall über den Gesamtpfad',
     requirement:
-      'Der kumulierte Spannungsfall von der Quelle bis zum Verbraucher darf das Budget nicht reißen.',
+      'Der kumulierte Spannungsfall von der Quelle bis zum Verbraucher oder Wandlereingang darf das Budget nicht reißen (DC: Ladekreise/Sensorik 1 %, Standard 3 %; 230 V AC: 2 %).',
     standard: 'CAMP-Planungsvorgabe ΔU-Budget',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
@@ -774,19 +784,17 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     title: 'Selektivität der RCD-Kaskade',
     requirement:
       'Bei zwei RCDs in Reihe soll der vorgelagerte selektiv (zeitverzögert) und mindestens dreimal so unempfindlich sein.',
-    standard: 'Fachpraxis RCD-Selektivität (Verhältnis 3:1)',
+    standard: `Fachpraxis RCD-Selektivität (Verhältnis ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1)`,
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: 'upstream.selective = true ∨ IΔn,upstream ≥ 3 · IΔn,downstream',
-    abortCriterion:
-      '∃ RCD-Paar ohne Selektivität (nicht selektiv und Verhältnis < 3) → FAIL (CODE_VIOLATION)',
+    formalTest: `upstream.selective = true ∧ IΔn,upstream ≥ ${RCD_SELECTIVITY_RATIO_HEURISTIC} · IΔn,downstream`,
+    abortCriterion: `∃ RCD-Paar ohne Selektivität (nicht selektiv oder Verhältnis < ${RCD_SELECTIVITY_RATIO_HEURISTIC}) → FAIL (CODE_VIOLATION)`,
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
-    limitation:
-      'Das 3:1-Verhältnis ist Fachpraxis (nicht normbelegt); die Norm fordert die Herstellerprüfung.',
+    limitation: `Das ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1-Verhältnis ist Fachpraxis (nicht normbelegt); die Norm fordert die Herstellerprüfung.`,
   },
   {
     id: 'NET-001-pen-forbidden',
@@ -799,7 +807,8 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'DERIVED',
     formalTest: 'declaredSystemForm ≠ TN-C ∧ N- und PE-Führung getrennt',
-    abortCriterion: '∃ Einspeisung mit deklariertem TN-C/PEN → FAIL (CRITICAL_SAFETY)',
+    abortCriterion:
+      '∃ Einspeisung mit deklariertem TN-C/PEN ∨ ∃ landstromgespeister Kombi-Wandler mit fester N-PE-Brücke → FAIL (CRITICAL_SAFETY)',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
@@ -812,14 +821,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 5,
     title: 'Fehlerschleife der Wechselrichter-Insel',
     requirement:
-      'Ein Wechselrichter mit mehr als einem angeschlossenen Verbraucher bildet ein eigenes Netz; der Fehlerschutz muss dort durch N-PE-Bezug + RCD oder durch Schutztrennung je Verbraucher sichergestellt sein.',
+      'Ein Wechselrichter mit mehr als einem angeschlossenen Verbraucher bildet ein eigenes Netz; der Fehlerschutz muss dort durch N-PE-Bezug + RCD (I_Δn ≤ 30 mA) oder durch Schutztrennung je Verbraucher sichergestellt sein.',
     standard: 'CAMP-Modell (Insel-Netzform) + RCD-Anwendungshandbuch (Inselbetrieb)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
     formalTest:
-      'Insel mit ≥ 2 Lasten ⇒ (neutralEarthBond ∈ {always, dynamic} ∧ RCD vorhanden) ∨ (je Last eigene Schutztrennung)',
-    abortCriterion: 'Insel mit ≥ 2 Lasten ohne N-PE-Bezug und ohne RCD → FAIL (CRITICAL_SAFETY)',
+      'Insel mit ≥ 2 Lasten ⇒ (neutralEarthBond ∈ {always, dynamic} ∧ RCD mit I_Δn ≤ 30 mA vorhanden) ∨ (je Last eigene Schutztrennung)',
+    abortCriterion: 'Insel mit ≥ 2 Lasten ohne N-PE-Bezug oder ohne RCD ≤ 30 mA → FAIL (CRITICAL_SAFETY)',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',

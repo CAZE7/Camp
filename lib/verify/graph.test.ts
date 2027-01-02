@@ -715,3 +715,145 @@ describe('lib/verify/graph — Elektroblock-Normalisierung und hasInternalShunt-
     expect(topo008[0]?.entity.id).toBe('ebl-1');
   });
 });
+
+describe('lib/verify/graph — PV-Durchführungen auf Solar-Vmp-Basis', () => {
+  it('klassifiziert solar -> fuse -> mpptController (2S 40 V) als carrier: solar mit solarBasisVoltageV = 40', () => {
+    const graph = buildConductionGraph(
+      [
+        houseBattery('bat1'),
+        fixtureNode('s1', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('s2', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('f1', 'fuse', { rating: 15 }),
+        fixtureNode('m1', 'mpptController', { amps: 50, maxPvVoltage: 100, maxPvIsc: 60 }),
+      ],
+      [
+        fixtureEdge('e-s1-s2', 's1', 'plus', 's2', 'minus', { length: 1, crossSection: 4 }),
+        fixtureEdge('e-s2-f1', 's2', 'plus', 'f1', 'plus', { length: 3, crossSection: 1.5 }),
+        fixtureEdge('e-f1-m1', 'f1', 'plus', 'm1', 'plus', { length: 3, crossSection: 1.5 }),
+        fixtureEdge('e-m1-bat', 'm1', 'plus', 'bat1', 'plus', { length: 1, crossSection: 10 }),
+      ]
+    );
+
+    const f1ToM1 = graph.cableById.get('e-f1-m1');
+    expect(f1ToM1).toBeDefined();
+    expect(f1ToM1?.carrier).toBe('solar');
+    expect(f1ToM1?.solarBasisVoltageV).toBeCloseTo(40, 6);
+    expect(nominalVoltageOfCable(f1ToM1!, graph.systemVoltageV)).toBeCloseTo(40, 6);
+  });
+
+  it('klassifiziert solar -> fuse -> busbar -> mpptController (2S 40 V) auf Zwischenbrücken als solar', () => {
+    const graph = buildConductionGraph(
+      [
+        houseBattery('bat1'),
+        fixtureNode('s1', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('s2', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('f1', 'fuse', { rating: 15 }),
+        fixtureNode('pvBus', 'busbar'),
+        fixtureNode('m1', 'mpptController', { amps: 50, maxPvVoltage: 100, maxPvIsc: 60 }),
+      ],
+      [
+        fixtureEdge('e-s1-s2', 's1', 'plus', 's2', 'minus', { length: 1, crossSection: 4 }),
+        fixtureEdge('e-s2-f1', 's2', 'plus', 'f1', 'plus', { length: 3, crossSection: 1.5 }),
+        fixtureEdge('e-f1-bus', 'f1', 'plus', 'pvBus', 'plus', { length: 3, crossSection: 1.5 }),
+        fixtureEdge('e-bus-m1', 'pvBus', 'plus', 'm1', 'plus', { length: 3, crossSection: 1.5 }),
+      ]
+    );
+
+    const f1ToBus = graph.cableById.get('e-f1-bus');
+    const busToM1 = graph.cableById.get('e-bus-m1');
+    expect(f1ToBus?.carrier).toBe('solar');
+    expect(f1ToBus?.solarBasisVoltageV).toBeCloseTo(40, 6);
+    expect(busToM1?.carrier).toBe('solar');
+    expect(busToM1?.solarBasisVoltageV).toBeCloseTo(40, 6);
+  });
+
+  it('klassifiziert solar -> conduit -> mpptController (2S 40 V) als solar mit 40 V Basisspannung', () => {
+    const graph = buildConductionGraph(
+      [
+        houseBattery('bat1'),
+        fixtureNode('s1', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('s2', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('c1', 'conduit'),
+        fixtureNode('m1', 'mpptController', { amps: 50, maxPvVoltage: 100, maxPvIsc: 60 }),
+      ],
+      [
+        fixtureEdge('e-s1-s2', 's1', 'plus', 's2', 'minus', { length: 1, crossSection: 4 }),
+        fixtureEdge('e-s2-c1', 's2', 'plus', 'c1', 'plus', { length: 2, crossSection: 4 }),
+        fixtureEdge('e-c1-m1', 'c1', 'plus', 'm1', 'plus', { length: 3, crossSection: 1.5 }),
+      ]
+    );
+
+    const c1ToM1 = graph.cableById.get('e-c1-m1');
+    expect(c1ToM1?.carrier).toBe('solar');
+    expect(c1ToM1?.solarBasisVoltageV).toBeCloseTo(40, 6);
+  });
+
+  it('trennt bei Dual-MPPT (40 V / 20 V) die solarBasisVoltageV je MPPT-Zweig', () => {
+    const graph = buildConductionGraph(
+      [
+        fixtureNode('s1', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('s2', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('f1', 'fuse', { rating: 15 }),
+        fixtureNode('m1', 'mpptController', { amps: 50, maxPvVoltage: 100, maxPvIsc: 60 }),
+        fixtureNode('s3', 'solar', { watts: 200, vmp: 20 }),
+        fixtureNode('f2', 'fuse', { rating: 15 }),
+        fixtureNode('m2', 'mpptController', { amps: 30, maxPvVoltage: 75, maxPvIsc: 35 }),
+      ],
+      [
+        fixtureEdge('e-s1-s2', 's1', 'plus', 's2', 'minus', { length: 1, crossSection: 4 }),
+        fixtureEdge('e-s2-f1', 's2', 'plus', 'f1', 'plus', { length: 2, crossSection: 4 }),
+        fixtureEdge('e-f1-m1', 'f1', 'plus', 'm1', 'plus', { length: 3, crossSection: 1.5 }),
+        fixtureEdge('e-s3-f2', 's3', 'plus', 'f2', 'plus', { length: 2, crossSection: 4 }),
+        fixtureEdge('e-f2-m2', 'f2', 'plus', 'm2', 'plus', { length: 3, crossSection: 1.5 }),
+      ]
+    );
+
+    const mppt1Edge = graph.cableById.get('e-f1-m1');
+    const mppt2Edge = graph.cableById.get('e-f2-m2');
+    expect(mppt1Edge?.carrier).toBe('solar');
+    expect(mppt1Edge?.solarBasisVoltageV).toBeCloseTo(40, 6);
+    expect(mppt2Edge?.carrier).toBe('solar');
+    expect(mppt2Edge?.solarBasisVoltageV).toBeCloseTo(20, 6);
+  });
+
+  it('leitet fehlende Kabellängen aus routeLengthPxByEdgeId oder Knotenpositionen ab und markiert lengthIsAssumption', () => {
+    const bat = {
+      ...fixtureNode('bat1', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      position: { x: 0, y: 0 },
+    };
+    const loadA = {
+      ...fixtureNode('loadA', 'consumer', { watts: 60 }),
+      position: { x: 300, y: 400 }, // euklidische Distanz = 500 px → 5,0 m
+    };
+    const loadB = {
+      ...fixtureNode('loadB', 'consumer', { watts: 60 }),
+      position: { x: 0, y: 0 }, // Distanz 0 px → Regel M: lengthM = null
+    };
+    const edges = [
+      fixtureEdge('e-explicit', 'bat1', 'plus', 'loadA', 'plus', { length: 2.5, crossSection: 4 }),
+      fixtureEdge('e-routed', 'loadA', 'minus', 'bat1', 'minus', { crossSection: 4 }),
+      fixtureEdge('e-geom', 'bat1', 'plus', 'loadA', 'plus', { crossSection: 4 }),
+      fixtureEdge('e-missing', 'bat1', 'plus', 'loadB', 'plus', { crossSection: 4 }),
+    ];
+
+    const graph = buildConductionGraph([bat, loadA, loadB], edges, {
+      routeLengthPxByEdgeId: { 'e-routed': 650, 'e-explicit': 999 },
+    });
+
+    const explicit = graph.cableById.get('e-explicit');
+    expect(explicit?.lengthM).toBe(2.5);
+    expect(explicit?.lengthIsAssumption).toBe(false);
+
+    const routed = graph.cableById.get('e-routed');
+    expect(routed?.lengthM).toBeCloseTo(6.5, 6);
+    expect(routed?.lengthIsAssumption).toBe(true);
+
+    const geom = graph.cableById.get('e-geom');
+    expect(geom?.lengthM).toBeCloseTo(5.0, 6);
+    expect(geom?.lengthIsAssumption).toBe(true);
+
+    const missing = graph.cableById.get('e-missing');
+    expect(missing?.lengthM).toBeNull();
+    expect(missing?.lengthIsAssumption).toBe(false);
+  });
+});

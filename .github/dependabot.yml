@@ -24,3 +24,10 @@ updates:
     schedule:
       interval: monthly
     labels: ["dependencies", "github-actions"]
+
+  # Python-Abhängigkeiten für die Pin-/OG-Bildpipeline (scripts/design/requirements-pins.txt).
+  - package-ecosystem: pip
+    directory: "/scripts/design"
+    schedule:
+      interval: monthly
+    labels: ["dependencies", "python"]

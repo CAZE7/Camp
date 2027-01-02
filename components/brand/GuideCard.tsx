@@ -42,23 +42,25 @@ export function GuideCard({
     <Link
       href={href}
       className={cn(
-        'node-card group flex h-full flex-col gap-3 rounded p-5',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+        'group flex h-full flex-col gap-2.5 border-t border-control-border pt-4 pb-5 transition-colors',
+        'hover:bg-surface-panel/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
         className
       )}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-baseline justify-between gap-3">
         {index ? (
-          <span className="font-mono text-xs font-medium text-oxide" aria-hidden="true">
+          <span className="font-mono text-xs font-medium text-oxide tabular-nums" aria-hidden="true">
             {index}
           </span>
         ) : null}
         {meta ? <span className="panel-title ml-auto">{meta}</span> : null}
       </div>
-      <h3 className="font-display text-lg leading-snug font-semibold text-ink">{title}</h3>
+      <h3 className="font-display text-lg leading-snug font-semibold text-ink group-hover:text-oxide">
+        {title}
+      </h3>
       <p className="text-sm leading-relaxed text-ink-soft">{body}</p>
       {facts && facts.length > 0 ? (
-        <ul className="mt-auto flex flex-wrap gap-x-3 gap-y-1">
+        <ul className="mt-auto flex flex-wrap gap-x-3 gap-y-1 pt-1">
           {facts.map((fact) => (
             <li key={fact} className="caption-xs text-ink-soft">
               {fact}
@@ -66,7 +68,7 @@ export function GuideCard({
           ))}
         </ul>
       ) : null}
-      <span className="inline-flex items-center gap-1 text-sm font-semibold text-copper">
+      <span className="inline-flex items-center gap-1 pt-1 text-sm font-semibold text-copper">
         {cta}
         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
       </span>

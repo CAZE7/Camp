@@ -6,6 +6,7 @@ import {
   findPersistedGeometryReads,
   findResearchKernelImports,
   findRoutingV2Loaders,
+  findStaticLazyDialogImports,
   isProductionSource,
   type SourceFile,
 } from './rules';
@@ -182,6 +183,47 @@ describe('Regel A — lib importiert keine App-Schichten, in jeder Importform', 
         ],
         layers
       )
+    ).toEqual([]);
+  });
+});
+
+describe('Regel Lazy-Dialoge — dynamische Planer-Dialoge werden nicht statisch importiert', () => {
+  it.each([
+    ["import { openEblRetrofitWizard } from '../EblRetrofitWizard';", 'EblRetrofitWizard named import'],
+    ["import { BOMModal } from './BOMModal';", 'BOMModal named import'],
+    ["import { AutoWireReviewModal } from './AutoWireReviewModal';", 'AutoWireReviewModal named import'],
+    ["import EblWizard from './EblRetrofitWizard';", 'Default-Import'],
+    ["import './BOMModal';", 'Side-Effect-Import'],
+    ["const mod = require('./AutoWireReviewModal');", 'require'],
+    ["export { openEblRetrofitWizard } from './EblRetrofitWizard';", 'Value Re-Export'],
+    [
+      "import { type EblWizardStep, openEblRetrofitWizard } from '../EblRetrofitWizard';",
+      'gemischter Typ-/Wert-Import',
+    ],
+  ])('erkennt %s (%s)', (snippet) => {
+    const hits = findStaticLazyDialogImports([
+      prod('components/planner/hooks/usePlannerActions.ts', snippet),
+    ]);
+    expect(hits).toHaveLength(1);
+  });
+
+  it('erlaubt dynamische Imports, reine Typ-Importe, Kommentare und Testdateien', () => {
+    expect(
+      findStaticLazyDialogImports([
+        prod(
+          'components/PlannerInner.tsx',
+          [
+            "import type { OnboardingOutcome } from './planner/OnboardingWizard';",
+            "import { type EblWizardStep } from './planner/EblRetrofitWizard';",
+            "export type { EblRetrofitWizardProps } from './planner/EblRetrofitWizard';",
+            "const DynamicEbl = dynamic(() => import('./planner/EblRetrofitWizard').then((m) => m.EblRetrofitWizard));",
+            "const DynamicBom = dynamic(() => import('./planner/BOMModal').then((m) => m.BOMModal));",
+            "const DynamicReview = dynamic(() => import('./planner/AutoWireReviewModal').then((m) => m.AutoWireReviewModal));",
+            "// import { BOMModal } from './BOMModal';",
+          ].join('\n')
+        ),
+        test('components/planner/BOMModal.test.tsx', "import { BOMModal } from './BOMModal';"),
+      ])
     ).toEqual([]);
   });
 });

@@ -201,7 +201,7 @@ export const TEMPLATE_ALLROUNDER = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 440 },
-      data: { label: '500W Inverter', watts: 500, continuousPower: 500, idleWatts: 6, hasRcd: true },
+      data: { label: '500W Inverter', watts: 500, continuousPower: 500, idleWatts: 6, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -227,7 +227,7 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 980, y: 540 },
       data: { label: '230V Steckdose', watts: 300, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 816 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -447,7 +447,7 @@ export const TEMPLATE_AUTARK = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '600W Inverter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: true },
+      data: { label: '600W Inverter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -473,7 +473,7 @@ export const TEMPLATE_AUTARK = {
       position: { x: 980, y: 540 },
       data: { label: 'E-Bike-Lader / Reisekocher (230 V)', watts: 500, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -501,7 +501,13 @@ export const TEMPLATE_AUTARK = {
       target: 'charger-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'ato', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 10,
+        fuseSize: 25,
+        fuseType: 'gpv',
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-charger-busbar',
@@ -611,7 +617,7 @@ export const TEMPLATE_AUTARK = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -806,7 +812,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '1200W Inverter', watts: 1200, continuousPower: 1200, idleWatts: 15, hasRcd: true },
+      data: { label: '1200W Inverter', watts: 1200, continuousPower: 1200, idleWatts: 15, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -832,7 +838,7 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1000, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1022,7 +1028,7 @@ export const TEMPLATE_AUTARK_24V = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -1135,7 +1141,7 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '2000W Inverter', watts: 2000, continuousPower: 2000, idleWatts: 20, hasRcd: true },
+      data: { label: '2000W Inverter', watts: 2000, continuousPower: 2000, idleWatts: 20, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -1161,7 +1167,7 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1800, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1357,7 +1363,7 @@ export const TEMPLATE_AUTARK_48V = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -1411,7 +1417,7 @@ export const TEMPLATE_NVS_230V = {
     {
       id: 'ac-charger-1',
       type: 'acBatteryCharger',
-      position: { x: 380, y: 60 },
+      position: { x: 380, y: 160 },
       data: { label: '230-V-Ladegerät 20 A', amps: 20 },
     },
     {
@@ -1430,7 +1436,7 @@ export const TEMPLATE_NVS_230V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 380 },
-      data: { label: '600W Wechselrichter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: true },
+      data: { label: '600W Wechselrichter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: false },
     },
     {
       id: 'ats-1',
@@ -1444,7 +1450,7 @@ export const TEMPLATE_NVS_230V = {
       position: { x: 980, y: 120 },
       data: { label: '230-V-Steckdosenkreis', watts: 500, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 660 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 720 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1694,7 +1700,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       position: { x: 1180, y: 400 },
       data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 640, y: 660 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 640, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1772,7 +1778,7 @@ export const TEMPLATE_EBL_RETROFIT = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -1918,8 +1924,8 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         neutralEarthBond: 'never',
         hasRcd: false,
         hasTransferSwitch: true,
-        transferSwitchAmps: 16,
-        acInputLimitAmps: 16,
+        transferSwitchAmps: 10,
+        acInputLimitAmps: 10,
         chargerAmps: 100,
       },
     },
@@ -1946,7 +1952,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
       id: 'cons-coffee',
       type: 'consumer230v',
       position: { x: 960, y: 340 },
-      data: { label: 'Kaffeemaschine 230 V', watts: 1200, hours: 0.3, loadClass: 'II', acSourceId: 'ps-1' },
+      data: { label: 'Kaffeemaschine 230 V', watts: 800, hours: 0.45, loadClass: 'II', acSourceId: 'ps-1' },
     },
     { id: 'ground-1', type: 'ground', position: { x: 600, y: 460 }, data: { label: 'Massepunkt' } },
   ] as Node[],
@@ -1958,7 +1964,13 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
       target: 'ps-1',
       targetHandle: 'pv_plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 6, fuseSize: 15, fuseType: 'ato', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 6,
+        fuseSize: 15,
+        fuseType: 'gpv',
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-solar-ps-minus',
@@ -2017,7 +2029,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {

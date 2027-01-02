@@ -85,7 +85,11 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { LLMS_CALCULATION_DISCLAIMER, VERIFICATION_PASS_NAMES } from '../../lib/seo/llms';
+import {
+  LLMS_CALCULATION_DISCLAIMER,
+  VERIFICATION_PASS_NAMES,
+  findNonTrailingSlashSiteUrls,
+} from '../../lib/seo/llms';
 import {
   CANONICAL_PLANNER_TEMPLATE_IDS,
   EXAMPLE_PLANNER_TEMPLATE_ID,
@@ -96,6 +100,14 @@ import {
   toolDeepLinkTemplateUrl,
   type ToolDeepLinkId,
 } from '../../lib/seo/toolDeepLinks';
+import {
+  BATTERY_REFERENCE_VOLTAGE_V,
+  BATTERY_RI_MILLIOHM_AT_100AH,
+  FUSE_SPECS,
+  FUSE_TYPE_LABELS,
+  type FuseSpec,
+  type FuseType,
+} from '../../lib/shortCircuit';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import {
   DEFAULT_SOLAR_REGION_ID,
@@ -246,7 +258,7 @@ export function buildCapabilitiesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'capabilities',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -261,7 +273,7 @@ export function buildCapabilitiesDataset(buildId: string) {
       ),
       datasetEntry(
         'cable-sizing-tables.json',
-        'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating, Sicherungszuordnung, Häufungsfaktoren und vorberechnete 12V-/24V-/48V-Tabellen.'
+        'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating, Sicherungszuordnung, DC-Sicherungsbauformen, Batterie-Innenwiderstandskonstanten, Häufungsfaktoren und vorberechnete 12V-/24V-/48V-Tabellen.'
       ),
       datasetEntry(
         'battery-solar-constants.json',
@@ -605,13 +617,13 @@ export function buildCapabilitiesDataset(buildId: string) {
         formulas: {
           effectiveYield: `E_eff = (yieldKwhPerKwpDay ?? SOLAR_REGIONS[region].monthlyYieldKwhPerKwpDay[(month ?? (winterDesign ? ${DEFAULT_WINTER_MONTH} : ${DEFAULT_SUMMER_MONTH})) - 1]) * (1 - deratePercent / 100)`,
           seasonFactor: `f_saison = baseYieldKwhPerKwpDay / ${REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY}`,
-          requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
+          requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000 * ${DEFAULT_MPPT_EFFICIENCY})) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
           effectiveChargeVoltageV: `U_bat = ${Number(DEFAULT_SYSTEM_VOLTAGE)} * (systemVoltageV / 12)`,
           expectedChargeCurrentA: `I_bat = (recommendedPeakWatts * ${DEFAULT_MPPT_EFFICIENCY}) / U_bat`,
         },
         modelLimits: [
           'Fünf europäische Reiseregionen (SOLAR_REGIONS) bilden statische 12-Monats-Flachdachwerte (0° Dachneigung) ab; lokale Neigung, Azimut und Verschattung werden über yieldKwhPerKwpDay und deratePercent abgebildet.',
-          `Batterieseitiger MPPT-Ladestrom rechnet mit ${Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE')} V Nennspannung je 12-V-Systemstufe und ${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} % MPPT-Wirkungsgrad.`,
+          `Der MPPT-Wirkungsgrad von ${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} % gilt sowohl für den batterieseitigen Solarertrag (requiredPeakWatts, monthlyCoverage) als auch für den batterieseitigen MPPT-Ladestrom (expectedChargeCurrentA, gerechnet mit ${Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE')} V Nennspannung je 12-V-Systemstufe).`,
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
       },
@@ -785,8 +797,18 @@ export function buildCapabilitiesDataset(buildId: string) {
             urlParam: true,
             default: DEFAULT_VEHICLE_TEMPLATE.id,
             enum: [...VEHICLE_TEMPLATE_IDS],
+            description: 'Fahrzeugvorlage zur Vorauswahl der Innenmaße (URL-Query-Parameter ?vehicle=...).',
+          },
+          {
+            name: 'heater',
+            type: 'string',
+            unit: 'heaterId',
+            required: false,
+            urlParam: true,
+            default: DEFAULT_HEATER.id,
+            enum: HEATER_CATALOG.map((heater) => heater.id),
             description:
-              'Fahrzeugvorlage zur Vorauswahl der Innenmaße (einziger URL-Query-Parameter ?vehicle=...).',
+              'Heizgerätemodell aus dem Katalog (/data/heater-catalog.json) für die Leistungs- und Taktungsprüfung.',
           },
           {
             name: 'vehicle.length',
@@ -817,56 +839,55 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'number',
             unit: 'mm',
             required: true,
-            urlParam: false,
+            urlParam: true,
             default: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
             enum: [...HEIZUNG_INSULATION_THICKNESS_OPTIONS],
-            description:
-              'Armaflex-Dämmstärke in Millimetern (0 = ungedämmt; 5 diskrete Stufen, kein URL-Query-Parameter).',
+            description: 'Armaflex-Dämmstärke in Millimetern (0 = ungedämmt; 5 diskrete Stufen).',
           },
           {
             name: 'tempInsideC',
             type: 'number',
             unit: '°C',
             required: true,
-            urlParam: false,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.tempInsideC,
-            description: 'Gewünschte Innentemperatur in °C (kein URL-Query-Parameter).',
+            description: 'Gewünschte Innentemperatur in °C.',
           },
           {
             name: 'tempOutsideC',
             type: 'number',
             unit: '°C',
             required: true,
-            urlParam: false,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.tempOutsideC,
-            description: 'Auslegungs-Außentemperatur in °C (kein URL-Query-Parameter).',
+            description: 'Auslegungs-Außentemperatur in °C.',
           },
           {
             name: 'windowAreaM2',
             type: 'number',
             unit: 'm²',
             required: true,
-            urlParam: false,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.windowAreaM2,
-            description: 'Summe der Glasflächen in m² (kein URL-Query-Parameter).',
+            description: 'Summe der Glasflächen in m².',
           },
           {
             name: 'insulationCoveragePercent',
             type: 'number',
             unit: '%',
             required: true,
-            urlParam: false,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.insulationCoveragePercent,
-            description: 'Anteil der gedämmten Innenfläche in Prozent (kein URL-Query-Parameter).',
+            description: 'Anteil der gedämmten Innenfläche in Prozent.',
           },
           {
             name: 'quickHeat',
             type: 'boolean',
             unit: 'boolean',
             required: false,
-            urlParam: false,
+            urlParam: true,
             default: false,
-            description: `Aufheizzuschlag (Faktor ${HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG}; kein URL-Query-Parameter).`,
+            description: `Aufheizzuschlag (Faktor ${HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG}).`,
           },
         ],
         outputs: [
@@ -990,6 +1011,19 @@ export function buildCapabilitiesDataset(buildId: string) {
 
 export function buildCableSizingTablesDataset(buildId: string) {
   const maxModeledDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
+  const cloneFuseSpec = (spec: FuseSpec): FuseSpec => ({
+    ...spec,
+    breakingCapacityByVoltage: spec.breakingCapacityByVoltage.map((band) => ({ ...band })),
+  });
+  const fuseSpecs: Record<FuseType, FuseSpec> = {
+    ato: cloneFuseSpec(FUSE_SPECS.ato),
+    midi: cloneFuseSpec(FUSE_SPECS.midi),
+    mega: cloneFuseSpec(FUSE_SPECS.mega),
+    anl: cloneFuseSpec(FUSE_SPECS.anl),
+    mrbf: cloneFuseSpec(FUSE_SPECS.mrbf),
+    classT: cloneFuseSpec(FUSE_SPECS.classT),
+    gpv: cloneFuseSpec(FUSE_SPECS.gpv),
+  };
 
   const allowedVoltageDropV: Record<string, number> = {};
   const referenceTables: Record<
@@ -1052,7 +1086,7 @@ export function buildCableSizingTablesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'cable-sizing-tables',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1068,6 +1102,10 @@ export function buildCableSizingTablesDataset(buildId: string) {
       DERATE_FACTOR,
       FUSE_MAP: { ...FUSE_MAP },
       STANDARD_FUSE_SIZES: [...STANDARD_FUSE_SIZES],
+      FUSE_SPECS: fuseSpecs,
+      FUSE_TYPE_LABELS: { ...FUSE_TYPE_LABELS },
+      BATTERY_RI_MILLIOHM_AT_100AH: { ...BATTERY_RI_MILLIOHM_AT_100AH },
+      BATTERY_REFERENCE_VOLTAGE_V: { ...BATTERY_REFERENCE_VOLTAGE_V },
       VDE_GROUP_FACTORS: { ...VDE_GROUP_FACTORS },
       VDE_GROUP_FACTORS_MAX_N,
       COPPER_CONDUCTIVITY_MS_PER_MM2,
@@ -1099,7 +1137,7 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'battery-solar-constants',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1140,7 +1178,7 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
       batteryChargeCurrentA: `I_lade = (dailyEnergyWh / (systemVoltageV * chargeWindowHours)) * ${VDE_CHARGE_DERATING_FACTOR}`,
       solarEffectiveYieldKwhPerKwpDay: `E_eff = (yieldKwhPerKwpDay ?? SOLAR_REGIONS[region].monthlyYieldKwhPerKwpDay[(month ?? (winterDesign ? ${DEFAULT_WINTER_MONTH} : ${DEFAULT_SUMMER_MONTH})) - 1]) * (1 - deratePercent / 100)`,
       solarSeasonFactor: `f_saison = baseYieldKwhPerKwpDay / ${REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY}`,
-      solarRequiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
+      solarRequiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000 * ${DEFAULT_MPPT_EFFICIENCY})) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
       solarEffectiveMppVoltageV: `U_mpp = ${VDE_SOLAR_VMP_VOLTAGE} * (systemVoltageV / 12)`,
       solarEffectiveChargeVoltageV: `U_bat = ${Number(DEFAULT_SYSTEM_VOLTAGE)} * (systemVoltageV / 12)`,
       solarExpectedChargeCurrentA: `I_bat = (recommendedPeakWatts * ${DEFAULT_MPPT_EFFICIENCY}) / U_bat`,
@@ -1154,7 +1192,7 @@ export function buildHeaterCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'heater-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1194,7 +1232,7 @@ export function buildLadeboosterCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'ladebooster-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1323,6 +1361,8 @@ export function buildTemplatesDataset(buildId: string) {
         crossSectionMm2?: number;
         fuseSizeA?: number;
         fuseType?: string;
+        fuseBreakingCapacity?: number;
+        fuseMaxVoltageV?: number;
         i2A?: number;
         edgeDomain?: string;
         acProtection?: Record<string, unknown>;
@@ -1348,6 +1388,20 @@ export function buildTemplatesDataset(buildId: string) {
       }
       if (typeof edge.data?.fuseType === 'string' && edge.data.fuseType.length > 0) {
         edgeSummary.fuseType = edge.data.fuseType;
+      }
+      if (
+        typeof edge.data?.fuseBreakingCapacity === 'number' &&
+        Number.isFinite(edge.data.fuseBreakingCapacity) &&
+        edge.data.fuseBreakingCapacity > 0
+      ) {
+        edgeSummary.fuseBreakingCapacity = edge.data.fuseBreakingCapacity;
+      }
+      if (
+        typeof edge.data?.fuseMaxVoltageV === 'number' &&
+        Number.isFinite(edge.data.fuseMaxVoltageV) &&
+        edge.data.fuseMaxVoltageV > 0
+      ) {
+        edgeSummary.fuseMaxVoltageV = edge.data.fuseMaxVoltageV;
       }
       if (typeof edge.data?.i2A === 'number') {
         edgeSummary.i2A = edge.data.i2A;
@@ -1380,7 +1434,7 @@ export function buildTemplatesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'templates',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1469,7 +1523,7 @@ export function buildVerificationRulesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'verification-rules',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1520,7 +1574,7 @@ export function buildHardwarePresetsDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'hardware-presets',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1564,7 +1618,7 @@ export function buildWaterRulesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'water-rules',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1641,7 +1695,7 @@ export function buildEblRetrofitCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'ebl-retrofit-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1733,9 +1787,10 @@ export function validateExportedDatasets(
       continue;
     }
 
+    const raw = readFileSync(filePath, 'utf8');
     let parsed: unknown;
     try {
-      parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+      parsed = JSON.parse(raw);
     } catch (error) {
       findings.push({
         severity: 'fehler',
@@ -1799,6 +1854,16 @@ export function validateExportedDatasets(
         file: filePath,
         rule: 'data-model-limits',
         message: `modelLimits muss ein nicht-leeres Array sein.`,
+      });
+    }
+
+    const nonTrailingUrls = findNonTrailingSlashSiteUrls(raw);
+    if (nonTrailingUrls.length > 0) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-trailing-slash',
+        message: `Seiten-URL(s) ohne Trailing Slash in /data/${fileName}: ${nonTrailingUrls.join(', ')}`,
       });
     }
 

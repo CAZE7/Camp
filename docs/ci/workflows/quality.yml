@@ -217,6 +217,20 @@ jobs:
         # bei Drift lokal `npm run seo:llms` ausführen.
         run: npm run seo:llms:check
 
+      - name: Python-Version für Pin-Pip-Cache ermitteln
+        id: python-version
+        run: |
+          VERSION=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Pip-Cache für Pin-Pipeline wiederherstellen
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-pins-py${{ steps.python-version.outputs.version }}-${{ hashFiles('scripts/design/requirements-pins.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-pins-py${{ steps.python-version.outputs.version }}-
+
       - name: Pinterest-Pins synchron & Layout-Clearance?
         # Prüft schreibfrei, ob alle Pin-PNGs unter `public/pins/` byte-identisch
         # zur deterministischen Pipeline in `scripts/design/buildPinImages.py` sind
@@ -224,7 +238,7 @@ jobs:
         # halten — bei Drift lokal `npm run design:pins` ausführen.
         run: |
           python3 -m venv "$RUNNER_TEMP/pin-venv"
-          "$RUNNER_TEMP/pin-venv/bin/pip" install --quiet pillow fonttools brotli
+          "$RUNNER_TEMP/pin-venv/bin/pip" install --require-hashes --no-deps --quiet -r scripts/design/requirements-pins.txt
           PATH="$RUNNER_TEMP/pin-venv/bin:$PATH" npm run design:pins:check
 
       - name: Pinterest-Launch-Batch synchron?

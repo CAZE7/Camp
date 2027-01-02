@@ -160,6 +160,139 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
+  it('kein Workflow installiert Python-Pakete unpinned oder ohne Hash-Prüfung per pip', () => {
+    const PIP_INSTALL_RE = /(?:(?:^|[\s"'/;])pip3?(?:["'])?|\s-m\s+pip)\s+install\b/;
+    for (const file of WORKFLOW_FILES) {
+      const workflow = readWorkflow(file);
+      for (const step of allSteps(workflow)) {
+        const run = step.run ?? '';
+        const codeLines = run
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0 && !line.startsWith('#'));
+        for (const line of codeLines) {
+          if (!PIP_INSTALL_RE.test(line)) continue;
+          expect(line, `${file}: pip install ohne -r/--requirement Lockfile`).toMatch(
+            /(?:-r|--requirement)\s+\S+/
+          );
+          expect(line, `${file}: pip install ohne --require-hashes`).toMatch(/--require-hashes\b/);
+          expect(line, `${file}: pip install ohne --no-deps`).toMatch(/--no-deps\b/);
+          expect(line, `${file}: pip install mit Fallback`).not.toMatch(/\|\|/);
+        }
+      }
+    }
+  });
+
+  it('quality.yml installiert Pin-Abhängigkeiten hash-gesperrt aus scripts/design/requirements-pins.txt mit Pip-Cache', () => {
+    const workflow = readWorkflow('quality.yml');
+    const qualitySteps = workflow.jobs.quality?.steps ?? [];
+
+    const pythonVersionIndex = qualitySteps.findIndex((step) => step.id === 'python-version');
+    expect(
+      pythonVersionIndex,
+      'python-version-Schritt für Pip-Cache fehlt in quality.yml'
+    ).toBeGreaterThanOrEqual(0);
+    expect(qualitySteps[pythonVersionIndex]?.run).toContain('GITHUB_OUTPUT');
+
+    const pipCacheIndex = qualitySteps.findIndex(
+      (step) => step.uses?.startsWith('actions/cache@') && step.with?.['path'] === '~/.cache/pip'
+    );
+    expect(pipCacheIndex, 'actions/cache-Schritt für ~/.cache/pip fehlt in quality.yml').toBeGreaterThan(
+      pythonVersionIndex
+    );
+    const pipCacheKey = qualitySteps[pipCacheIndex]?.with?.['key'];
+    expect(typeof pipCacheKey).toBe('string');
+    expect(pipCacheKey).toContain('runner.os');
+    expect(pipCacheKey).toContain('steps.python-version.outputs.version');
+    expect(pipCacheKey).toContain("hashFiles('scripts/design/requirements-pins.txt')");
+
+    const pinsCheckIndex = qualitySteps.findIndex((step) => step.run?.includes('npm run design:pins:check'));
+    expect(pinsCheckIndex, 'Pin-Check-Schritt muss nach dem Pip-Cache laufen').toBeGreaterThan(pipCacheIndex);
+    const pinsRun = qualitySteps[pinsCheckIndex]?.run ?? '';
+    expect(pinsRun).toContain('--require-hashes');
+    expect(pinsRun).toContain('--no-deps');
+    expect(pinsRun).toContain('-r scripts/design/requirements-pins.txt');
+    expect(qualitySteps[pinsCheckIndex]?.['continue-on-error']).not.toBe(true);
+  });
+
+  it('scripts/design/requirements-pins.txt pinnt alle Pin-Pakete exakt per == und --hash=sha256', () => {
+    const reqPath = join(process.cwd(), 'scripts', 'design', 'requirements-pins.txt');
+    expect(existsSync(reqPath), 'scripts/design/requirements-pins.txt fehlt').toBe(true);
+    const raw = readFileSync(reqPath, 'utf8');
+
+    const entries: string[] = [];
+    let current = '';
+    for (const rawLine of raw.split('\n')) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith('#')) {
+        if (current) {
+          entries.push(current.trim());
+          current = '';
+        }
+        continue;
+      }
+      if (trimmed.endsWith('\\')) {
+        current += `${trimmed.slice(0, -1).trim()} `;
+      } else {
+        current += trimmed;
+        entries.push(current.trim());
+        current = '';
+      }
+    }
+    if (current.trim()) entries.push(current.trim());
+
+    expect(entries.length).toBeGreaterThanOrEqual(3);
+
+    const pinnedPackages = new Set<string>();
+    const EXACT_PIN_RE = /^([A-Za-z0-9._-]+)==[A-Za-z0-9._+-]+$/;
+    const SHA256_HASH_RE = /^--hash=sha256:[0-9a-f]{64}$/;
+
+    for (const entry of entries) {
+      const tokens = entry.split(/\s+/);
+      const spec = tokens[0] ?? '';
+      const specMatch = EXACT_PIN_RE.exec(spec);
+      expect(
+        specMatch,
+        `Ungepinnter oder ungültiger Eintrag in requirements-pins.txt: "${spec}"`
+      ).not.toBeNull();
+      pinnedPackages.add(specMatch![1]!.toLowerCase());
+
+      const hashTokens = tokens.slice(1);
+      expect(hashTokens.length, `Fehlender SHA-256-Hash für "${spec}"`).toBeGreaterThan(0);
+      for (const token of hashTokens) {
+        expect(token, `Ungültiges Hash-Token für "${spec}": "${token}"`).toMatch(SHA256_HASH_RE);
+      }
+    }
+
+    for (const requiredPkg of ['pillow', 'fonttools', 'brotli']) {
+      expect(
+        pinnedPackages.has(requiredPkg),
+        `Pflichtpaket "${requiredPkg}" fehlt in requirements-pins.txt`
+      ).toBe(true);
+    }
+  });
+
+  it('.github/dependabot.yml überwacht Python-Abhängigkeiten unter /scripts/design', () => {
+    const dependabotPath = join(process.cwd(), '.github', 'dependabot.yml');
+    const parsed = load(readFileSync(dependabotPath, 'utf8')) as {
+      version?: number;
+      updates?: Array<{
+        'package-ecosystem'?: string;
+        directory?: string;
+        schedule?: { interval?: string };
+        labels?: string[];
+      }>;
+    };
+    expect(parsed.version).toBe(2);
+    const pipEntry = parsed.updates?.find(
+      (update) => update['package-ecosystem'] === 'pip' && update.directory === '/scripts/design'
+    );
+    expect(pipEntry, 'pip-Eintrag für /scripts/design fehlt in .github/dependabot.yml').toBeDefined();
+    expect(['weekly', 'monthly']).toContain(pipEntry?.schedule?.interval);
+    expect(pipEntry?.labels).toContain('dependencies');
+    expect(pipEntry?.labels).toContain('python');
+  });
+
   it('Node-Version kommt überall aus .nvmrc', () => {
     const nvmrc = readFileSync(join(process.cwd(), '.nvmrc'), 'utf8').trim();
     expect(nvmrc).toMatch(/^\d+/);

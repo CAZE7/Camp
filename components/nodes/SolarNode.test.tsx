@@ -68,6 +68,67 @@ describe('SolarNode Component', () => {
     const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'solar-edit-1');
     expect(updated?.data.vmp).toBe(36);
     expect(updated?.data.voltage).toBeUndefined();
+    expect(updated?.data.watts).toBe(325);
+  });
+
+  it('updates watts when amps is edited inline and updates displayed Leistung', () => {
+    const initialData = { watts: 180, vmp: 18, amps: 10 };
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'solar-edit-amps',
+          type: 'solar',
+          position: { x: 0, y: 0 },
+          data: initialData,
+        },
+      ],
+      edges: [],
+    });
+
+    const { rerender } = render(<SolarNode id="solar-edit-amps" data={initialData} />);
+    fireEvent.doubleClick(screen.getByText('Strom: 10 A'));
+
+    const input = screen.getByDisplayValue('10');
+    fireEvent.change(input, { target: { value: '12,5' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'solar-edit-amps');
+    expect(updated?.data.amps).toBe(12.5);
+    expect(updated?.data.watts).toBe(225);
+
+    rerender(<SolarNode id="solar-edit-amps" data={updated?.data ?? {}} />);
+    expect(screen.getByText('Leistung: 225 W')).toBeInTheDocument();
+  });
+
+  it('allows inline editing of Leistung (watts) and recalculates amps from watts / vmp', () => {
+    const initialData = { watts: 200, vmp: 20, amps: 10 };
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'solar-edit-watts',
+          type: 'solar',
+          position: { x: 0, y: 0 },
+          data: initialData,
+        },
+      ],
+      edges: [],
+    });
+
+    const { rerender } = render(<SolarNode id="solar-edit-watts" data={initialData} />);
+    fireEvent.doubleClick(screen.getByText('Leistung: 200 W'));
+
+    const input = screen.getByDisplayValue('200');
+    fireEvent.change(input, { target: { value: '350' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'solar-edit-watts');
+    expect(updated?.data.watts).toBe(350);
+    expect(updated?.data.vmp).toBe(20);
+    expect(updated?.data.amps).toBe(17.5);
+
+    rerender(<SolarNode id="solar-edit-watts" data={updated?.data ?? {}} />);
+    expect(screen.getByText('Leistung: 350 W')).toBeInTheDocument();
+    expect(screen.getByText('Strom: 17,5 A')).toBeInTheDocument();
   });
 
   it('rejects out-of-range vmp on a legacy solar node with error toast and preserves legacy voltage', () => {

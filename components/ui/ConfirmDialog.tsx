@@ -94,15 +94,22 @@ export function ConfirmDialogHost() {
     if (ok && active) {
       const returnFocusOnConfirm = active.returnFocusOnConfirm;
       const token = postConfirmTokenRef.current;
-      void Promise.resolve().then(() => {
-        if (postConfirmTokenRef.current !== token || current !== null) return;
+      const scheduleCheck = (remainingFrames: number) => {
         postConfirmRafRef.current = window.requestAnimationFrame(() => {
           postConfirmRafRef.current = null;
           if (postConfirmTokenRef.current !== token || current !== null) return;
           if (!hasValidActiveFocus()) {
             restoreFallbackFocus({ resolveReturnFocus: returnFocusOnConfirm });
+            return;
+          }
+          if (remainingFrames > 0) {
+            scheduleCheck(remainingFrames - 1);
           }
         });
+      };
+      void Promise.resolve().then(() => {
+        if (postConfirmTokenRef.current !== token || current !== null) return;
+        scheduleCheck(1);
       });
     }
   }, []);

@@ -111,6 +111,7 @@ export {
   sizeDcEdges,
   applyFuseSizes,
   sizeAcEdges,
+  type VoltageDropDomain,
 } from './autoWire/sizing';
 export {
   resolvePowerstationDcDistribution,
@@ -197,6 +198,11 @@ function assignStableAutoEdgeIds(
   }
 }
 
+interface RestoredAutoEdgeMetadata {
+  previousFuseSizesByEdgeId: Map<string, number>;
+  previousCrossSectionsByEdgeId: Map<string, number>;
+}
+
 /**
  * Überträgt Nutzerangaben (Länge inkl. `lengthIsAssumption`, Verlegebedingungen,
  * Schutzorgan-Datenblattwerte) von Auto-Kanten früherer Läufe auf neu erzeugte
@@ -205,12 +211,13 @@ function assignStableAutoEdgeIds(
 function restorePreviousAutoEdgeData(
   newEdges: readonly CableEdge[],
   existingEdges: readonly CableEdge[]
-): Map<string, number> {
+): RestoredAutoEdgeMetadata {
   const previousAutoEdgeData = new Map<string, CableEdgeData>();
   for (const e of existingEdges) {
     if (isAutoWiredEdge(e)) previousAutoEdgeData.set(autoEdgeIdentityKey(e), e.data ?? {});
   }
   const previousFuseSizesByEdgeId = new Map<string, number>();
+  const previousCrossSectionsByEdgeId = new Map<string, number>();
   for (const edge of newEdges) {
     const previous = previousAutoEdgeData.get(autoEdgeIdentityKey(edge));
     if (!previous || !edge.data) continue;
@@ -220,6 +227,13 @@ function restorePreviousAutoEdgeData(
       previous.fuseSize > 0
     ) {
       previousFuseSizesByEdgeId.set(edge.id, previous.fuseSize);
+    }
+    if (
+      typeof previous.crossSection === 'number' &&
+      Number.isFinite(previous.crossSection) &&
+      previous.crossSection > 0
+    ) {
+      previousCrossSectionsByEdgeId.set(edge.id, previous.crossSection);
     }
     const previousLength = parseQuantity(previous.length, meters);
     if (previousLength !== null) {
@@ -259,7 +273,7 @@ function restorePreviousAutoEdgeData(
       edge.data.manufacturerIzA = previous.manufacturerIzA;
     }
   }
-  return previousFuseSizesByEdgeId;
+  return { previousFuseSizesByEdgeId, previousCrossSectionsByEdgeId };
 }
 
 /** Stempelt fehlende `edgeDomain` auf Nutzerkanten anhand der Endpunkte. */
@@ -273,6 +287,87 @@ function stampUserEdgeDomains(userEdges: readonly CableEdge[], nodeMap: Map<stri
           : 'DC_12V';
     }
   }
+}
+
+const isRcdProtectedAcEdge = (edge: CableEdge): boolean => {
+  const kind = safeText(edge.data?.acProtection?.kind).toLowerCase();
+  return kind === 'rcd' || kind === 'rcbo';
+};
+
+const isTransferSwitchUpstreamRcdProtected = (
+  transferSwitch: Node,
+  userEdges: readonly CableEdge[],
+  nodeMap: ReadonlyMap<string, Node>
+): boolean => {
+  if (transferSwitch.type !== 'transferSwitch') return false;
+  const incoming = userEdges.filter(
+    (edge) =>
+      (edge.target === transferSwitch.id &&
+        (edge.targetHandle === 'ac_shore_in' || edge.targetHandle === 'ac_inv_in')) ||
+      (edge.source === transferSwitch.id &&
+        (edge.sourceHandle === 'ac_shore_in' || edge.sourceHandle === 'ac_inv_in'))
+  );
+  if (incoming.length === 0) return false;
+  return incoming.every((edge) => {
+    if (isRcdProtectedAcEdge(edge)) return true;
+    const upstreamId = edge.target === transferSwitch.id ? edge.source : edge.target;
+    return nodeMap.get(upstreamId)?.data?.hasRcd === true;
+  });
+};
+
+interface ReportMissingAcRcdParams {
+  source: Node;
+  consumer: Node;
+  createdEdge: CableEdge | undefined;
+  userEdges: readonly CableEdge[];
+  nodeMap: ReadonlyMap<string, Node>;
+  conflicts: ConflictCollector;
+}
+
+/**
+ * Meldet fehlenden 30-mA-FI/LS-Schutz, wenn ein 230-V-Verbraucher an eine
+ * AC-Quelle ohne integrierten FI (`hasRcd: true`) und ohne bereits vorhandene
+ * Nutzer-Kante mit RCD/RCBO-Metadaten verdrahtet wird.
+ *
+ * Bewusst als Warnung (`warning`), damit der Vorschlag übernommen und im
+ * Anschluss im Leitungs-Inspektor ein externer 30-mA-FI/LS nachgetragen werden
+ * kann — `sizeAcEdges` erfindet gemäß AUDIT ELE-004 keine Datenblätter.
+ */
+function reportMissingAcRcdIfNeeded({
+  source,
+  consumer,
+  createdEdge,
+  userEdges,
+  nodeMap,
+  conflicts,
+}: ReportMissingAcRcdParams): void {
+  if (source.data?.hasRcd === true) return;
+  if (isTransferSwitchUpstreamRcdProtected(source, userEdges, nodeMap)) return;
+
+  const matchingUserEdges = userEdges
+    .filter(
+      (edge) =>
+        (edge.source === source.id && edge.target === consumer.id) ||
+        (edge.source === consumer.id && edge.target === source.id)
+    )
+    .sort((a, b) => compareIds(a.id, b.id));
+  if (matchingUserEdges.some(isRcdProtectedAcEdge)) return;
+
+  const affectedEdgeId = createdEdge?.id ?? matchingUserEdges[0]?.id;
+  const sourceLabel = safeText(source.data?.label) || source.id;
+  const consumerLabel = safeText(consumer.data?.label) || consumer.id;
+
+  conflicts.add({
+    kind: 'missing-ac-rcd',
+    severity: 'warning',
+    ruleId: 'AUTO-AC-RCD-001',
+    message: `Die 230-V-Leitung von „${sourceLabel}“ zu „${consumerLabel}“ hat keinen deklarierten 30-mA-FI-Schutz. Die automatische Verkabelung setzt keinen FI/LS pauschal voraus; bitte im Inspektor einen externen 30-mA-FI/LS an der Leitung eintragen oder einen integrierten FI an der Quelle bestätigen.`,
+    edgeIds: affectedEdgeId ? [affectedEdgeId] : [],
+    nodeIds: [source.id, consumer.id].sort(compareIds),
+  });
+  conflicts.ask(
+    `Ist auf der 230-V-Leitung von „${sourceLabel}“ zu „${consumerLabel}“ ein externer 30-mA-FI/LS verbaut (oder besitzt „${sourceLabel}“ einen integrierten 30-mA-FI)? Bitte nach dem Übernehmen im Inspektor eintragen.`
+  );
 }
 
 interface WireTransferSwitchInputsParams {
@@ -644,6 +739,9 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
     fusedBusbars: existingFusedBusbars,
     fuseBox: fuseBoxNode,
   });
+  const fusedBusbarSlotAllocator = dcDistribution.fusedBusbar
+    ? new FusedBusbarSlotAllocator(dcDistribution.fusedBusbar, userEdges)
+    : undefined;
 
   if (dcDistribution.plusBusbar) {
     addDcEdge(
@@ -657,9 +755,12 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
       meters(1)
     );
     if (fuseBoxNode) {
-      if (dcDistribution.fusedBusbar && dcDistribution.plusBusbar.id === dcDistribution.fusedBusbar.id) {
-        const slotAllocator = new FusedBusbarSlotAllocator(dcDistribution.fusedBusbar, userEdges);
-        const fuseBoxSlot = slotAllocator.allocate(fuseBoxNode.id, 'fuse');
+      if (
+        dcDistribution.fusedBusbar &&
+        dcDistribution.plusBusbar.id === dcDistribution.fusedBusbar.id &&
+        fusedBusbarSlotAllocator
+      ) {
+        const fuseBoxSlot = fusedBusbarSlotAllocator.allocate(fuseBoxNode.id, 'fuse');
         if (fuseBoxSlot !== null) {
           const slotHandle = fusedBusbarSlotHandleId(fuseBoxSlot, 'plus');
           if (
@@ -746,7 +847,63 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
     );
 
   for (const consumer of stableNodeOrder(nodesByType['consumer'] || [])) {
-    if (!hasIncomingDcPolarity(consumer.id, 'plus')) {
+    const needsPlus = !hasIncomingDcPolarity(consumer.id, 'plus');
+    const needsMinus = !hasIncomingDcPolarity(consumer.id, 'minus');
+    if (!needsPlus && !needsMinus) continue;
+
+    if (dcDistribution.fusedBusbar && !fuseBoxNode && fusedBusbarSlotAllocator) {
+      const consumerSlot = fusedBusbarSlotAllocator.allocate(consumer.id, 'consumer');
+      if (consumerSlot !== null) {
+        if (needsPlus) {
+          const plusSlotHandle = fusedBusbarSlotHandleId(consumerSlot, 'plus');
+          if (
+            !existingConnections.has(`${consumer.id}|${dcDistribution.fusedBusbar.id}|plus|${plusSlotHandle}`)
+          ) {
+            addDcEdge(
+              newEdges,
+              dcEdges,
+              edgeIdRef,
+              existingConnections,
+              dcDistribution.fusedBusbar.id,
+              consumer.id,
+              { sourceHandle: plusSlotHandle, targetHandle: 'plus' },
+              meters(cableRuns.consumerBranchM)
+            );
+          }
+        }
+        if (needsMinus) {
+          const minusSlotHandle = fusedBusbarSlotHandleId(consumerSlot, 'minus');
+          if (
+            !existingConnections.has(
+              `${consumer.id}|${dcDistribution.fusedBusbar.id}|minus|${minusSlotHandle}`
+            )
+          ) {
+            addDcEdge(
+              newEdges,
+              dcEdges,
+              edgeIdRef,
+              existingConnections,
+              dcDistribution.fusedBusbar.id,
+              consumer.id,
+              { sourceHandle: minusSlotHandle, targetHandle: 'minus' },
+              meters(cableRuns.consumerBranchM)
+            );
+          }
+        }
+        continue;
+      }
+
+      conflicts.add({
+        kind: 'fused-busbar-slot-overflow',
+        severity: 'warning',
+        ruleId: 'AUTO-FUSED-BUSBAR-OVERFLOW',
+        message: `Alle 4 Sicherungsplätze am Sicherungsverteiler „${safeText(dcDistribution.fusedBusbar.data?.label) || dcDistribution.fusedBusbar.id}“ sind belegt — „${safeText(consumer.data?.label) || consumer.id}“ wurde auf die ungesicherte Durchgangsklemme (plus/minus) mit eigener Leitungssicherung gelegt.`,
+        edgeIds: [],
+        nodeIds: [dcDistribution.fusedBusbar.id, consumer.id],
+      });
+    }
+
+    if (needsPlus) {
       addDcEdge(
         newEdges,
         dcEdges,
@@ -758,7 +915,7 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
         meters(cableRuns.consumerBranchM)
       );
     }
-    if (!hasIncomingDcPolarity(consumer.id, 'minus')) {
+    if (needsMinus) {
       addDcEdge(
         newEdges,
         dcEdges,
@@ -833,7 +990,7 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
   for (const consumer of consumers230v) {
     const source = resolvePsAcSource(consumer);
     if (!source) continue;
-    addAcEdge(
+    const createdEdge = addAcEdge(
       newEdges,
       edgeIdRef,
       existingConnections,
@@ -844,6 +1001,14 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
       meters(2),
       mm2(1.5)
     );
+    reportMissingAcRcdIfNeeded({
+      source,
+      consumer,
+      createdEdge,
+      userEdges,
+      nodeMap,
+      conflicts,
+    });
   }
 
   // Eigenständige Netzvorrangschaltung (ATS): Landstrom → `ac_shore_in` und
@@ -893,18 +1058,29 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
   }
 
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
-  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
+  const { previousFuseSizesByEdgeId, previousCrossSectionsByEdgeId } = restorePreviousAutoEdgeData(
+    newEdges,
+    existingEdges
+  );
 
   const allEdges = [...userEdges, ...newEdges];
   const userDcEdges = userEdges.filter((e) => !isAcEdge(e, nodeMap));
   const allDcEdges = [...userDcEdges, ...dcEdges];
   stampUserEdgeDomains(userEdges, nodeMap);
 
-  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
-  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId);
+  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap, previousCrossSectionsByEdgeId);
+  applyFuseSizes(
+    allDcEdges,
+    currentNodes,
+    sysVoltage,
+    nodeMap,
+    allEdges,
+    previousFuseSizesByEdgeId,
+    previousCrossSectionsByEdgeId
+  );
   markInfeasibleSizing(allDcEdges, currentNodes, sysVoltage, allEdges);
   applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
-  sizeAcEdges(allEdges, currentNodes);
+  sizeAcEdges(allEdges, currentNodes, previousCrossSectionsByEdgeId);
 
   if (fuseBoxNode) {
     const fuseBoxFeed = allDcEdges.find(
@@ -1797,7 +1973,7 @@ export function performAutoWiring(
   for (const consumer of consumers230v) {
     const source = acSourceFor(consumer, true);
     if (!source) continue;
-    addAcEdge(
+    const createdEdge = addAcEdge(
       newEdges,
       edgeIdRef,
       existingConnections,
@@ -1808,6 +1984,14 @@ export function performAutoWiring(
       meters(2),
       mm2(1.5)
     );
+    reportMissingAcRcdIfNeeded({
+      source,
+      consumer,
+      createdEdge,
+      userEdges,
+      nodeMap,
+      conflicts,
+    });
   }
 
   // Eigenständige Netzvorrangschaltung (ATS): Landstrom → `ac_shore_in` und
@@ -1912,7 +2096,10 @@ export function performAutoWiring(
   }
 
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
-  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
+  const { previousFuseSizesByEdgeId, previousCrossSectionsByEdgeId } = restorePreviousAutoEdgeData(
+    newEdges,
+    existingEdges
+  );
 
   // Nutzer-DC-Kanten mitdimensionieren (thermisch + Spannungsfall, Sicherungen korrigieren)
   const allEdges = [...userEdges, ...newEdges];
@@ -1926,8 +2113,16 @@ export function performAutoWiring(
   // AC-Dimensionierung durch (Property „jede Kante ist dimensioniert“).
   stampUserEdgeDomains(userEdges, nodeMap);
 
-  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
-  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId); // ELE-005: Insel-BFS
+  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap, previousCrossSectionsByEdgeId);
+  applyFuseSizes(
+    allDcEdges,
+    currentNodes,
+    sysVoltage,
+    nodeMap,
+    allEdges,
+    previousFuseSizesByEdgeId,
+    previousCrossSectionsByEdgeId
+  ); // ELE-005: Insel-BFS
   // ELE-002: Nicht ausführbare Dimensionierungen auf JEDER Leitung markieren
   // (auch der Minus-Rückleitung) — der Marker wird von der Live-Validierung
   // gelesen, vorher schrieb ihn niemand sichtbar.
@@ -1936,7 +2131,7 @@ export function performAutoWiring(
   // Abschaltvermögen den Bank-Ik am Einbauort trägt) — sonst meldete Rule A7
   // in jedem Auto-Plan „Abschaltvermögen unbekannt".
   applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
-  sizeAcEdges(allEdges, currentNodes);
+  sizeAcEdges(allEdges, currentNodes, previousCrossSectionsByEdgeId);
 
   // P0 / V2-BMS-002: Das BMS ist eine DESIGN-CONSTRAINT, keine nachgelagerte
   // Warnung. Nach der Dimensionierung wird der tatsächliche Entladestrom der

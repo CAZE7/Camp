@@ -121,3 +121,32 @@ export function fieldIssue(raw: string, label: string, bounds: InputBounds, unit
   if (!isWithinBounds(parsed, bounds)) return rangeMessage(label, bounds, unit);
   return null;
 }
+
+/**
+ * Problem eines Rechner-Eingabefeldes (inkl. deutschem Dezimalkomma), oder `undefined`.
+ * Liefert direkt den Text für das Inline-`error`-Prop von `CalculatorField`.
+ */
+export function calculatorFieldError(
+  raw: string,
+  label: string,
+  bounds: InputBounds,
+  unit = ''
+): string | undefined {
+  const parsed = parseCalculatorInput(raw);
+  if (parsed === null) return `${label} braucht eine Zahl ${boundsPhrase(bounds, unit)}.`;
+  if (!isWithinBounds(parsed, bounds)) return rangeMessage(label, bounds, unit);
+  return undefined;
+}
+
+/**
+ * Kurzstatus für `CalculatorResultPanel` (`role="status"`): bei genau einem
+ * Fehler dessen Wortlaut, bei mehreren ungültigen Feldern eine knappe
+ * Zusammenfassung mit Verweis auf die feldbezogenen Meldungen.
+ */
+export function summarizeFieldErrors(errors: readonly (string | undefined)[]): string | undefined {
+  const active = errors.filter((message): message is string => message !== undefined);
+  if (active.length === 0) return undefined;
+  return active.length === 1
+    ? active[0]
+    : 'Mehrere Eingaben sind ungültig — Hinweise stehen direkt unter den markierten Feldern.';
+}

@@ -366,7 +366,71 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     }
   });
 
-  it('supports --csv --start-date and --cadence for paced round-robin schedules and rejects invalid flag combinations', () => {
+  it('supports --csv --start-date multi-wave file output, --wave --stdout, and rejects invalid flag combinations', () => {
+    const dir = createTempDir();
+    const outPath = join(dir, 'scheduled.csv');
+
+    // Multi-wave scheduled file export writes <stem>-wave-<N>.csv and logs date ranges and pin counts
+    const waveLogs: string[] = [];
+    const waveErrors: string[] = [];
+    const waveCode = runGenerateBatchCli(
+      [
+        'node',
+        'generateBatch.ts',
+        '--csv',
+        '--start-date',
+        '2026-05-01',
+        '--cadence',
+        'playbook',
+        '--out',
+        outPath,
+      ],
+      {
+        log: (l) => waveLogs.push(l),
+        error: (e) => waveErrors.push(e),
+      }
+    );
+    expect(waveCode).toBe(0);
+    expect(waveErrors).toEqual([]);
+    expect(waveLogs).toHaveLength(3);
+    expect(waveLogs[0]).toContain('wave 1/3');
+    expect(waveLogs[0]).toContain('2026-05-01..2026-05-30');
+    expect(waveLogs[1]).toContain('wave 2/3');
+    expect(waveLogs[2]).toContain('wave 3/3');
+
+    const wave1Content = readFileSync(join(dir, 'scheduled-wave-1.csv'), 'utf8');
+    const wave2Content = readFileSync(join(dir, 'scheduled-wave-2.csv'), 'utf8');
+    const wave3Content = readFileSync(join(dir, 'scheduled-wave-3.csv'), 'utf8');
+    const totalRows =
+      wave1Content.trimEnd().split('\n').slice(1).length +
+      wave2Content.trimEnd().split('\n').slice(1).length +
+      wave3Content.trimEnd().split('\n').slice(1).length;
+    expect(totalRows).toBe(55);
+
+    // --stdout without --wave on a multi-wave schedule exits 1 and instructs selecting a wave
+    const multiStdoutErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(
+        [
+          'node',
+          'generateBatch.ts',
+          '--csv',
+          '--start-date',
+          '2026-05-01',
+          '--cadence',
+          'playbook',
+          '--stdout',
+        ],
+        {
+          log: () => undefined,
+          error: (e) => multiStdoutErrors.push(e),
+        }
+      )
+    ).toBe(1);
+    expect(multiStdoutErrors[0]).toContain('--wave');
+    expect(multiStdoutErrors[0]).toContain('3 waves');
+
+    // --wave 1 --stdout prints only Wave 1 with valid header and timestamps
     const scheduledLogs: string[] = [];
     const scheduledErrors: string[] = [];
     const code = runGenerateBatchCli(
@@ -378,6 +442,8 @@ describe('scripts/pinterest/publish.ts CLI', () => {
         '2026-05-01',
         '--cadence',
         'playbook',
+        '--wave',
+        '1',
         '--stdout',
       ],
       {
@@ -389,7 +455,8 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(scheduledErrors).toEqual([]);
 
     const lines = (scheduledLogs[0] ?? '').split('\n');
-    expect(lines).toHaveLength(56);
+    expect(lines[0]).toBe('Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords');
+    expect(`${scheduledLogs[0]}\n`).toBe(wave1Content);
     expect(lines[1]).toContain(',2026-05-01T09:00:00,');
     expect(lines[14]).toContain(',2026-05-14T09:00:00,');
     expect(lines[15]).toContain(',2026-05-16T09:00:00,');
@@ -407,6 +474,16 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     ).toBe(1);
     expect(noCsvErrors[0]).toContain('only supported together with --csv');
 
+    // Rejects --wave without --csv
+    const waveNoCsvErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--wave', '1'], {
+        log: () => undefined,
+        error: (e) => waveNoCsvErrors.push(e),
+      })
+    ).toBe(1);
+    expect(waveNoCsvErrors[0]).toContain('only supported together with --csv');
+
     // Rejects --cadence without --start-date
     const noStartErrors: string[] = [];
     expect(
@@ -416,6 +493,44 @@ describe('scripts/pinterest/publish.ts CLI', () => {
       })
     ).toBe(1);
     expect(noStartErrors[0]).toContain('--cadence requires --start-date');
+
+    // Rejects --wave without --start-date
+    const waveNoStartErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--wave', '1'], {
+        log: () => undefined,
+        error: (e) => waveNoStartErrors.push(e),
+      })
+    ).toBe(1);
+    expect(waveNoStartErrors[0]).toContain('--wave requires --start-date');
+
+    // Rejects invalid --wave values (0, -1, 1.5, abc, out-of-range)
+    for (const badWave of ['0', '-1', '1.5', 'abc']) {
+      const badWaveErrors: string[] = [];
+      expect(
+        runGenerateBatchCli(
+          ['node', 'generateBatch.ts', '--csv', '--start-date', '2026-05-01', '--wave', badWave, '--stdout'],
+          {
+            log: () => undefined,
+            error: (e) => badWaveErrors.push(e),
+          }
+        )
+      ).toBe(1);
+      expect(badWaveErrors[0]).toContain('Invalid --wave');
+    }
+
+    const outOfRangeErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(
+        ['node', 'generateBatch.ts', '--csv', '--start-date', '2026-05-01', '--wave', '9', '--stdout'],
+        {
+          log: () => undefined,
+          error: (e) => outOfRangeErrors.push(e),
+        }
+      )
+    ).toBe(1);
+    expect(outOfRangeErrors[0]).toContain('Invalid --wave 9');
+    expect(outOfRangeErrors[0]).toContain('1..3');
 
     // Rejects invalid --cadence value
     const badCadenceErrors: string[] = [];

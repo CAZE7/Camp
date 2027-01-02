@@ -7,6 +7,7 @@ import * as errorEdgesModule from './utils/errorEdges';
 import { ERROR_EDGE_Z_INDEX } from './utils/errorEdges';
 import * as leitungAriaModule from './utils/leitungAria';
 import { LEITUNG_ROLLENBESCHREIBUNG } from './utils/leitungAria';
+import * as circuitTraceModule from './utils/circuitTrace';
 import { resetSingleLineProjectionCache } from './utils/singleLineProjection';
 import * as currentFlow from '../../lib/electricalGraph/currentFlow';
 import type { PathResult } from '../edges/utils/pathfinding';
@@ -1312,5 +1313,307 @@ describe('FlowCanvas render-count and isolation regressions', () => {
     const highLoadLabel = metrics.lastEdgesProp[0]?.ariaLabel;
     expect(highLoadLabel).toContain('5,0 Meter');
     expect(highLoadLabel).not.toBe(lowLoadLabel);
+  });
+
+  it('skips traceCircuit, circuitTraceLabel, and getCableCurrents on 30 drag frames with a selected node or edge in detail view', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-trace-detail',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 2.5 },
+      },
+    ];
+    plannerState = {
+      ...createInitialPlannerState(nodes, edges),
+      electricalRevision: 1,
+      selectedNodes: nodes.slice(1, 2) as PlannerState['selectedNodes'],
+      selectedEdges: [],
+    };
+
+    const traceSpy = vi.spyOn(circuitTraceModule, 'traceCircuit');
+    const labelSpy = vi.spyOn(circuitTraceModule, 'circuitTraceLabel');
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    const { getByTestId } = render(<FlowCanvas />);
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('Batterie → Verbraucher');
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('6 mm²');
+
+    const traceCallsAfterMount = traceSpy.mock.calls.length;
+    const labelCallsAfterMount = labelSpy.mock.calls.length;
+    const currentsCallsAfterMount = currentsSpy.mock.calls.length;
+    expect(traceCallsAfterMount).toBeGreaterThan(0);
+    expect(labelCallsAfterMount).toBeGreaterThan(0);
+
+    for (let frame = 1; frame <= 30; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 5 } } : node
+        );
+        updatePlannerState({
+          nodes: nextNodes,
+          selectedNodes: nextNodes.filter((node) => node.id === 'consumer-1'),
+        });
+      });
+    }
+
+    expect(traceSpy).toHaveBeenCalledTimes(traceCallsAfterMount);
+    expect(labelSpy).toHaveBeenCalledTimes(labelCallsAfterMount);
+    expect(currentsSpy).toHaveBeenCalledTimes(currentsCallsAfterMount);
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('Batterie → Verbraucher');
+
+    // Switch to selected edge and verify 30 drag frames also skip trace/label/current recomputation
+    act(() => {
+      updatePlannerState({ selectedNodes: [], selectedEdges: plannerState.edges.slice(0, 1) });
+    });
+    const traceCallsAfterEdgeSelect = traceSpy.mock.calls.length;
+    const labelCallsAfterEdgeSelect = labelSpy.mock.calls.length;
+    const currentsCallsAfterEdgeSelect = currentsSpy.mock.calls.length;
+    expect(traceCallsAfterEdgeSelect).toBe(traceCallsAfterMount + 1);
+    expect(labelCallsAfterEdgeSelect).toBe(labelCallsAfterMount + 1);
+
+    for (let frame = 1; frame <= 30; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 600 + frame * 10, y: frame * 3 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes, selectedEdges: plannerState.edges.slice(0, 1) });
+      });
+    }
+
+    expect(traceSpy).toHaveBeenCalledTimes(traceCallsAfterEdgeSelect);
+    expect(labelSpy).toHaveBeenCalledTimes(labelCallsAfterEdgeSelect);
+    expect(currentsSpy).toHaveBeenCalledTimes(currentsCallsAfterEdgeSelect);
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('Batterie → Verbraucher');
+  });
+
+  it('skips traceCircuit, circuitTraceLabel, and getCableCurrents on 30 drag frames with a selected node in single-line view', async () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-plus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 4 },
+      },
+      {
+        id: 'e-minus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 4 },
+      },
+    ];
+
+    plannerState = {
+      ...createInitialPlannerState(nodes, edges),
+      planView: 'single-line',
+      electricalRevision: 1,
+      selectedNodes: nodes.slice(1, 2) as PlannerState['selectedNodes'],
+      selectedEdges: [],
+    };
+
+    const traceSpy = vi.spyOn(circuitTraceModule, 'traceCircuit');
+    const labelSpy = vi.spyOn(circuitTraceModule, 'circuitTraceLabel');
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    const { getByTestId } = render(<FlowCanvas />);
+    await waitFor(() => {
+      expect(metrics.lastEdgesProp).toHaveLength(1);
+    });
+
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('Batterie → Verbraucher');
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('10 mm²');
+
+    const traceCallsAfterProjection = traceSpy.mock.calls.length;
+    const labelCallsAfterProjection = labelSpy.mock.calls.length;
+    const currentsCallsAfterProjection = currentsSpy.mock.calls.length;
+
+    for (let frame = 1; frame <= 30; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'c1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 4 } } : node
+        );
+        updatePlannerState({
+          nodes: nextNodes,
+          selectedNodes: nextNodes.filter((node) => node.id === 'c1'),
+        });
+      });
+    }
+
+    expect(traceSpy).toHaveBeenCalledTimes(traceCallsAfterProjection);
+    expect(labelSpy).toHaveBeenCalledTimes(labelCallsAfterProjection);
+    expect(currentsSpy).toHaveBeenCalledTimes(currentsCallsAfterProjection);
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('Batterie → Verbraucher');
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('10 mm²');
+  });
+
+  it('updates traceLabel on node label edits, electrical edits, selection changes, view switches, and water-mode edits', async () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 64 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-plus',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5, length: 3 },
+      },
+      {
+        id: 'e-minus',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5, length: 3 },
+      },
+    ];
+    const waterNodes: Node[] = [
+      { id: 'tank-1', type: 'waterTank', position: { x: 0, y: 0 }, data: { label: 'Frischwasser' } },
+      { id: 'tap-1', type: 'waterTap', position: { x: 240, y: 0 }, data: { label: 'Wasserhahn' } },
+    ];
+    const waterEdges: Edge[] = [{ id: 'w-1', source: 'tank-1', target: 'tap-1', data: { crossSection: 10 } }];
+
+    plannerState = {
+      ...createInitialPlannerState(nodes, edges),
+      waterNodes,
+      waterEdges,
+      electricalRevision: 1,
+      selectedNodes: nodes.slice(1, 2) as PlannerState['selectedNodes'],
+      selectedEdges: [],
+    };
+
+    const { getByTestId, queryByTestId } = render(<FlowCanvas />);
+    const initialTraceText = getByTestId('circuit-trace-info').textContent ?? '';
+    expect(initialTraceText).toContain('Batterie → Verbraucher');
+    expect(initialTraceText).toContain('12 V');
+    expect(initialTraceText).toContain('2,5 mm²');
+
+    // Node label edit increments electricalRevision -> traceLabel updates immediately
+    act(() => {
+      const renamedNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, data: { ...node.data, label: 'Kühlbox' } } : node
+      );
+      updatePlannerState({
+        nodes: renamedNodes,
+        selectedNodes: renamedNodes.filter((node) => node.id === 'consumer-1'),
+        electricalRevision: 2,
+      });
+    });
+    const renamedTraceText = getByTestId('circuit-trace-info').textContent ?? '';
+    expect(renamedTraceText).toContain('Batterie → Kühlbox');
+    expect(renamedTraceText).toContain('2,5 mm²');
+
+    // Electrical edit increments electricalRevision -> current and cross-section refresh
+    act(() => {
+      const heavierNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, data: { ...node.data, watts: 256 } } : node
+      );
+      const thickerEdges = plannerState.edges.map((edge) => ({
+        ...edge,
+        data: { ...edge.data, crossSection: 6 },
+      }));
+      updatePlannerState({
+        nodes: heavierNodes,
+        edges: thickerEdges,
+        selectedNodes: heavierNodes.filter((node) => node.id === 'consumer-1'),
+        electricalRevision: 3,
+      });
+    });
+    const electricalEditedText = getByTestId('circuit-trace-info').textContent ?? '';
+    expect(electricalEditedText).toContain('Batterie → Kühlbox');
+    expect(electricalEditedText).toContain('6 mm²');
+    expect(electricalEditedText).not.toBe(renamedTraceText);
+
+    // Clearing selection hides traceLabel; selecting edge restores it
+    act(() => {
+      updatePlannerState({ selectedNodes: [], selectedEdges: [] });
+    });
+    expect(queryByTestId('circuit-trace-info')).not.toBeInTheDocument();
+
+    act(() => {
+      updatePlannerState({ selectedEdges: plannerState.edges.slice(0, 1) });
+    });
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent(electricalEditedText);
+
+    // View switch to single-line and back preserves accurate traceLabel
+    act(() => {
+      updatePlannerState({ planView: 'single-line' });
+    });
+    await waitFor(() => {
+      expect(metrics.lastEdgesProp).toHaveLength(1);
+    });
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent(electricalEditedText);
+
+    act(() => {
+      updatePlannerState({ planView: 'detail' });
+    });
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent(electricalEditedText);
+
+    // Switching to water mode and editing water node label without bumping electricalRevision updates traceLabel
+    act(() => {
+      updatePlannerState({
+        viewMode: 'water',
+        selectedNodes: waterNodes.slice(1, 2) as PlannerState['selectedNodes'],
+        selectedEdges: [],
+      });
+    });
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('Frischwasser → Wasserhahn');
+
+    act(() => {
+      const renamedWaterNodes = plannerState.waterNodes.map((node) =>
+        node.id === 'tap-1' ? { ...node, data: { ...node.data, label: 'Küchenhahn' } } : node
+      );
+      updatePlannerState({
+        waterNodes: renamedWaterNodes,
+        selectedNodes: renamedWaterNodes.filter((node) => node.id === 'tap-1'),
+      });
+    });
+    expect(getByTestId('circuit-trace-info')).toHaveTextContent('Frischwasser → Küchenhahn');
   });
 });

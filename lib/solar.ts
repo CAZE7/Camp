@@ -66,6 +66,13 @@ export const SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET: Volts = volts(5);
 /** Relativer Vmp-Toleranzwert für parallele Strings am selben MPPT (5 %, mind. 1 V). */
 export const SOLAR_PARALLEL_VMP_MISMATCH_RATIO = 0.05;
 
+/**
+ * Zulässige relative Abweichung zwischen eingetragener Nennleistung (`watts`)
+ * und dem Produkt aus Arbeitsspannung und Betriebsstrom (`vmp × amps`), um
+ * normale Datenblatt-Rundungen (z. B. 175 W vs. 19,4 V × 9,03 A) zuzulassen.
+ */
+export const SOLAR_POWER_MISMATCH_TOLERANCE_RATIO = 0.1;
+
 const isSolarType = (type: string | undefined): boolean => type === 'solar' || type === 'roofSolar';
 
 const isMpptOrChargerType = (type: string | undefined): boolean =>
@@ -88,17 +95,66 @@ export function solarWattsOf(node: Node | undefined): Watts {
   return quantityOr(dataOf(node)?.watts, watts, watts(0));
 }
 
-/**
- * MPP-Betriebsspannung Vmp eines Panels:
- * Datenblatt `vmp` > Legacy `voltage` > `VDE_SOLAR_VMP_VOLTAGE` (18 V).
- */
-export function solarVmpOf(node: Node | undefined): Volts {
-  const data = dataOf(node);
+const solarVmpFromData = (data: Record<string, unknown> | undefined): Volts => {
   const vmp = quantityOr(data?.vmp, volts, volts(0));
   if (vmp > 0) return vmp;
   const voltage = quantityOr(data?.voltage, volts, volts(0));
   if (voltage > 0) return voltage;
   return VDE_SOLAR_VMP_VOLTAGE;
+};
+
+/**
+ * MPP-Betriebsspannung Vmp eines Panels:
+ * Datenblatt `vmp` > Legacy `voltage` > `VDE_SOLAR_VMP_VOLTAGE` (18 V).
+ */
+export function solarVmpOf(node: Node | undefined): Volts {
+  return solarVmpFromData(dataOf(node));
+}
+
+/** Editierbare elektrische Solarmodul-Felder, die über P = U × I gekoppelt sind. */
+export type SolarEditableElectricField = 'watts' | 'vmp' | 'amps';
+
+/** Synchronisierter Patch für Solarmodul-Daten (`watts`, `vmp`, `amps`, Legacy-`voltage`). */
+export type SolarElectricPatch = {
+  watts?: number;
+  vmp?: number;
+  voltage?: undefined;
+  amps?: number;
+};
+
+/**
+ * Erzeugt einen konsistenten Daten-Patch beim Bearbeiten von Leistung (`watts`),
+ * Arbeitsspannung (`vmp`) oder Strom (`amps`) eines Solarmoduls:
+ * - `watts` geändert → `vmp` bleibt unverändert, `amps = round(watts / vmp, 0,1 A)`
+ * - `vmp` geändert → Legacy-`voltage` wird geleert; bei explizitem `amps > 0`
+ *   wird `watts = round(vmp × amps)` auf ganze Watt nachgeführt
+ * - `amps` geändert → `watts = round(vmp × amps)` auf ganze Watt nachgeführt
+ */
+export function buildSolarElectricPatch(
+  currentData: Record<string, unknown> | undefined,
+  field: SolarEditableElectricField,
+  value: number
+): SolarElectricPatch {
+  if (!Number.isFinite(value) || value <= 0) {
+    return field === 'vmp' ? { vmp: value, voltage: undefined } : { [field]: value };
+  }
+
+  if (field === 'watts') {
+    const activeVmp = Number(solarVmpFromData(currentData));
+    const derivedAmps = Math.round((value / activeVmp) * 10) / 10;
+    return { watts: value, amps: derivedAmps };
+  }
+
+  if (field === 'vmp') {
+    const activeAmps = Number(quantityOr(currentData?.amps, amps, amps(0)));
+    if (activeAmps > 0) {
+      return { vmp: value, voltage: undefined, watts: Math.round(value * activeAmps) };
+    }
+    return { vmp: value, voltage: undefined };
+  }
+
+  const activeVmp = Number(solarVmpFromData(currentData));
+  return { amps: value, watts: Math.round(activeVmp * value) };
 }
 
 /**
@@ -142,6 +198,48 @@ export function hasImplausibleSolarIsc(node: Node | undefined): boolean {
   if (isc <= 0) return false;
   const imp = solarImpOf(node);
   return imp > 0 && isc < imp;
+}
+
+/** Detailbefund bei Widerspruch zwischen eingetragener Leistung und Vmp × Imp. */
+export interface SolarPowerMismatch {
+  declaredWatts: Watts;
+  impliedWatts: Watts;
+  vmp: Volts;
+  amps: Amps;
+  relativeDiff: number;
+}
+
+/**
+ * Prüft, ob die explizit gespeicherte Modulleistung (`watts`) um mehr als
+ * `SOLAR_POWER_MISMATCH_TOLERANCE_RATIO` vom Produkt aus Arbeitsspannung (`vmp`)
+ * und explizitem Betriebsstrom (`amps`) abweicht.
+ *
+ * Module ohne explizite `watts` oder ohne explizite `amps` (z. B. `roofSolar`)
+ * lösen keinen Befund aus, da der fehlende Wert konsistent abgeleitet wird.
+ */
+export function solarPowerMismatchOf(node: Node | undefined): SolarPowerMismatch | null {
+  const declaredWatts = solarWattsOf(node);
+  if (declaredWatts <= 0) return null;
+  const explicitAmps = quantityOr(dataOf(node)?.amps, amps, amps(0));
+  if (explicitAmps <= 0) return null;
+  const vmp = solarVmpOf(node);
+  const impliedWatts = watts(Number(vmp) * Number(explicitAmps));
+  const reference = Math.max(Number(declaredWatts), Number(impliedWatts));
+  if (reference <= 0) return null;
+  const relativeDiff = Math.abs(Number(declaredWatts) - Number(impliedWatts)) / reference;
+  if (relativeDiff <= SOLAR_POWER_MISMATCH_TOLERANCE_RATIO) return null;
+  return {
+    declaredWatts,
+    impliedWatts,
+    vmp,
+    amps: explicitAmps,
+    relativeDiff,
+  };
+}
+
+/** Boolesche Kurzform zu `solarPowerMismatchOf`. */
+export function hasSolarPowerMismatch(node: Node | undefined): boolean {
+  return solarPowerMismatchOf(node) !== null;
 }
 
 /** Thermischer Dimensionierungsstrom der Panel-Zuleitung (≥ 1,25 × Isc). */
@@ -689,34 +787,76 @@ function matchesTargetEdge(
   return true;
 }
 
-/**
- * Mindest-Sicherungsstrom für eine konkrete Kante (1,5625 × Σ Isc):
- *
- * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
- * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
- * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
- * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
- * parallelen Strings auf dieser Kante.
- *
- * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
- * Fallback (`solarPanelEndOf` → `solarFuseFloorOf`).
- */
-export function solarEdgeFuseFloorOf(
-  nodes: readonly Node[],
-  edge: Pick<Edge, 'source' | 'target'> & Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>,
-  edges?: readonly Edge[]
-): Amps {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const fallback = (): Amps => {
-    const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
-    return panel ? solarFuseFloorOf(panel) : amps(0);
-  };
+type SolarEdgeQuery = Pick<Edge, 'source' | 'target'> &
+  Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>;
 
+const isNonSolarPvPassthroughType = (type: string | undefined): boolean =>
+  isPvPassthroughType(type) && !isSolarType(type);
+
+function inferPassthroughEdgePolarity(
+  edge: SolarEdgeQuery,
+  byId: ReadonlyMap<string, Node>,
+  edges: readonly Edge[]
+): 'plus' | 'minus' | null {
+  const visited = new Set<string>();
+  const queue: string[] = [];
+  for (const endpointId of [edge.source, edge.target]) {
+    const endpoint = byId.get(endpointId);
+    if (endpoint && isNonSolarPvPassthroughType(endpoint.type) && !visited.has(endpointId)) {
+      visited.add(endpointId);
+      queue.push(endpointId);
+    }
+  }
+  if (queue.length === 0) return null;
+
+  let sawPlus = false;
+  let sawMinus = false;
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    for (const candidate of edges) {
+      if (candidate.source !== id && candidate.target !== id) continue;
+      const polarity = edgePolarityOf(candidate);
+      if (polarity === 'plus') sawPlus = true;
+      else if (polarity === 'minus') sawMinus = true;
+
+      const other = candidate.source === id ? candidate.target : candidate.source;
+      if (visited.has(other)) continue;
+      const otherNode = byId.get(other);
+      if (otherNode && isNonSolarPvPassthroughType(otherNode.type)) {
+        visited.add(other);
+        queue.push(other);
+      }
+    }
+  }
+  if (sawPlus && !sawMinus) return 'plus';
+  if (sawMinus && !sawPlus) return 'minus';
+  return null;
+}
+
+interface SolarEdgeFeedingStringsResult {
+  hasGraphResolution: boolean;
+  strings: SolarStringTopology[];
+}
+
+function solarEdgeFeedingStringsOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  precomputedTopology?: SolarArrayTopology
+): SolarEdgeFeedingStringsResult {
+  if (precomputedTopology && precomputedTopology.strings.length === 0) {
+    return { hasGraphResolution: true, strings: [] };
+  }
+  const panels = solarPanelsOf(nodes);
+  if (panels.length === 0) {
+    return { hasGraphResolution: true, strings: [] };
+  }
   if (!edges || edges.length === 0) {
-    return fallback();
+    return { hasGraphResolution: false, strings: [] };
   }
 
-  const topology = solarArrayTopologyOf(nodes, edges);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const topology = precomputedTopology ?? solarArrayTopologyOf(nodes, edges);
   const sourceNode = byId.get(edge.source);
   const targetNode = byId.get(edge.target);
 
@@ -725,7 +865,7 @@ export function solarEdgeFuseFloorOf(
   if (queriedPolarity === 'series' && isSolarType(sourceNode?.type) && isSolarType(targetNode?.type)) {
     const str = topology.stringByPanelId.get(edge.source);
     if (str && str.panels.some((p) => p.id === edge.target)) {
-      return amps(str.isc * SOLAR_FUSE_ISC_FACTOR);
+      return { hasGraphResolution: true, strings: [str] };
     }
   }
 
@@ -736,12 +876,14 @@ export function solarEdgeFuseFloorOf(
     }
   }
   if (excludedEdgeIds.size === 0) {
-    return fallback();
+    return { hasGraphResolution: false, strings: [] };
   }
 
   // Bei Zweileiter-Plänen (plus + minus) Kanten der Gegenpolarität ausblenden,
   // damit der Rückleiter keinen Umweg am getesteten Kabel vorbei bildet.
-  const oppositePolarity = queriedPolarity === 'plus' ? 'minus' : queriedPolarity === 'minus' ? 'plus' : null;
+  const effectivePolarity = queriedPolarity ?? inferPassthroughEdgePolarity(edge, byId, edges);
+  const oppositePolarity =
+    effectivePolarity === 'plus' ? 'minus' : effectivePolarity === 'minus' ? 'plus' : null;
 
   const adj = new Map<string, Array<{ edgeId: string; other: string }>>();
   for (const e of edges) {
@@ -774,7 +916,6 @@ export function solarEdgeFuseFloorOf(
     return false;
   };
 
-  const panels = solarPanelsOf(nodes);
   const feedingStrings = new Map<string, SolarStringTopology>();
   let anyPanelReachesSink = false;
 
@@ -788,12 +929,184 @@ export function solarEdgeFuseFloorOf(
   }
 
   if (!anyPanelReachesSink) {
-    return fallback();
+    return { hasGraphResolution: false, strings: [] };
+  }
+
+  return { hasGraphResolution: true, strings: [...feedingStrings.values()] };
+}
+
+function solarEdgeTotalIscOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  precomputedTopology?: SolarArrayTopology
+): Amps {
+  const result = solarEdgeFeedingStringsOf(nodes, edge, edges, precomputedTopology);
+  if (!result.hasGraphResolution) {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const panel = solarPanelEndOf(byId.get(edge.source), byId.get(edge.target));
+    return panel ? solarIscOf(panel) : amps(0);
   }
 
   let totalIsc = 0;
-  for (const str of feedingStrings.values()) {
+  for (const str of result.strings) {
     totalIsc += str.isc;
   }
-  return amps(totalIsc * SOLAR_FUSE_ISC_FACTOR);
+  return amps(totalIsc);
+}
+
+/**
+ * Thermischer Dimensionierungsstrom für eine konkrete PV-Kante (1,25 × Σ Isc):
+ *
+ * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
+ * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
+ * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler und summiert `Isc` über
+ * alle speisenden parallelen Strings dieser Kante.
+ *
+ * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
+ * Fallback (`solarPanelEndOf` → `1,25 × solarIscOf`).
+ */
+export function solarEdgeDesignCurrentOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  topology?: SolarArrayTopology
+): Amps {
+  return amps(solarEdgeTotalIscOf(nodes, edge, edges, topology) * SOLAR_CABLE_ISC_FACTOR);
+}
+
+/**
+ * Mindest-Sicherungsstrom für eine konkrete Kante (1,5625 × Σ Isc):
+ *
+ * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
+ * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
+ * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
+ * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
+ * parallelen Strings auf dieser Kante.
+ *
+ * Ohne `edges` (oder ohne verbundenen Sink) bleibt der sichere Einzel-Endpunkt-
+ * Fallback (`solarPanelEndOf` → `solarFuseFloorOf`).
+ */
+export function solarEdgeFuseFloorOf(
+  nodes: readonly Node[],
+  edge: SolarEdgeQuery,
+  edges?: readonly Edge[],
+  topology?: SolarArrayTopology
+): Amps {
+  return amps(solarEdgeTotalIscOf(nodes, edge, edges, topology) * SOLAR_FUSE_ISC_FACTOR);
+}
+
+/** Auflösungsstatus des PV-Sicherungskontexts (Kalt-Voc & Isc) einer Solar-Kante. */
+export type SolarEdgeFuseStatus =
+  'resolved' | 'missing-voc' | 'uncomputable-voc' | 'missing-isc' | 'unresolved-topology';
+
+/**
+ * Einheitliche Quelle für PV-Sicherungsprüfungen (AutoWire, AMP-004, AutoFix):
+ * - Spannung = kalte Leerlaufspannung (`coldVocV`, Modellannahme −20 °C, Standard-TK −0,35 %/K)
+ * - Fehlerstrom = String- bzw. Array-Kurzschlussstrom (`faultCurrentA` = I_sc)
+ *
+ * Regel M: Fehlende oder unberechenbare Modul-`Voc` fällt niemals still auf `Vmp`
+ * oder einen Default zurück, sondern liefert einen expliziten Status.
+ */
+export type SolarEdgeFuseContext =
+  | {
+      status: 'resolved';
+      coldVocV: Volts;
+      faultCurrentA: Amps;
+      scope: 'string' | 'mppt' | 'array';
+    }
+  | {
+      status: Exclude<SolarEdgeFuseStatus, 'resolved'>;
+      coldVocV: null;
+      faultCurrentA: Amps | null;
+      scope: 'string' | 'mppt' | 'array' | 'none';
+    };
+
+function fuseContextFromStrings(
+  strings: readonly SolarStringTopology[],
+  scope: 'string' | 'mppt' | 'array'
+): SolarEdgeFuseContext {
+  if (strings.length === 0) {
+    return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
+  }
+  const missingVoc = strings.some((s) => s.missingVoc);
+  const uncomputableVoc = strings.some((s) => s.uncomputableVoc);
+  const maxColdVoc = volts(Math.max(...strings.map((s) => s.coldVoc)));
+  const combinedIsc = amps(strings.reduce((sum, s) => sum + s.isc, 0));
+
+  if (missingVoc) {
+    return {
+      status: 'missing-voc',
+      coldVocV: null,
+      faultCurrentA: combinedIsc > 0 ? combinedIsc : null,
+      scope,
+    };
+  }
+  if (uncomputableVoc || !(maxColdVoc > 0)) {
+    return {
+      status: 'uncomputable-voc',
+      coldVocV: null,
+      faultCurrentA: combinedIsc > 0 ? combinedIsc : null,
+      scope,
+    };
+  }
+  if (!(combinedIsc > 0)) {
+    return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope };
+  }
+  return { status: 'resolved', coldVocV: maxColdVoc, faultCurrentA: combinedIsc, scope };
+}
+
+/**
+ * Löst die prüfrelevante PV-Spannung (Kalt-Voc) und den Fehlerstrom (I_sc)
+ * für eine Solar-Kante aus der bereits berechneten `SolarArrayTopology` auf.
+ *
+ * Mit `nodes`- und `edges`-Kontext werden `coldVocV` und `faultCurrentA` exakt
+ * über die speisenden Strings dieser Kante (PV-Teilgraph-Schnitt) aggregiert,
+ * sodass parallele Sammelleitungen (z. B. `pv1 -> pv2 -> mppt`) und
+ * Zwischenkanten in Multi-MPPT-Plänen weder Fehlerströme unterschätzen noch
+ * fremde Arrays vermischen.
+ */
+export function resolveSolarEdgeFuseContext(
+  edge: SolarEdgeQuery,
+  sourceNode: Node | undefined,
+  targetNode: Node | undefined,
+  solarTopology: SolarArrayTopology,
+  nodes?: readonly Node[],
+  edges?: readonly Edge[]
+): SolarEdgeFuseContext {
+  if (nodes && edges && edges.length > 0) {
+    const feeding = solarEdgeFeedingStringsOf(nodes, edge, edges, solarTopology);
+    if (feeding.hasGraphResolution && feeding.strings.length > 0) {
+      const scope: 'string' | 'mppt' | 'array' =
+        feeding.strings.length === 1
+          ? 'string'
+          : solarTopology.byMpptId.has(edge.target) || solarTopology.byMpptId.has(edge.source)
+            ? 'mppt'
+            : 'array';
+      return fuseContextFromStrings(feeding.strings, scope);
+    }
+  }
+
+  const panel = solarPanelEndOf(sourceNode, targetNode);
+  if (panel) {
+    const str = solarTopology.stringByPanelId.get(panel.id);
+    if (!str) {
+      return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
+    }
+    return fuseContextFromStrings([str], 'string');
+  }
+
+  const mppt = solarTopology.byMpptId.get(edge.target) ?? solarTopology.byMpptId.get(edge.source);
+  if (mppt) {
+    if (mppt.strings.length === 0) {
+      return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
+    }
+    return fuseContextFromStrings(mppt.strings, 'mppt');
+  }
+
+  if (solarTopology.strings.length > 0 && solarTopology.byMpptId.size <= 1) {
+    return fuseContextFromStrings(solarTopology.strings, 'array');
+  }
+
+  return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
 }

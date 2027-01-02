@@ -10,6 +10,9 @@ import type { GraphSlice } from '../graphSlice';
 import type { PlannerSlice } from '../types';
 import { isElectricSingleLineView, withElectricalRevisionIfChanged } from './shared';
 
+const WATER_PUMP_TO_SINK_WARNING = 'Ein Accumulator schont die Pumpe und verhindert stotternden Wasserfluss.';
+const WATER_WARNING_AUTO_CLEAR_MS = 5000;
+
 export type ConnectionsSlice = Pick<
   GraphSlice,
   'evaluateConnection' | 'isValidConnection' | 'onConnect' | 'reconnectEdge'
@@ -65,8 +68,7 @@ export const createConnectionsSlice: PlannerSlice<ConnectionsSlice> = (set, get)
       const targetNode = nodesMap.get(connection.target || '') || waterNodesMap.get(connection.target || '');
 
       if (sourceNode?.type === 'pump' && targetNode?.type === 'sink') {
-        get().setWaterWarning('Ein Accumulator schont die Pumpe und verhindert stotternden Wasserfluss.');
-        setTimeout(() => get().setWaterWarning(null), 5000);
+        get().setWaterWarning(WATER_PUMP_TO_SINK_WARNING, WATER_WARNING_AUTO_CLEAR_MS);
       }
 
       const newEdge: Edge = {
@@ -157,8 +159,7 @@ export const createConnectionsSlice: PlannerSlice<ConnectionsSlice> = (set, get)
       const sourceNode = nodesMap.get(newConnection.source) || waterNodesMap.get(newConnection.source);
       const targetNode = nodesMap.get(newConnection.target) || waterNodesMap.get(newConnection.target);
       if (sourceNode?.type === 'pump' && targetNode?.type === 'sink') {
-        current.setWaterWarning('Ein Accumulator schont die Pumpe und verhindert stotternden Wasserfluss.');
-        setTimeout(() => get().setWaterWarning(null), 5000);
+        current.setWaterWarning(WATER_PUMP_TO_SINK_WARNING, WATER_WARNING_AUTO_CLEAR_MS);
       }
 
       set((state) =>

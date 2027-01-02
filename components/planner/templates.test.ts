@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { verifyPlan } from '../../lib/verify';
+import { computeAutoFixPlan, verifyPlan } from '../../lib/verify';
+import { performAutoWiring } from '../../lib/autoWire';
+import { isFuseType, isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from '../../lib/shortCircuit';
 import { buildAcSystem } from '../../lib/electricalGraph/acSystem';
 import { classifySystemVoltage } from '../../lib/electricalGraph/powerSystem';
+import {
+  checkInvariants,
+  type InvariantId,
+  type NodeRect,
+  type RoutedEdge,
+} from '../../lib/routing/invariants';
 import { volts } from '../../lib/units';
 import { parsePlannerProject, serializePlannerProject } from '../../store/projectFile';
 import {
@@ -11,6 +19,9 @@ import {
   persistOptions,
 } from '../../store/slices/persistence';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { nodeObstacleMap } from '../edges/utils/pathfinding';
+import { routeAllCables } from '../edges/utils/routeAll';
+import { compareNodeToPreset } from '../registry/hardwarePresets';
 import {
   buildStructuredStarterPlan,
   isStarterPlan,
@@ -704,6 +715,357 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
         (ev) => ev.ruleId === 'AMP-010-busbar-ampacity' || ev.ruleId === 'AMP-011-shunt-ampacity'
       );
       expect(ampBusbarShunt, `${template.id} AMP-010/011 Befunde`).toEqual([]);
+    }
+  });
+
+  it('alle Knoten mit presetId in eingebauten Vorlagen entsprechen ihrem Hardware-Preset ohne Drift', () => {
+    let checkedPresetNodes = 0;
+    for (const [templateId, template] of Object.entries(TEMPLATES_DICT)) {
+      for (const node of template.nodes) {
+        const presetId = (node.data as { presetId?: unknown } | undefined)?.presetId;
+        if (typeof presetId !== 'string' || presetId.trim() === '') continue;
+        checkedPresetNodes += 1;
+        const comparison = compareNodeToPreset(node);
+        expect(
+          comparison.preset,
+          `${templateId}/${node.id}: unbekanntes Preset "${presetId}"`
+        ).not.toBeNull();
+        expect(
+          comparison.isModified,
+          `${templateId}/${node.id} (${presetId}) weicht vom Preset ab: ${JSON.stringify(comparison.changedFields)}`
+        ).toBe(false);
+      }
+    }
+    expect(checkedPresetNodes).toBeGreaterThan(0);
+  });
+
+  it('alle 9 eingebauten Vorlagen haben nach AutoWire und AutoFix keine VDR-001/VDR-002-Verstöße bei 70 °C Vollkreisprüfung', () => {
+    const templateIds = Object.keys(TEMPLATES_DICT);
+    expect(templateIds.length).toBeGreaterThanOrEqual(9);
+    for (const [templateId, template] of Object.entries(TEMPLATES_DICT)) {
+      const wired = performAutoWiring(template.nodes, template.edges);
+      expect(wired, `${templateId}: performAutoWiring darf nicht null sein`).not.toBeNull();
+      if (!wired) continue;
+      const afterWire = verifyPlan({
+        nodes: template.nodes,
+        edges: wired.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const vdrAfterWire = afterWire.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      );
+      expect(vdrAfterWire, `${templateId}: VDR-Verstöße nach AutoWire`).toEqual([]);
+
+      const autoFix = computeAutoFixPlan(template.nodes, wired.edges, {
+        profile: 'PRACTICE',
+        context: 'VEHICLE',
+      });
+      const vdrAfterFix = autoFix.simulatedReport.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      );
+      expect(vdrAfterFix, `${templateId}: VDR-Verstöße nach AutoFix`).toEqual([]);
+    }
+  });
+
+  it('realistischer 200-Ah-LiFePO4-Campervan-Ausbau besteht verifyPlan nach AutoWire und AutoFix ohne kritische Befunde oder VDR-Verstöße', () => {
+    // 200 Ah LiFePO4 + Starterbatterie, Haupt-Sicherung, Plus-/Minus-Sammelschiene,
+    // SmartShunt, ATO-Sicherungsverteiler, 30-A-Ladebooster, MPPT + 200-W-Solar,
+    // 230-V-Ladegerät und typische Verbraucher (Kühlbox, Licht, Standheizung).
+    const nodes = [
+      {
+        id: 'bat-house',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Aufbaubatterie 200 Ah LiFePO4',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 5,
+        },
+      },
+      {
+        id: 'bat-starter',
+        type: 'battery',
+        position: { x: 0, y: 360 },
+        data: {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 95,
+          chemistry: 'AGM',
+          nominalVoltage: 12.6,
+          internalResistance: 15,
+        },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 220, y: 0 },
+        data: { label: 'Plus-Sammelschiene', role: 'plus', rating: 250 },
+      },
+      {
+        id: 'shunt',
+        type: 'shunt',
+        position: { x: 140, y: 160 },
+        data: { label: 'SmartShunt 500 A', rating: 500 },
+      },
+      {
+        id: 'bus-minus',
+        type: 'busbar',
+        position: { x: 260, y: 160 },
+        data: { label: 'Minus-Sammelschiene', role: 'minus', rating: 250 },
+      },
+      {
+        id: 'gnd',
+        type: 'ground',
+        position: { x: 260, y: 280 },
+        data: { label: 'Fahrzeugmasse' },
+      },
+      {
+        id: 'fusebox',
+        type: 'fuseBox',
+        position: { x: 400, y: 0 },
+        data: { label: 'ATO-Sicherungsverteiler', rating: 100 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 180, y: 360 },
+        data: { label: 'Ladebooster 30 A', amps: 30, outputVoltageV: 12.8 },
+      },
+      {
+        id: 'pv',
+        type: 'solar',
+        position: { x: 440, y: 340 },
+        data: { label: '200 W Solarmodul', watts: 200, vmp: 19.4, voc: 23.2, isc: 11.2 },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController',
+        position: { x: 440, y: 200 },
+        data: { label: 'MPPT 75/15', amps: 15, maxPvVoltage: 75, maxPvIsc: 15 },
+      },
+      {
+        id: 'fridge',
+        type: 'consumer',
+        position: { x: 560, y: -60 },
+        data: { label: 'Kompressor-Kühlbox', watts: 60, hours: 10 },
+      },
+      {
+        id: 'lights',
+        type: 'consumer',
+        position: { x: 560, y: 20 },
+        data: { label: 'LED-Beleuchtung', watts: 24, hours: 5 },
+      },
+      {
+        id: 'heater',
+        type: 'consumer',
+        position: { x: 560, y: 100 },
+        data: { label: 'Diesel-Standheizung', watts: 40, hours: 6 },
+      },
+    ];
+
+    const wired = performAutoWiring(nodes, []);
+    expect(wired).not.toBeNull();
+    if (!wired) return;
+    const afterWire = verifyPlan({
+      nodes: wired.nodes,
+      edges: wired.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      afterWire.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      )
+    ).toEqual([]);
+
+    const autoFix = computeAutoFixPlan(wired.nodes, wired.edges, {
+      profile: 'PRACTICE',
+      context: 'VEHICLE',
+    });
+    expect(
+      autoFix.simulatedReport.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.severity === 'CRITICAL_SAFETY' ||
+            ev.ruleId === 'VDR-001-voltage-drop-edge' ||
+            ev.ruleId === 'VDR-002-voltage-drop-path')
+      )
+    ).toEqual([]);
+  });
+
+  it('AutoWire stempelt katalogkonforme fuseType-Werte auf frischer 200-Ah-LiFePO4-, 24-V- und 48-V-Anlage ohne AMP-004-Verstöße', () => {
+    // 1. Frisches 12-V-200-Ah-LiFePO4-Setup ohne bestehende Kanten
+    const fresh12vNodes = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie 200Ah', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'inverter-1',
+        type: 'inverter',
+        position: { x: 400, y: 0 },
+        data: { label: 'Wechselrichter 1200W', watts: 1200 },
+      },
+      {
+        id: 'cons-fridge',
+        type: 'consumer',
+        position: { x: 400, y: 200 },
+        data: { label: 'Kühlbox', watts: 60, hours: 8 },
+      },
+      {
+        id: 'cons-light',
+        type: 'consumer',
+        position: { x: 400, y: 360 },
+        data: { label: 'LED-Licht', watts: 24, hours: 4 },
+      },
+    ];
+    const wired12v = performAutoWiring(fresh12vNodes, []);
+    expect(wired12v).not.toBeNull();
+    const dcFused12v = wired12v!.edges.filter(
+      (e) => e.data?.edgeDomain === 'DC_12V' && typeof e.data.fuseSize === 'number' && e.data.fuseSize > 0
+    );
+    expect(dcFused12v.length).toBeGreaterThan(0);
+    for (const edge of dcFused12v) {
+      expect(isFuseType(edge.data?.fuseType), `12V ${edge.id} fuseType`).toBe(true);
+      expect(isFuseTypeRatedForVoltage(edge.data?.fuseType, 12.8), `12V ${edge.id} voltage`).toBe(true);
+      expect(
+        isFuseTypeRatedForCurrent(edge.data?.fuseType, edge.data!.fuseSize as number),
+        `12V ${edge.id} current`
+      ).toBe(true);
+    }
+    const report12v = verifyPlan({
+      nodes: wired12v!.nodes,
+      edges: wired12v!.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      report12v.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.kind === 'VIOLATION')
+    ).toEqual([]);
+
+    // 2. autark-24v nach AutoWire (frisch verdrahtet aus den Vorlagen-Knoten)
+    const wired24v = performAutoWiring(TEMPLATE_AUTARK_24V.nodes, []);
+    expect(wired24v).not.toBeNull();
+    const dcFused24v = wired24v!.edges.filter(
+      (e) => e.data?.edgeDomain === 'DC_12V' && typeof e.data.fuseSize === 'number' && e.data.fuseSize > 0
+    );
+    expect(dcFused24v.length).toBeGreaterThan(0);
+    for (const edge of dcFused24v) {
+      expect(isFuseType(edge.data?.fuseType), `24V ${edge.id} fuseType`).toBe(true);
+      expect(isFuseTypeRatedForVoltage(edge.data?.fuseType, 25.6), `24V ${edge.id} voltage`).toBe(true);
+      expect(
+        isFuseTypeRatedForCurrent(edge.data?.fuseType, edge.data!.fuseSize as number),
+        `24V ${edge.id} current`
+      ).toBe(true);
+    }
+    const report24v = verifyPlan({
+      nodes: wired24v!.nodes,
+      edges: wired24v!.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      report24v.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.kind === 'VIOLATION')
+    ).toEqual([]);
+
+    // 3. autark-48v nach AutoWire: >= 30 A auf 48 V erhält mrbf/classT, < 30 A bleibt ehrlich ungesetzt (nie 32-V-Kfz)
+    const wired48v = performAutoWiring(TEMPLATE_AUTARK_48V.nodes, []);
+    expect(wired48v).not.toBeNull();
+    const dcFused48v = wired48v!.edges.filter(
+      (e) => e.data?.edgeDomain === 'DC_12V' && typeof e.data.fuseSize === 'number' && e.data.fuseSize > 0
+    );
+    expect(dcFused48v.length).toBeGreaterThan(0);
+    let stamped48vHighCurrent = 0;
+    let unset48vLowCurrent = 0;
+    for (const edge of dcFused48v) {
+      const fuseSize = edge.data!.fuseSize as number;
+      const fuseType = edge.data?.fuseType;
+      // Prüfe nur 48-V-Insel-Kanten (nicht 12-V-Starter-Eingang, falls vorhanden)
+      const isStarterSide = edge.source === 'starter-1' || edge.target === 'starter-1';
+      if (isStarterSide) continue;
+      if (fuseSize >= 30) {
+        expect(['mrbf', 'classT']).toContain(fuseType);
+        expect(isFuseTypeRatedForCurrent(fuseType, fuseSize), `48V ${edge.id} current`).toBe(true);
+        stamped48vHighCurrent += 1;
+      } else {
+        expect(fuseType, `48V <30A ${edge.id} darf keine 32-V-Bauform erhalten`).toBeUndefined();
+        unset48vLowCurrent += 1;
+      }
+    }
+    expect(stamped48vHighCurrent).toBeGreaterThan(0);
+    expect(unset48vLowCurrent).toBeGreaterThan(0);
+    const report48v = verifyPlan({
+      nodes: wired48v!.nodes,
+      edges: wired48v!.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      report48v.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.kind === 'VIOLATION')
+    ).toEqual([]);
+  });
+
+  it('alle 9 kanonischen Vorlagen routen ohne Invarianten-Verstöße (I1–I7) und ohne Hindernis-Fallbacks', () => {
+    const canonicalTemplateIds = [
+      'minimalist',
+      'allrounder',
+      'autark',
+      'kastenwagen',
+      'autark-24v',
+      'autark-48v',
+      'nvs-230v',
+      'ebl-retrofit',
+      'powerstation-hybrid',
+    ] as const;
+    const invariantIds: readonly InvariantId[] = ['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7'];
+
+    for (const templateId of canonicalTemplateIds) {
+      const template = TEMPLATES_DICT[templateId];
+      expect(template, `Vorlage fehlt: ${templateId}`).toBeDefined();
+      if (!template) continue;
+
+      const routes = routeAllCables(template.nodes, template.edges);
+      const obstacleMap = nodeObstacleMap(template.nodes);
+      const rects: NodeRect[] = [...obstacleMap.entries()].map(([id, rect]) => ({ id, ...rect }));
+
+      const routed: RoutedEdge[] = [];
+      const missingEdgeIds: string[] = [];
+      const fallbackEdgeIds: string[] = [];
+
+      for (const edge of template.edges) {
+        const result = routes.get(edge.id);
+        if (!result) {
+          missingEdgeIds.push(edge.id);
+          continue;
+        }
+        if (result.fallbackHitsObstacles) {
+          fallbackEdgeIds.push(edge.id);
+        }
+        routed.push({
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+          waypoints: result.waypoints,
+        });
+      }
+
+      expect(missingEdgeIds, `${templateId}: fehlende Routen`).toEqual([]);
+      expect(fallbackEdgeIds, `${templateId}: Hindernis-Fallbacks`).toEqual([]);
+
+      const report = checkInvariants(routed, rects);
+      for (const invariantId of invariantIds) {
+        expect(
+          report[invariantId],
+          `${templateId}: ${invariantId}-Verstöße: ${report[invariantId].map((v) => `${v.edgeId} (${v.detail})`).join('; ')}`
+        ).toEqual([]);
+      }
     }
   });
 });

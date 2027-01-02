@@ -42,7 +42,38 @@ export type RoutedPathGeometry = {
   /** Vorberechnete Bogenlängen ab Start-/Endpunkt (vermeidet Allokationen in `isPortBundleProximity`). */
   readonly arcsFromStart?: readonly number[];
   readonly arcsFromEnd?: readonly number[];
+  /** True, wenn sich keine Segmente derselben Kante schneiden/zurücklaufen — erlaubt O(1)-Indexzugriff in `arcAtPoint`. */
+  readonly canIndexArcs?: boolean;
 };
+
+function hasSelfOverlapOrBacktrack(segments: readonly Segment[]): boolean {
+  const n = segments.length;
+  for (let i = 0; i < n; i++) {
+    const [a0, a1] = segments[i]!;
+    if (i + 1 < n) {
+      const [b0, b1] = segments[i + 1]!;
+      const ah = Math.abs(a0.y - a1.y) <= EPS;
+      const bh = Math.abs(b0.y - b1.y) <= EPS;
+      if (ah === bh) return true;
+    }
+    const aMinX = Math.min(a0.x, a1.x) - EPS;
+    const aMaxX = Math.max(a0.x, a1.x) + EPS;
+    const aMinY = Math.min(a0.y, a1.y) - EPS;
+    const aMaxY = Math.max(a0.y, a1.y) + EPS;
+    for (let j = i + 2; j < n; j++) {
+      const [b0, b1] = segments[j]!;
+      if (
+        Math.max(b0.x, b1.x) >= aMinX &&
+        Math.min(b0.x, b1.x) <= aMaxX &&
+        Math.max(b0.y, b1.y) >= aMinY &&
+        Math.min(b0.y, b1.y) <= aMaxY
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 /** Geometrie einer Kante aus ihren Stützpunkten (vereinfacht wie der Invarianten-Check). */
 export function routedPathGeometry(waypoints: readonly Point[]): RoutedPathGeometry {
@@ -55,6 +86,7 @@ export function routedPathGeometry(waypoints: readonly Point[]): RoutedPathGeome
     stubs,
     arcsFromStart: arcsFromEnd(points, true),
     arcsFromEnd: arcsFromEnd(points, false),
+    canIndexArcs: !hasSelfOverlapOrBacktrack(segments),
   };
 }
 
@@ -159,73 +191,130 @@ function arcsFromEnd(points: readonly Point[], portAtStart: boolean): number[] {
 }
 
 /**
- * Bogenlänge eines Punktes AUF der Geometrie (muss auf einem Segment liegen —
- * der Aufrufer erzeugt nur solche Punkte). `NaN`, wenn kein Segment passt.
+ * O(1) Bogenlänge eines Punktes `(px, py)` auf einem bekannten Segment `segIndex`
+ * der Geometrie — ohne Objekt-Allokation und ohne linearen Scan über alle Segmente.
+ * Liefert `NaN`, wenn der Punkt nicht auf `points[segIndex]→points[segIndex + 1]` liegt.
+ */
+function arcAtSegmentCoords(
+  points: readonly Point[],
+  arcs: readonly number[],
+  segIndex: number,
+  px: number,
+  py: number,
+  portAtStart: boolean
+): number {
+  if (segIndex < 0 || segIndex + 1 >= points.length) return Number.NaN;
+  const a = points[segIndex]!;
+  const b = points[segIndex + 1]!;
+  const horizontal = Math.abs(a.y - b.y) <= EPS;
+  if (horizontal ? Math.abs(py - a.y) > EPS : Math.abs(px - a.x) > EPS) return Number.NaN;
+  if (
+    px >= Math.min(a.x, b.x) - EPS &&
+    px <= Math.max(a.x, b.x) + EPS &&
+    py >= Math.min(a.y, b.y) - EPS &&
+    py <= Math.max(a.y, b.y) + EPS
+  ) {
+    return portAtStart
+      ? arcs[segIndex]! + Math.abs(px - a.x) + Math.abs(py - a.y)
+      : arcs[segIndex + 1]! + Math.abs(px - b.x) + Math.abs(py - b.y);
+  }
+  return Number.NaN;
+}
+
+/**
+ * Bogenlänge eines Punktes `(px, py)` AUF der Geometrie (Fallback-Scan, wenn
+ * kein `segIndex` bekannt ist). `NaN`, wenn kein Segment passt.
  *
  * `portAtStart` gibt die Richtung vor: Liegt der Port am Start, wird ab
  * `points[i]` vorwärts akkumuliert, sonst ab `points[i + 1]` rückwärts —
  * ein Punkt, der zwei Segmente teilt (Stützpunkt), wird sonst vom falschen
  * Segment aus doppelt weit gezählt.
  */
-function arcAt(points: readonly Point[], arcs: readonly number[], p: Point, portAtStart: boolean): number {
+function arcAtCoords(
+  points: readonly Point[],
+  arcs: readonly number[],
+  px: number,
+  py: number,
+  portAtStart: boolean
+): number {
   for (let i = 0; i + 1 < points.length; i++) {
     const a = points[i]!;
     const b = points[i + 1]!;
     const horizontal = Math.abs(a.y - b.y) <= EPS;
-    if (horizontal ? Math.abs(p.y - a.y) > EPS : Math.abs(p.x - a.x) > EPS) continue;
+    if (horizontal ? Math.abs(py - a.y) > EPS : Math.abs(px - a.x) > EPS) continue;
     if (
-      p.x >= Math.min(a.x, b.x) - EPS &&
-      p.x <= Math.max(a.x, b.x) + EPS &&
-      p.y >= Math.min(a.y, b.y) - EPS &&
-      p.y <= Math.max(a.y, b.y) + EPS
+      px >= Math.min(a.x, b.x) - EPS &&
+      px <= Math.max(a.x, b.x) + EPS &&
+      py >= Math.min(a.y, b.y) - EPS &&
+      py <= Math.max(a.y, b.y) + EPS
     ) {
       return portAtStart
-        ? arcs[i]! + Math.abs(p.x - a.x) + Math.abs(p.y - a.y)
-        : arcs[i + 1]! + Math.abs(p.x - b.x) + Math.abs(p.y - b.y);
+        ? arcs[i]! + Math.abs(px - a.x) + Math.abs(py - a.y)
+        : arcs[i + 1]! + Math.abs(px - b.x) + Math.abs(py - b.y);
     }
   }
   return Number.NaN;
 }
 
-/**
- * Bogenlängen-Intervalle der NÄCHSTEN Annäherung zweier achsenparalleler
- * Segmente (`aLo..aHi` auf Pfad A, `bLo..bHi` auf Pfad B, jeweils gemessen
- * vom gemeinsamen Port). Punktförmige Annäherung: `lo === hi`.
- *
- * Parallel mit Überlappung: Die Annäherung ist ein GEBIET (die ganze
- * Überlappungspanne) — beide Intervalle decken es ab. Senkrecht/mit
- * Endpunkt: ein einzelnes Punktpaar.
- */
-type LocusArcs = { aLo: number; aHi: number; bLo: number; bHi: number };
+function arcAtPoint(
+  points: readonly Point[],
+  arcs: readonly number[],
+  segIndex: number | undefined,
+  px: number,
+  py: number,
+  portAtStart: boolean
+): number {
+  return segIndex !== undefined
+    ? arcAtSegmentCoords(points, arcs, segIndex, px, py, portAtStart)
+    : arcAtCoords(points, arcs, px, py, portAtStart);
+}
 
 const clampCoord = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-function pointLocusArcs(
+function isPointLocusWithinCorridor(
   a: RoutedPathGeometry,
   arcsA: readonly number[],
   portAAtStart: boolean,
-  pA: Point,
+  segIndexA: number | undefined,
+  ax: number,
+  ay: number,
   b: RoutedPathGeometry,
   arcsB: readonly number[],
   portBAtStart: boolean,
-  pB: Point
-): LocusArcs | null {
-  const arcA = arcAt(a.points, arcsA, pA, portAAtStart);
-  const arcB = arcAt(b.points, arcsB, pB, portBAtStart);
-  if (!Number.isFinite(arcA) || !Number.isFinite(arcB)) return null;
-  return { aLo: arcA, aHi: arcA, bLo: arcB, bHi: arcB };
+  segIndexB: number | undefined,
+  bx: number,
+  by: number,
+  limit: number
+): boolean {
+  const arcA = arcAtPoint(a.points, arcsA, segIndexA, ax, ay, portAAtStart);
+  if (!Number.isFinite(arcA) || arcA > limit) return false;
+  const arcB = arcAtPoint(b.points, arcsB, segIndexB, bx, by, portBAtStart);
+  return Number.isFinite(arcB) && arcB <= limit;
 }
 
-function closestLocusArcs(
+/**
+ * Prüft ohne Zwischenobjekte, ob die gesamte Stelle der NÄCHSTEN Annäherung
+ * zweier achsenparalleler Segmente auf beiden Pfaden innerhalb `corridor + EPS`
+ * Bogenlänge vom gemeinsamen Port liegt.
+ *
+ * Parallel mit Überlappung: Die Annäherung ist ein GEBIET (die ganze
+ * Überlappungspanne) — beide Enden des Intervalls müssen innerhalb liegen.
+ * Senkrecht/mit Endpunkt: ein einzelnes Punktpaar.
+ */
+function isClosestLocusWithinCorridor(
   a: RoutedPathGeometry,
   arcsA: readonly number[],
   portAAtStart: boolean,
+  segIndexA: number | undefined,
   b: RoutedPathGeometry,
   arcsB: readonly number[],
   portBAtStart: boolean,
+  segIndexB: number | undefined,
   s1: Segment,
-  s2: Segment
-): LocusArcs | null {
+  s2: Segment,
+  corridor: number
+): boolean {
+  const limit = corridor + EPS;
   const h1 = Math.abs(s1[0].y - s1[1].y) <= EPS;
   const h2 = Math.abs(s2[0].y - s2[1].y) <= EPS;
 
@@ -243,35 +332,39 @@ function closestLocusArcs(
       // Überlappungsgebiet: Die GANZE Region muss im Korridor liegen —
       // ragt die Annäherung über das Korridor-Ende hinaus, zählt der Teil
       // außerhalb (konservativ: lieber melden als freigeben).
-      const pA1 = h1 ? { x: lo, y: o1 } : { x: o1, y: lo };
-      const pA2 = h1 ? { x: hi, y: o1 } : { x: o1, y: hi };
-      const pB1 = h1 ? { x: lo, y: o2 } : { x: o2, y: lo };
-      const pB2 = h1 ? { x: hi, y: o2 } : { x: o2, y: hi };
-      const a1 = arcAt(a.points, arcsA, pA1, portAAtStart);
-      const a2 = arcAt(a.points, arcsA, pA2, portAAtStart);
-      const b1 = arcAt(b.points, arcsB, pB1, portBAtStart);
-      const b2 = arcAt(b.points, arcsB, pB2, portBAtStart);
-      if (!Number.isFinite(a1) || !Number.isFinite(a2) || !Number.isFinite(b1) || !Number.isFinite(b2)) {
-        return null;
-      }
-      return {
-        aLo: Math.min(a1, a2),
-        aHi: Math.max(a1, a2),
-        bLo: Math.min(b1, b2),
-        bHi: Math.max(b1, b2),
-      };
+      const a1 = arcAtPoint(a.points, arcsA, segIndexA, h1 ? lo : o1, h1 ? o1 : lo, portAAtStart);
+      if (!Number.isFinite(a1) || a1 > limit) return false;
+      const a2 = arcAtPoint(a.points, arcsA, segIndexA, h1 ? hi : o1, h1 ? o1 : hi, portAAtStart);
+      if (!Number.isFinite(a2) || a2 > limit) return false;
+      const b1 = arcAtPoint(b.points, arcsB, segIndexB, h1 ? lo : o2, h1 ? o2 : lo, portBAtStart);
+      if (!Number.isFinite(b1) || b1 > limit) return false;
+      const b2 = arcAtPoint(b.points, arcsB, segIndexB, h1 ? hi : o2, h1 ? o2 : hi, portBAtStart);
+      return Number.isFinite(b2) && b2 <= limit;
     }
     // Kein Überlapp: nächstes Endpunkt-Paar am Spalt (deterministisch:
     // A-Kante links vom B-Spann oder rechts davon).
     const aEdge = u1 < l2 ? u1 : l1;
     const bEdge = u1 < l2 ? l2 : u2;
-    const pA = h1 ? { x: aEdge, y: o1 } : { x: o1, y: aEdge };
-    const pB = h1 ? { x: bEdge, y: o2 } : { x: o2, y: bEdge };
-    return pointLocusArcs(a, arcsA, portAAtStart, pA, b, arcsB, portBAtStart, pB);
+    return isPointLocusWithinCorridor(
+      a,
+      arcsA,
+      portAAtStart,
+      segIndexA,
+      h1 ? aEdge : o1,
+      h1 ? o1 : aEdge,
+      b,
+      arcsB,
+      portBAtStart,
+      segIndexB,
+      h1 ? bEdge : o2,
+      h1 ? o2 : bEdge,
+      limit
+    );
   }
 
   // Senkrecht: Kreuzung/Berührung, sonst Endpunkt-Projektion.
-  const [hs, vs] = h1 ? [s1, s2] : [s2, s1];
+  const hs = h1 ? s1 : s2;
+  const vs = h1 ? s2 : s1;
   const xH0 = Math.min(hs[0].x, hs[1].x);
   const xH1 = Math.max(hs[0].x, hs[1].x);
   const yV0 = Math.min(vs[0].y, vs[1].y);
@@ -279,8 +372,21 @@ function closestLocusArcs(
   const ox = vs[0].x;
   const oy = hs[0].y;
   if (ox >= xH0 - EPS && ox <= xH1 + EPS && oy >= yV0 - EPS && oy <= yV1 + EPS) {
-    const crossing = { x: ox, y: oy };
-    return pointLocusArcs(a, arcsA, portAAtStart, crossing, b, arcsB, portBAtStart, crossing);
+    return isPointLocusWithinCorridor(
+      a,
+      arcsA,
+      portAAtStart,
+      segIndexA,
+      ox,
+      oy,
+      b,
+      arcsB,
+      portBAtStart,
+      segIndexB,
+      ox,
+      oy,
+      limit
+    );
   }
   // Kandidaten: Endpunkte des einen auf die Spanne des anderen projiziert.
   // Feste Reihenfolge, strikt kleinere Distanz gewinnt (Determinismus).
@@ -288,28 +394,52 @@ function closestLocusArcs(
   // WICHTIG (Fix 2026-10-03): `hs`/`vs` können gegenüber `(s1, s2)` VERTAUSCHT
   // sein — nämlich dann, wenn `s1` senkrecht ist. Jeder Kandidat muss deshalb
   // auf der Seite abgelegt werden, auf der er tatsächlich liegt; sonst misst
-  // `pointLocusArcs` den Bogen auf dem falschen Pfad und liefert `NaN`, sobald
-  // der Punkt dort nicht liegt. Genau das ist passiert: `complex`,
-  // `e-fuse-fridge ↔ e-fuse-fan` (2 px, gemeinsamer Fusebox-Port, Bögen 38/40
-  // < 68) ist ein legitimer Bündel-Fall, wurde aber als I3 gezählt, weil der
-  // Punkt `(912,236)` auf dem Weg der Gegenseite gesucht wurde.
-  const dist = (p: Point, q: Point): number => Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
-  const hsIsS1 = h1;
-  let best: { pA: Point; pB: Point; d: number } | undefined;
-  const consider = (pHs: Point, pVs: Point): void => {
-    const d = dist(pHs, pVs);
-    if (!best || d < best.d - EPS) {
-      best = hsIsS1 ? { pA: pHs, pB: pVs, d } : { pA: pVs, pB: pHs, d };
+  // `arcAtPoint` den Bogen auf dem falschen Pfad und liefert `NaN`, sobald
+  // der Punkt dort nicht liegt.
+  let hasBest = false;
+  let bestD = 0;
+  let bestAx = 0;
+  let bestAy = 0;
+  let bestBx = 0;
+  let bestBy = 0;
+  const consider = (hsx: number, hsy: number, vsx: number, vsy: number): void => {
+    const d = Math.abs(hsx - vsx) + Math.abs(hsy - vsy);
+    if (!hasBest || d < bestD - EPS) {
+      hasBest = true;
+      bestD = d;
+      if (h1) {
+        bestAx = hsx;
+        bestAy = hsy;
+        bestBx = vsx;
+        bestBy = vsy;
+      } else {
+        bestAx = vsx;
+        bestAy = vsy;
+        bestBx = hsx;
+        bestBy = hsy;
+      }
     }
   };
-  for (const endpoint of hs) {
-    consider(endpoint, { x: ox, y: clampCoord(endpoint.y, yV0, yV1) });
-  }
-  for (const endpoint of vs) {
-    consider({ x: clampCoord(endpoint.x, xH0, xH1), y: oy }, endpoint);
-  }
-  if (!best) return null;
-  return pointLocusArcs(a, arcsA, portAAtStart, best.pA, b, arcsB, portBAtStart, best.pB);
+  consider(hs[0].x, hs[0].y, ox, clampCoord(hs[0].y, yV0, yV1));
+  consider(hs[1].x, hs[1].y, ox, clampCoord(hs[1].y, yV0, yV1));
+  consider(clampCoord(vs[0].x, xH0, xH1), oy, vs[0].x, vs[0].y);
+  consider(clampCoord(vs[1].x, xH0, xH1), oy, vs[1].x, vs[1].y);
+  if (!hasBest) return false;
+  return isPointLocusWithinCorridor(
+    a,
+    arcsA,
+    portAAtStart,
+    segIndexA,
+    bestAx,
+    bestAy,
+    b,
+    arcsB,
+    portBAtStart,
+    segIndexB,
+    bestBx,
+    bestBy,
+    limit
+  );
 }
 
 /**
@@ -399,7 +529,11 @@ export function isPortBundleProximity(
   s1: Segment,
   s2: Segment,
   maxArcFromPort: number,
-  sizes?: ReadonlyMap<string, number>
+  sizes?: ReadonlyMap<string, number>,
+  segIndexA?: number,
+  segIndexB?: number,
+  startBundleSizeA?: number,
+  endBundleSizeA?: number
 ): boolean {
   // Gemeinsamer Port (wie sharesPort, aber mit Fundstelle für die Seite).
   const a0 = a.points[0];
@@ -426,15 +560,28 @@ export function isPortBundleProximity(
 
   const portAAtStart = sideA === 'start';
   const portBAtStart = sideB === 'start';
-  const arcsA = (portAAtStart ? a.arcsFromStart : a.arcsFromEnd) ?? arcsFromEnd(a.points, portAAtStart);
-  const arcsB = (portBAtStart ? b.arcsFromStart : b.arcsFromEnd) ?? arcsFromEnd(b.points, portBAtStart);
-  const locus = closestLocusArcs(a, arcsA, portAAtStart, b, arcsB, portBAtStart, s1, s2);
-  if (!locus) return false;
   let corridor = maxArcFromPort;
-  if (sizes) {
-    const shared = samePoint(a0, b0) || samePoint(a0, bN) ? a0 : aN;
+  const precomputedBundleSize = portAAtStart ? startBundleSizeA : endBundleSizeA;
+  if (precomputedBundleSize !== undefined) {
+    if (precomputedBundleSize > 1) corridor = Math.max(corridor, bundleCorridor(precomputedBundleSize));
+  } else if (sizes) {
+    const shared = portAAtStart ? a0 : aN;
     const bundleSize = sizes.get(portKeyOf(shared)) ?? 1;
     if (bundleSize > 1) corridor = Math.max(corridor, bundleCorridor(bundleSize));
   }
-  return locus.aHi <= corridor + EPS && locus.bHi <= corridor + EPS;
+  const arcsA = (portAAtStart ? a.arcsFromStart : a.arcsFromEnd) ?? arcsFromEnd(a.points, portAAtStart);
+  const arcsB = (portBAtStart ? b.arcsFromStart : b.arcsFromEnd) ?? arcsFromEnd(b.points, portBAtStart);
+  return isClosestLocusWithinCorridor(
+    a,
+    arcsA,
+    portAAtStart,
+    a.canIndexArcs ? segIndexA : undefined,
+    b,
+    arcsB,
+    portBAtStart,
+    b.canIndexArcs ? segIndexB : undefined,
+    s1,
+    s2,
+    corridor
+  );
 }

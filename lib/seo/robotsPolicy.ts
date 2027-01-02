@@ -24,6 +24,21 @@ const PINS_BOARD_RSS_PATHS: readonly string[] = DACH_BOARDS.map((board) => `/pin
 const PINS_BOARD_RSS_PATH_SET: ReadonlySet<string> = new Set(PINS_BOARD_RSS_PATHS);
 
 /**
+ * Relevante KI-Crawler, die ausdrücklich erlaubt bleiben (mit derselben
+ * Allow-/Disallow-Struktur wie `*`, damit RSC-Nutzlast gesperrt bleibt).
+ */
+export const AI_CRAWLER_USER_AGENTS = [
+  'GPTBot',
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  'ClaudeBot',
+  'Claude-Web',
+  'PerplexityBot',
+  'Google-Extended',
+  'Applebot-Extended',
+] as const;
+
+/**
  * Länger als `/*.txt$`, damit diese Dateien die Sperre schlagen.
  * `/robots.txt` steht dabei: Die Regeln selbst müssen abrufbar bleiben.
  */
@@ -97,6 +112,7 @@ const RENDER_EXTENSIONS = new Set([
   '.gif',
   '.svg',
   '.ico',
+  '.webmanifest',
   '.woff',
   '.woff2',
 ]);
@@ -185,6 +201,7 @@ export function robotsExportViolations(
     consider(boardFeedPath, true, 'Pinterest-Board-RSS-Feed');
   }
   consider('/data/capabilities.json', true, 'JSON-Referenzdatensatz');
+  consider('/manifest.webmanifest', true, 'Web-App-Manifest');
   consider('/_next/static/chunks/app.js', true, 'JavaScript');
   consider('/_next/static/chunks/app.css', true, 'Stylesheet');
 

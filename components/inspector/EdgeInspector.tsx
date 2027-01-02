@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import type { Point } from '../../lib/routing/geometry';
 import { PX_PER_METER } from '../../lib/units';
 import { buildEdgeSchemaRules } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
+import { formatDeDecimal, formatDeFixed } from '../../lib/formatDe';
 import type { PlannerFlowNode } from '../nodes/types';
 import { formatFixedDe } from '../nodes/formatNumber';
 import type { ReconnectEdgeResult } from '../../store/slices/types';
@@ -51,6 +52,11 @@ import {
   type AcProtectionDescriptor,
 } from '../../lib/acProtection';
 
+export interface EdgeEndpointsOpenRequest {
+  edgeId: string | null;
+  nonce: number;
+}
+
 export interface EdgeInspectorProps {
   edge: Edge<CableEdgeData>;
   /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
@@ -79,6 +85,10 @@ export interface EdgeInspectorProps {
   bundledConductorCount?: number;
   /** Blendet „Verlauf zurücksetzen“ in Ansichten ohne manuelles Routing (z. B. Einlinienplan) aus. */
   allowRouteReset?: boolean;
+  /** Öffnet die Sektion „Anschlüsse“ für die Zielkante (z. B. via Kontextmenü „Verbindung umhängen“). */
+  endpointsOpenRequest?: EdgeEndpointsOpenRequest | null;
+  /** Markiert eine verarbeitete `endpointsOpenRequest`-Anfrage als konsumiert. */
+  onConsumeEndpointsOpenRequest?: (nonce: number) => void;
   readOnly?: boolean;
 }
 
@@ -114,6 +124,7 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   classT: 'Class T',
+  gpv: 'gPV',
 };
 
 type NudgeDirection = 'up' | 'down' | 'left' | 'right';
@@ -126,6 +137,12 @@ const nudgeButtonKey = (
   orientation: DraggableSegment['orientation'],
   direction: NudgeDirection
 ): string => `${edgeId}:${segmentIndex}-${orientation}-${direction}`;
+
+const requestMatchesEdge = (request: EdgeEndpointsOpenRequest | null | undefined, edgeId: string): boolean =>
+  Boolean(request && (request.edgeId === null || request.edgeId === edgeId));
+
+const compactEndpointLabel = (label: string | undefined): string | undefined =>
+  label?.split(' — ')[0]?.trim() || undefined;
 
 export function EdgeInspector({
   edge,
@@ -144,6 +161,8 @@ export function EdgeInspector({
   edges,
   bundledConductorCount,
   allowRouteReset = true,
+  endpointsOpenRequest,
+  onConsumeEndpointsOpenRequest,
   readOnly,
 }: EdgeInspectorProps) {
   const contextReadOnly = useInspectorReadOnly();
@@ -362,6 +381,58 @@ export function EdgeInspector({
     : [];
   const currentSourceValue = encodeEndpointValue(edge.source, edge.sourceHandle ?? null);
   const currentTargetValue = encodeEndpointValue(edge.target, edge.targetHandle ?? null);
+  const currentSourceOption = sourceEndpointOptions.find((option) => option.value === currentSourceValue);
+  const currentTargetOption = targetEndpointOptions.find((option) => option.value === currentTargetValue);
+  const sourceEndpointSummary = compactEndpointLabel(currentSourceOption?.label);
+  const targetEndpointSummary = compactEndpointLabel(currentTargetOption?.label);
+  const endpointsSummary =
+    sourceEndpointSummary && targetEndpointSummary
+      ? `${sourceEndpointSummary} → ${targetEndpointSummary}`
+      : (sourceEndpointSummary ?? targetEndpointSummary);
+
+  const initialEndpointsOpen = requestMatchesEdge(endpointsOpenRequest, edge.id);
+  const [endpointsOpen, setEndpointsOpen] = useState(initialEndpointsOpen);
+  const [trackedEdgeId, setTrackedEdgeId] = useState(edge.id);
+  const [handledEndpointsOpenNonce, setHandledEndpointsOpenNonce] = useState<number | null>(
+    initialEndpointsOpen && endpointsOpenRequest ? endpointsOpenRequest.nonce : null
+  );
+
+  const hasNewMatchingEndpointsOpenRequest =
+    Boolean(endpointsOpenRequest) &&
+    endpointsOpenRequest!.nonce !== handledEndpointsOpenNonce &&
+    requestMatchesEdge(endpointsOpenRequest, edge.id);
+
+  if (edge.id !== trackedEdgeId || hasNewMatchingEndpointsOpenRequest) {
+    const nextEndpointsOpen = hasNewMatchingEndpointsOpenRequest;
+    if (edge.id !== trackedEdgeId) {
+      setTrackedEdgeId(edge.id);
+    }
+    if (hasNewMatchingEndpointsOpenRequest && endpointsOpenRequest) {
+      setHandledEndpointsOpenNonce(endpointsOpenRequest.nonce);
+    }
+    if (endpointsOpen !== nextEndpointsOpen) {
+      setEndpointsOpen(nextEndpointsOpen);
+    }
+  }
+
+  useEffect(() => {
+    if (!endpointsOpenRequest || !requestMatchesEdge(endpointsOpenRequest, edge.id)) return;
+    onConsumeEndpointsOpenRequest?.(endpointsOpenRequest.nonce);
+  }, [edge.id, endpointsOpenRequest, onConsumeEndpointsOpenRequest]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOpenEndpoints = (event: Event) => {
+      const detail = (event as CustomEvent<{ edgeId?: unknown }>).detail;
+      const requestedEdgeId =
+        typeof detail?.edgeId === 'string' && detail.edgeId.length > 0 ? detail.edgeId : null;
+      if (requestedEdgeId === null || requestedEdgeId === edge.id) {
+        setEndpointsOpen(true);
+      }
+    };
+    window.addEventListener('planner-open-edge-endpoints', handleOpenEndpoints);
+    return () => window.removeEventListener('planner-open-edge-endpoints', handleOpenEndpoints);
+  }, [edge.id]);
 
   const handleEndpointSelect = (end: 'source' | 'target', encodedValue: string) => {
     if (isReadOnly || !onReconnectEdge) return;
@@ -427,51 +498,6 @@ export function EdgeInspector({
                 : 'Länge, Querschnitt und Verlegebedingungen gelten für alle Leiter im Bündel. Sicherungsdaten gelten für den Plusleiter.'}
             </p>
           </div>
-        )}
-        {canEditEndpoints && (
-          <InspectorSection title="Anschlüsse" defaultOpen>
-            <div className="flex flex-col gap-3" data-testid="edge-endpoints-section">
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="edge-source-endpoint">
-                  Start (Ausgang)
-                </label>
-                <select
-                  id="edge-source-endpoint"
-                  data-testid="edge-source-endpoint"
-                  value={currentSourceValue}
-                  onChange={(event) => handleEndpointSelect('source', event.target.value)}
-                  className="insp-field__input"
-                >
-                  {sourceEndpointOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex flex-col">
-                <label className="insp-field__label" htmlFor="edge-target-endpoint">
-                  Ziel (Eingang)
-                </label>
-                <select
-                  id="edge-target-endpoint"
-                  data-testid="edge-target-endpoint"
-                  value={currentTargetValue}
-                  onChange={(event) => handleEndpointSelect('target', event.target.value)}
-                  className="insp-field__input"
-                >
-                  {targetEndpointOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Länge, Querschnitt, Sicherung und Verlegebedingungen bleiben beim Umhängen erhalten.
-              </p>
-            </div>
-          </InspectorSection>
         )}
         <InspectorSection title="Basisdaten" defaultOpen>
           <div className="flex flex-col gap-3">
@@ -553,8 +579,61 @@ export function EdgeInspector({
             )}
           </div>
         </InspectorSection>
+        {canEditEndpoints && (
+          <InspectorSection
+            title="Anschlüsse"
+            summary={endpointsSummary}
+            open={endpointsOpen}
+            onOpenChange={setEndpointsOpen}
+          >
+            <div className="flex flex-col gap-3" data-testid="edge-endpoints-section">
+              <div className="flex flex-col">
+                <label className="insp-field__label" htmlFor="edge-source-endpoint">
+                  Start (Ausgang)
+                </label>
+                <select
+                  id="edge-source-endpoint"
+                  data-testid="edge-source-endpoint"
+                  value={currentSourceValue}
+                  onChange={(event) => handleEndpointSelect('source', event.target.value)}
+                  className="insp-field__input"
+                >
+                  {sourceEndpointOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col">
+                <label className="insp-field__label" htmlFor="edge-target-endpoint">
+                  Ziel (Eingang)
+                </label>
+                <select
+                  id="edge-target-endpoint"
+                  data-testid="edge-target-endpoint"
+                  value={currentTargetValue}
+                  onChange={(event) => handleEndpointSelect('target', event.target.value)}
+                  className="insp-field__input"
+                >
+                  {targetEndpointOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Länge, Querschnitt, Sicherung und Verlegebedingungen bleiben beim Umhängen erhalten.
+              </p>
+            </div>
+          </InspectorSection>
+        )}
         {draggableSegments.length > 0 && (
-          <InspectorSection title="Kabelverlauf" summary={`${draggableSegments.length} Segmente`} defaultOpen>
+          <InspectorSection
+            title="Kabelverlauf"
+            summary={draggableSegments.length === 1 ? '1 Segment' : `${draggableSegments.length} Segmente`}
+          >
             <div className="flex flex-col gap-2" data-testid="edge-segment-nudge-section">
               <p className="text-xs text-muted-foreground">
                 Segmente schrittweise um {PLANNER_SNAP_GRID[0]} px auf dem Raster verschieben.
@@ -712,7 +791,7 @@ export function EdgeInspector({
                 <InspectorField
                   controlId="fuse-type-select"
                   label="Sicherungs-Bauform"
-                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
+                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V; gPV 10×38 mm bis 1 000 V DC / 10 kA für PV-Stränge 1–30 A). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
                   afterHelp={(() => {
                     const selectedType = isFuseType(edge.data?.fuseType) ? edge.data.fuseType : null;
                     const explicitMaxV =
@@ -769,7 +848,7 @@ export function EdgeInspector({
                 <InspectorNumberField
                   id="fuse-i2-input"
                   label="Prüfstrom I₂ (A, Datenblatt)"
-                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
+                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO, gPV und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
                   isFloat
                   min="0"
                   allowEmpty
@@ -901,8 +980,8 @@ export function EdgeInspector({
                   {acComposition && (
                     <p className="text-xs text-muted-foreground">
                       Mehrleiter: <strong className="text-foreground">{acComposition.label}</strong> — L/N je{' '}
-                      {acComposition.phase} mm², PE = {acComposition.protectiveEarth} mm² (IEC 60364-5-54,
-                      Tabelle 54.2).
+                      {formatDeDecimal(acComposition.phase)} mm², PE ={' '}
+                      {formatDeDecimal(acComposition.protectiveEarth)} mm² (IEC 60364-5-54, Tabelle 54.2).
                     </p>
                   )}
 
@@ -912,10 +991,10 @@ export function EdgeInspector({
                       {tripAssessment.verdict !== 'not-modeled' && tripAssessment.iaA !== null && (
                         <p className="mt-1 text-muted-foreground">
                           Ia = {Math.round(tripAssessment.iaA)} A · Zs zulässig ≤{' '}
-                          {tripAssessment.zsMaxOhm?.toFixed(2).replace('.', ',')} Ω · Leitungsanteil ≈{' '}
-                          {tripAssessment.cableLoopOhm.toFixed(2).replace('.', ',')} Ω (Annahme vorgelagert ≈{' '}
-                          {String(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM).replace('.', ',')} Ω ohne FI-Deckung —
-                          die Plan-Hinweise werten die tatsächliche Speisung mit FI-Feld aus).
+                          {tripAssessment.zsMaxOhm !== null ? formatDeFixed(tripAssessment.zsMaxOhm, 2) : ''}{' '}
+                          Ω · Leitungsanteil ≈ {formatDeFixed(tripAssessment.cableLoopOhm, 2)} Ω (Annahme
+                          vorgelagert ≈ {formatDeDecimal(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM)} Ω ohne FI-Deckung
+                          — die Plan-Hinweise werten die tatsächliche Speisung mit FI-Feld aus).
                         </p>
                       )}
                     </div>

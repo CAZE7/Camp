@@ -23,10 +23,12 @@ import { structuredDataImagesForPage } from '@/lib/seo/previewImages';
 import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { CalculatorId, ContentSection, SeoPageContent } from '@/lib/seo/types';
+import { SITE_LEGAL } from '@/lib/siteLegal';
 
 import { breadcrumbsFor } from './breadcrumbsFor';
 import { InlineLink } from './InlineLink';
 import { PinPreviewSection } from './PinPreviewSection';
+import { ResponsiveTableFrame } from './ResponsiveTableFrame';
 import { RichText } from './RichText';
 
 /**
@@ -74,16 +76,12 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: isCollection ? 'CollectionPage' : 'WebPage',
-      mainEntityId: isCollection ? itemListId : (applicationId ?? articleId),
+      mainEntityId: isCollection ? itemListId : (applicationId ?? articleId ?? itemListId),
       images: webPageImages,
       hasPartIds: [
         ...(applicationId ? [applicationId] : []),
         ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
-        pageNodeId(page.path, 'breadcrumb'),
-        ...(itemListId || extraNodes.some((node) => node['@type'] === 'ItemList')
-          ? [pageNodeId(page.path, 'itemlist')]
-          : []),
       ],
     }),
     breadcrumbNode({ path: page.path, items: breadcrumb }),
@@ -174,6 +172,8 @@ export function SeoPage({
   const breadcrumb = breadcrumbsFor(page);
   const topic = topicOf(page.topicId);
   const pinCards = pinCardsForPath(page.path);
+  const experienceLabels = resolveExperienceCalloutLabels(page.sections);
+  const isRechnerPage = page.path.startsWith('/rechner/');
 
   // Jede inhaltsgetriebene Seite teilt das Gerüst (PageShell): Kopf,
   // Brotkrumen unter dem Kopf, Lesespalte an derselben Kante, Fuß.
@@ -184,26 +184,65 @@ export function SeoPage({
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLdFor(page, extraJsonLdNodes)) }}
       />
       <div className="container-page space-y-14">
-        {/* Kopf mit Einordnung: Thema, eine H1, die Einleitung darunter. Die
-            Linie schließt den Kopf ab, damit Einleitung und erster Abschnitt
-            nicht zu einem Block verschmelzen (vorher standen sie 56 px
-            auseinander, ohne dass eine Kante sie trennte). */}
-        <header className="prose-measure border-b border-rule pb-6">
-          <p className="kicker">{topic.label}</p>
-          <h1 className="h1 mt-4">{page.h1}</h1>
-          <p className="mt-5 text-md leading-relaxed text-ink-soft md:text-lg">
-            <RichText text={page.lead} />
-          </p>
+        {/* Kopf mit Einordnung: Thema, eine H1, die Einleitung darunter. Ab
+            Desktop steht rechts ein kompaktes Kapitelverzeichnis am Rand,
+            damit keine leere Spalte entsteht; auf 375 px bleibt der Einstieg
+            kompakt oberhalb der Falz. */}
+        <header
+          className={
+            page.sections.length >= 3
+              ? 'grid gap-6 border-b border-rule pb-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(15rem,0.7fr)] lg:items-start lg:gap-10'
+              : 'prose-measure border-b border-rule pb-6'
+          }
+        >
+          <div className="prose-measure">
+            <p className="kicker">{topic.label}</p>
+            <h1 className="h1 mt-4">{page.h1}</h1>
+            <p className="mt-5 text-md leading-relaxed text-ink-soft md:text-lg">
+              <RichText text={page.lead} />
+            </p>
+            {isRechnerPage && (
+              <p className="caption-xs mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-soft">
+                <span>
+                  Autor:{' '}
+                  <InlineLink href="/ueber-12v-planer/#autor" rel="author">
+                    {SITE_LEGAL.providerName}
+                  </InlineLink>
+                </span>
+                <span>
+                  Stand: <time dateTime={page.contentRevision}>{page.contentRevision}</time>
+                </span>
+              </p>
+            )}
+          </div>
+          {page.sections.length >= 3 && (
+            <nav aria-label="Inhaltsverzeichnis" className="hidden border-l border-rule pl-6 lg:block">
+              <p className="panel-title">Auf dieser Seite</p>
+              <ol className="mt-2.5 divide-y divide-rule border-t border-rule text-sm">
+                {page.sections.slice(0, 6).map((section) => (
+                  <li key={section.id}>
+                    <a
+                      href={`#${section.id}`}
+                      className="block py-2 text-ink-soft transition-colors hover:text-ink"
+                    >
+                      {section.heading}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
         </header>
 
         {afterHeader}
 
-        {page.sections.map((section) => (
+        {page.sections.map((section, index) => (
           <Section
             key={section.id}
             section={section}
             pagePath={page.path}
             calculatorSlots={calculatorSlots}
+            experienceLabel={experienceLabels[index]}
           />
         ))}
 
@@ -228,40 +267,55 @@ export function SeoPage({
           <h2 id="weiter-titel" className="h2 border-b border-rule pb-3">
             Weiter im Thema
           </h2>
-          {/* Karten statt nackter Verweisliste: Die Ziele bleiben dieselben
-              (die Linkgraph-Prüfung liest die Ziele, nicht die Form), aber die
-              Beschreibung steht sichtbar daneben — vorher hing sie als
-              Fließtext am Verweis und war auf dem Handy vom nächsten Ziel
-              kaum zu trennen. */}
-          <ul className="mt-4 grid gap-3 md:grid-cols-2">
-            {page.related.map((link) => (
-              <li key={link.href}>
-                <Link
-                  href={link.href}
-                  className="node-card group flex h-full flex-col gap-1 rounded p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                >
-                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink">
-                    <RichText text={link.label} />
-                    <ArrowRight
-                      className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  {link.description && (
-                    <span className="text-sm leading-relaxed text-ink-soft">
-                      <RichText text={link.description} />
-                    </span>
-                  )}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {(() => {
+            const relatedCount = page.related.length;
+            const useThreeCols = relatedCount >= 3 && relatedCount % 3 === 0;
+            const gridClassName =
+              relatedCount <= 1
+                ? 'mt-4 grid gap-x-8'
+                : useThreeCols
+                  ? 'mt-4 grid gap-x-8 md:grid-cols-3'
+                  : 'mt-4 grid gap-x-8 md:grid-cols-2';
+            const itemClassName =
+              relatedCount > 1 && !useThreeCols
+                ? 'border-t border-rule last:odd:md:col-span-2'
+                : 'border-t border-rule';
+
+            return (
+              <ul className={gridClassName}>
+                {page.related.map((link) => (
+                  <li key={link.href} className={itemClassName}>
+                    <Link
+                      href={link.href}
+                      className="group flex h-full flex-col gap-1 py-3.5 transition-colors hover:bg-surface-panel/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                    >
+                      <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink group-hover:text-oxide">
+                        <RichText text={link.label} />
+                        <ArrowRight
+                          className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </span>
+                      {link.description && (
+                        <span className="text-sm leading-relaxed text-ink-soft">
+                          <RichText text={link.description} />
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
         </section>
 
         {/* Eigene Kennung, damit sie nicht mit einer Abschnittsüberschrift
               zusammenfällt, die ebenfalls „planer" heißt (§ Barrierefreiheit:
               doppelte IDs sind ungültig). */}
-        <section aria-labelledby="weiter-planer-titel" className="node-card p-5 md:p-6">
+        <section
+          aria-labelledby="weiter-planer-titel"
+          className="border-y border-rule bg-bone px-5 py-6 md:px-6"
+        >
           <h2 id="weiter-planer-titel" className="panel-title">
             Im Planer weiterrechnen
           </h2>
@@ -297,15 +351,55 @@ export function SeoPage({
   );
 }
 
+/**
+ * Vergibt eindeutige Landmark-Namen für alle `experience`-Hinweise einer Seite
+ * (WCAG 2.2 SC 1.3.1 / ARIA11, axe `landmark-unique`).
+ */
+function resolveExperienceCalloutLabels(sections: readonly ContentSection[]): (string | undefined)[] {
+  const baseLabels = sections.map((section) => {
+    if (section.callout?.tone !== 'experience') return undefined;
+    const heading = section.heading.trim();
+    return heading ? `Praxiserfahrung: ${heading}` : 'Praxiserfahrung';
+  });
+
+  const totalByBase = new Map<string, number>();
+  for (const label of baseLabels) {
+    if (label !== undefined) {
+      totalByBase.set(label, (totalByBase.get(label) ?? 0) + 1);
+    }
+  }
+
+  const seenByBase = new Map<string, number>();
+  const usedLabels = new Set<string>();
+  return baseLabels.map((baseLabel) => {
+    if (baseLabel === undefined) return undefined;
+    if ((totalByBase.get(baseLabel) ?? 0) === 1 && !usedLabels.has(baseLabel)) {
+      usedLabels.add(baseLabel);
+      return baseLabel;
+    }
+    let occurrence = (seenByBase.get(baseLabel) ?? 0) + 1;
+    let candidate = `${baseLabel} (${occurrence})`;
+    while (usedLabels.has(candidate)) {
+      occurrence += 1;
+      candidate = `${baseLabel} (${occurrence})`;
+    }
+    seenByBase.set(baseLabel, occurrence);
+    usedLabels.add(candidate);
+    return candidate;
+  });
+}
+
 /** Ein Abschnitt: Überschrift, Inhaltsteile in fester Reihenfolge, Verweise. */
 function Section({
   section,
   pagePath,
   calculatorSlots,
+  experienceLabel,
 }: {
   section: ContentSection;
   pagePath: string;
   calculatorSlots?: Partial<Record<CalculatorId, React.ReactNode>>;
+  experienceLabel?: string;
 }) {
   const headingId = `${section.id}-titel`;
   if (section.table?.rowIds && section.table.rowIds.length !== section.table.rows.length) {
@@ -385,9 +479,6 @@ function Section({
 
       {section.table && (
         <figure className="mt-4 max-w-3xl">
-          {section.table.caption && (
-            <figcaption className="caption-xs mb-2 text-ink-soft">{section.table.caption}</figcaption>
-          )}
           {/*
             Auf schmalen Geräten ist die Tabelle breiter als der Text und wird
             seitlich scrollbar. Ohne Fokussierbarkeit wäre sie per Tastatur
@@ -398,17 +489,25 @@ function Section({
             `role="group"` statt eines nackten `<div>`: Ein Element ohne Rolle
             darf kein `aria-label` tragen.
           */}
-          <div
+          <ResponsiveTableFrame
             role="group"
-            aria-label={`Tabelle: ${section.heading}`}
-            tabIndex={0}
-            className="overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+            ariaLabel={`Tabelle: ${section.heading}`}
+            caption={section.table.caption}
+            captionAs="figcaption"
           >
             <table className="w-full text-base">
               <thead>
                 <tr className="border-b border-rule">
-                  {section.table.head.map((cell) => (
-                    <th key={cell} scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                  {section.table.head.map((cell, cellIndex) => (
+                    <th
+                      key={cell}
+                      scope="col"
+                      className={
+                        cellIndex === 0
+                          ? 'sticky left-0 z-1 border-r border-rule bg-bone px-3 py-2 text-left font-medium text-ink md:static md:border-r-0'
+                          : 'px-3 py-2 text-left font-medium text-ink'
+                      }
+                    >
                       {cell}
                     </th>
                   ))}
@@ -426,11 +525,18 @@ function Section({
                       {row.map((cell, cellIndex) => {
                         const text = typeof cell === 'string' ? cell : cell.text;
                         const colSpan = typeof cell === 'string' ? undefined : cell.colSpan;
+                        const isStickyFirstCol = cellIndex === 0 && !colSpan;
                         return (
                           <td
                             key={cellIndex}
                             colSpan={colSpan}
-                            className={colSpan ? 'px-3 py-2 text-ink' : 'px-3 py-2 font-mono'}
+                            className={
+                              colSpan
+                                ? 'px-3 py-2 text-ink'
+                                : isStickyFirstCol
+                                  ? 'sticky left-0 z-1 border-r border-rule bg-bone px-3 py-2 font-mono text-ink tabular-nums md:static md:border-r-0'
+                                  : 'px-3 py-2 font-mono tabular-nums'
+                            }
                           >
                             {text}
                           </td>
@@ -441,7 +547,7 @@ function Section({
                 })}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableFrame>
           {section.table.note && (
             <p className="mt-2 text-base text-ink-soft">
               <RichText text={section.table.note} />
@@ -464,7 +570,7 @@ function Section({
       {section.callout &&
         (section.callout.tone === 'experience' ? (
           <aside
-            aria-label="Praxiserfahrung"
+            aria-label={experienceLabel ?? 'Praxiserfahrung'}
             className="warn-card warn-card-info mt-4 max-w-3xl flex-col gap-1 border-l-2 border-l-oxide"
           >
             <p className="kicker">Praxiserfahrung</p>
@@ -544,12 +650,20 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
 
   if (!hasDetails) return revisionLine;
 
+  const populatedCount = Number(hasSources) + Number(hasAssumptions) + Number(hasLimits);
+  const trustGridClassName =
+    populatedCount === 1
+      ? 'mt-4 grid gap-8'
+      : populatedCount === 2
+        ? 'mt-4 grid gap-8 md:grid-cols-2'
+        : 'mt-4 grid gap-8 md:grid-cols-3';
+
   return (
     <section aria-labelledby="transparenz-titel" className="scroll-mt-20">
       <h2 id="transparenz-titel" className="h2 border-b border-rule pb-3">
         Grundlage, Annahmen und Grenzen
       </h2>
-      <div className="mt-4 grid gap-8 md:grid-cols-3">
+      <div className={trustGridClassName}>
         {hasSources && (
           <div>
             <h3 className="panel-title">Quellen</h3>

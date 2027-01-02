@@ -148,6 +148,33 @@ describe('DcdcChargerNode Component', () => {
     rerender(<DcdcChargerNode id="dc-2" data={{ amps: 30, controlSignal: 'none' }} isConnectable={true} />);
     expect(screen.getByTestId('dcdc-control-signal')).toHaveTextContent('Steuersignal: Kein Steuersignal');
   });
+
+  it('renders outputVoltageV formatted via formatNumberDe when positive and omits it otherwise', () => {
+    const { rerender } = render(
+      <DcdcChargerNode id="dc-3" data={{ amps: 30, outputVoltageV: 24 }} isConnectable={true} />
+    );
+    expect(screen.getByTestId('dcdc-output-voltage')).toHaveTextContent('Ausgang: 24 V');
+    expect(screen.queryByTestId('dcdc-control-signal')).not.toBeInTheDocument();
+
+    rerender(
+      <DcdcChargerNode
+        id="dc-3"
+        data={{ amps: 30, outputVoltageV: 13.8, controlSignal: 'dplus' }}
+        isConnectable={true}
+      />
+    );
+    expect(screen.getByTestId('dcdc-output-voltage')).toHaveTextContent('Ausgang: 13,8 V');
+    expect(screen.getByTestId('dcdc-control-signal')).toHaveTextContent('Steuersignal: D+ (Lichtmaschine)');
+
+    rerender(<DcdcChargerNode id="dc-3" data={{ amps: 30 }} isConnectable={true} />);
+    expect(screen.queryByTestId('dcdc-output-voltage')).not.toBeInTheDocument();
+
+    rerender(<DcdcChargerNode id="dc-3" data={{ amps: 30, outputVoltageV: 0 }} isConnectable={true} />);
+    expect(screen.queryByTestId('dcdc-output-voltage')).not.toBeInTheDocument();
+
+    rerender(<DcdcChargerNode id="dc-3" data={{ amps: 30, outputVoltageV: -12 }} isConnectable={true} />);
+    expect(screen.queryByTestId('dcdc-output-voltage')).not.toBeInTheDocument();
+  });
 });
 
 describe('AcBatteryChargerNode Component', () => {

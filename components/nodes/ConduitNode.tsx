@@ -95,9 +95,9 @@ const ConduitNode = function ({
         Zugewiesene Kabel: {assignedEdgeIds.length}
       </div>
 
-      <div className="mb-2 h-2.5 w-full overflow-hidden rounded-full border border-border bg-accent">
+      <div className="mb-2 h-2.5 w-full overflow-hidden rounded-sm border border-border bg-accent">
         <div
-          className={`h-2.5 rounded-full transition-all duration-300 ${overfilled ? 'bg-warn-critical' : 'bg-moss'}`}
+          className={`h-2.5 rounded-sm transition-all duration-300 ${overfilled ? 'bg-warn-critical' : 'bg-moss'}`}
           style={{ width: `${percentage === null ? 0 : Math.min(percentage, 100)}%` }}
         />
       </div>
