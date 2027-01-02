@@ -498,21 +498,30 @@ export function PowerstationInspector({
             <input
               type="checkbox"
               checked={hasTransferSwitch}
-              onChange={(e) => onUpdateNodeData?.(node.id, { hasTransferSwitch: e.target.checked })}
+              onChange={(e) =>
+                onUpdateNodeData?.(
+                  node.id,
+                  e.target.checked
+                    ? { hasTransferSwitch: true }
+                    : { hasTransferSwitch: false, transferSwitchAmps: undefined }
+                )
+              }
               className="rounded border-control-border text-primary focus:ring-ring"
             />
             <span>Integrierter AC-Bypass / USV-Durchleitung</span>
           </label>
 
-          <TransferSwitchAmpsField
-            nodeId={node.id}
-            nodeType="powerstation"
-            value={data.transferSwitchAmps}
-            label="Transferschalter-Nennstrom (A)"
-            placeholder="optional (z. B. 10 oder 16)"
-            help="Maximal zulässiger Durchleitungsstrom des integrierten AC-Bypass / USV-Umschalters."
-            onUpdateNodeData={onUpdateNodeData}
-          />
+          {hasTransferSwitch && (
+            <TransferSwitchAmpsField
+              nodeId={node.id}
+              nodeType="powerstation"
+              value={data.transferSwitchAmps}
+              label="Transferschalter-Nennstrom (A)"
+              placeholder="optional (z. B. 10 oder 16)"
+              help="Maximal zulässiger Durchleitungsstrom des integrierten AC-Bypass / USV-Umschalters."
+              onUpdateNodeData={onUpdateNodeData}
+            />
+          )}
 
           <InspectorNumberField
             id={`${node.id}-acInputLimitAmps`}
