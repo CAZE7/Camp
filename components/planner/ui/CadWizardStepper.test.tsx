@@ -53,7 +53,48 @@ describe('CadWizardStepper', () => {
     expect(screen.getByTestId('stacked-mobile-label')).toHaveTextContent('Schritt 2 von 3 · Geräte');
     expect(screen.getByTestId('stacked-mobile-step-2')).toHaveAttribute('aria-current', 'step');
 
+    const desktopStep1 = screen.getByTestId('stacked-step-1');
+    const desktopStep2 = screen.getByTestId('stacked-step-2');
+    const desktopStep3 = screen.getByTestId('stacked-step-3');
+    expect(desktopStep1).toHaveTextContent('(abgeschlossen)');
+    expect(desktopStep2).not.toHaveTextContent('(abgeschlossen)');
+    expect(desktopStep3).not.toHaveTextContent('(abgeschlossen)');
+    expect(desktopStep2).toHaveAttribute('aria-current', 'step');
+    expect(desktopStep1.querySelector('span')).toHaveAttribute('aria-hidden', 'true');
+    expect(desktopStep2.querySelector('span')).toHaveAttribute('aria-hidden', 'true');
+    expect(desktopStep3.querySelector('span')).toHaveAttribute('aria-hidden', 'true');
+
+    expect(screen.getByTestId('stacked-mobile-step-1')).toHaveAttribute(
+      'aria-label',
+      'Schritt 1: Fahrzeug (abgeschlossen)'
+    );
+    expect(screen.getByTestId('stacked-mobile-step-2')).toHaveAttribute('aria-label', 'Schritt 2: Geräte');
+    expect(screen.getByTestId('stacked-mobile-step-3')).toHaveAttribute('aria-label', 'Schritt 3: Vorschau');
+
     fireEvent.click(screen.getByTestId('stacked-mobile-step-1'));
     expect(onSelectStep).toHaveBeenCalledWith(1);
+  });
+
+  it('kennzeichnet beim Start auf Schritt 1 in der stacked-mobile-Variante keinen Schritt als abgeschlossen', () => {
+    render(
+      <CadWizardStepper
+        steps={STEPS}
+        activeStep={1}
+        onSelectStep={vi.fn()}
+        ariaLabel="Schritte"
+        variant="stacked-mobile"
+        stepButtonTestIdPrefix="stacked-initial-step"
+        mobileStepButtonTestIdPrefix="stacked-initial-mobile-step"
+      />
+    );
+
+    for (const step of [1, 2, 3] as const) {
+      const desktopBtn = screen.getByTestId(`stacked-initial-step-${step}`);
+      expect(desktopBtn).not.toHaveTextContent('(abgeschlossen)');
+      expect(desktopBtn.querySelector('span')).toHaveAttribute('aria-hidden', 'true');
+
+      const mobileBtn = screen.getByTestId(`stacked-initial-mobile-step-${step}`);
+      expect(mobileBtn.getAttribute('aria-label')).not.toContain('(abgeschlossen)');
+    }
   });
 });
