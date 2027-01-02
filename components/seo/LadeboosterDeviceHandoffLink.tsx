@@ -1,9 +1,8 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
 
-import { buttonVariants } from '@/components/ui/button';
 import {
   LADEBOOSTER_C_RATE_WINDOWS,
   LADEBOOSTER_DEFAULTS,
@@ -11,18 +10,13 @@ import {
   classifyLadeboosterDeviceClass,
 } from '@/lib/ladeboosterSizing';
 import { useAppStore } from '@/lib/store';
-import { cn } from '@/lib/utils';
 
 export interface LadeboosterDeviceHandoffLinkProps {
   /** Belegter Nenn-Ladestrom des Geräts in Ampere (`stromA` aus `GERAETE`). */
   stromA: number;
   className?: string;
+  children: ReactNode;
 }
-
-const LINK_CLASS = cn(
-  buttonVariants({ size: 'sm' }),
-  'h-auto min-h-11 max-w-full gap-1.5 py-2 text-left whitespace-normal no-underline! text-primary-foreground! hover:text-primary-foreground!'
-);
 
 /**
  * Schreibt eine geprüfte Geräteklasse aus dem Ladebooster-Vergleich in
@@ -30,7 +24,11 @@ const LINK_CLASS = cn(
  * `/planer/`. Alle elektrischen Kennwerte stammen ausschließlich aus
  * `lib/ladeboosterSizing.ts` mit `LADEBOOSTER_DEFAULTS`.
  */
-export function LadeboosterDeviceHandoffLink({ stromA, className }: LadeboosterDeviceHandoffLinkProps) {
+export function LadeboosterDeviceHandoffLink({
+  stromA,
+  className,
+  children,
+}: LadeboosterDeviceHandoffLinkProps) {
   const handleTransfer = () => {
     const minC = LADEBOOSTER_C_RATE_WINDOWS[LADEBOOSTER_DEFAULTS.chemistry].min;
     const sizing = calculateLadeboosterSizing({
@@ -54,9 +52,8 @@ export function LadeboosterDeviceHandoffLink({ stromA, className }: LadeboosterD
   };
 
   return (
-    <Link href="/planer/" onClick={handleTransfer} className={cn(LINK_CLASS, className)}>
-      Im Schaltplan nutzen
-      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+    <Link href="/planer/" onClick={handleTransfer} className={className}>
+      {children}
     </Link>
   );
 }

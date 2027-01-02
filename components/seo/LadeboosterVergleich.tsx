@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ArrowRight } from 'lucide-react';
 
 // Nur diese Route lädt das Stylesheet; vorher hing es global in app/layout.tsx.
 import '@/app/ladebooster-vergleich.css';
@@ -17,6 +18,11 @@ import { cn } from '@/lib/utils';
 
 import { LadeboosterDeviceHandoffLink } from './LadeboosterDeviceHandoffLink';
 import { LadeboosterVergleichBehavior } from './LadeboosterVergleichBehavior';
+
+const CARD_HANDOFF_LINK_CLASS = cn(
+  buttonVariants({ size: 'sm' }),
+  'h-auto min-h-11 max-w-full gap-1.5 py-2 text-left whitespace-normal no-underline! text-primary-foreground! hover:text-primary-foreground!'
+);
 
 const CARD_RECHNER_LINK_CLASS = cn(
   buttonVariants({ variant: 'outline', size: 'sm' }),
@@ -570,7 +576,12 @@ export function LadeboosterVergleich() {
                     </div>
                   )}
                   <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
-                    {g.stromA !== null && <LadeboosterDeviceHandoffLink stromA={g.stromA} />}
+                    {g.stromA !== null && (
+                      <LadeboosterDeviceHandoffLink stromA={g.stromA} className={CARD_HANDOFF_LINK_CLASS}>
+                        Im Schaltplan nutzen
+                        <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                      </LadeboosterDeviceHandoffLink>
+                    )}
                     <a href="#vergleich-rechner" className={CARD_RECHNER_LINK_CLASS}>
                       Im Rechner prüfen
                     </a>
