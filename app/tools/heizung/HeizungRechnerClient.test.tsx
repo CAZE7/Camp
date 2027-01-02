@@ -488,6 +488,10 @@ describe('HeizungRechnerClient handoff', () => {
     expect(resultsCard.querySelector('.border-oxide\\/30')).toBeNull();
     const details = screen.getByTestId('heizung-details-disclosure') as HTMLDetailsElement;
     expect(details.open).toBe(true);
+    const detailsSummary = details.querySelector(':scope > summary');
+    expect(detailsSummary).not.toBeNull();
+    expect(detailsSummary?.className).toContain('border-t');
+    expect(detailsSummary?.className).toContain('border-control-border');
     const fourSidedBoxes = Array.from(details.querySelectorAll('div')).filter(
       (el) => el.closest('details') === details && el.classList.contains('border')
     );

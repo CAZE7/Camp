@@ -1000,9 +1000,9 @@ function ResultsView({
                   setDetailsOverride(nextOpen);
                 }
               }}
-              className="group/details border-t border-rule pt-1"
+              className="group/details"
             >
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 border-t border-control-border py-2.5 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-ink">
                     {detailsOpen
