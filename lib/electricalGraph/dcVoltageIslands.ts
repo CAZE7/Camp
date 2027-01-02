@@ -33,6 +33,7 @@ import { compareIds } from '../sortOrder';
 import { parseQuantity, toNumber, volts } from '../units';
 import { DEFAULT_SYSTEM_VOLTAGE, LEAD_SYSTEM_VOLTAGE } from '../vde-standards';
 import { deriveBatteryBanks, type BankRole, type BatteryBank, type BatteryBankModel } from './batteryBank';
+import { classifySystemVoltage } from './powerSystem';
 
 /** Wandler, die DC-Spannungsinseln auf der Plus-Seite voneinander entkoppeln. */
 export const DC_ISOLATING_CONVERTER_TYPES: ReadonlySet<string> = new Set([
@@ -77,6 +78,21 @@ const ELECTRICAL_NODE_TYPES: ReadonlySet<string> = new Set([
 
 const VOLTAGE_UNIFORM_EPSILON = 0.01;
 const SHARED_NEGATIVE_SENTINEL = '__shared__';
+
+/**
+ * Prüft, ob zwei DC-Nennspannungen derselben Bordnetz-Spannungsebene
+ * (12 V / 24 V / 48 V) angehören. Außerhalb der bekannten Klassen greift
+ * der strenge Epsilon-Vergleich (`VOLTAGE_UNIFORM_EPSILON`), sodass zwei
+ * verschiedene unbekannte Spannungen (z. B. 6 V vs. 80 V) nicht matchen.
+ */
+function areCompatibleDcVoltages(a: number, b: number): boolean {
+  const classA = classifySystemVoltage(volts(a));
+  const classB = classifySystemVoltage(volts(b));
+  if (classA !== 'unknown' && classB !== 'unknown') {
+    return classA === classB;
+  }
+  return Math.abs(a - b) <= VOLTAGE_UNIFORM_EPSILON;
+}
 
 /** Knoten-Typen, die als gemeinsame Minus-Sammelpunkte (Sammelschiene / Masse) dienen können. */
 const SHARED_NEGATIVE_COLLECTOR_TYPES: ReadonlySet<string> = new Set(['busbar', 'fusedBusbar', 'ground']);
@@ -295,15 +311,22 @@ export function resolveDcVoltageIslands(
     const domain = edgeDomainForIsland(edge, src.type, tgt.type);
     if (domain !== 'DC_12V') continue;
 
-    // Batterie↔Batterie (inkl. Serien-Kabel plus↔minus) verbindet beide
-    // Batterien in derselben positiven Spannungsinsel.
+    const srcPol = handlePolarityOf(edge.sourceHandle);
+    const tgtPol = handlePolarityOf(edge.targetHandle);
+
+    // Batterie↔Batterie (inkl. Serien-Kabel plus↔minus und parallele Plus-Brücken)
+    // verbindet beide Batterien in derselben positiven Spannungsinsel — reine
+    // Minus-zu-Minus-Verbindungen (z. B. gemeinsame Masse zwischen Starter- und
+    // Aufbaubatterie hinter einem DC-DC-Wandler) bleiben negative Leitungen.
     if (src.type === 'battery' && tgt.type === 'battery') {
-      positiveEdges.push(edge);
+      if (srcPol === 'minus' && tgtPol === 'minus') {
+        negativeEdges.push(edge);
+      } else {
+        positiveEdges.push(edge);
+      }
       continue;
     }
 
-    const srcPol = handlePolarityOf(edge.sourceHandle);
-    const tgtPol = handlePolarityOf(edge.targetHandle);
     if (srcPol === 'minus' || tgtPol === 'minus') {
       negativeEdges.push(edge);
     } else {
@@ -642,7 +665,7 @@ export function resolveDcVoltageIslands(
         const combinedVoltages = [...validVoltages, ...powerstationVoltages];
         const hasConflict =
           combinedVoltages.length > 1 &&
-          combinedVoltages.some((v) => Math.abs(v - combinedVoltages[0]!) > VOLTAGE_UNIFORM_EPSILON);
+          combinedVoltages.some((v) => !areCompatibleDcVoltages(v, combinedVoltages[0]!));
         const allDeclared = validVoltages.length === feedingDcdcs.length;
 
         if (hasConflict) {
@@ -650,7 +673,7 @@ export function resolveDcVoltageIslands(
           nominalVoltageV = null;
           cellVoltageV = null;
         } else if (allDeclared) {
-          nominalVoltageV = overrideV ?? validVoltages[0]!;
+          nominalVoltageV = overrideV ?? powerstationVoltages[0] ?? validVoltages[0]!;
           cellVoltageV = nominalVoltageV;
         } else if (powerstationVoltages.length > 0) {
           // Powerstation auf der Ausgangsinsel bringt ihre eigene DC-Nennspannung mit
@@ -701,6 +724,14 @@ export function resolveDcVoltageIslands(
     const hasCrossBankVoltageConflict =
       validVoltages.length > 1 &&
       validVoltages.some((v) => Math.abs(v - validVoltages[0]!) > VOLTAGE_UNIFORM_EPSILON);
+    const feedingDcdcVoltages = (feedingDcdcByIslandId.get(id) ?? [])
+      .map(explicitOutputVoltageOf)
+      .filter((v): v is number => v !== null);
+    const hasDcdcOutputVoltageConflict =
+      feedingDcdcVoltages.length > 0 &&
+      (feedingDcdcVoltages.some((v) => !areCompatibleDcVoltages(v, feedingDcdcVoltages[0]!)) ||
+        (validVoltages.length > 0 &&
+          feedingDcdcVoltages.some((v) => !areCompatibleDcVoltages(v, validVoltages[0]!))));
 
     let status: DcIslandReason;
     let nominalVoltageV: number | null;
@@ -708,7 +739,7 @@ export function resolveDcVoltageIslands(
     let supplyingBank: BatteryBank | null;
     let role: BankRole | null;
 
-    if (hasInternalBankVoltageConflict || hasCrossBankVoltageConflict) {
+    if (hasInternalBankVoltageConflict || hasCrossBankVoltageConflict || hasDcdcOutputVoltageConflict) {
       status = 'voltage-conflict';
       nominalVoltageV = null;
       cellVoltageV = null;

@@ -207,6 +207,225 @@ export function LadeboosterVergleich() {
             </p>
           </div>
 
+          <figure className="lb-schematic mt-5" aria-labelledby="lb-diagram-caption">
+            <div className="lb-schematic__head">
+              <span className="lb-schematic__eyebrow">Schaltprinzip: B2B-Ladekreis (12 V)</span>
+              <span className="lb-schematic__tag">DIN / VDE-Prinzipskizze</span>
+            </div>
+            <div
+              className="lb-schematic__scroll"
+              role="group"
+              aria-label="Prinzipschaltbild: B2B-Ladekreis mit Sicherungen, D+-Steuerleitung und Masse"
+              tabIndex={0}
+            >
+              <svg viewBox="0 0 920 224" role="img" aria-labelledby="lb-diagram-title lb-diagram-desc">
+                <title id="lb-diagram-title">B2B-Ladebooster Prinzipschaltbild</title>
+                <desc id="lb-diagram-desc">
+                  Starterbatterie mit Lichtmaschine über eine Sicherung am Pol zum Ladebooster, weiter über
+                  eine Sicherung am Pol zur Bordbatterie, mit gestrichelter D+- oder Klemme-15-Steuerleitung
+                  oben und durchgehender Masseleitung in gleichem Querschnitt unten.
+                </desc>
+                {/* Gestrichelte Steuerleitung: D+ / Klemme 15 */}
+                <path
+                  d="M 102.5 72 L 102.5 34 L 460 34 L 460 65"
+                  fill="none"
+                  stroke="var(--lb-accent)"
+                  strokeDasharray="6 4"
+                  strokeWidth="2"
+                />
+                <circle cx="102.5" cy="72" r="3.5" fill="var(--lb-accent)" />
+                <polygon points="455,63 465,63 460,72" fill="var(--lb-accent)" />
+                <text
+                  x="281"
+                  y="24"
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontWeight={600}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-accent)"
+                >
+                  D+ / Klemme 15 (Steuersignal)
+                </text>
+
+                {/* Hauptladepfad Plus: Starterbatterie -> Sicherung -> Ladebooster -> Sicherung -> Bordbatterie */}
+                <line x1="190" y1="108" x2="245" y2="108" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <line x1="297" y1="108" x2="365" y2="108" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <line x1="555" y1="108" x2="623" y2="108" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <line x1="675" y1="108" x2="730" y2="108" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <polygon points="357,103 367,108 357,113" fill="var(--lb-ink)" />
+                <polygon points="722,103 732,108 722,113" fill="var(--lb-ink)" />
+
+                {/* Block 1: Starterbatterie */}
+                <rect
+                  x="15"
+                  y="72"
+                  width="175"
+                  height="72"
+                  fill="var(--lb-paper)"
+                  stroke="var(--lb-ink)"
+                  strokeWidth="2"
+                />
+                <text
+                  x="102.5"
+                  y="101"
+                  textAnchor="middle"
+                  fontSize={14}
+                  fontWeight={700}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-ink)"
+                >
+                  Starterbatterie
+                </text>
+                <text
+                  x="102.5"
+                  y="123"
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-muted)"
+                >
+                  12 V, Lichtmaschine
+                </text>
+
+                {/* Sicherung 1 am Starterbatterie-Pol (DIN/VDE-Symbol) */}
+                <g data-lb-fuse="starter">
+                  <rect
+                    x="245"
+                    y="97"
+                    width="52"
+                    height="22"
+                    fill="var(--lb-paper)"
+                    stroke="var(--lb-ink)"
+                    strokeWidth="2"
+                  />
+                  <line x1="245" y1="108" x2="297" y2="108" stroke="var(--lb-ink)" strokeWidth="1.6" />
+                </g>
+                <text
+                  x="271"
+                  y="86"
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-ink)"
+                >
+                  Sicherung am Pol
+                </text>
+
+                {/* Block 2: Ladebooster */}
+                <rect
+                  x="365"
+                  y="72"
+                  width="190"
+                  height="72"
+                  fill="var(--lb-paper)"
+                  stroke="var(--lb-accent)"
+                  strokeWidth="2.2"
+                />
+                <text
+                  x="460"
+                  y="101"
+                  textAnchor="middle"
+                  fontSize={14}
+                  fontWeight={700}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-ink)"
+                >
+                  Ladebooster
+                </text>
+                <text
+                  x="460"
+                  y="123"
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-accent)"
+                >
+                  Eingang &gt; Ausgang
+                </text>
+
+                {/* Sicherung 2 am Bordbatterie-Pol (DIN/VDE-Symbol) */}
+                <g data-lb-fuse="bord">
+                  <rect
+                    x="623"
+                    y="97"
+                    width="52"
+                    height="22"
+                    fill="var(--lb-paper)"
+                    stroke="var(--lb-ink)"
+                    strokeWidth="2"
+                  />
+                  <line x1="623" y1="108" x2="675" y2="108" stroke="var(--lb-ink)" strokeWidth="1.6" />
+                </g>
+                <text
+                  x="649"
+                  y="86"
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-ink)"
+                >
+                  Sicherung am Pol
+                </text>
+
+                {/* Block 3: Bordbatterie */}
+                <rect
+                  x="730"
+                  y="72"
+                  width="175"
+                  height="72"
+                  fill="var(--lb-paper)"
+                  stroke="var(--lb-ink)"
+                  strokeWidth="2"
+                />
+                <text
+                  x="817.5"
+                  y="101"
+                  textAnchor="middle"
+                  fontSize={14}
+                  fontWeight={700}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-ink)"
+                >
+                  Bordbatterie
+                </text>
+                <text
+                  x="817.5"
+                  y="123"
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-muted)"
+                >
+                  LiFePO4
+                </text>
+
+                {/* Rückleitung: Masse in gleichem Querschnitt */}
+                <line x1="102.5" y1="144" x2="102.5" y2="184" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <line x1="460" y1="144" x2="460" y2="184" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <line x1="817.5" y1="144" x2="817.5" y2="184" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <line x1="102.5" y1="184" x2="817.5" y2="184" stroke="var(--lb-ink)" strokeWidth="2.2" />
+                <circle cx="460" cy="184" r="3.5" fill="var(--lb-ink)" />
+                <text
+                  x="460"
+                  y="207"
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontWeight={600}
+                  fontFamily="var(--font-mono), ui-monospace, monospace"
+                  fill="var(--lb-ink)"
+                >
+                  Masse in gleichem Querschnitt
+                </text>
+              </svg>
+            </div>
+            <figcaption id="lb-diagram-caption">
+              Hinweis: Beide Plusleitungen direkt am jeweiligen Batteriepol absichern; Masseverbindung
+              zwischen Starterbatterie, Ladebooster und Bordbatterie im identischen Kabelquerschnitt
+              ausführen. Da der Eingangsstrom höher ist als der Ausgangsstrom, bemisst er die Zuleitung.
+              Prinzipskizze — ersetzt keine Einbauanleitung.
+            </figcaption>
+          </figure>
+
           <div className="lb-table-wrap mt-4" role="group" aria-label="Tabelle: Geräteüberblick" tabIndex={0}>
             <table>
               <caption>
@@ -314,47 +533,48 @@ export function LadeboosterVergleich() {
                 data-lb-strom={g.stromA ?? ''}
                 data-lb-preis={g.preisEur ?? ''}
               >
-                <div className="lb-device__head">
-                  <div>
+                <div className="lb-device__identity">
+                  <div className="lb-device__head">
                     <p className="lb-device__brand">{g.brand}</p>
                     <h4>{g.name}</h4>
                   </div>
-                  <span className={g.hervorgehoben ? 'lb-pill lb-pill--accent' : 'lb-pill'}>
-                    {g.stromLabel}
-                  </span>
-                </div>
-                <p className="lb-device__fit">
-                  <strong>Passt für:</strong> {g.passtFuer}
-                </p>
-                <dl className="lb-specs">
-                  {ATTRIBUTE.map((a) => (
-                    <div key={a.id}>
-                      <dt>{a.label}</dt>
-                      <dd>{g.specs[a.id] ?? <span className="lb-unbekannt">nicht belegt</span>}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="lb-device__copy">{g.einordnung}</p>
-                <p className="lb-device__note">{g.haken}</p>
-                {g.links.length > 0 && (
-                  <div className="lb-device__links">
-                    {g.links.map((l) => (
-                      <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer">
-                        {l.label}
-                      </a>
-                    ))}
+                  <div className="lb-device__rating">
+                    <span className={g.hervorgehoben ? 'lb-pill lb-pill--accent' : 'lb-pill'}>
+                      {g.stromLabel}
+                    </span>
                   </div>
-                )}
-                <div
-                  className={cn(
-                    'flex flex-wrap items-center gap-2 border-t border-rule pt-3',
-                    g.links.length === 0 && 'mt-auto'
+                  <p className="lb-device__fit">
+                    <strong>Passt für:</strong> {g.passtFuer}
+                  </p>
+                </div>
+                <div className="lb-device__details">
+                  <dl className="lb-specs">
+                    {ATTRIBUTE.map((a) => (
+                      <div key={a.id}>
+                        <dt>{a.label}</dt>
+                        <dd>{g.specs[a.id] ?? <span className="lb-unbekannt">nicht belegt</span>}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="lb-device__copy">{g.einordnung}</p>
+                  <p className="lb-device__note">
+                    <strong>Einwand:</strong> {g.haken}
+                  </p>
+                  {g.links.length > 0 && (
+                    <div className="lb-device__links">
+                      {g.links.map((l) => (
+                        <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer">
+                          {l.label}
+                        </a>
+                      ))}
+                    </div>
                   )}
-                >
-                  {g.stromA !== null && <LadeboosterDeviceHandoffLink stromA={g.stromA} />}
-                  <a href="#vergleich-rechner" className={CARD_RECHNER_LINK_CLASS}>
-                    Im Rechner prüfen
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+                    {g.stromA !== null && <LadeboosterDeviceHandoffLink stromA={g.stromA} />}
+                    <a href="#vergleich-rechner" className={CARD_RECHNER_LINK_CLASS}>
+                      Im Rechner prüfen
+                    </a>
+                  </div>
                 </div>
               </article>
             ))}
@@ -583,7 +803,7 @@ export function LadeboosterVergleich() {
         <details className="lb-vertiefung" id="vergleich-rechnung" data-lb-vertiefung="rechnung">
           <summary className="press-scale">
             <span>Meine Rechnung: warum 90 A und nicht 60</span>
-            <span className="caption-xs text-ink-soft">Schaltplan, C-Rate, Annahmen · aufklappen</span>
+            <span className="caption-xs text-ink-soft">C-Rate, Eckdaten, Annahmen · aufklappen</span>
           </summary>
           <section aria-labelledby="vergleich-rechnung-titel" className="scroll-mt-20">
             <h3 id="vergleich-rechnung-titel">Meine Rechnung: warum 90 A und nicht 60</h3>
@@ -644,136 +864,6 @@ export function LadeboosterVergleich() {
                   </div>
                 </dl>
               </div>
-              <figure className="lb-figure" aria-labelledby="lb-diagram-caption">
-                <svg viewBox="0 0 420 260" role="img" aria-labelledby="lb-diagram-desc">
-                  <desc id="lb-diagram-desc">
-                    Starterbatterie, Sicherung, Ladebooster und Aufbaubatterie mit Eingangs- und
-                    Ausgangsstrom, D+-Steuerleitung und Masse.
-                  </desc>
-                  <rect
-                    x="8"
-                    y="52"
-                    width="104"
-                    height="76"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                  ></rect>
-                  <text
-                    x="18"
-                    y="74"
-                    fontSize="8"
-                    fontFamily="var(--font-mono)"
-                    fill="currentColor"
-                    letterSpacing="0.08em"
-                  >
-                    STARTER
-                  </text>
-                  <text x="18" y="90" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
-                    12 V
-                  </text>
-                  <text x="18" y="108" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
-                    Lichtmaschine
-                  </text>
-                  <rect
-                    x="149"
-                    y="42"
-                    width="122"
-                    height="96"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                  ></rect>
-                  <text
-                    x="160"
-                    y="62"
-                    fontSize="8"
-                    fontFamily="var(--font-mono)"
-                    fill="currentColor"
-                    letterSpacing="0.08em"
-                  >
-                    BOOSTER
-                  </text>
-                  <text x="160" y="80" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
-                    VCC 1212-90
-                  </text>
-                  <text x="160" y="96" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
-                    90 A Ausgang
-                  </text>
-                  <text x="160" y="112" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
-                    0–75 A drosselbar
-                  </text>
-                  <rect
-                    x="308"
-                    y="52"
-                    width="104"
-                    height="76"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                  ></rect>
-                  <text
-                    x="318"
-                    y="74"
-                    fontSize="8"
-                    fontFamily="var(--font-mono)"
-                    fill="currentColor"
-                    letterSpacing="0.08em"
-                  >
-                    AUFBAU
-                  </text>
-                  <text x="318" y="90" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
-                    330 Ah
-                  </text>
-                  <text x="318" y="108" fontSize="7" fontFamily="var(--font-mono)" fill="currentColor">
-                    LiFePO4
-                  </text>
-                  <line x1="112" y1="90" x2="149" y2="90" stroke="currentColor" strokeWidth="1.4"></line>
-                  <polygon points="149,90 142,86 142,94" fill="currentColor"></polygon>
-                  <line x1="271" y1="90" x2="308" y2="90" stroke="currentColor" strokeWidth="1.4"></line>
-                  <polygon points="308,90 301,86 301,94" fill="currentColor"></polygon>
-                  <text x="116" y="82" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
-                    ≈ 100 A
-                  </text>
-                  <text x="275" y="82" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
-                    90 A
-                  </text>
-                  <line x1="60" y1="128" x2="60" y2="170" stroke="currentColor" strokeWidth="1"></line>
-                  <line x1="60" y1="170" x2="210" y2="170" stroke="currentColor" strokeWidth="1"></line>
-                  <line x1="210" y1="170" x2="210" y2="138" stroke="currentColor" strokeWidth="1"></line>
-                  <text x="68" y="164" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
-                    Masse in gleichem Querschnitt
-                  </text>
-                  <line
-                    x1="210"
-                    y1="42"
-                    x2="210"
-                    y2="18"
-                    stroke="currentColor"
-                    strokeWidth="1"
-                    strokeDasharray="3 3"
-                  ></line>
-                  <text x="218" y="22" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
-                    D+ / Zündung
-                  </text>
-                  <circle cx="149" cy="90" r="2.2" fill="currentColor"></circle>
-                  <circle cx="308" cy="90" r="2.2" fill="currentColor"></circle>
-                  <text x="8" y="212" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
-                    Sicherung am Batteriepol, nicht am Booster.
-                  </text>
-                  <text x="8" y="226" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
-                    Querschnitte folgen der Leitung, nicht dem Gerät.
-                  </text>
-                  <text x="8" y="246" fontSize="6.5" fontFamily="var(--font-mono)" fill="currentColor">
-                    Skizze, keine Einbauanleitung.
-                  </text>
-                </svg>
-                <figcaption id="lb-diagram-caption">
-                  Prinzipskizze meines Ladepfads. Der Eingangsstrom ist höher als der Ausgangsstrom; deshalb
-                  wird die Zuleitung von der Starterbatterie mit dem Eingangsstrom bemessen. Die Skizze
-                  ersetzt keine Einbauanleitung.
-                </figcaption>
-              </figure>
             </div>
 
             <div className="lb-crate mt-5">

@@ -1089,6 +1089,36 @@ describe('lib/verify/protection — RCD-005 (Abschaltbedingung)', () => {
     expect(dualEvent?.kind).toBe('UNVERIFIABLE');
     expect(dualEvent?.message).toContain('inverter-limited');
   });
+
+  it('meldet UNPROVABLE (not-modeled) bei unbekannter 230-V-AC-Quelle mit vollständiger und unvollständiger Leitungsgeometrie', () => {
+    const withUnknownAcSource = (plan: FixturePlan): PassContext => {
+      const ctx = contextOf(plan);
+      const unknownNodes = ctx.nodes.map((node) =>
+        node.id === 'shore1' ? { ...node, type: 'customAcSource' } : node
+      );
+      return { ...ctx, nodes: unknownNodes };
+    };
+
+    // 1) Vollständige Leitungsgeometrie (Länge + Querschnitt positiv und endlich)
+    const completeCtx = withUnknownAcSource(shorePlan());
+    const completeCheck = checkLoopImpedance(completeCtx);
+    expect(completeCheck.status).toBe('UNPROVABLE');
+    expect(completeCheck.evaluatedEntities).toBe(1);
+    const completeEvent = completeCheck.events[0];
+    expect(completeEvent?.kind).toBe('UNVERIFIABLE');
+    expect(completeEvent?.message).toContain('not-modeled');
+    expect(completeEvent?.message).toContain('Art der 230-V-AC-Quelle');
+
+    // 2) Unvollständige Leitungsgeometrie (fehlende Länge)
+    const incompleteCtx = withUnknownAcSource(shoreWith({}, { length: undefined }));
+    const incompleteCheck = checkLoopImpedance(incompleteCtx);
+    expect(incompleteCheck.status).toBe('UNPROVABLE');
+    expect(incompleteCheck.evaluatedEntities).toBe(1);
+    const incompleteEvent = incompleteCheck.events[0];
+    expect(incompleteEvent?.kind).toBe('UNVERIFIABLE');
+    expect(incompleteEvent?.message).toContain('not-modeled');
+    expect(incompleteEvent?.message).toContain('Art der 230-V-AC-Quelle');
+  });
 });
 
 describe('lib/verify/protection — RCD-006 (FI-Selektivität)', () => {
@@ -1190,6 +1220,161 @@ describe('lib/verify/protection — RCD-006 (FI-Selektivität)', () => {
     const downEvent = check.events.find((event) => event.entity.id === 'e-down');
     expect(downEvent).toBeDefined();
     expect(downEvent?.calculatedValue).toBeCloseTo(1, 5);
+  });
+
+  it.each([
+    {
+      name: 'Landstrom (shorePower)',
+      sourceHandle: 'plus',
+      makeSource: (hasRcd?: boolean) =>
+        fixtureNode('src1', 'shorePower', {
+          label: 'Landstrom',
+          rating: 16,
+          systemForm: 'TN-S',
+          ...(hasRcd !== undefined ? { hasRcd } : {}),
+        }),
+    },
+    {
+      name: 'Wechselrichter (inverter)',
+      sourceHandle: 'plus',
+      makeSource: (hasRcd?: boolean) =>
+        fixtureNode('src1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 2000,
+          ...(hasRcd !== undefined ? { hasRcd } : {}),
+        }),
+    },
+    {
+      name: 'Powerstation (powerstation)',
+      sourceHandle: 'ac_out',
+      makeSource: (hasRcd?: boolean) =>
+        fixtureNode('src1', 'powerstation', {
+          label: 'Powerstation',
+          capacityWh: 2048,
+          continuousPower: 2000,
+          ...(hasRcd !== undefined ? { hasRcd } : {}),
+        }),
+    },
+  ])(
+    'meldet CODE_VIOLATION für $name mit hasRcd: true vor 30-mA-FI/LS und bleibt ohne Quellen-FI (false/undefiniert) nicht anwendbar',
+    ({ sourceHandle, makeSource }) => {
+      const planFor = (hasRcd?: boolean): FixturePlan => ({
+        nodes: [
+          makeSource(hasRcd),
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800, hours: 1 }),
+        ],
+        edges: [
+          fixtureEdge('e-src-load', 'src1', sourceHandle, 'load1', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 3,
+            fuseSize: 16,
+            acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'A' },
+          }),
+        ],
+      });
+
+      const withSourceRcd = checkRcdSelectivity(contextOf(planFor(true)));
+      expect(withSourceRcd.status).toBe('FAIL');
+      expect(withSourceRcd.evaluatedEntities).toBe(1);
+      expect(withSourceRcd.events).toHaveLength(1);
+      expect(withSourceRcd.events[0]?.ruleId).toBe('RCD-006-rcd-selectivity');
+      expect(withSourceRcd.events[0]?.severity).toBe('CODE_VIOLATION');
+      expect(withSourceRcd.events[0]?.entity).toEqual({ kind: 'edge', id: 'e-src-load' });
+      expect(withSourceRcd.events[0]?.calculatedValue).toBeCloseTo(1, 5);
+
+      const withoutSourceRcd = checkRcdSelectivity(contextOf(planFor(false)));
+      expect(withoutSourceRcd.status).toBe('PASS');
+      expect(withoutSourceRcd.evaluatedEntities).toBe(0);
+      expect(withoutSourceRcd.events).toHaveLength(0);
+
+      const omittedSourceRcd = checkRcdSelectivity(contextOf(planFor(undefined)));
+      expect(omittedSourceRcd.status).toBe('PASS');
+      expect(omittedSourceRcd.evaluatedEntities).toBe(0);
+      expect(omittedSourceRcd.events).toHaveLength(0);
+    }
+  );
+
+  it('bevorzugt bei gleichem Abstand den expliziten Zwischen-FI vor dem Quellen-FI und prüft die Zuleitung gegen den Quellen-FI', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', {
+          label: 'Landstrom',
+          rating: 16,
+          hasRcd: true,
+          systemForm: 'TN-S',
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-up', 'shore1', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-down', 'bus1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 3,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'A' },
+        }),
+      ],
+    };
+
+    const context = contextOf(plan);
+    // Zuleitung trägt selektiven 100-mA-Typ-S-FI: für e-down liegt er mit gleichem
+    // Abstand (2 m) vor dem Quellen-FI (shore1) → e-down ist gegen e-up selektiv,
+    // während e-up selbst gegen den nicht-selektiven 30-mA-Quellen-FI durchfällt.
+    addRcd(context, 'e-up', 0.1, 'A', true);
+    const check = checkRcdSelectivity(context);
+    expect(check.status).toBe('FAIL');
+    expect(check.evaluatedEntities).toBe(2);
+    expect(check.events.map((event) => event.entity.id)).toEqual(['e-up']);
+    expect(check.events[0]?.severity).toBe('CODE_VIOLATION');
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(0.3, 5);
+  });
+
+  it('stoppt bei Kombi-Wechselrichtern am converter-ac-output statt durch ac_in zum Landstrom-FI zu laufen', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', {
+          label: 'Landstrom',
+          rating: 16,
+          hasRcd: true,
+          systemForm: 'TN-S',
+        }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Kombi-Wechselrichter',
+          continuousPower: 2000,
+          hasTransferSwitch: true,
+          hasRcd: false,
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-inv', 'shore1', 'plus', 'inv1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-inv-load', 'inv1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 3,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'A' },
+        }),
+      ],
+    };
+
+    const check = checkRcdSelectivity(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(0);
+    expect(check.events).toHaveLength(0);
   });
 });
 
@@ -1457,6 +1642,54 @@ describe('lib/verify/protection — NET-002 (Fehlerstromkreis der Insel)', () =>
     const check = checkIslandFaultLoop(contextOf(withoutEdge(islandPlan(), 'e-bat-inv')));
     expect(check.status).toBe('UNPROVABLE');
     expect(check.evaluatedEntities).toBe(1);
+  });
+
+  it('lehnt 100-mA- und 300-mA-FIs bei dynamic- und always-Bezug ab und akzeptiert nur FI ≤ 30 mA', () => {
+    for (const bond of ['dynamic', 'always'] as const) {
+      for (const ratingA of [0.1, 0.3]) {
+        const ctx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: bond }));
+        addRcd(ctx, 'e-inv-load-a', ratingA, 'B');
+        const check = checkIslandFaultLoop(ctx);
+        expect(check.status, `${bond}/${ratingA}`).toBe('FAIL');
+        expect(check.evaluatedEntities).toBe(1);
+        expect(check.events[0]?.severity).toBe('CRITICAL_SAFETY');
+        expect(check.events[0]?.message).toContain('FI ≤ 30 mA');
+      }
+
+      const validCtx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: bond }));
+      addRcd(validCtx, 'e-inv-load-a', 0.03, 'B');
+      const validCheck = checkIslandFaultLoop(validCtx);
+      expect(validCheck.status, `${bond}/0.03`).toBe('PASS');
+      expect(validCheck.evaluatedEntities).toBe(1);
+      expect(validCheck.events).toEqual([]);
+    }
+  });
+
+  it('behandelt fehlende oder ungültige FI-Bemessungsdifferenzströme als ungültig (Regel M)', () => {
+    const invalidRatings: unknown[] = [0, -0.03, Number.NaN, Number.POSITIVE_INFINITY, null, undefined];
+    for (const invalidRating of invalidRatings) {
+      const ctx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: 'dynamic' }));
+      addRcd(ctx, 'e-inv-load-a', invalidRating as number, 'B');
+      const check = checkIslandFaultLoop(ctx);
+      expect(check.status, String(invalidRating)).toBe('FAIL');
+      expect(check.events[0]?.severity).toBe('CRITICAL_SAFETY');
+      expect(check.events[0]?.message).toContain('FI ≤ 30 mA');
+    }
+  });
+
+  it('behält bei never-Bezug mit 300-mA-FI den Hinweis auf FI ≤ 30 mA in autoFixRemedy', () => {
+    const coarseCtx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: 'never' }));
+    addRcd(coarseCtx, 'e-inv-load-a', 0.3, 'B');
+    const coarseCheck = checkIslandFaultLoop(coarseCtx);
+    expect(coarseCheck.status).toBe('FAIL');
+    expect(coarseCheck.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(coarseCheck.events[0]?.autoFixRemedy).toContain('FI ≤ 30 mA');
+
+    const validCtx = contextOf(islandWith({ hasRcd: false, neutralEarthBond: 'never' }));
+    addRcd(validCtx, 'e-inv-load-a', 0.03, 'B');
+    const validCheck = checkIslandFaultLoop(validCtx);
+    expect(validCheck.status).toBe('FAIL');
+    expect(validCheck.events[0]?.autoFixRemedy).not.toContain('FI ≤ 30 mA');
   });
 });
 

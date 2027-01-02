@@ -143,6 +143,7 @@ const FUSE_TYPE_LABEL: Record<string, string> = {
   mega: 'MEGA',
   anl: 'ANL',
   mrbf: 'MRBF',
+  gpv: 'gPV',
 };
 
 function de(value: number): string {
@@ -474,12 +475,79 @@ const BEISPIEL_TEMPLATE_BY_PATH: ReadonlyMap<string, BeispielVorlageId> = new Ma
   })
 );
 
+/** Löst den kanonischen Pfad einer Beispielseite in ihre Planer-Vorlagen-ID auf. */
+export function beispielVorlageIdForPath(path: string): BeispielVorlageId | undefined {
+  return BEISPIEL_TEMPLATE_BY_PATH.get(path);
+}
+
+function formatSolarKennwert(solarWatts: number | null): string {
+  return solarWatts !== null ? `${de(solarWatts)} W` : 'Ohne Solar';
+}
+
+function formatAcInverterKennwert(
+  kennwerte: Pick<VorlagenKennwerte, 'inverterWatts' | 'has230v' | 'isEbl'>
+): string {
+  if (kennwerte.inverterWatts !== null) return `${de(kennwerte.inverterWatts)} W WR`;
+  if (kennwerte.isEbl) return 'Landstrom (EBL)';
+  if (kennwerte.has230v) return 'Landstrom';
+  return 'Ohne 230 V';
+}
+
+/** Erzeugt die Direktvergleichs-Tabelle aller Vorlagen für `/beispiele/` aus dem Graphen. */
+export function vorlagenVergleichsTabelle(): ContentTable {
+  const rows: string[][] = PLANNER_TEMPLATES.map((template) => {
+    if (!template.detailPath) {
+      throw new Error(`Planer-Vorlage "${template.id}" hat keinen detailPath.`);
+    }
+    if (!isBeispielVorlageId(template.id)) {
+      throw new Error(`Planer-Vorlage "${template.id}" für ${template.detailPath} fehlt in TEMPLATES_DICT.`);
+    }
+    const k = vorlagenKennwerte(template.id);
+    return [
+      `[${template.label}](${template.detailPath})`,
+      `${k.systemVoltage} V`,
+      k.batterySummary,
+      formatSolarKennwert(k.solarWatts),
+      formatAcInverterKennwert(k),
+      `${de(k.dailyEnergyWh)} Wh/Tag`,
+      `${k.componentCount} Bauteile / ${k.cableCount} Leitungen`,
+      `[Öffnen](${template.href})`,
+    ];
+  });
+
+  return {
+    caption: 'Vorlagen im Direktvergleich',
+    head: [
+      'Vorlage',
+      'Spannung',
+      'Batterie',
+      'Solar',
+      '230 V / WR',
+      'Tagesbedarf',
+      'Bauteile / Leitungen',
+      'Planer',
+    ],
+    rows,
+  };
+}
+
 /**
- * Hydriert eine Beispiel-Detailseite anhand ihres `page.path` über
- * `PLANNER_TEMPLATES.detailPath`. Alle anderen Seiten werden unverändert
- * zurückgegeben.
+ * Hydriert die Beispiel-Übersicht `/beispiele/` (Vergleichstabelle aller Vorlagen)
+ * sowie Beispiel-Detailseiten anhand ihres `page.path` über `PLANNER_TEMPLATES.detailPath`.
+ * Alle anderen Seiten werden unverändert zurückgegeben.
  */
 export function hydrateBeispielPage(page: SeoPageContent): SeoPageContent {
-  const templateId = BEISPIEL_TEMPLATE_BY_PATH.get(page.path);
+  if (page.path === '/beispiele/') {
+    const vergleich = vorlagenVergleichsTabelle();
+    return {
+      ...page,
+      sections: page.sections.map((section) =>
+        section.id === 'karten' && section.table
+          ? { ...section, table: { ...section.table, rows: vergleich.rows } }
+          : section
+      ),
+    };
+  }
+  const templateId = beispielVorlageIdForPath(page.path);
   return templateId ? mitVorlagenTabellen(page, templateId) : page;
 }

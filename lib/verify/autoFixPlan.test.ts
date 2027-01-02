@@ -1327,20 +1327,20 @@ describe('lib/verify/autoFixPlan', () => {
     const edges: PlanEdge[] = [
       fixtureEdge('e-starter-bus', 'starter1', 'plus', 'bus1', 'plus', {
         crossSection: 16,
-        length: 3,
+        length: 2.5,
         fuseSize: 40,
         fuseType: 'midi',
         fuseOffset: 0.1,
       }),
       fixtureEdge('e-bus-dcdc', 'bus1', 'plus', 'dcdc1', 'plus', {
         crossSection: 16,
-        length: 3,
+        length: 2.5,
         fuseSize: 40,
         fuseType: 'midi',
       }),
       fixtureEdge('e-dcdc-starter-ret', 'dcdc1', 'minus', 'starter1', 'minus', {
         crossSection: 16,
-        length: 6,
+        length: 5,
       }),
       fixtureEdge('e-dcdc-house', 'dcdc1', 'plus', 'house1', 'plus', {
         crossSection: 25,
@@ -1365,7 +1365,11 @@ describe('lib/verify/autoFixPlan', () => {
           event.entity.id === 'dcdc1'
       )
     ).toBe(true);
-    expect(initialReport.events.some((event) => event.ruleId === 'VDR-001-voltage-drop-edge')).toBe(false);
+    expect(
+      initialReport.events.some(
+        (event) => event.ruleId === 'VDR-001-voltage-drop-edge' && event.kind === 'VIOLATION'
+      )
+    ).toBe(false);
 
     const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
 
@@ -1373,9 +1377,12 @@ describe('lib/verify/autoFixPlan', () => {
     expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-dcdc-house')).toBeUndefined();
     expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-house-dcdc-ret')).toBeUndefined();
 
-    // Eingangspfad (inkl. gepaarter Rückleitung) wird hochgestuft und behebt VDR-002 auf dcdc1
+    // Eingangspfad (inkl. Rückleitung) wird hochgestuft und behebt VDR-002 auf dcdc1
     const inputUpgrades = plan.edgeDiffs.filter(
-      (diff) => diff.edgeId === 'e-starter-bus' || diff.edgeId === 'e-bus-dcdc'
+      (diff) =>
+        diff.edgeId === 'e-starter-bus' ||
+        diff.edgeId === 'e-bus-dcdc' ||
+        diff.edgeId === 'e-dcdc-starter-ret'
     );
     expect(inputUpgrades.length).toBeGreaterThan(0);
     expect(inputUpgrades.every((diff) => (diff.proposed.crossSection ?? 0) > 16)).toBe(true);
@@ -1407,20 +1414,20 @@ describe('lib/verify/autoFixPlan', () => {
     const edges: PlanEdge[] = [
       fixtureEdge('e-starter-bus', 'starter1', 'plus', 'bus1', 'plus', {
         crossSection: 16,
-        length: 3,
+        length: 2.5,
         fuseSize: 40,
         fuseType: 'midi',
         fuseOffset: 0.1,
       }),
       fixtureEdge('e-bus-dcdc', 'bus1', 'plus', 'dcdc1', 'plus', {
         crossSection: 16,
-        length: 3,
+        length: 2.5,
         fuseSize: 40,
         fuseType: 'midi',
       }),
       fixtureEdge('e-dcdc-starter-ret', 'dcdc1', 'minus', 'starter1', 'minus', {
         crossSection: 16,
-        length: 6,
+        length: 5,
       }),
       fixtureEdge('e-dcdc-out', 'dcdc1', 'plus', 'busOut', 'plus', {
         crossSection: 25,
@@ -1440,7 +1447,11 @@ describe('lib/verify/autoFixPlan', () => {
           event.entity.id === 'dcdc1'
       )
     ).toBe(true);
-    expect(initialReport.events.some((event) => event.ruleId === 'VDR-001-voltage-drop-edge')).toBe(false);
+    expect(
+      initialReport.events.some(
+        (event) => event.ruleId === 'VDR-001-voltage-drop-edge' && event.kind === 'VIOLATION'
+      )
+    ).toBe(false);
 
     const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
 
@@ -1448,7 +1459,10 @@ describe('lib/verify/autoFixPlan', () => {
     expect(plan.edgeDiffs.length).toBeGreaterThan(0);
     expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-dcdc-out')).toBeUndefined();
     const inputUpgrades = plan.edgeDiffs.filter(
-      (diff) => diff.edgeId === 'e-starter-bus' || diff.edgeId === 'e-bus-dcdc'
+      (diff) =>
+        diff.edgeId === 'e-starter-bus' ||
+        diff.edgeId === 'e-bus-dcdc' ||
+        diff.edgeId === 'e-dcdc-starter-ret'
     );
     expect(inputUpgrades.length).toBeGreaterThan(0);
     expect(inputUpgrades.every((diff) => (diff.proposed.crossSection ?? 0) > 16)).toBe(true);
@@ -2389,5 +2403,98 @@ describe('lib/verify/autoFixPlan', () => {
     expect(combTenDiff).toBeDefined();
     expect(combTenDiff?.proposed.fuseSize).toBeUndefined();
     expect(combTenDiff?.proposed.crossSection).toBeGreaterThanOrEqual(16);
+  });
+
+  it('hebt bei asymmetrischem DC-Vollkreis (1 m × 16 mm² Plus + 8 m × 1,5 mm² Minus, 10 A / 12 V) gezielt den Minus-Rückleiter auf ≤ 3 % an', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 5,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 15,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', {
+        crossSection: 1.5,
+        length: 8,
+      }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const initialReport = verifyPlan({ nodes, edges, options: PRACTICE_OPTIONS });
+    const initialVdr1 = initialReport.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION'
+    );
+    expect(initialVdr1?.severity).toBe('CRITICAL_SAFETY');
+    expect(initialVdr1?.calculatedValue).toBeCloseTo(8.83, 1);
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    // Gesunder 16-mm²-Plus-Leiter bleibt unverändert, der 1,5-mm²-Minus-Rückleiter wird auf ≥ 6 mm² angehoben
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-plus')).toBeUndefined();
+    const minusDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-minus');
+    expect(minusDiff).toBeDefined();
+    expect(minusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(6);
+    expect(
+      plan.simulatedReport.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      )
+    ).toEqual([]);
+  });
+
+  it('reicht routeLengthPxByEdgeId in computeAutoFixPlan durch und behebt VDR-Verstöße bei fehlender edge.data.length', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        internalResistance: 5,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 1.5,
+        fuseSize: 15,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', {
+        crossSection: 1.5,
+      }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+    const routeLengthPxByEdgeId = { 'e-plus': 600, 'e-minus': 600 };
+
+    const plan = computeAutoFixPlan(nodes, edges, { ...PRACTICE_OPTIONS, routeLengthPxByEdgeId });
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-plus')?.proposed.crossSection).toBeGreaterThan(
+      1.5
+    );
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-minus')?.proposed.crossSection).toBeGreaterThan(
+      1.5
+    );
+    expect(
+      plan.simulatedReport.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      )
+    ).toEqual([]);
   });
 });

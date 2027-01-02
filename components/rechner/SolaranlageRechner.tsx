@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 
 import { Label } from '@/components/ui/label';
+import { useUnmountFocusHandoff } from '@/components/ui/useUnmountFocusHandoff';
 import { formatFixedDe } from '@/components/nodes/formatNumber';
 import {
   CALCULATOR_SELECT_CLASS,
@@ -262,10 +263,17 @@ export function SolaranlageRechner() {
     setYieldOverride(val);
   };
 
-  const handleResetYield = () => {
+  const { triggerRef: resetYieldButtonRef, wrapAction: wrapResetYieldAction } =
+    useUnmountFocusHandoff<HTMLButtonElement>({
+      visible: isManualYieldMode,
+      resolveReturnFocus: () =>
+        typeof document !== 'undefined' ? document.getElementById('solar-ertrag') : null,
+    });
+
+  const handleResetYield = wrapResetYieldAction(() => {
     preserveLastValid();
     setYieldOverride(null);
-  };
+  });
 
   const handleVoltageChange = (next: string) => {
     preserveLastValid();
@@ -390,6 +398,7 @@ export function SolaranlageRechner() {
                   Manueller Ertrag aktiv
                 </span>
                 <button
+                  ref={resetYieldButtonRef}
                   type="button"
                   onClick={handleResetYield}
                   className="font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -503,7 +512,7 @@ export function SolaranlageRechner() {
                         style={{ bottom: '49px' }}
                         className="pointer-events-none absolute right-0 left-0 z-20 flex justify-end border-t border-dashed border-ink-soft/60"
                       >
-                        <span className="-mt-2 bg-surface-raised px-1 font-mono text-[10px] leading-none text-ink-soft tabular-nums">
+                        <span className="-mt-2 bg-surface-raised px-1 font-mono text-xs leading-none text-ink-soft tabular-nums">
                           100 %
                         </span>
                       </div>
@@ -536,7 +545,7 @@ export function SolaranlageRechner() {
                               } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''}`}
                             />
                             <span
-                              className={`font-mono text-[10px] leading-none ${
+                              className={`font-mono text-xs leading-none ${
                                 isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
                               }`}
                             >

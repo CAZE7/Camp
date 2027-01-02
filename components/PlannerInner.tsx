@@ -1516,7 +1516,7 @@ function PlannerShell() {
               </h2>
               {isOverlayInspector && capabilities.isReadOnly && (
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
                   data-testid="inspector-readonly-badge"
                 >
                   <Lock className="h-3 w-3" aria-hidden="true" />

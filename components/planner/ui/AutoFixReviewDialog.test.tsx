@@ -181,10 +181,10 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
     const domainCriticalCount = domainWarnings.filter((w) => w.type === 'critical').length;
 
     const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
-    expect(domainCriticalCount).toBe(5);
+    expect(domainCriticalCount).toBe(1);
     expect(plan.initialSummary.criticalCount).toBe(domainCriticalCount);
     expect(plan.simulatedSummary.criticalCount).toBe(0);
-    expect(plan.remainingManualItems).toHaveLength(2);
+    expect(plan.remainingManualItems).toHaveLength(10);
 
     // Auch nach Simulation stimmt die deduplizierte Hinweisanzahl mit buildDomainWarnings überein
     const simulatedDomainWarnings = buildDomainWarnings({
@@ -213,11 +213,13 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
       />
     );
 
-    expect(screen.getByTestId('auto-fix-before-summary')).toHaveTextContent('5 kritische Fehler');
+    expect(screen.getByTestId('auto-fix-before-summary')).toHaveTextContent('1 kritischer Fehler');
     expect(screen.getByTestId('auto-fix-simulated-verdict')).toHaveTextContent(
       /Nach Übernahme: Keine kritischen Fehler · 0 Verstöße/
     );
-    expect(screen.getByTestId('auto-fix-manual-items')).toHaveTextContent('Verbleibende manuelle Punkte (2)');
+    expect(screen.getByTestId('auto-fix-manual-items')).toHaveTextContent(
+      'Verbleibende manuelle Punkte (10)'
+    );
 
     const battPlusCard = screen.getByTestId('auto-fix-edge-card-e-batt-plus');
     expect(battPlusCard.querySelectorAll('li')).toHaveLength(2);

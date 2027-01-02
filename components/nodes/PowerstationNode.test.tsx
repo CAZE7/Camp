@@ -170,6 +170,148 @@ describe('PowerstationNode', () => {
       expect(screen.getByText(/Überlastung!/)).toBeInTheDocument();
       expect(screen.getByText(/1\.200 W AC/)).toBeInTheDocument();
     });
+
+    it('applies amber warning classes and surge banner when peakSurgeWatts exceeds surgePower within continuousPower, then clears', () => {
+      const surgeConsumerNodes = [
+        {
+          id: 'fridge',
+          type: 'consumer230v',
+          position: { x: 300, y: 0 },
+          data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        },
+        {
+          id: 'cooker',
+          type: 'consumer230v',
+          position: { x: 300, y: 120 },
+          data: { label: 'Kocher', watts: 500 },
+        },
+      ];
+
+      const { container, rerender } = render(
+        <ReactFlowProvider initialNodes={surgeConsumerNodes}>
+          <PowerstationNode
+            id="ps-surge"
+            data={{
+              label: 'EcoFlow DELTA 2',
+              continuousPower: 1600,
+              surgePower: 2000,
+              concurrentDevices: ['fridge', 'cooker'],
+            }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const card = container.querySelector<HTMLElement>('[data-multiport-handles="true"]');
+      expect(card).not.toBeNull();
+      expect(card?.className).toContain('node-card--warning');
+      expect(card?.className).toContain('de-node-card--warning');
+      expect(card?.className).toContain('bg-warn-warning-bg');
+      expect(card?.className).not.toContain('node-card--error');
+      expect(card?.className).not.toContain('bg-warn-critical-bg');
+
+      const banner = screen.getByText('Anlaufspitze zu hoch! Spitzenleistung überschritten.');
+      expect(banner).toBeInTheDocument();
+      expect(banner.getAttribute('title')).toContain('2250 W');
+      expect(banner.getAttribute('title')).toContain('2000 W');
+      expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
+      expect(card?.querySelectorAll('[role], [aria-label]')).toHaveLength(0);
+
+      rerender(
+        <ReactFlowProvider initialNodes={surgeConsumerNodes}>
+          <PowerstationNode
+            id="ps-surge"
+            data={{
+              label: 'EcoFlow DELTA 2',
+              continuousPower: 1600,
+              surgePower: 2000,
+              concurrentDevices: ['cooker'],
+            }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const clearedCard = container.querySelector<HTMLElement>('[data-multiport-handles="true"]');
+      expect(clearedCard?.className).not.toContain('node-card--warning');
+      expect(clearedCard?.className).not.toContain('de-node-card--warning');
+      expect(clearedCard?.className).not.toContain('bg-warn-warning-bg');
+      expect(screen.queryByText(/Anlaufspitze zu hoch!/)).not.toBeInTheDocument();
+    });
+
+    it('keeps red error styling when both continuousPower and surgePower are exceeded', () => {
+      const combinedConsumers = [
+        {
+          id: 'fridge',
+          type: 'consumer230v',
+          position: { x: 300, y: 0 },
+          data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        },
+        {
+          id: 'heater',
+          type: 'consumer230v',
+          position: { x: 300, y: 120 },
+          data: { label: 'Heizlüfter', watts: 1500 },
+        },
+      ];
+
+      const { container } = render(
+        <ReactFlowProvider initialNodes={combinedConsumers}>
+          <PowerstationNode
+            id="ps-combined"
+            data={{
+              label: 'EcoFlow DELTA 2',
+              continuousPower: 1600,
+              surgePower: 2000,
+              concurrentDevices: ['fridge', 'heater'],
+            }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const card = container.querySelector<HTMLElement>('[data-multiport-handles="true"]');
+      expect(card?.className).toContain('node-card--error');
+      expect(card?.className).toContain('de-node-card--error');
+      expect(card?.className).toContain('bg-warn-critical-bg');
+      expect(card?.className).not.toContain('node-card--warning');
+      expect(card?.className).not.toContain('bg-warn-warning-bg');
+      expect(screen.getByText(/Überlastung!/)).toBeInTheDocument();
+      expect(screen.queryByText(/Anlaufspitze zu hoch!/)).not.toBeInTheDocument();
+    });
+
+    it('does not show a surge warning when surgePower is omitted', () => {
+      const surgeConsumerNodes = [
+        {
+          id: 'fridge',
+          type: 'consumer230v',
+          position: { x: 300, y: 0 },
+          data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        },
+        {
+          id: 'cooker',
+          type: 'consumer230v',
+          position: { x: 300, y: 120 },
+          data: { label: 'Kocher', watts: 500 },
+        },
+      ];
+
+      const { container } = render(
+        <ReactFlowProvider initialNodes={surgeConsumerNodes}>
+          <PowerstationNode
+            id="ps-no-surge"
+            data={{
+              label: 'EcoFlow DELTA 2',
+              continuousPower: 1600,
+              concurrentDevices: ['fridge', 'cooker'],
+            }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const card = container.querySelector<HTMLElement>('[data-multiport-handles="true"]');
+      expect(card?.className).not.toContain('node-card--warning');
+      expect(card?.className).not.toContain('node-card--error');
+      expect(screen.queryByText(/Anlaufspitze zu hoch!/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
+    });
   });
 
   describe('RCD status badge', () => {
@@ -202,17 +344,70 @@ describe('PowerstationNode', () => {
       expect(falseBadge.className).toContain('text-warn-critical');
     });
 
-    it('renders success badge with Ja or Typ label when hasRcd is true', () => {
+    it('renders unverified warning badge when rcdType is omitted or unproven A/F, critical for Type AC, and ok for Type B or proven A/F', () => {
       const { rerender } = render(
         <ReactFlowProvider>
           <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true }} />
         </ReactFlowProvider>
       );
 
-      const okBadge = screen.getByTestId('powerstation-rcd-badge');
-      expect(okBadge).toHaveTextContent('RCD (30mA): Ja');
-      expect(okBadge).toHaveAttribute('data-rcd-status', 'ok');
-      expect(okBadge.className).toContain('text-success');
+      const omittedTypeBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(omittedTypeBadge).toHaveTextContent('RCD (30mA): Typ ungeklärt');
+      expect(omittedTypeBadge).toHaveAttribute('data-rcd-status', 'unverified');
+      expect(omittedTypeBadge.className).toContain('text-warn-warning');
+      expect(omittedTypeBadge.className).toContain('bg-warn-warning-bg');
+      expect(omittedTypeBadge.className).toContain('border-warn-warning-border');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode
+            id="ps-rcd"
+            data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'AC' }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const invalidBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(invalidBadge).toHaveTextContent('RCD (30mA): Typ AC (unzulässig)');
+      expect(invalidBadge).toHaveAttribute('data-rcd-status', 'invalid');
+      expect(invalidBadge.className).toContain('text-warn-critical');
+      expect(invalidBadge.className).toContain('bg-warn-critical-bg');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'A' }} />
+        </ReactFlowProvider>
+      );
+
+      const unprovenABadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(unprovenABadge).toHaveTextContent('RCD (30mA): Typ A (ungeprüft)');
+      expect(unprovenABadge).toHaveAttribute('data-rcd-status', 'unverified');
+      expect(unprovenABadge.className).toContain('text-warn-warning');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'F' }} />
+        </ReactFlowProvider>
+      );
+
+      const unprovenFBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(unprovenFBadge).toHaveTextContent('RCD (30mA): Typ F (ungeprüft)');
+      expect(unprovenFBadge).toHaveAttribute('data-rcd-status', 'unverified');
+      expect(unprovenFBadge.className).toContain('text-warn-warning');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode
+            id="ps-rcd"
+            data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'A', rcdProofNoSmoothDc: true }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const provenABadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(provenABadge).toHaveTextContent('RCD (30mA): Typ A');
+      expect(provenABadge).toHaveAttribute('data-rcd-status', 'ok');
+      expect(provenABadge.className).toContain('text-success');
 
       rerender(
         <ReactFlowProvider>

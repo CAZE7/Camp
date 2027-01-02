@@ -815,8 +815,8 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
     route: '/',
     groups: [
       {
-        label: 'Startseite interaktive Link-Karten (a.node-card)',
-        selector: 'a.node-card',
+        label: 'Startseite interaktive Werkzeug- und Guide-Karten',
+        selector: '#werkzeuge li > a, #guides li > a',
       },
     ],
   },
@@ -1436,6 +1436,125 @@ test.describe('WCAG 1.4.11 & G195 — Range-Slider-Spurkontrast (/tools/heizung/
         focusViolations,
         `Slider-Fokusrings unter 3:1 (${schema}):\n${focusViolations.join('\n')}`
       ).toEqual([]);
+    });
+  }
+});
+
+test.describe('WCAG 1.4.3 — Dachplaner Attribution-Link Kontrast', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`React-Flow-Attribution auf /tools/dach/ hält ≥ 4,5:1 Kontrast und zeigt Fokusring (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: schema === 'dunkel' ? 'dark' : 'light' });
+      await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+      const link = page.locator('.react-flow-wrapper .react-flow__attribution a').first();
+      await expect(link, `Attribution-Link auf /tools/dach/ fehlt (${schema})`).toBeVisible({
+        timeout: 15_000,
+      });
+
+      const measured = await link.evaluate((el) => {
+        const parseRgba = (value: string): [number, number, number, number] | null => {
+          const m = value.match(/rgba?\(([^)]+)\)/);
+          if (!m) return null;
+          const parts = (m[1] ?? '')
+            .split(/[,\s/]+/)
+            .filter(Boolean)
+            .map(Number);
+          if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+          return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+        };
+        const toHex = (rgb: [number, number, number]): string => {
+          const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+          return `#${two(rgb[0])}${two(rgb[1])}${two(rgb[2])}`;
+        };
+        const composite = (
+          fg: [number, number, number, number],
+          bg: [number, number, number]
+        ): [number, number, number] => {
+          const a = fg[3];
+          return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a)];
+        };
+
+        const chain: Element[] = [];
+        for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+          chain.push(cur);
+        }
+        let bg: [number, number, number] = [255, 255, 255];
+        for (let i = chain.length - 1; i >= 0; i -= 1) {
+          const parsed = parseRgba(getComputedStyle(chain[i]!).backgroundColor);
+          if (parsed && parsed[3] > 0) {
+            bg = composite(parsed, bg);
+          }
+        }
+
+        const style = getComputedStyle(el);
+        const textRgba = parseRgba(style.color);
+        const textRgb = textRgba ? composite(textRgba, bg) : null;
+        const container = el.closest('.react-flow__attribution');
+        const containerBg = container ? parseRgba(getComputedStyle(container).backgroundColor) : null;
+
+        return {
+          textHex: textRgb ? toHex(textRgb) : null,
+          bgHex: toHex(bg),
+          containerBgAlpha: containerBg ? containerBg[3] : 0,
+        };
+      });
+
+      expect(measured.textHex, `unbekannte Schriftfarbe (${schema})`).not.toBeNull();
+      expect(
+        measured.containerBgAlpha,
+        `Attribution-Container hat unerwartete Hintergrundfläche (${schema})`
+      ).toBe(0);
+
+      const ratio = kontrast(measured.textHex!, measured.bgHex);
+      expect(
+        ratio,
+        `/tools/dach/ Attribution (${schema}): ${measured.textHex} auf ${measured.bgHex} = ${ratio.toFixed(2)}:1 (< 4,5:1)`
+      ).toBeGreaterThanOrEqual(4.5);
+
+      await link.scrollIntoViewIfNeeded();
+      await expect(async () => {
+        await page.keyboard.press('Shift');
+        await link.focus();
+        const isFocusVisible = await link.evaluate((el) => el.matches(':focus-visible'));
+        expect(isFocusVisible).toBe(true);
+      }).toPass({ timeout: 5_000 });
+
+      const focusInfo = await link.evaluate((el) => {
+        const parseRgba = (value: string): [number, number, number, number] | null => {
+          const m = value.match(/rgba?\(([^)]+)\)/);
+          if (!m) return null;
+          const parts = (m[1] ?? '')
+            .split(/[,\s/]+/)
+            .filter(Boolean)
+            .map(Number);
+          if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+          return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+        };
+        const toHex = (rgb: [number, number, number]): string => {
+          const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+          return `#${two(rgb[0])}${two(rgb[1])}${two(rgb[2])}`;
+        };
+        const style = getComputedStyle(el);
+        const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
+        const outlineRgba = outlineWidth > 0 ? parseRgba(style.outlineColor) : null;
+        return {
+          outlineWidth,
+          outlineHex: outlineRgba ? toHex([outlineRgba[0], outlineRgba[1], outlineRgba[2]]) : null,
+        };
+      });
+
+      expect(
+        focusInfo.outlineWidth,
+        `Fokusring fehlt auf Attribution-Link (${schema})`
+      ).toBeGreaterThanOrEqual(2);
+      expect(focusInfo.outlineHex, `Fokusring-Farbe fehlt (${schema})`).not.toBeNull();
+      const focusRatio = kontrast(focusInfo.outlineHex!, measured.bgHex);
+      expect(
+        focusRatio,
+        `/tools/dach/ Attribution Fokusring (${schema}): ${focusInfo.outlineHex} auf ${measured.bgHex} = ${focusRatio.toFixed(2)}:1 (< 3:1)`
+      ).toBeGreaterThanOrEqual(3);
     });
   }
 });

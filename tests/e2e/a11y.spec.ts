@@ -1528,30 +1528,54 @@ test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () =
   test('Hinweis- und Überlappungslisten behalten Listensemantik innerhalb von role="alert" ohne axe-Verstöße', async ({
     page,
   }) => {
+    // Ein Panel außerhalb der rechten Safe-Zone-Kante + zwei überlappende Panels
+    // erzeugen deterministisch sowohl „Hinweise“ als auch „Überlappung“.
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        'elektroplaner-dach-v1',
+        JSON.stringify({
+          version: 1,
+          selectedVehicleId: 'ducato-l1h1',
+          nodes: [
+            {
+              id: 'solar-1',
+              type: 'roofSolar',
+              position: { x: 40, y: 100 },
+              width: 200,
+              height: 120,
+              data: { label: 'Solarpanel', watts: 200, width: 100, height: 60 },
+            },
+            {
+              id: 'solar-overrun',
+              type: 'roofSolar',
+              position: { x: 110, y: 120 },
+              width: 200,
+              height: 120,
+              data: { label: 'Solarpanel', watts: 200, width: 100, height: 60 },
+            },
+          ],
+        })
+      );
+    });
+
     await page.goto('/tools/dach/');
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
 
     const width = page.viewportSize()?.width ?? 0;
 
-    // Dreimaliges Hinzufügen eines Solarpanels erzeugt sowohl Überlappungen
-    // als auch eine Überschreitung der rechten Safe-Zone-Kante.
-    for (let i = 0; i < 3; i += 1) {
-      if (width < 1024) {
-        const dock = page.getByTestId('dach-mobile-dock');
-        await expect(dock).toBeVisible({ timeout: 30_000 });
-        await dock.getByRole('button', { name: /Bauteile/i }).click();
-        const sheet = page.getByTestId('dach-mobile-sheet');
-        await expect(sheet).toBeVisible();
-        await sheet.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
-        await expect(sheet).toBeHidden();
-      } else {
-        await page.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
-      }
+    let alertContainer;
+    if (width < 1024) {
+      const warningStrip = page.getByTestId('dach-mobile-warning-strip');
+      await expect(warningStrip).toBeVisible({ timeout: 30_000 });
+      await warningStrip.click();
+      alertContainer = page.getByTestId('dach-mobile-sheet');
+      await expect(alertContainer).toBeVisible();
+    } else {
+      alertContainer = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
     }
 
-    const aside = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
-    const alerts = aside.getByRole('alert');
+    const alerts = alertContainer.getByRole('alert');
     await expect(alerts).toHaveCount(2);
 
     const criticalAlert = alerts.filter({

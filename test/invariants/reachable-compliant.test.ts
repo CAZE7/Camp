@@ -84,7 +84,7 @@ describe('COMPLIANT ist erreichbar — in jedem Profil', () => {
     const broken = {
       ...plan,
       edges: plan.edges.map((edge) =>
-        edge.id === 'e-fuse-load' ? { ...edge, data: { ...edge.data, crossSection: 1.5 } } : edge
+        edge.id === 'e-fuse-load' ? { ...edge, data: { ...edge.data, crossSection: 1 } } : edge
       ),
     };
     const report = verifyPlan({

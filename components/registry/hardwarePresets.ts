@@ -1500,7 +1500,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'blue-sea-st-blade-12',
     type: 'fuse',
     mode: 'electric',
-    label: 'Blue Sea ST Blade 12-fach',
+    label: 'Blue Sea ST Blade 12-fach Sicherungskasten',
     manufacturer: 'Blue Sea Systems',
     model: 'ST Blade Fuse Block 12 Circuits (5026)',
     category: 'Modelle: Schutz & Verteilung',
@@ -1613,6 +1613,44 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       rating: 60,
       fuseType: 'midi',
       fuseBreakingCapacity: 2_000,
+    },
+  }),
+  makePreset({
+    id: 'littelfuse-spf-15a-gpv',
+    type: 'fuse',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Littelfuse SPF 15A gPV (10×38 mm)',
+    manufacturer: 'Littelfuse',
+    model: 'SPF 15A 1000V DC (0SPF015.T)',
+    category: 'Modelle: Schutz & Verteilung',
+    description:
+      'IEC 60269-6 10×38-mm-PV-Zylindersicherung (15 A) für Hochvolt-Solarstränge bis 1 000 V DC (10 kA AIC).',
+    specsSummary: '15 A · gPV 10×38 mm · bis 1 000 V DC · 10 kA AIC',
+    data: {
+      rating: 15,
+      fuseType: 'gpv',
+      fuseMaxVoltageV: 1_000,
+      fuseBreakingCapacity: 10_000,
+    },
+  }),
+  makePreset({
+    id: 'littelfuse-spf-30a-gpv',
+    type: 'fuse',
+    mode: 'electric',
+    supportedVoltages: [12, 24, 48],
+    label: 'Littelfuse SPF 30A gPV (10×38 mm)',
+    manufacturer: 'Littelfuse',
+    model: 'SPF 30A 1000V DC (0SPF030.T)',
+    category: 'Modelle: Schutz & Verteilung',
+    description:
+      'IEC 60269-6 10×38-mm-PV-Zylindersicherung (30 A) für parallele Solarstränge bis 1 000 V DC (10 kA AIC).',
+    specsSummary: '30 A · gPV 10×38 mm · bis 1 000 V DC · 10 kA AIC',
+    data: {
+      rating: 30,
+      fuseType: 'gpv',
+      fuseMaxVoltageV: 1_000,
+      fuseBreakingCapacity: 10_000,
     },
   }),
   makePreset({
@@ -2342,17 +2380,17 @@ export function customPresetToHardwarePreset(custom: CustomHardwarePreset): Reso
   };
 }
 
-/** Löst ein eingebautes oder benutzerdefiniertes Hardware-Preset anhand seiner `presetId` auf. */
+/** Löst ein benutzerdefiniertes oder eingebautes Hardware-Preset anhand seiner `presetId` auf. */
 export function resolveHardwarePreset(
   presetId: string | undefined,
   customPresets?: readonly CustomHardwarePreset[]
 ): ResolvableHardwarePreset | undefined {
   if (!presetId) return undefined;
-  const builtin = getHardwarePreset(presetId);
-  if (builtin) return builtin;
-  if (!customPresets || customPresets.length === 0) return undefined;
-  const custom = customPresets.find((preset) => preset.id === presetId);
-  return custom ? customPresetToHardwarePreset(custom) : undefined;
+  if (customPresets && customPresets.length > 0) {
+    const custom = customPresets.find((preset) => preset.id === presetId);
+    if (custom) return customPresetToHardwarePreset(custom);
+  }
+  return getHardwarePreset(presetId);
 }
 
 /** Alle Hardware-Presets für einen bestimmten Knotentyp (stabile Reihenfolge). */
@@ -2433,8 +2471,13 @@ export function buildHardwarePresetPatch(
   preset: ResolvableHardwarePreset,
   currentData?: Record<string, unknown>,
   defaultComponentLabel?: string,
-  customPresets?: readonly CustomHardwarePreset[]
+  customPresets?: readonly CustomHardwarePreset[],
+  targetNodeType?: string | null
 ): NodeDataPatch {
+  if (typeof targetNodeType === 'string' && targetNodeType.trim() !== '' && targetNodeType !== preset.type) {
+    return {};
+  }
+
   const patch: Record<string, unknown> = {};
 
   for (const managedKey of PRESET_MANAGED_KEYS_BY_TYPE[preset.type]) {
@@ -2568,12 +2611,16 @@ export interface PresetFieldDrift {
 }
 
 export interface PresetComparisonResult {
-  /** Aufgelöstes Referenz-Preset, falls `data.presetId` bekannt ist. */
+  /** Aufgelöstes Referenz-Preset, falls `data.presetId` bekannt ist und zum Knotentyp passt. */
   preset: ResolvableHardwarePreset | null;
-  /** `true`, sobald `data.presetId` am Knoten gesetzt ist (auch bei unbekannter ID). */
+  /** Aufgelöstes Preset bei Typabweichung (für Hinweise im UI, nicht auf den Knoten anwendbar). */
+  mismatchedPreset?: ResolvableHardwarePreset | null;
+  /** `true`, sobald `data.presetId` am Knoten gesetzt ist (auch bei unbekannter ID oder Typabweichung). */
   hasPresetId: boolean;
-  /** `true`, wenn der Knoten elektrisch von seinem Referenz-Preset abweicht. */
+  /** `true`, wenn der Knoten elektrisch von seinem passenden Referenz-Preset abweicht. */
   isModified: boolean;
+  /** `true`, wenn `data.presetId` auf ein Modell eines anderen Bauteiltyps verweist. */
+  isTypeMismatch: boolean;
   /** Liste der abweichenden elektrischen Spezifikationsfelder. */
   changedFields: readonly PresetFieldDrift[];
 }
@@ -2606,19 +2653,40 @@ export function compareNodeToPreset(
   const data = node?.data;
   const rawPresetId = typeof data?.presetId === 'string' ? data.presetId.trim() : '';
   if (!rawPresetId) {
-    return { preset: null, hasPresetId: false, isModified: false, changedFields: [] };
+    return {
+      preset: null,
+      mismatchedPreset: null,
+      hasPresetId: false,
+      isModified: false,
+      isTypeMismatch: false,
+      changedFields: [],
+    };
   }
 
   const preset = resolveHardwarePreset(rawPresetId, customPresets);
   if (!preset) {
-    return { preset: null, hasPresetId: true, isModified: false, changedFields: [] };
+    return {
+      preset: null,
+      mismatchedPreset: null,
+      hasPresetId: true,
+      isModified: false,
+      isTypeMismatch: false,
+      changedFields: [],
+    };
+  }
+
+  if (node?.type && node.type !== preset.type) {
+    return {
+      preset: null,
+      mismatchedPreset: preset,
+      hasPresetId: true,
+      isModified: false,
+      isTypeMismatch: true,
+      changedFields: [{ field: 'type', presetValue: preset.type, actualValue: node.type }],
+    };
   }
 
   const changedFields: PresetFieldDrift[] = [];
-  if (node?.type && node.type !== preset.type) {
-    changedFields.push({ field: 'type', presetValue: preset.type, actualValue: node.type });
-  }
-
   if (data) {
     for (const [key, presetValue] of Object.entries(preset.data)) {
       if (IGNORED_PRESET_COMPARISON_KEYS.has(key)) continue;
@@ -2634,8 +2702,10 @@ export function compareNodeToPreset(
 
   return {
     preset,
+    mismatchedPreset: null,
     hasPresetId: true,
     isModified: changedFields.length > 0,
+    isTypeMismatch: false,
     changedFields,
   };
 }

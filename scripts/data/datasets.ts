@@ -100,6 +100,14 @@ import {
   toolDeepLinkTemplateUrl,
   type ToolDeepLinkId,
 } from '../../lib/seo/toolDeepLinks';
+import {
+  BATTERY_REFERENCE_VOLTAGE_V,
+  BATTERY_RI_MILLIOHM_AT_100AH,
+  FUSE_SPECS,
+  FUSE_TYPE_LABELS,
+  type FuseSpec,
+  type FuseType,
+} from '../../lib/shortCircuit';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import {
   DEFAULT_SOLAR_REGION_ID,
@@ -265,7 +273,7 @@ export function buildCapabilitiesDataset(buildId: string) {
       ),
       datasetEntry(
         'cable-sizing-tables.json',
-        'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating, Sicherungszuordnung, Häufungsfaktoren und vorberechnete 12V-/24V-/48V-Tabellen.'
+        'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating, Sicherungszuordnung, DC-Sicherungsbauformen, Batterie-Innenwiderstandskonstanten, Häufungsfaktoren und vorberechnete 12V-/24V-/48V-Tabellen.'
       ),
       datasetEntry(
         'battery-solar-constants.json',
@@ -1003,6 +1011,19 @@ export function buildCapabilitiesDataset(buildId: string) {
 
 export function buildCableSizingTablesDataset(buildId: string) {
   const maxModeledDesignCurrentA = roundTo(MAX_MODELED_AMPACITY_A * DERATE_FACTOR, 2);
+  const cloneFuseSpec = (spec: FuseSpec): FuseSpec => ({
+    ...spec,
+    breakingCapacityByVoltage: spec.breakingCapacityByVoltage.map((band) => ({ ...band })),
+  });
+  const fuseSpecs: Record<FuseType, FuseSpec> = {
+    ato: cloneFuseSpec(FUSE_SPECS.ato),
+    midi: cloneFuseSpec(FUSE_SPECS.midi),
+    mega: cloneFuseSpec(FUSE_SPECS.mega),
+    anl: cloneFuseSpec(FUSE_SPECS.anl),
+    mrbf: cloneFuseSpec(FUSE_SPECS.mrbf),
+    classT: cloneFuseSpec(FUSE_SPECS.classT),
+    gpv: cloneFuseSpec(FUSE_SPECS.gpv),
+  };
 
   const allowedVoltageDropV: Record<string, number> = {};
   const referenceTables: Record<
@@ -1081,6 +1102,10 @@ export function buildCableSizingTablesDataset(buildId: string) {
       DERATE_FACTOR,
       FUSE_MAP: { ...FUSE_MAP },
       STANDARD_FUSE_SIZES: [...STANDARD_FUSE_SIZES],
+      FUSE_SPECS: fuseSpecs,
+      FUSE_TYPE_LABELS: { ...FUSE_TYPE_LABELS },
+      BATTERY_RI_MILLIOHM_AT_100AH: { ...BATTERY_RI_MILLIOHM_AT_100AH },
+      BATTERY_REFERENCE_VOLTAGE_V: { ...BATTERY_REFERENCE_VOLTAGE_V },
       VDE_GROUP_FACTORS: { ...VDE_GROUP_FACTORS },
       VDE_GROUP_FACTORS_MAX_N,
       COPPER_CONDUCTIVITY_MS_PER_MM2,

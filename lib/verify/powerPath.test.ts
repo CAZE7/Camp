@@ -15,6 +15,7 @@ import {
   selectSegmentSourceGroups,
 } from './powerPath';
 import { buildPortGraph } from './topology';
+import { verifyPlan } from './pipeline';
 import {
   fixtureEdge,
   fixtureNode,
@@ -59,7 +60,7 @@ describe('lib/verify/powerPath — Pass 4 auf dem gesunden Plan', () => {
       expect(check.status, check.ruleId).toBe('PASS');
       expect(check.events, check.ruleId).toEqual([]);
     }
-    expect(byRule(checks, 'VDR-001-voltage-drop-edge').evaluatedEntities).toBe(2);
+    expect(byRule(checks, 'VDR-001-voltage-drop-edge').evaluatedEntities).toBe(1);
     expect(byRule(checks, 'VDR-002-voltage-drop-path').evaluatedEntities).toBe(1);
     expect(byRule(checks, 'PWR-001-energy-balance').evaluatedEntities).toBe(1);
   });
@@ -67,9 +68,12 @@ describe('lib/verify/powerPath — Pass 4 auf dem gesunden Plan', () => {
 
 describe('lib/verify/powerPath — VDR-001 (ΔU je Leitung)', () => {
   it('meldet FAIL mit Prozentwert, Volt-Wert und Budget', () => {
-    const check = checkVoltageDropEdge(
-      contextOf(withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: 1.5, length: 8 }))
+    const plan = withEdge(
+      withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: 1.5, length: 8 }),
+      'e-shunt-load',
+      { crossSection: 1.5, length: 8 }
     );
+    const check = checkVoltageDropEdge(contextOf(plan));
     expect(check.status).toBe('FAIL');
     const event = check.events[0];
     expect(event?.calculatedValue).toBeCloseTo(14.54, 1);
@@ -92,9 +96,12 @@ describe('lib/verify/powerPath — VDR-001 (ΔU je Leitung)', () => {
   });
 
   it('bleibt beim Grenzfall 4 mm² / 5 m knapp über dem Budget — und benennt beide Zahlen', () => {
-    const check = checkVoltageDropEdge(
-      contextOf(withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: 4, length: 5 }))
+    const plan = withEdge(
+      withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: 4, length: 5 }),
+      'e-shunt-load',
+      { crossSection: 4, length: 5 }
     );
+    const check = checkVoltageDropEdge(contextOf(plan));
     expect(check.status).toBe('FAIL');
     expect(check.events[0]?.calculatedValue).toBeCloseTo(3.41, 1);
     expect(check.events[0]?.allowedLimit).toBe(3);
@@ -115,17 +122,20 @@ describe('lib/verify/powerPath — VDR-001 (ΔU je Leitung)', () => {
 
 describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
   it('summiert alle Segmente des günstigsten Versorgungspfades', () => {
-    // Die eine geänderte Leitung liegt nicht am Anfang: 1,5 mm² über 8 m auf
-    // dem letzten Segment, davor die 16-mm²-Leitung. Der Pfadwert muss HÖHER
-    // liegen als der Einzelwert, und er zählt beide Leitungen.
-    const check = checkVoltageDropPath(
-      contextOf(withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: 1.5, length: 8 }))
+    // Die geänderte Leitung liegt nicht am Anfang: 1,5 mm² über 8 m auf dem
+    // letzten Segment (Hin- und Rückleiter), davor die 16-mm²-Leitungen. Der
+    // Vollkreis-Pfadwert muss HÖHER liegen als der Einzelwert und zählt alle 4 Leitungen.
+    const plan = withEdge(
+      withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: 1.5, length: 8 }),
+      'e-shunt-load',
+      { crossSection: 1.5, length: 8 }
     );
+    const check = checkVoltageDropPath(contextOf(plan));
     expect(check.status).toBe('FAIL');
     const event = check.events[0];
-    expect(event?.calculatedValue).toBeCloseTo(14.71, 1);
+    expect(event?.calculatedValue).toBeCloseTo(14.67, 1);
     expect(event?.calculatedValue).toBeGreaterThan(14.54);
-    expect(event?.message).toContain('2 Leitung(en)');
+    expect(event?.message).toContain('4 Leitung(en)');
     expect(event?.allowedLimit).toBe(3);
   });
 
@@ -185,9 +195,9 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
     const loadEvent = check.events.find((event) => event.entity.id === 'load1');
     const inverterEvent = check.events.find((event) => event.entity.id === 'inv1');
     expect(loadEvent?.calculatedValue).toBeGreaterThan(10);
-    expect(loadEvent?.message).toContain('2 Leitung(en)');
+    expect(loadEvent?.message).toContain('3 Leitung(en)');
     expect(inverterEvent?.calculatedValue).toBeGreaterThan(10);
-    expect(inverterEvent?.message).toContain('2 Leitung(en)');
+    expect(inverterEvent?.message).toContain('3 Leitung(en)');
     expect(inverterEvent?.message).toContain('Wandler');
   });
 
@@ -232,6 +242,9 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
           fuseType: 'ato',
         }),
         fixtureEdge('e-load-ret', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.5 }),
+        ...(boosterDirection === 'bus-to-input'
+          ? [fixtureEdge('e-dcdc-ret', 'dcdc1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.5 })]
+          : []),
       ],
     });
 
@@ -240,8 +253,8 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
       expect(check.status, direction).toBe('FAIL');
       expect(check.evaluatedEntities, direction).toBe(direction === 'bus-to-input' ? 2 : 1);
       const loadEvent = check.events.find((event) => event.entity.id === 'load1');
-      expect(loadEvent?.calculatedValue, direction).toBeGreaterThan(10);
-      expect(loadEvent?.message, direction).toContain('2 Leitung(en)');
+      expect(loadEvent?.calculatedValue, direction).toBeGreaterThan(8);
+      expect(loadEvent?.message, direction).toContain('3 Leitung(en)');
     }
   });
 
@@ -326,7 +339,7 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
     expect(mpptFail.status).toBe('FAIL');
     expect(mpptFail.evaluatedEntities).toBe(2);
     expect(mpptFail.events[0]?.calculatedValue).toBeGreaterThan(10);
-    expect(mpptFail.events[0]?.message).toContain('1 Leitung(en)');
+    expect(mpptFail.events[0]?.message).toContain('2 Leitung(en)');
 
     const dcdcOnlyPlan: FixturePlan = {
       nodes: [
@@ -347,6 +360,10 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
           fuseSize: 40,
           fuseType: 'midi',
         }),
+        fixtureEdge('e-starter-dcdc-ret', 'dcdc1', 'minus', 'starter1', 'minus', {
+          crossSection: 16,
+          length: 2,
+        }),
         fixtureEdge('e-dcdc-load', 'dcdc1', 'plus', 'load1', 'plus', {
           crossSection: 1.5,
           length: 8,
@@ -361,7 +378,7 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
     expect(dcdcFail.status).toBe('FAIL');
     expect(dcdcFail.evaluatedEntities).toBe(2);
     expect(dcdcFail.events[0]?.calculatedValue).toBeGreaterThan(10);
-    expect(dcdcFail.events[0]?.message).toContain('1 Leitung(en)');
+    expect(dcdcFail.events[0]?.message).toContain('2 Leitung(en)');
   });
 
   it('nutzt einen Wechselrichter ohne Batterie niemals als DC-Quelle (UNPROVABLE)', () => {
@@ -1149,6 +1166,10 @@ describe('lib/verify/powerPath — 230-V-AC-Zuleitungen und kumulierte AC-Pfade 
           fuseSize: 200,
           fuseType: 'mega',
         }),
+        fixtureEdge('e-inv-bat-ret', 'inv1', 'minus', 'bat1', 'minus', {
+          crossSection: 70,
+          length: 1,
+        }),
         fixtureEdge('e-shore-inv', 'shore1', 'plus', 'inv1', 'ac_in', {
           edgeDomain: 'AC_230V',
           crossSection: 1.5,
@@ -1174,7 +1195,7 @@ describe('lib/verify/powerPath — 230-V-AC-Zuleitungen und kumulierte AC-Pfade 
     const portGraph = buildPortGraph(ctx.graph);
     expect(
       findLowestDropPathToComponent(ctx, portGraph, 'inv1', 'DC_ELV')?.steps.map((s) => s.cable.edgeId)
-    ).toEqual(['e-bat-inv']);
+    ).toEqual(['e-bat-inv', 'e-inv-bat-ret']);
     expect(
       findLowestDropPathToComponent(ctx, portGraph, 'inv1', 'AC_LV')?.steps.map((s) => s.cable.edgeId)
     ).toEqual(['e-shore-inv']);
@@ -1332,6 +1353,10 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
         fuseSize: 10,
         fuseType: 'ato',
       }),
+      fixtureEdge('e-lamp-ret', 'a-load', 'minus', 'shunt1', 'minus', {
+        crossSection: 4,
+        length: 1,
+      }),
     ];
     const base = runPass4(contextOf(plan));
     const again = runPass4(contextOf(plan));
@@ -1396,7 +1421,7 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
     const check = checkVoltageDropPath(contextOf(longMultiHop));
     expect(check.status).toBe('FAIL');
     expect(check.events[0]?.details?.voltageDropTrace).toBeDefined();
-    expect(check.events[0]?.details?.voltageDropTrace?.lengthM).toBeCloseTo(10, 6);
+    expect(check.events[0]?.details?.voltageDropTrace?.lengthM).toBeCloseTo(20, 6);
     expect(check.events[0]?.details?.voltageDropTrace?.crossSectionMm2).toBe(1.5);
   });
 
@@ -1908,6 +1933,10 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
           fuseSize: 40,
           fuseType: 'midi',
         }),
+        fixtureEdge('e-in-ret', 'dcdc1', 'minus', 'starter1', 'minus', {
+          crossSection: 16,
+          length: 3,
+        }),
       ],
     };
 
@@ -1921,7 +1950,7 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
     const portGraph = buildPortGraph(ctx.graph);
     const path = findLowestDropPathToComponent(ctx, portGraph, 'dcdc1');
     expect(path).not.toBeNull();
-    expect(path?.steps.map((step) => step.cable.edgeId)).toEqual(['e-in']);
+    expect(path?.steps.map((step) => step.cable.edgeId)).toEqual(['e-in', 'e-in-ret']);
     expect(findLowestDropPathToComponent(ctx, portGraph, 'unknown-node')).toBeNull();
   });
 
@@ -1954,7 +1983,7 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
     const portGraph = buildPortGraph(ctx.graph);
     const path = findLowestDropPathToComponent(ctx, portGraph, 'load');
     expect(path).not.toBeNull();
-    expect(path?.steps.at(-1)?.cable.edgeId).toBe('e-load-p');
+    expect(path?.steps.slice(-2).map((s) => s.cable.edgeId)).toEqual(['e-load-p', 'e-load-m']);
     // Inverter als DC-Ziel hat AC-Ausgangskante -> carrier !== dc/solar wird übersprungen
     const invPath = findLowestDropPathToComponent(ctx, portGraph, 'inv');
     expect(invPath).not.toBeNull();
@@ -1981,7 +2010,7 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
     const ctx = contextOf({ nodes, edges });
     const portGraph = buildPortGraph(ctx.graph);
     const path = findLowestDropPathToComponent(ctx, portGraph, 'load1');
-    expect(path?.steps.map((s) => s.cable.edgeId)).toEqual(['e-ps-dc']);
+    expect(path?.steps.map((s) => s.cable.edgeId)).toEqual(['e-ps-dc', 'e-ps-dcm']);
   });
 
   it('checkEnergyBalance ergänzt Hinweis auf unvollständige Verbraucher bei Überschreitung (Einzel- und Mischspannung)', () => {
@@ -2032,5 +2061,580 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
     expect(mixedCheck.events.some((e) => e.message.includes('Verbraucher ohne vollständige Angaben'))).toBe(
       true
     );
+  });
+
+  it('VDR-001 & VDR-002: nutzt deutsche Lastklassen-Namen und Bauteilpaare statt roher Enums oder Edge-IDs', () => {
+    const cases = [
+      { loadClass: 'charging', expectedLabel: 'Ladekreis' },
+      { loadClass: 'sensitive', expectedLabel: 'Sensibel / Mess- & Funktechnik' },
+      { loadClass: 'standard', expectedLabel: 'Standard' },
+      { loadClass: 'safety', expectedLabel: 'Sicherheitsrelevant' },
+    ] as const;
+
+    for (const { loadClass, expectedLabel } of cases) {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('bat1', 'battery', {
+            label: 'Aufbaubatterie',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+          }),
+          fixtureNode('bus1', 'busbar', { label: 'Plus-Verteiler', role: 'plus', rating: 200 }),
+          fixtureNode('load1', 'consumer', {
+            label: 'Testverbraucher',
+            watts: 180,
+            hours: 2,
+            loadClass,
+          }),
+        ],
+        edges: [
+          fixtureEdge('e-raw-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+            crossSection: 1.5,
+            length: 4,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+          fixtureEdge('e-raw-bus-load', 'bus1', 'plus', 'load1', 'plus', {
+            crossSection: 1.5,
+            length: 4,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+          fixtureEdge('e-raw-load-ret', 'load1', 'minus', 'bat1', 'minus', {
+            crossSection: 1.5,
+            length: 8,
+          }),
+        ],
+      };
+
+      const ctx = contextOf(plan);
+      const single = checkVoltageDropEdge(ctx);
+      expect(single.status).toBe('FAIL');
+      const singleEvent = single.events[0]!;
+      expect(singleEvent.message).toContain(`Lastklasse „${expectedLabel}“`);
+      expect(singleEvent.message).not.toMatch(/\b(charging|sensitive|standard|safety)\b/);
+
+      const path = checkVoltageDropPath(ctx);
+      expect(path.status).toBe('FAIL');
+      const pathEvent = path.events[0]!;
+      expect(pathEvent.message).toContain(`Lastklasse „${expectedLabel}“`);
+      expect(pathEvent.message).not.toMatch(/\b(charging|sensitive|standard|safety)\b/);
+      expect(pathEvent.autoFixRemedy).toContain('Aufbaubatterie → Plus-Verteiler');
+      expect(pathEvent.autoFixRemedy).toContain('Plus-Verteiler → Testverbraucher');
+      expect(pathEvent.autoFixRemedy).not.toContain('e-raw-bat-bus');
+      expect(pathEvent.autoFixRemedy).not.toContain('e-raw-bus-load');
+    }
+  });
+});
+
+describe('lib/verify/powerPath — Vollkreis-DC-Rückleiter, Regel M und abgeleitete Längen', () => {
+  it('erkennt asymmetrisch dünnen DC-Minus-Rückleiter (1 m × 16 mm² Plus + 8 m × 1,5 mm² Minus bei 10 A / 12 V) als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', {
+          crossSection: 1.5,
+          length: 8,
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const vdr1 = checkVoltageDropEdge(ctx);
+    expect(vdr1.status).toBe('FAIL');
+    expect(vdr1.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    // ΔU = (1/16 + 8/1,5) × 10 × 0,02093875 / 12,8 × 100 ≈ 8,83 % (> 8 % CRITICAL_SAFETY)
+    expect(vdr1.events[0]?.calculatedValue).toBeCloseTo(8.83, 1);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('FAIL');
+    expect(vdr2.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(vdr2.events[0]?.calculatedValue).toBeCloseTo(8.83, 1);
+    expect(vdr2.events[0]?.message).toContain('2 Leitung(en)');
+  });
+
+  it('meldet UNVERIFIABLE bei fehlendem DC-Minus-Rückleiter (Regel M)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const vdr1 = checkVoltageDropEdge(ctx);
+    expect(vdr1.status).toBe('UNPROVABLE');
+    expect(vdr1.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('UNPROVABLE');
+    expect(vdr2.events[0]?.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('nutzt routeLengthPxByEdgeId und Knotenpositionen in verifyPlan (lengthIsAssumption: true) und meldet UNVERIFIABLE ohne Geometrie', () => {
+    const bat = {
+      ...fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+      }),
+      position: { x: 0, y: 0 },
+    };
+    const loadPlaced = {
+      ...fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+      position: { x: 800, y: 0 }, // 8 m geometrisch
+    };
+    const edges = [
+      fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 1.5,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', {
+        crossSection: 1.5,
+      }),
+    ];
+
+    const routedReport = verifyPlan({
+      nodes: [bat, loadPlaced],
+      edges,
+      routeLengthPxByEdgeId: { 'e-plus': 600, 'e-minus': 600 }, // 6 m + 6 m = 12 m
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    const routedVdr = routedReport.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION'
+    );
+    expect(routedVdr).toBeDefined();
+    expect(routedVdr!.details?.voltageDropTrace?.lengthM).toBeCloseTo(12, 6);
+    expect(routedVdr!.details?.voltageDropTrace?.lengthIsAssumption).toBe(true);
+
+    const geomReport = verifyPlan({
+      nodes: [bat, loadPlaced],
+      edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    const geomVdr = geomReport.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION'
+    );
+    expect(geomVdr).toBeDefined();
+    expect(geomVdr!.details?.voltageDropTrace?.lengthM).toBeCloseTo(16, 6);
+    expect(geomVdr!.details?.voltageDropTrace?.lengthIsAssumption).toBe(true);
+
+    const stackedLoad = { ...loadPlaced, position: { x: 0, y: 0 } };
+    const noGeomReport = verifyPlan({
+      nodes: [bat, stackedLoad],
+      edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      noGeomReport.events.some(
+        (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+  });
+});
+
+describe('lib/verify/powerPath — VDR-002 Cache-Parität und Skalierung', () => {
+  it('liefert identische Ergebnisse zu findLowestDropPathToComponent auf einem Multi-Last-DC-Plan (mit und ohne context.portGraph)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'Hauptverteiler', polarity: 'plus', rating: 200 }),
+        fixtureNode('loadOk', 'consumer', { label: 'LED-Licht', watts: 24, hours: 4 }),
+        fixtureNode('loadFail', 'consumer', { label: 'Heizung', watts: 240, hours: 2 }),
+        fixtureNode('loadMissing', 'consumer', { label: 'Unvollständig', watts: 60, hours: 2 }),
+        fixtureNode('pv1', 'solar', { label: 'Solarmodul', watts: 200 }),
+        fixtureNode('mppt1', 'mpptController', { label: 'MPPT-Regler' }),
+        fixtureNode('loadMppt', 'consumer', { label: 'Solar-Last', watts: 100, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize: 80,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-bus-ok', 'bus1', 'plus', 'loadOk', 'plus', {
+          crossSection: 4,
+          length: 1.5,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-ok-ret', 'loadOk', 'minus', 'bat1', 'minus', {
+          crossSection: 4,
+          length: 1.5,
+        }),
+        fixtureEdge('e-bus-fail', 'bus1', 'plus', 'loadFail', 'plus', {
+          crossSection: 1.5,
+          length: 7,
+          fuseSize: 25,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-fail-ret', 'loadFail', 'minus', 'bat1', 'minus', {
+          crossSection: 1.5,
+          length: 7,
+        }),
+        fixtureEdge('e-bus-missing', 'bus1', 'plus', 'loadMissing', 'plus', {
+          crossSection: 2.5,
+          length: undefined,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-missing-ret', 'loadMissing', 'minus', 'bat1', 'minus', {
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-pv-mppt', 'pv1', 'plus', 'mppt1', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 3,
+        }),
+        fixtureEdge('e-mppt-load', 'mppt1', 'plus', 'loadMppt', 'plus', {
+          crossSection: 1.5,
+          length: 8,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-mppt-load-ret', 'loadMppt', 'minus', 'mppt1', 'minus', {
+          crossSection: 1.5,
+          length: 8,
+        }),
+      ],
+    };
+
+    const ctxWithoutPortGraph = contextOf(plan);
+    const portGraph = buildPortGraph(ctxWithoutPortGraph.graph);
+    const ctxWithPortGraph: PassContext = { ...ctxWithoutPortGraph, portGraph };
+
+    const checkWithout = checkVoltageDropPath(ctxWithoutPortGraph);
+    const checkWith = checkVoltageDropPath(ctxWithPortGraph);
+    expect(checkWith).toEqual(checkWithout);
+    expect(checkWith.status).toBe('FAIL');
+
+    for (const nodeId of ['loadFail', 'loadMppt'] as const) {
+      const singlePath = findLowestDropPathToComponent(ctxWithPortGraph, portGraph, nodeId, 'DC_ELV');
+      const event = checkWith.events.find((entry) => entry.entity.id === nodeId);
+      expect(singlePath).not.toBeNull();
+      expect(event?.kind).toBe('VIOLATION');
+      expect(event?.calculatedValue).toBeCloseTo(singlePath!.totalPercent, 10);
+      expect(event?.message).toContain(`${singlePath!.steps.length} Leitung(en)`);
+    }
+
+    expect(findLowestDropPathToComponent(ctxWithPortGraph, portGraph, 'loadMissing', 'DC_ELV')).toBeNull();
+    const missingEvent = checkWith.events.find((entry) => entry.entity.id === 'loadMissing');
+    expect(missingEvent?.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('hält volle Parität zu findAcModePathsToComponent an einem verriegelten AC-Umschalter mit mehreren Lasten', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 3680,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acA', 'consumer230v', { label: 'Steckdose A', watts: 2300 }),
+        fixtureNode('acB', 'consumer230v', { label: 'Steckdose B', watts: 1800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 20,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-a', 'ats1', 'ac_out', 'acA', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 6,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-b', 'ats1', 'ac_out', 'acB', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 10,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const baseCtx = contextOf(plan);
+    const portGraph = buildPortGraph(baseCtx.graph);
+    const ctx: PassContext = { ...baseCtx, portGraph };
+    const check = checkVoltageDropPath(ctx);
+
+    for (const acNodeId of ['acA', 'acB'] as const) {
+      const modePaths = findAcModePathsToComponent(ctx, portGraph, acNodeId);
+      expect(modePaths.map((entry) => entry.mode)).toEqual(['shore', 'inverter']);
+      const shoreMode = modePaths.find((entry) => entry.mode === 'shore');
+      const inverterMode = modePaths.find((entry) => entry.mode === 'inverter');
+      expect(shoreMode?.path).not.toBeNull();
+      expect(shoreMode?.path?.totalPercent).toBeLessThan(2);
+      expect(inverterMode?.path).not.toBeNull();
+      const eventsForNode = check.events.filter((entry) => entry.entity.id === acNodeId);
+      expect(eventsForNode).toHaveLength(1);
+      expect(eventsForNode[0]?.kind).toBe('VIOLATION');
+      expect(eventsForNode[0]?.calculatedValue).toBeCloseTo(inverterMode!.path!.totalPercent, 10);
+      expect(eventsForNode[0]?.message).toContain('(Wechselrichterbetrieb)');
+      expect(eventsForNode[0]?.counterexample?.[0]).toBe('Wechselrichter');
+    }
+  });
+
+  it('bewahrt deterministisches localeCompare-Tie-Breaking auf einem kostenidentischen Diamond-Graphen', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bus-a', 'busbar', { label: 'Schiene Alpha', polarity: 'plus', rating: 200 }),
+        fixtureNode('bus-b', 'busbar', { label: 'Schiene Beta', polarity: 'plus', rating: 200 }),
+        fixtureNode('bus-merge', 'busbar', { label: 'Sammelpunkt', polarity: 'plus', rating: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 240, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-b', 'bat1', 'plus', 'bus-b', 'plus', {
+          crossSection: 1.5,
+          length: 4,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-bat-a', 'bat1', 'plus', 'bus-a', 'plus', {
+          crossSection: 1.5,
+          length: 4,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-b-merge', 'bus-b', 'plus', 'bus-merge', 'plus', {
+          crossSection: 1.5,
+          length: 4,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-a-merge', 'bus-a', 'plus', 'bus-merge', 'plus', {
+          crossSection: 1.5,
+          length: 4,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-merge-load', 'bus-merge', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-load-ret', 'load1', 'minus', 'bat1', 'minus', {
+          crossSection: 16,
+          length: 1,
+        }),
+      ],
+    };
+
+    const baseCtx = contextOf(plan);
+    const portGraph = buildPortGraph(baseCtx.graph);
+    const ctx: PassContext = { ...baseCtx, portGraph };
+
+    const singlePath = findLowestDropPathToComponent(ctx, portGraph, 'load1', 'DC_ELV');
+    const check = checkVoltageDropPath(ctx);
+
+    expect(singlePath).not.toBeNull();
+    expect(check.status).toBe('FAIL');
+    const event = check.events.find((entry) => entry.entity.id === 'load1');
+    expect(event).toBeDefined();
+    expect(event?.calculatedValue).toBeCloseTo(singlePath!.totalPercent, 10);
+    expect(event?.counterexample).toEqual([
+      'Aufbaubatterie',
+      'Schiene Alpha',
+      'Sammelpunkt',
+      'Verbraucher',
+      'Aufbaubatterie',
+    ]);
+    expect(singlePath!.steps.map((step) => step.cable.edgeId)).toEqual([
+      'e-bat-a',
+      'e-a-merge',
+      'e-merge-load',
+      'e-load-ret',
+    ]);
+  });
+
+  it('skaliert deterministisch auf einem 105-Knoten-Plan mit voller Parität zu Einzelziel-Abfragen', () => {
+    const nodes = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 400,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('mainBus', 'busbar', { label: 'Hauptverteiler', polarity: 'plus', rating: 400 }),
+      fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 3000, efficiency: 90 }),
+      fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+    ];
+    const edges = [
+      fixtureEdge('e-bat-main', 'bat1', 'plus', 'mainBus', 'plus', {
+        crossSection: 70,
+        length: 0.5,
+        fuseSize: 250,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-main-inv', 'mainBus', 'plus', 'inv1', 'plus', {
+        crossSection: 70,
+        length: 0.8,
+        fuseSize: 250,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-inv-ret', 'inv1', 'minus', 'bat1', 'minus', {
+        crossSection: 70,
+        length: 0.8,
+      }),
+      fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 4,
+        fuseSize: 16,
+        acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+      }),
+      fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+        acProtection: { characteristic: 'B', poles: 2 },
+      }),
+    ];
+
+    for (let t = 0; t < 3; t += 1) {
+      const dcLoads = t === 0 ? 20 : 28;
+      for (let b = 0; b < 4; b += 1) {
+        const busId = `t${t}-bus${b}`;
+        nodes.push(
+          fixtureNode(busId, 'busbar', { label: `Verteiler ${t}-${b}`, polarity: 'plus', rating: 100 })
+        );
+        edges.push(
+          fixtureEdge(`e-main-${busId}`, 'mainBus', 'plus', busId, 'plus', {
+            crossSection: 25,
+            length: 1.2,
+            fuseSize: 80,
+            fuseType: 'midi',
+          })
+        );
+      }
+      for (let i = 0; i < dcLoads; i += 1) {
+        const loadId = `t${t}-dc-${String(i).padStart(2, '0')}`;
+        const undersized = t === 0 && i < 2;
+        nodes.push(
+          fixtureNode(loadId, 'consumer', {
+            label: `DC Last ${t}-${i}`,
+            watts: undersized ? 180 : 24,
+            hours: 2,
+          })
+        );
+        edges.push(
+          fixtureEdge(`e-${loadId}-p`, `t${t}-bus${i % 4}`, 'plus', loadId, 'plus', {
+            crossSection: undersized ? 1.5 : 4,
+            length: undersized ? 7 : 1.5,
+            fuseSize: 15,
+            fuseType: 'ato',
+          }),
+          fixtureEdge(`e-${loadId}-m`, loadId, 'minus', 'bat1', 'minus', {
+            crossSection: undersized ? 1.5 : 4,
+            length: undersized ? 7 : 1.5,
+          })
+        );
+      }
+      for (let i = 0; i < 4; i += 1) {
+        const acId = `t${t}-ac-${i}`;
+        nodes.push(fixtureNode(acId, 'consumer230v', { label: `AC Last ${t}-${i}`, watts: 300, hours: 1 }));
+        edges.push(
+          fixtureEdge(`e-${acId}`, 'ats1', 'ac_out', acId, 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+            fuseSize: 16,
+            acProtection: { characteristic: 'B', poles: 2 },
+          })
+        );
+      }
+    }
+
+    expect(nodes).toHaveLength(105);
+
+    const baseCtx = contextOf({ nodes, edges });
+    const portGraph = buildPortGraph(baseCtx.graph);
+    const ctx: PassContext = { ...baseCtx, portGraph };
+
+    const first = checkVoltageDropPath(ctx);
+    const second = checkVoltageDropPath(ctx);
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+    expect(first.status).toBe('FAIL');
+    expect(first.events.map((event) => event.entity.id)).toEqual(['t0-dc-00', 't0-dc-01']);
+
+    for (const sampleDcId of ['t0-dc-00', 't0-dc-01', 't2-dc-27'] as const) {
+      const singlePath = findLowestDropPathToComponent(ctx, portGraph, sampleDcId, 'DC_ELV');
+      expect(singlePath).not.toBeNull();
+      const event = first.events.find((entry) => entry.entity.id === sampleDcId);
+      if (event) {
+        expect(event.calculatedValue).toBeCloseTo(singlePath!.totalPercent, 10);
+      }
+    }
+
+    const acSampleModes = findAcModePathsToComponent(ctx, portGraph, 't2-ac-3');
+    expect(acSampleModes.map((entry) => entry.mode)).toEqual(['shore', 'inverter']);
+    expect(acSampleModes.every((entry) => entry.path !== null && entry.path.totalPercent < 2)).toBe(true);
   });
 });

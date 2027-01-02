@@ -20,6 +20,7 @@ import type { Point } from '../../lib/routing/geometry';
 import { PX_PER_METER } from '../../lib/units';
 import { buildEdgeSchemaRules } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
+import { formatDeDecimal, formatDeFixed } from '../../lib/formatDe';
 import type { PlannerFlowNode } from '../nodes/types';
 import { formatFixedDe } from '../nodes/formatNumber';
 import type { ReconnectEdgeResult } from '../../store/slices/types';
@@ -123,6 +124,7 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   classT: 'Class T',
+  gpv: 'gPV',
 };
 
 type NudgeDirection = 'up' | 'down' | 'left' | 'right';
@@ -789,7 +791,7 @@ export function EdgeInspector({
                 <InspectorField
                   controlId="fuse-type-select"
                   label="Sicherungs-Bauform"
-                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
+                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V; gPV 10×38 mm bis 1 000 V DC / 10 kA für PV-Stränge 1–30 A). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
                   afterHelp={(() => {
                     const selectedType = isFuseType(edge.data?.fuseType) ? edge.data.fuseType : null;
                     const explicitMaxV =
@@ -846,7 +848,7 @@ export function EdgeInspector({
                 <InspectorNumberField
                   id="fuse-i2-input"
                   label="Prüfstrom I₂ (A, Datenblatt)"
-                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
+                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO, gPV und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
                   isFloat
                   min="0"
                   allowEmpty
@@ -978,8 +980,8 @@ export function EdgeInspector({
                   {acComposition && (
                     <p className="text-xs text-muted-foreground">
                       Mehrleiter: <strong className="text-foreground">{acComposition.label}</strong> — L/N je{' '}
-                      {acComposition.phase} mm², PE = {acComposition.protectiveEarth} mm² (IEC 60364-5-54,
-                      Tabelle 54.2).
+                      {formatDeDecimal(acComposition.phase)} mm², PE ={' '}
+                      {formatDeDecimal(acComposition.protectiveEarth)} mm² (IEC 60364-5-54, Tabelle 54.2).
                     </p>
                   )}
 
@@ -989,10 +991,10 @@ export function EdgeInspector({
                       {tripAssessment.verdict !== 'not-modeled' && tripAssessment.iaA !== null && (
                         <p className="mt-1 text-muted-foreground">
                           Ia = {Math.round(tripAssessment.iaA)} A · Zs zulässig ≤{' '}
-                          {tripAssessment.zsMaxOhm?.toFixed(2).replace('.', ',')} Ω · Leitungsanteil ≈{' '}
-                          {tripAssessment.cableLoopOhm.toFixed(2).replace('.', ',')} Ω (Annahme vorgelagert ≈{' '}
-                          {String(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM).replace('.', ',')} Ω ohne FI-Deckung —
-                          die Plan-Hinweise werten die tatsächliche Speisung mit FI-Feld aus).
+                          {tripAssessment.zsMaxOhm !== null ? formatDeFixed(tripAssessment.zsMaxOhm, 2) : ''}{' '}
+                          Ω · Leitungsanteil ≈ {formatDeFixed(tripAssessment.cableLoopOhm, 2)} Ω (Annahme
+                          vorgelagert ≈ {formatDeDecimal(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM)} Ω ohne FI-Deckung
+                          — die Plan-Hinweise werten die tatsächliche Speisung mit FI-Feld aus).
                         </p>
                       )}
                     </div>

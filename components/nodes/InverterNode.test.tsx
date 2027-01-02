@@ -113,6 +113,98 @@ describe('InverterNode Component', () => {
     expect(mainDiv.className).not.toContain('ring-[color:var(--accent-line)]');
   });
 
+  it('shows amber warning styling and surge banner when peakSurgeWatts exceeds surgePower within continuousPower', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'cooker',
+        type: 'consumer230v',
+        data: { label: 'Kocher', watts: 500 },
+        position: { x: 0, y: 120 },
+      },
+    ]);
+    const { container } = render(
+      <InverterNode
+        id="1"
+        data={{ continuousPower: 1600, surgePower: 2000, concurrentDevices: ['fridge', 'cooker'] }}
+      />
+    );
+
+    const mainDiv = container.firstChild as HTMLElement;
+    expect(mainDiv.className).toContain('node-card--warning de-node-card--warning bg-warn-warning-bg');
+    expect(mainDiv.className).not.toContain('node-card--error');
+    expect(mainDiv.className).not.toContain('bg-warn-critical-bg');
+
+    const banner = screen.getByText('Anlaufspitze zu hoch! Spitzenleistung überschritten.');
+    expect(banner).toBeInTheDocument();
+    expect(banner.getAttribute('title')).toContain('2250 W');
+    expect(banner.getAttribute('title')).toContain('2000 W');
+    expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
+    expect(mainDiv.querySelectorAll('[role], [aria-label]')).toHaveLength(0);
+  });
+
+  it('keeps red continuous overload styling when both continuousPower and surgePower are exceeded', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'heater',
+        type: 'consumer230v',
+        data: { label: 'Heizlüfter', watts: 1500 },
+        position: { x: 0, y: 120 },
+      },
+    ]);
+    const { container } = render(
+      <InverterNode
+        id="1"
+        data={{ continuousPower: 1600, surgePower: 2000, concurrentDevices: ['fridge', 'heater'] }}
+      />
+    );
+
+    const mainDiv = container.firstChild as HTMLElement;
+    expect(mainDiv.className).toContain('node-card--error de-node-card--error');
+    expect(mainDiv.className).toContain('bg-warn-critical-bg');
+    expect(mainDiv.className).not.toContain('node-card--warning');
+    expect(mainDiv.className).not.toContain('bg-warn-warning-bg');
+    expect(screen.getByText(/Überlastung!/)).toBeInTheDocument();
+    expect(screen.queryByText(/Anlaufspitze zu hoch!/)).not.toBeInTheDocument();
+  });
+
+  it('does not show a surge warning when surgePower is omitted', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'fridge',
+        type: 'consumer230v',
+        data: { label: 'Kühlschrank', watts: 350, loadCategory: 'compressor' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'cooker',
+        type: 'consumer230v',
+        data: { label: 'Kocher', watts: 500 },
+        position: { x: 0, y: 120 },
+      },
+    ]);
+    const { container } = render(
+      <InverterNode id="1" data={{ continuousPower: 1600, concurrentDevices: ['fridge', 'cooker'] }} />
+    );
+
+    const mainDiv = container.firstChild as HTMLElement;
+    expect(mainDiv.className).not.toContain('node-card--warning');
+    expect(mainDiv.className).not.toContain('node-card--error');
+    expect(screen.queryByText(/Anlaufspitze zu hoch!/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Überlastung!/)).not.toBeInTheDocument();
+  });
+
   it('renders 3 handles without ac_in or top-input label on default standalone inverters', () => {
     render(<InverterNode id="1" data={{}} isConnectable={true} />);
     const handles = screen.getAllByTestId('react-flow-handle');
@@ -249,12 +341,53 @@ describe('InverterNode Component', () => {
     expect(screen.getByText('Effizienz: 92%')).toBeInTheDocument();
   });
 
-  it('renders RCD warning badge when hasRcd is false and RCD type badge when configured', () => {
+  it('renders RCD badge states accurately for missing, Type AC, unverified A/F/omitted, and proven A/F or Type B', () => {
     const { rerender } = render(<InverterNode id="1" data={{ hasRcd: false }} />);
     const missingBadge = screen.getByTestId('inverter-rcd-badge');
     expect(missingBadge).toHaveTextContent('RCD (30mA): Fehlt');
     expect(missingBadge).toHaveAttribute('data-rcd-status', 'missing');
     expect(missingBadge.className).toContain('text-warn-critical');
+    expect(missingBadge.className).toContain('bg-warn-critical-bg');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'AC' }} />);
+    const invalidBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(invalidBadge).toHaveTextContent('RCD (30mA): Typ AC (unzulässig)');
+    expect(invalidBadge).toHaveAttribute('data-rcd-status', 'invalid');
+    expect(invalidBadge.className).toContain('text-warn-critical');
+    expect(invalidBadge.className).toContain('bg-warn-critical-bg');
+    expect(invalidBadge.className).toContain('border-warn-critical-border');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true }} />);
+    const omittedTypeBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(omittedTypeBadge).toHaveTextContent('RCD (30mA): Typ ungeklärt');
+    expect(omittedTypeBadge).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(omittedTypeBadge.className).toContain('text-warn-warning');
+    expect(omittedTypeBadge.className).toContain('bg-warn-warning-bg');
+    expect(omittedTypeBadge.className).toContain('border-warn-warning-border');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'A' }} />);
+    const unprovenABadge = screen.getByTestId('inverter-rcd-badge');
+    expect(unprovenABadge).toHaveTextContent('RCD (30mA): Typ A (ungeprüft)');
+    expect(unprovenABadge).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(unprovenABadge.className).toContain('text-warn-warning');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'F', rcdProofNoSmoothDc: false }} />);
+    const unprovenFBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(unprovenFBadge).toHaveTextContent('RCD (30mA): Typ F (ungeprüft)');
+    expect(unprovenFBadge).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(unprovenFBadge.className).toContain('text-warn-warning');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'A', rcdProofNoSmoothDc: true }} />);
+    const provenABadge = screen.getByTestId('inverter-rcd-badge');
+    expect(provenABadge).toHaveTextContent('RCD (30mA): Typ A');
+    expect(provenABadge).toHaveAttribute('data-rcd-status', 'ok');
+    expect(provenABadge.className).toContain('text-success');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'F', rcdProofNoSmoothDc: true }} />);
+    const provenFBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(provenFBadge).toHaveTextContent('RCD (30mA): Typ F');
+    expect(provenFBadge).toHaveAttribute('data-rcd-status', 'ok');
+    expect(provenFBadge.className).toContain('text-success');
 
     rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'B' }} />);
     const okBadge = screen.getByTestId('inverter-rcd-badge');

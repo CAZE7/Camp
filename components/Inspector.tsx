@@ -214,7 +214,7 @@ function VehicleProfileCard({
             type="button"
             data-testid="inspector-vehicle-clear"
             onClick={() => onChangeVehicleTemplateId?.(null)}
-            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             <span>Zurücksetzen</span>
@@ -228,7 +228,7 @@ function VehicleProfileCard({
             ? `${activeVehicle.brand} ${activeVehicle.model} ${activeVehicle.version}`
             : 'Kein Fahrzeug (Standardlängen)'}
         </p>
-        <p className="font-mono text-[11px] text-muted-foreground">
+        <p className="font-mono text-xs text-muted-foreground">
           {activeVehicle
             ? `${formatVehicleMetersDe(activeVehicle.length)} m innen · ${formatVehicleMetersDe(activeVehicle.roofLength)} m Dach`
             : 'Konservative Standardlängen für Auto-Wire'}
@@ -450,7 +450,7 @@ const MultiSelectionSummary = ({
 
       {showArrange && onAlign && (
         <section className="space-y-2 border-t border-border pt-3" aria-label="Ausrichten">
-          <h3 className="font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+          <h3 className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
             Ausrichten
           </h3>
           <div className="grid grid-cols-3 gap-1.5">
@@ -474,7 +474,7 @@ const MultiSelectionSummary = ({
 
       {showArrange && onDistribute && (
         <section className="space-y-2 border-t border-border pt-3" aria-label="Verteilen">
-          <h3 className="font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+          <h3 className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
             Verteilen
           </h3>
           <div className="grid grid-cols-2 gap-1.5">
@@ -805,16 +805,29 @@ const NodeInspector = ({
   const presetMetaText = [node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ');
 
   const handleSelectPreset = (preset: ResolvableHardwarePreset) => {
-    if (!onUpdate) return;
+    if (!onUpdate || preset.type !== node.type) return;
     setPresetSavedMessage(null);
     onUpdate(
       node.id,
-      buildHardwarePresetPatch(preset, node.data as Record<string, unknown>, undefined, customPresets)
+      buildHardwarePresetPatch(
+        preset,
+        node.data as Record<string, unknown>,
+        undefined,
+        customPresets,
+        node.type
+      )
     );
   };
 
   const handleResetToPreset = () => {
-    if (!onUpdate || !presetComparison.preset) return;
+    if (
+      !onUpdate ||
+      presetComparison.isTypeMismatch ||
+      !presetComparison.preset ||
+      presetComparison.preset.type !== node.type
+    ) {
+      return;
+    }
     const presetLabelToRestore = presetComparison.preset.label;
     onUpdate(
       node.id,
@@ -822,7 +835,8 @@ const NodeInspector = ({
         presetComparison.preset,
         node.data as Record<string, unknown>,
         undefined,
-        customPresets
+        customPresets,
+        node.type
       )
     );
     setPresetSavedMessage(`Auf Modellwerte von „${presetLabelToRestore}“ zurückgesetzt.`);
@@ -913,7 +927,38 @@ const NodeInspector = ({
           placeholder="Bezeichnung"
         />
         {!hasAnyPresets &&
-          (presetComparison.isModified && presetComparison.preset ? (
+          (presetComparison.isTypeMismatch ? (
+            <div
+              data-testid="inspector-preset-type-mismatch"
+              className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+            >
+              <p className="leading-snug font-medium">
+                Modelltyp passt nicht zu diesem Bauteil
+                {presetMetaText || presetComparison.mismatchedPreset?.label ? (
+                  <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
+                    {presetMetaText || presetComparison.mismatchedPreset?.label}
+                  </span>
+                ) : null}
+              </p>
+              <p className="mt-1 leading-snug text-muted-foreground">
+                Das verknüpfte Modell gehört zu einem anderen Komponententyp und kann hier nicht zurückgesetzt
+                werden. Bitte vom Modell lösen.
+              </p>
+              {!readOnly && onUpdate && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="inspector-preset-detach"
+                    onClick={handleDetachPreset}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Vom Modell lösen</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : presetComparison.isModified && presetComparison.preset ? (
             <div
               data-testid="inspector-preset-modified"
               className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
@@ -921,7 +966,7 @@ const NodeInspector = ({
               <p className="leading-snug font-medium">
                 Abweichend vom Modell
                 {presetMetaText ? (
-                  <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                  <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
                     {presetMetaText}
                   </span>
                 ) : null}
@@ -979,7 +1024,7 @@ const NodeInspector = ({
           onToggleIncompatible={() => setShowIncompatiblePresets((previous) => !previous)}
           readOnly={readOnly}
           onSelectPreset={onUpdate ? handleSelectPreset : undefined}
-          onResetPreset={onUpdate ? handleResetToPreset : undefined}
+          onResetPreset={onUpdate && !presetComparison.isTypeMismatch ? handleResetToPreset : undefined}
           onDetachPreset={onUpdate ? handleDetachPreset : undefined}
         />
       )}
@@ -1228,7 +1273,7 @@ export default function Inspector({
             <h2 className="panel-title de-label-eyebrow">Details</h2>
             {readOnly && (
               <span
-                className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
                 data-testid="inspector-readonly-badge"
               >
                 <Lock className="h-3 w-3" aria-hidden="true" />

@@ -89,24 +89,36 @@ export default function KiAssistent() {
   return (
     <PageShell variant="article" mainClassName="container-page w-full px-5 py-10 md:py-16">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10">
-        <header className="max-w-2xl">
-          <p className="kicker">PLANUNGSHILFE</p>
-          <h1 className="h1 mt-3">{heading}</h1>
-          <p className="mt-4 text-base leading-relaxed text-ink-soft">
-            Die Planung deines Camper-Ausbaus läuft direkt im Browser — ohne Konto und ohne Chat-Bot. Wähle
-            das passende Werkzeug für deinen nächsten Schritt.
-          </p>
+        <header className="grid gap-6 border-b border-rule pb-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(15rem,0.75fr)] lg:items-end lg:gap-10">
+          <div className="max-w-2xl">
+            <p className="kicker">Planungshilfe</p>
+            <h1 className="h1 mt-3">{heading}</h1>
+            <p className="mt-4 text-base leading-relaxed text-ink-soft">
+              Die Planung deines Camper-Ausbaus läuft direkt im Browser — ohne Konto und ohne Chat-Bot. Wähle
+              das passende Werkzeug für deinen nächsten Schritt.
+            </p>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-rule pt-4 text-xs lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+            <div>
+              <dt className="panel-title">Werkzeuge</dt>
+              <dd className="mt-0.5 font-mono text-ink tabular-nums">{TOOLS.length} direkt im Browser</dd>
+            </div>
+            <div>
+              <dt className="panel-title">Speicherung</dt>
+              <dd className="mt-0.5 text-ink">Lokal, ohne Konto</dd>
+            </div>
+          </dl>
         </header>
 
         <SiteSection
           id="werkzeuge"
-          kicker="DIREKTZUGRIFF // WERKZEUGE"
+          kicker="Direktzugriff"
           title="Planungswerkzeuge"
-          aside={<span className="panel-title">{TOOLS.length} WERKZEUGE</span>}
+          aside={<span className="panel-title tabular-nums">{TOOLS.length} Werkzeuge</span>}
           bodyClassName="mt-0"
         >
           <ul className="border-b border-rule">
-            {TOOLS.map((tool, index) => {
+            {TOOLS.map((tool) => {
               const Icon = tool.icon;
               return (
                 <li
@@ -115,9 +127,6 @@ export default function KiAssistent() {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2.5">
-                      <span className="font-mono text-xs text-ink-soft" aria-hidden="true">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
                       <Icon className="h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />
                       <h3 className="text-lg font-semibold text-ink">{tool.title}</h3>
                     </div>
@@ -152,28 +161,34 @@ export default function KiAssistent() {
 
         <section
           aria-labelledby="einstiegsfragen-titel"
-          className="flex flex-col gap-4 rounded border border-rule bg-surface-raised px-6 py-5 lg:flex-row lg:items-start lg:justify-between lg:gap-8"
+          className="grid gap-4 border-t border-rule pt-6 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-start lg:gap-10"
         >
-          <h2 id="einstiegsfragen-titel" className="panel-title shrink-0 lg:pt-3">
+          <h2 id="einstiegsfragen-titel" className="panel-title lg:pt-2.5">
             Häufige Einstiegsfragen
           </h2>
-          <div className="flex flex-col items-start gap-x-8 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="grid gap-x-8 border-t border-rule sm:grid-cols-2 lg:border-t-0">
             {QUICK_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
+                className="group inline-flex min-h-11 items-center justify-between gap-2 border-b border-rule py-2.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
               >
                 <span>{item.label}</span>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <ArrowRight
+                  className="h-3.5 w-3.5 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
               </Link>
             ))}
             <a
               href={`${SITE_BASE_PATH}/llms.txt`}
-              className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
+              className="group inline-flex min-h-11 items-center justify-between gap-2 border-b border-rule py-2.5 text-sm font-medium text-ink transition-colors hover:text-oxide"
             >
               <span>Maschinenlesbare Übersicht (llms.txt)</span>
-              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <ArrowRight
+                className="h-3.5 w-3.5 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
             </a>
           </div>
         </section>

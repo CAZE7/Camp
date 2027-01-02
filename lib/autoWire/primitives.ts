@@ -30,10 +30,10 @@ export const VDE_MAX_DC_DROP_FRACTION: Scalar = 0.03;
 export const VDE_MAX_DC_DROP_PER_EDGE_FRACTION: Scalar = 0.02;
 /** Leitfähigkeit von Kupfer in m/(Ω·mm²) — Kehrwert des spez. Widerstands. */
 
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2 } from '../materials';
 
-/** κ von Kupfer bei 20 °C — eine Quelle (lib/materials.ts, AUDIT ELE-010). */
-export const COPPER_CONDUCTIVITY = COPPER_CONDUCTIVITY_MS_PER_MM2;
+/** κ von Kupfer bei 70 °C Betriebstemperatur — eine Quelle mit Verifikation & UI (lib/materials.ts). */
+export const COPPER_CONDUCTIVITY = COPPER_CONDUCTIVITY_70C_MS_PER_MM2;
 
 /** Standardlänge einer Kante ohne gespeicherte Länge UND ohne Geometrie. */
 

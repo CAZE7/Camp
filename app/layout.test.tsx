@@ -94,7 +94,7 @@ describe('RootLayout', () => {
     expect(skipLink?.props.href).toBe('#main');
     expect(skipLink?.props.className).not.toContain('focus:outline-none');
     expect(skipLink?.props.className).toContain('focus:ring-2');
-    expect(skipLink?.props.className).toContain('focus:ring-paper');
+    expect(skipLink?.props.className).toContain('focus:ring-ring');
     expect(skipLink?.props.className).toContain('focus:outline-2');
     expect(skipLink?.props.className).toContain('focus:outline-offset-2');
     expect(skipLink?.props.className).toContain('focus:outline-oxide');

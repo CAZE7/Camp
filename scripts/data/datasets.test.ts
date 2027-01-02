@@ -77,6 +77,12 @@ import {
   type PlannerCapabilityId,
 } from '../../lib/seo/plannerCapabilities';
 import { VEHICLE_TEMPLATE_IDS, toolDeepLinkById } from '../../lib/seo/toolDeepLinks';
+import {
+  BATTERY_REFERENCE_VOLTAGE_V,
+  BATTERY_RI_MILLIOHM_AT_100AH,
+  FUSE_SPECS,
+  FUSE_TYPE_LABELS,
+} from '../../lib/shortCircuit';
 import { siteUrl } from '../../lib/site';
 import {
   DEFAULT_SOLAR_REGION_ID,
@@ -539,13 +545,29 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(DECLARABLE_BANK_TOPOLOGIES).toEqual(['single', 'series', 'parallel', 'series-parallel']);
   });
 
-  it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {
+  it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/shortCircuit.ts, lib/materials.ts und sizeCable() überein', () => {
     const dataset = buildCableSizingTablesDataset('abc1234');
     expect(dataset.constants.VDE_SIZES).toEqual(VDE_SIZES);
     expect(dataset.constants.VDE_AMPACITY).toEqual(VDE_AMPACITY);
     expect(dataset.constants.DERATE_FACTOR).toBe(DERATE_FACTOR);
     expect(dataset.constants.FUSE_MAP).toEqual(FUSE_MAP);
     expect(dataset.constants.STANDARD_FUSE_SIZES).toEqual(STANDARD_FUSE_SIZES);
+    expect(dataset.constants.FUSE_SPECS).toEqual(FUSE_SPECS);
+    expect(dataset.constants.FUSE_SPECS.mrbf.breakingCapacityByVoltage).toEqual([
+      { maxVolts: 16, capacity: 10_000 },
+      { maxVolts: 32, capacity: 5_000 },
+      { maxVolts: 58, capacity: 2_000 },
+    ]);
+    expect(dataset.constants.FUSE_SPECS.mrbf).not.toBe(FUSE_SPECS.mrbf);
+    expect(dataset.constants.FUSE_SPECS.mrbf.breakingCapacityByVoltage).not.toBe(
+      FUSE_SPECS.mrbf.breakingCapacityByVoltage
+    );
+    expect(dataset.constants.FUSE_SPECS.mrbf.breakingCapacityByVoltage[0]).not.toBe(
+      FUSE_SPECS.mrbf.breakingCapacityByVoltage[0]
+    );
+    expect(dataset.constants.FUSE_TYPE_LABELS).toEqual(FUSE_TYPE_LABELS);
+    expect(dataset.constants.BATTERY_RI_MILLIOHM_AT_100AH).toEqual(BATTERY_RI_MILLIOHM_AT_100AH);
+    expect(dataset.constants.BATTERY_REFERENCE_VOLTAGE_V).toEqual(BATTERY_REFERENCE_VOLTAGE_V);
     expect(dataset.constants.VDE_GROUP_FACTORS).toEqual(VDE_GROUP_FACTORS);
     expect(dataset.constants.COPPER_CONDUCTIVITY_MS_PER_MM2).toBe(COPPER_CONDUCTIVITY_MS_PER_MM2);
     expect(dataset.constants.SYSTEM_VOLTAGES).toEqual([...SYSTEM_VOLTAGES]);
@@ -560,6 +582,55 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expect(sample?.crossSectionMm2).toBe(live.crossSectionMm2);
       expect(sample?.fuseA).toBe(live.fuseA);
       expect(sample?.maxFuseA).toBe(live.maxFuseA);
+    }
+  });
+
+  it('Parität: jeder fuseType aus templates.json und hardware-presets.json ist in cable-sizing-tables.json definiert', () => {
+    const cableDataset = buildCableSizingTablesDataset('abc1234');
+    const templatesDataset = buildTemplatesDataset('abc1234');
+    const presetsDataset = buildHardwarePresetsDataset('abc1234');
+
+    const fuseTypeKeyPattern = /^(?:fuseType|slot\d+FuseType)$/;
+    const referencedFuseTypes = new Set<string>();
+    const templateEdgeRefs: string[] = [];
+    const templateNodeRefs: string[] = [];
+    const presetRefs: string[] = [];
+
+    for (const template of templatesDataset.templates) {
+      for (const edge of template.edges) {
+        if (typeof edge.fuseType === 'string' && edge.fuseType.length > 0) {
+          referencedFuseTypes.add(edge.fuseType);
+          templateEdgeRefs.push(edge.fuseType);
+        }
+      }
+      for (const node of template.nodes) {
+        for (const [key, value] of Object.entries(node)) {
+          if (fuseTypeKeyPattern.test(key) && typeof value === 'string' && value.length > 0) {
+            referencedFuseTypes.add(value);
+            templateNodeRefs.push(value);
+          }
+        }
+      }
+    }
+
+    for (const preset of presetsDataset.presets) {
+      for (const [key, value] of Object.entries(preset.data as Record<string, unknown>)) {
+        if (fuseTypeKeyPattern.test(key) && typeof value === 'string' && value.length > 0) {
+          referencedFuseTypes.add(value);
+          presetRefs.push(value);
+        }
+      }
+    }
+
+    expect(templateEdgeRefs.length).toBeGreaterThan(0);
+    expect(templateNodeRefs.length).toBeGreaterThan(0);
+    expect(presetRefs.length).toBeGreaterThan(0);
+
+    const specKeys = new Set(Object.keys(cableDataset.constants.FUSE_SPECS));
+    const labelKeys = new Set(Object.keys(cableDataset.constants.FUSE_TYPE_LABELS));
+    for (const fuseType of referencedFuseTypes) {
+      expect(specKeys.has(fuseType), `Fehlender FUSE_SPECS-Eintrag für "${fuseType}"`).toBe(true);
+      expect(labelKeys.has(fuseType), `Fehlender FUSE_TYPE_LABELS-Eintrag für "${fuseType}"`).toBe(true);
     }
   });
 
@@ -681,16 +752,14 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(batteryWithNominalVoltage).toBe(batteryCount);
     expect(consumerCount).toBeGreaterThanOrEqual(11);
     expect(consumerWithHours).toBe(consumerCount);
-    expect(edgesWithFuseType).toBeGreaterThanOrEqual(24);
-    expect(edgesWithFuseBreakingCapacity).toBe(19);
-    expect(edgesWithFuseMaxVoltageV).toBe(19);
+    expect(edgesWithFuseType).toBeGreaterThanOrEqual(26);
+    expect(edgesWithFuseBreakingCapacity).toBe(17);
+    expect(edgesWithFuseMaxVoltageV).toBe(17);
     expect([...templatesWithExplicitEdgeFuseRatings].sort()).toEqual([
-      'autark',
       'autark-24v',
       'autark-48v',
       'ebl-retrofit',
       'minimalist',
-      'powerstation-hybrid',
     ]);
     expect(edgesWithI2A).toBeGreaterThanOrEqual(6);
     expect(edgesWithDomain).toBeGreaterThanOrEqual(5);
@@ -705,8 +774,16 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const autarkSolarEdge = dataset.templates
       .find((t) => t.id === 'autark')
       ?.edges.find((e) => e.id === 'e-solar-charger');
-    expect(autarkSolarEdge?.fuseBreakingCapacity).toBe(10000);
-    expect(autarkSolarEdge?.fuseMaxVoltageV).toBe(80);
+    expect(autarkSolarEdge?.fuseType).toBe('gpv');
+    expect(autarkSolarEdge?.fuseBreakingCapacity).toBeUndefined();
+    expect(autarkSolarEdge?.fuseMaxVoltageV).toBeUndefined();
+
+    const powerstationSolarEdge = dataset.templates
+      .find((t) => t.id === 'powerstation-hybrid')
+      ?.edges.find((e) => e.id === 'e-solar-ps-plus');
+    expect(powerstationSolarEdge?.fuseType).toBe('gpv');
+    expect(powerstationSolarEdge?.fuseBreakingCapacity).toBeUndefined();
+    expect(powerstationSolarEdge?.fuseMaxVoltageV).toBeUndefined();
 
     const autark48vSolarEdge = dataset.templates
       .find((t) => t.id === 'autark-48v')
@@ -937,8 +1014,22 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(amp012Rule?.limitation).toBeTruthy();
   });
 
-  it('verification-rules.json spiegelt Live-Semantik für RCD-002, RCD-005, RCD-006, AMP-004 und TOPO-007 wider', () => {
+  it('verification-rules.json spiegelt Live-Semantik für AMP-002, AMP-004, AMP-008, AMP-009, NET-002, RCD-002, RCD-005, RCD-006 und TOPO-007 wider', () => {
     const dataset = buildVerificationRulesDataset('abc1234');
+
+    const amp002 = dataset.rules.find((item) => item.id === 'AMP-002-i2-vs-iz');
+    expect(amp002).toBeDefined();
+    expect(amp002?.clause).toBe('§433.1 Bedingung (2)');
+    expect(amp002?.limitation).toContain('Class T');
+    expect(amp002?.limitation).toContain('UL 248-15');
+    expect(amp002?.limitation).toContain('1,35 × In');
+    expect(amp002?.limitation).toContain('gPV');
+    expect(amp002?.limitation).toContain('IEC 60269-6');
+    expect(amp002?.limitation).toContain('1,45 × In');
+    expect(amp002?.limitation).toContain('VERIFIED_NORM');
+    expect(amp002?.limitation).toContain('MIDI, MEGA, ANL, MRBF');
+    expect(amp002?.limitation).toContain('fuseType');
+    expect(amp002?.limitation).toContain('UNPROVABLE');
 
     const rcd002 = dataset.rules.find((item) => item.id === 'RCD-002-rcd-type');
     expect(rcd002).toBeDefined();
@@ -987,10 +1078,40 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(amp004?.formalTest).toContain('fuseType');
     expect(amp004?.abortCriterion).toContain('isFuseTypeRatedForCurrent');
     expect(amp004?.abortCriterion).toContain('fuseType');
+    expect(amp004?.abortCriterion).toContain('DC-Insel-Spannungskonflikt');
+    expect(amp004?.abortCriterion).toContain('DC-DC-Ausgangsspannungskonflikt');
+    expect(amp004?.abortCriterion).toContain('Banktopologie');
     expect(amp004?.limitation).toContain('fuseType');
     expect(amp004?.limitation).toContain('fuseBreakingCapacity');
     expect(amp004?.limitation).toContain('fuseMaxVoltageV');
     expect(amp004?.limitation).toMatch(/geleert|leeren/i);
+    expect(amp004?.limitation).toContain('MRBF bis 58 V DC (30–300 A)');
+    expect(amp004?.limitation).toContain('Class T bis 160 V DC (100–400 A)');
+    expect(amp004?.limitation).toContain('gPV (10×38 mm, 1–30 A) bis 1 000 V DC / 10 kA');
+
+    const amp008 = dataset.rules.find((item) => item.id === 'AMP-008-transfer-switch-ampacity');
+    expect(amp008).toBeDefined();
+    expect(amp008?.clause).toBeNull();
+    expect(amp008?.title).toContain('Powerstation');
+    expect(amp008?.requirement).toContain('Powerstation');
+    expect(amp008?.standard).toContain('Powerstation');
+    expect(amp008?.abortCriterion).toContain('Powerstation');
+
+    const amp009 = dataset.rules.find((item) => item.id === 'AMP-009-ac-input-limit');
+    expect(amp009).toBeDefined();
+    expect(amp009?.clause).toBeNull();
+    expect(amp009?.title).toContain('Powerstation');
+    expect(amp009?.requirement).toContain('Powerstation');
+    expect(amp009?.standard).toContain('Powerstation');
+    expect(amp009?.abortCriterion).toContain('Powerstation');
+
+    const net002 = dataset.rules.find((item) => item.id === 'NET-002-island-fault-loop');
+    expect(net002).toBeDefined();
+    expect(net002?.clause).toBeNull();
+    expect(net002?.requirement).toContain('I_Δn ≤ 30 mA');
+    expect(net002?.formalTest).toContain('I_Δn ≤ 30 mA');
+    expect(net002?.abortCriterion).toContain('ohne N-PE-Bezug oder ohne RCD ≤ 30 mA');
+    expect(net002?.abortCriterion).not.toContain('ohne N-PE-Bezug und ohne RCD');
 
     const topo007 = dataset.rules.find((item) => item.id === 'TOPO-007-ebl-trennrelais-loop');
     expect(topo007).toBeDefined();
@@ -1015,7 +1136,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.dataset).toBe('hardware-presets');
     expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBe(103);
+    expect(dataset.summary.totalCount).toBe(105);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
     expect(Object.keys(dataset.summary.byManufacturer).sort()).toEqual(

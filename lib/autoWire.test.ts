@@ -677,14 +677,14 @@ describe('autoWire — sizeAcEdges', () => {
       }),
     ];
     sizeAcEdges(edges, nodes);
-    // 3680 W / 230 V = 16 A → Spannungsfall dominiert bei 30 m:
-    // A = (16 A · 2 · 30 m) / (58 · 4,6 V) = 3,60 mm² → 4 mm² Normquerschnitt.
-    expect(edges[0]?.data?.crossSection).toBe(4);
+    // 3680 W / 230 V = 16 A → Spannungsfall dominiert bei 30 m (70 °C, κ ≈ 47,76):
+    // A = (16 A · 2 · 30 m) / (47,76 · 4,6 V) = 4,37 mm² → 6 mm² Normquerschnitt.
+    expect(edges[0]?.data?.crossSection).toBe(6);
   });
 
   it('nutzt die Last des 230-V-Geräts, nicht die Wechselrichter-Nennleistung', () => {
     // Die AC-Leitung Wechselrichter → Gerät trägt den Gerätestrom. Eine
-    // Auslegung nach Wechselrichter-Nennleistung (5000 W → 6 mm²) wäre falsch.
+    // Auslegung nach Wechselrichter-Nennleistung (5000 W → 6 mm² bei 25 m) wäre falsch.
     const nodes = [n('i1', 'inverter', { watts: 5000 }), n('c1', 'consumer230v', { watts: 3680 })];
     const edges: Edge<CableEdgeData>[] = [
       e({
@@ -693,11 +693,11 @@ describe('autoWire — sizeAcEdges', () => {
         target: 'c1',
         sourceHandle: 'plus',
         targetHandle: 'plus',
-        data: { length: 30, edgeDomain: 'AC_230V' },
+        data: { length: 25, edgeDomain: 'AC_230V' },
       }),
     ];
     sizeAcEdges(edges, nodes);
-    // 3680 W / 230 V = 16 A bei 30 m → Spannungsfall dominiert → 4 mm².
+    // 3680 W / 230 V = 16 A bei 25 m (70 °C, κ ≈ 47,76) → 3,64 mm² → 4 mm².
     expect(edges[0]?.data?.crossSection).toBe(4);
   });
 
@@ -4315,5 +4315,175 @@ describe('autoWire — Powerstation mit Netzvorrangschaltung (ATS)', () => {
     expect(out.edges.some((ed) => ed.target === 'ats1')).toBe(false);
     expect(out.edges.some((ed) => ed.target === 'c230')).toBe(false);
     expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001')).toBe(true);
+  });
+
+  it('weist 2S-, 3S- und 4S-Solarstrings gPV zu und besteht AMP-002 sowie AMP-004 ohne UNVERIFIABLE/VIOLATION', () => {
+    for (const stringCount of [2, 3, 4] as const) {
+      const panels = Array.from({ length: stringCount }, (_, idx) =>
+        n(
+          `s${idx + 1}`,
+          'solar',
+          { label: `Solar ${idx + 1}`, watts: 120, vmp: 18, voc: 22, isc: 7.5 },
+          { x: 100 + idx * 140, y: -220 }
+        )
+      );
+      const nodes: Node[] = [
+        n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }, { x: 0, y: 0 }),
+        n(
+          'mppt1',
+          'mpptController',
+          { label: 'MPPT 150/45', amps: 45, maxPvVoltage: 150, maxPvIsc: 35 },
+          { x: 320, y: -80 }
+        ),
+        ...panels,
+      ];
+      const existingSeriesEdges: Edge<CableEdgeData>[] = [];
+      for (let i = 0; i < stringCount - 1; i++) {
+        existingSeriesEdges.push(
+          e({
+            id: `e-series-${i}`,
+            source: `s${i + 1}`,
+            target: `s${i + 2}`,
+            sourceHandle: 'plus',
+            targetHandle: 'minus',
+            data: { length: 1, crossSection: 6, edgeDomain: 'Solar' },
+          })
+        );
+      }
+
+      const wired = performAutoWiring(nodes, existingSeriesEdges)!;
+      expect(wired, `${stringCount}S AutoWire`).not.toBeNull();
+
+      const solarFeedPlus = wired.edges.find(
+        (ed) => ed.data?.edgeDomain === 'Solar' && ed.target === 'mppt1' && ed.targetHandle === 'plus'
+      );
+      expect(solarFeedPlus, `${stringCount}S solar plus feed`).toBeDefined();
+      expect(solarFeedPlus?.data?.fuseType, `${stringCount}S fuseType`).toBe('gpv');
+
+      const report = verifyPlan({ nodes: wired.nodes, edges: wired.edges });
+      const solarEvents002 = report.events.filter(
+        (ev) => ev.ruleId === 'AMP-002-i2-vs-iz' && ev.entity.id === solarFeedPlus!.id
+      );
+      const solarEvents004 = report.events.filter(
+        (ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.entity.id === solarFeedPlus!.id
+      );
+      expect(solarEvents002, `${stringCount}S AMP-002`).toEqual([]);
+      expect(solarEvents004, `${stringCount}S AMP-004`).toEqual([]);
+    }
+  });
+
+  it('meldet AUTO-AC-RCD-001 bei 230-V-Verbrauchern an AC-Quelle ohne hasRcd und ohne RCBO-Kante', () => {
+    const nodes: Node[] = [
+      n('b1', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        maxDischargeAmps: 200,
+      }),
+      n('inv1', 'inverter', { label: 'Wechselrichter 2000 W', continuousPower: 2000, hasRcd: false }),
+      n('c230', 'consumer230v', { label: 'Induktionskochfeld', watts: 1200 }),
+    ];
+
+    const out = performAutoWiring(nodes, [])!;
+    expect(out).not.toBeNull();
+
+    const acEdge = out.edges.find(
+      (ed) => ed.source === 'inv1' && ed.target === 'c230' && ed.data?.edgeDomain === 'AC_230V'
+    );
+    expect(acEdge).toBeDefined();
+    // AUDIT ELE-004: keine erfundenen AC-Schutzdatenblätter und kein stilles hasRcd=true
+    expect(acEdge?.data?.acProtection).toBeUndefined();
+    expect(out.nodes.find((nd) => nd.id === 'inv1')?.data?.hasRcd).toBe(false);
+
+    const rcdConflicts = out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001');
+    expect(rcdConflicts).toHaveLength(1);
+    expect(rcdConflicts[0]).toMatchObject({
+      kind: 'missing-ac-rcd',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-RCD-001',
+      edgeIds: [acEdge!.id],
+      nodeIds: ['c230', 'inv1'],
+    });
+    expect(out.report.questions.length).toBeGreaterThanOrEqual(1);
+
+    // Klartext-Vertrag: keine rohen Regel-IDs oder interne Feldnamen in sichtbaren Texten
+    for (const text of [rcdConflicts[0]!.message, ...out.report.questions]) {
+      expect(text).not.toMatch(/AUTO-[A-Z0-9-]+|RCD-001|hasRcd|acProtection|e-auto-|Auto-Wire/);
+    }
+  });
+
+  it('unterdrückt AUTO-AC-RCD-001 bei hasRcd=true oder vorhandener Nutzer-Kante mit RCD/RCBO', () => {
+    const baseNodes: Node[] = [
+      n('b1', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        maxDischargeAmps: 200,
+      }),
+      n('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, hasRcd: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ];
+    const withSourceRcd = performAutoWiring(baseNodes, [])!;
+    expect(withSourceRcd.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001')).toEqual([]);
+
+    const withoutSourceRcd: Node[] = [
+      n('b1', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        maxDischargeAmps: 200,
+      }),
+      n('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, hasRcd: false }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ];
+    for (const kind of ['rcbo', 'rcd'] as const) {
+      const existingProtected = e({
+        id: `e-user-${kind}`,
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: {
+          length: 2,
+          crossSection: 1.5,
+          fuseSize: 10,
+          edgeDomain: 'AC_230V',
+          acProtection: { kind, characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        },
+      });
+      const out = performAutoWiring(withoutSourceRcd, [existingProtected])!;
+      expect(
+        out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001'),
+        kind
+      ).toEqual([]);
+    }
+  });
+
+  it('meldet AUTO-AC-RCD-001 bei mehreren 230-V-Verbrauchern deterministisch über Node-Permutationen', () => {
+    const bat = n(
+      'b1',
+      'battery',
+      { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4', maxDischargeAmps: 200 },
+      { x: 0, y: 0 }
+    );
+    const inv = n(
+      'inv1',
+      'inverter',
+      { label: 'Wechselrichter', continuousPower: 2000, hasRcd: false },
+      { x: 200, y: 0 }
+    );
+    const c1 = n('c1', 'consumer230v', { label: 'Kaffeemaschine', watts: 800 }, { x: 400, y: 0 });
+    const c2 = n('c2', 'consumer230v', { label: 'Wasserkocher', watts: 900 }, { x: 400, y: 120 });
+
+    const outA = performAutoWiring([bat, inv, c1, c2], [])!;
+    const outB = performAutoWiring([c2, inv, c1, bat], [])!;
+
+    const rcdA = outA.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001');
+    const rcdB = outB.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001');
+    expect(rcdA).toHaveLength(2);
+    expect(rcdA).toEqual(rcdB);
+    expect(outA.report.questions).toEqual(outB.report.questions);
+    // Jeder Konflikt ist eindeutig an seine eigene AC-Kante gebunden
+    expect(new Set(rcdA.flatMap((c) => c.edgeIds)).size).toBe(2);
   });
 });

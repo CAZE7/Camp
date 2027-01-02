@@ -97,16 +97,16 @@ export function healthyDcPlan(): FixturePlan {
 }
 
 /**
- * Landstrom-Plan (230 V, TN-S deklariert, FI am Einspeisepunkt):
+ * Landstrom-Plan (230 V, TN-S deklariert, einstufiger FI/LS auf der Einspeiseleitung):
  *
- *   Landstrom(16 A, FI) → FI/LS(16 A, B) → 230-V-Verbraucher(800 W)
+ *   Landstrom(16 A) → FI/LS(16 A, B, 30 mA) → 230-V-Verbraucher(800 W)
  */
 export function shorePlan(): FixturePlan {
   return {
     nodes: [
       fixtureNode('shore1', 'shorePower', {
         label: 'Landstrom',
-        hasRcd: true,
+        hasRcd: false,
         rating: 16,
         systemForm: 'TN-S',
         prospectiveIkA: 1500,

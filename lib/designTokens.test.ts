@@ -2182,28 +2182,68 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
     expect(offenders, `Radius > 4px in app/ladebooster-vergleich.css:\n${offenders.join('\n')}`).toEqual([]);
   });
 
-  it('components/planner/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML-Elementen', () => {
-    // Explizite SVG-Ausnahme: Diagramm-Beschriftungen in SVG-<text>/<tspan>-Elementen
-    // (z. B. `LiveEblSchematicPreview` in `components/planner/EblRetrofitWizard.tsx`)
-    // arbeiten in SVG-viewBox-Koordinaten statt CSS-Pixeln und bleiben ausgenommen.
-    const SVG_TEXT_TAGS = new Set(['text', 'tspan']);
-    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
-    const offenders: string[] = [];
-
+  const walkGuardedComponentFiles = (): string[] => {
+    // Explizite Ausnahme: Interne Blueprint-Doku unter `components/design-system/`
+    // zeigt Referenz-Spezifikationen außerhalb der produktiven Planer-Oberfläche.
+    const EXEMPT_DIR_PREFIXES = ['components/design-system/'];
     const walkFiles = (dir: string): string[] => {
       const out: string[] = [];
       for (const entry of readdirSync(dir)) {
-        const full = join(dir, entry);
+        const full = join(dir, entry).replace(/\\/g, '/');
         if (statSync(full).isDirectory()) {
-          if (entry !== 'node_modules') out.push(...walkFiles(full));
+          if (entry === 'node_modules') continue;
+          if (EXEMPT_DIR_PREFIXES.some((prefix) => `${full}/`.startsWith(prefix))) continue;
+          out.push(...walkFiles(full));
         } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
-          out.push(full.replace(/\\/g, '/'));
+          out.push(full);
         }
       }
       return out;
     };
+    return walkFiles('components');
+  };
 
-    for (const file of walkFiles('components/planner')) {
+  const collectStringNodes = (root: ts.Node): ts.Node[] => {
+    const out: ts.Node[] = [];
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        out.push(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(root);
+    return out;
+  };
+
+  it('components/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML- oder SVG-Elementen', () => {
+    // Explizite Ausnahmen:
+    // 1. Interne Blueprint-Doku unter `components/design-system/` (s. `walkGuardedComponentFiles`).
+    // 2. Kompakte 12-Monats-Balkendiagramm-Achsenbeschriftungen (`100 %` und Monatsinitialen)
+    //    innerhalb `data-testid="solar-monthly-coverage"` in `components/rechner/SolaranlageRechner.tsx`.
+    const SOLAR_CHART_FILE = 'components/rechner/SolaranlageRechner.tsx';
+    const SOLAR_CHART_TEST_ID = 'solar-monthly-coverage';
+    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
+    const offenders: string[] = [];
+
+    const hasTestId = (el: ts.JsxOpeningLikeElement, sf: ts.SourceFile, expected: string): boolean => {
+      for (const prop of el.attributes.properties) {
+        if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'data-testid' || !prop.initializer) {
+          continue;
+        }
+        if (ts.isStringLiteral(prop.initializer) && prop.initializer.text === expected) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (const file of walkGuardedComponentFiles()) {
       const src = readFileSync(resolve(process.cwd(), file), 'utf8');
       const sf = ts.createSourceFile(
         file,
@@ -2213,35 +2253,75 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
         file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
       );
 
-      const visit = (node: ts.Node) => {
-        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const visit = (node: ts.Node, insideExemptSolarChart: boolean) => {
+        const nextExempt =
+          insideExemptSolarChart ||
+          (file === SOLAR_CHART_FILE &&
+            ts.isJsxElement(node) &&
+            hasTestId(node.openingElement, sf, SOLAR_CHART_TEST_ID));
+
+        if (!nextExempt && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
           const tagName = node.tagName.getText(sf);
-          if (!SVG_TEXT_TAGS.has(tagName)) {
-            for (const prop of node.attributes.properties) {
-              if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
-                continue;
-              }
-              const text = prop.initializer.getText(sf);
+          for (const prop of node.attributes.properties) {
+            const targetExpr =
+              ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer
+                ? prop.initializer
+                : ts.isJsxSpreadAttribute(prop)
+                  ? prop.expression
+                  : null;
+            if (!targetExpr) continue;
+
+            for (const strNode of collectStringNodes(targetExpr)) {
+              const text = strNode.getText(sf);
               for (const match of text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
                 const value = Number.parseFloat(match[1] ?? '');
                 const unit = match[2];
                 const px = unit === 'rem' ? value * 16 : value;
                 if (Number.isFinite(px) && px < 12) {
-                  const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
+                  const { line } = sf.getLineAndCharacterOfPosition(strNode.getStart(sf));
                   offenders.push(`${file}:${line + 1} <${tagName}> nutzt ${match[0]} (${px}px < 12px)`);
                 }
               }
             }
           }
         }
-        ts.forEachChild(node, visit);
+        ts.forEachChild(node, (child) => visit(child, nextExempt));
       };
-      visit(sf);
+      visit(sf, false);
     }
 
     expect(
       offenders,
-      `HTML-Elemente mit Schriftgröße < 12px in components/planner/:\n${offenders.join('\n')}`
+      `HTML-/SVG-Elemente mit Schriftgröße < 12px in components/:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('components/ verwendet kein ungetokentes shadow-2xs', () => {
+    const SHADOW_2XS_RE = /\bshadow-2xs\b/g;
+    const offenders: string[] = [];
+
+    for (const file of walkGuardedComponentFiles()) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      for (const strNode of collectStringNodes(sf)) {
+        const text = strNode.getText(sf);
+        for (const match of text.matchAll(SHADOW_2XS_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(strNode.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt ${match[0]}`);
+        }
+      }
+    }
+
+    expect(
+      offenders,
+      `Ungetokentes shadow-2xs in components/ (statt flacher Hairline-Borders):\n${offenders.join('\n')}`
     ).toEqual([]);
   });
 });
@@ -2400,13 +2480,13 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
     expect(rawShadows, `Roher box-shadow auf .node-drag-handle:\n${rawShadows.join('\n')}`).toEqual([]);
   });
 
-  it('Planer-Overlays, Canvas-Nodes und Tooltip verwenden keine rohen Tailwind-Schatten (shadow-sm/md/lg)', () => {
+  it('Planer-Overlays, Canvas-Nodes und Tooltip verwenden keine rohen Tailwind-Schatten (shadow-2xs/xs/sm/md/lg/xl/2xl)', () => {
     // Wizard- und BOM-Modals liegen außerhalb des Planer-Overlay-Scopes.
     const OUT_OF_SCOPE_MODALS = new Set([
       'components/planner/BOMModal.tsx',
       'components/planner/OnboardingWizard.tsx',
     ]);
-    const RAW_SHADOW_RE = /\bshadow-(?:sm|md|lg)\b/g;
+    const RAW_SHADOW_RE = /\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/g;
     const files = [
       ...walkTsxFiles('components/nodes'),
       ...walkTsxFiles('components/planner'),
@@ -2435,14 +2515,10 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
       'components/planner/OnboardingWizard.tsx',
       'components/planner/EblRetrofitWizard.tsx',
     ]);
-    // Explizite Allowlist für funktionale Mikro-Indikatoren, Fortschrittsbalken und Drawer-Ziehgriffe:
-    const isAllowlistedCircularClass = (file: string, text: string): boolean => {
+    // Explizite Allowlist nur für funktionale 6px/8px Mikro-Farbpunkte:
+    const isAllowlistedCircularClass = (_file: string, text: string): boolean => {
       // 6px / 8px Farbpunkte in Legenden & Statuszeilen
       if (/\b(?:h-1\.5\s+w-1\.5|h-2\s+w-2)\b/.test(text)) return true;
-      // Füllstandsbalken im Leerrohr-Knoten
-      if (file === 'components/nodes/ConduitNode.tsx' && /\bh-2\.5\b/.test(text)) return true;
-      // Ziehgriff des Kabelplan-Drawers
-      if (file === 'components/planner/ui/KabelplanDrawer.tsx' && /\bh-3\.5\b/.test(text)) return true;
       return false;
     };
 
@@ -2464,6 +2540,527 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
     expect(
       offenders,
       `Dekorative rounded-full Pillen in Canvas-Nodes oder Planer-Overlays:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('components/planner verwendet kein Wand2-Zauberstab-Icon', () => {
+    const offenders: string[] = [];
+    for (const file of walkTsxFiles('components/planner')) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+      const visit = (node: ts.Node) => {
+        if (ts.isIdentifier(node) && node.text === 'Wand2') {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} referenziert Wand2`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `Wand2-Icon in components/planner (nutze fachliches PlugZap-Icon):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('Planer-Komponenten und components/ui/card.tsx verwenden keine ungedeckelten rounded-(xl|2xl|3xl)-Radien', () => {
+    const LARGE_RADIUS_RE = /\brounded-(?:(?:t|r|b|l|s|e|tl|tr|br|bl|ss|se|ee|es)-)?(?:xl|2xl|3xl)\b/g;
+    const files = [
+      ...walkTsxFiles('components/planner'),
+      ...walkTsxFiles('components/nodes'),
+      'components/ui/card.tsx',
+    ];
+    const offenders: string[] = [];
+
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        for (const match of text.matchAll(LARGE_RADIUS_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt ${match[0]} (> 4px --radius)`);
+        }
+      });
+    }
+
+    expect(
+      offenders,
+      `Ungedeckelte rounded-(xl|2xl|3xl)-Radien in Planer-Komponenten oder card.tsx:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('ExpertPanelDrawer.tsx nutzt kein bg-ink/text-bone auf dem Sticky-Header', () => {
+    const file = 'components/planner/ExpertPanelDrawer.tsx';
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const offenders: string[] = [];
+    let stickyHeaderCount = 0;
+
+    const visit = (node: ts.Node) => {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        for (const prop of node.attributes.properties) {
+          if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
+            continue;
+          }
+          const classStrings: string[] = [];
+          const collect = (child: ts.Node) => {
+            if (
+              ts.isStringLiteral(child) ||
+              ts.isNoSubstitutionTemplateLiteral(child) ||
+              ts.isTemplateHead(child) ||
+              ts.isTemplateMiddle(child) ||
+              ts.isTemplateTail(child)
+            ) {
+              classStrings.push(child.text);
+            }
+            ts.forEachChild(child, collect);
+          };
+          collect(prop.initializer);
+          const combined = classStrings.join(' ');
+          if (/\bsticky\b/.test(combined)) {
+            stickyHeaderCount += 1;
+            const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+            if (/\bbg-ink\b/.test(combined)) {
+              offenders.push(`${file}:${line + 1} Sticky-Header nutzt bg-ink (invertiert im Dark-Mode)`);
+            }
+            if (/\btext-bone\b/.test(combined)) {
+              offenders.push(`${file}:${line + 1} Sticky-Header nutzt text-bone (invertiert im Dark-Mode)`);
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+
+    expect(stickyHeaderCount).toBeGreaterThan(0);
+    expect(offenders, `Dark-Mode-invertierende Header-Tokens in ${file}:\n${offenders.join('\n')}`).toEqual(
+      []
+    );
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Redaktionelle Seiten & Einstiegs-Komponenten — Werkstatt-Hygiene
+ *
+ * Öffentliche Editorial-, Guide- und Vergleichsseiten sowie `ToolCard.tsx`
+ * folgen der flachen Werkstatt-Ästhetik ohne SaaS-/Faux-Terminal-Chrome:
+ * keine `//`-Kicker, kein `rounded-r-lg`, keine `rounded-full`-Callout-Badges,
+ * keine dunklen `bg-surface-inverted`-Abschlussbanner und keine `h-9 w-9`
+ * Icon-Kacheln.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Redaktionelle Seiten — Werkstatt-Hygiene (keine SaaS-Chrome-Rückfälle)', () => {
+  const EDITORIAL_ROOTS = [
+    'app/guides',
+    'app/ki-assistent',
+    'app/camper-ausbau',
+    'app/camper-elektrik',
+    'app/heizung-daemmung',
+    'app/wohnmobilzulassung',
+    'app/beispiele',
+    'app/elektrik-planung',
+    'app/ueber-12v-planer',
+    'app/ueber-elektroplaner',
+    'app/ueber-werft',
+    'app/impressum',
+    'app/datenschutz',
+  ] as const;
+
+  const EDITORIAL_EXPLICIT_FILES = [
+    'app/page.tsx',
+    'components/brand/ToolCard.tsx',
+    'components/seo/LadeboosterVergleich.tsx',
+    'lib/seo/ladeboosterGeraete.ts',
+  ] as const;
+
+  function collectEditorialFiles(): string[] {
+    const IGNORED = /\.(test|spec|stories|dev)\.[jt]sx?$/;
+    const files = new Set<string>(EDITORIAL_EXPLICIT_FILES);
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry) && !IGNORED.test(entry)) {
+          files.add(full.replace(/\\/g, '/'));
+        }
+      }
+    };
+    for (const root of EDITORIAL_ROOTS) walk(root);
+    return [...files].sort();
+  }
+
+  function visitEditorialStringNodes(
+    file: string,
+    callback: (text: string, node: ts.Node, sf: ts.SourceFile) => void
+  ): void {
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(
+      file,
+      src,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    );
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        callback(node.text, node, sf);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+
+  it('verbietet Faux-Terminal-„//“-Kicker und -Labels auf öffentlichen Editorial-Seiten und im Ladebooster-Vergleich', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        // URLs (http://, https://) ignorieren; nur sichtbare `//`-Kicker/Trenner melden.
+        const withoutUrls = text.replace(/https?:\/\//gi, '');
+        if (/(?:^|\s)\/\/(?:\s|$)/.test(withoutUrls)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} enthält "//"-Kicker/Label: "${text.trim()}"`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Faux-Terminal-"//"-Strings in redaktionellen Dateien:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('verbietet asymmetrisches rounded-r-lg in öffentlichen Editorial- und Guide-Dateien', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\brounded-r-lg\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rounded-r-lg`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Asymmetrisches rounded-r-lg in redaktionellen Dateien:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('verbietet runde rounded-full Callout-Badges in öffentlichen Editorial- und Guide-Dateien', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\brounded-full\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rounded-full in "${text.trim()}"`);
+        }
+      });
+    }
+    expect(offenders, `rounded-full in redaktionellen Dateien:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('verbietet dunkle bg-surface-inverted Abschlussbanner auf öffentlichen Editorial- und Guide-Seiten', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\bbg-surface-inverted\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt bg-surface-inverted`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Dunkle bg-surface-inverted Banner in redaktionellen Dateien (nutze border border-rule bg-bone text-ink):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('verbietet 36×36-px Icon-Kacheln (h-9 w-9) in öffentlichen Editorial-Seiten und ToolCard', () => {
+    const offenders: string[] = [];
+    for (const file of collectEditorialFiles()) {
+      visitEditorialStringNodes(file, (text, node, sf) => {
+        if (/\bh-9\b/.test(text) && /\bw-9\b/.test(text)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt h-9 w-9 Icon-Kachel`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `Icon-in-a-Box Kacheln (h-9 w-9) in redaktionellen Dateien / ToolCard:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Rechner-Typografie, Klemmen-Pins & globale Schatten-Wächter
+ *
+ * Ergänzt die bestehenden Planer-/Komponenten-Wächter ohne Eingriff in deren
+ * Blöcke: prüft `components/rechner/` auf ≥ 12 px (inkl. Monatsdiagramm),
+ * `.electric-terminal__pin` in `app/planer/planner.css` auf ≥ 12 px,
+ * `app/layout.tsx` auf rohe Tailwind-Schatten sowie `.node-card:hover` und
+ * `.analytics-consent` in `app/globals.css` auf rohe Drop-Shadows.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Rechner-Typografie, Klemmen-Pins & globale Schatten-Wächter', () => {
+  function parseLengthPx(raw: string): number | null {
+    const trimmed = raw.replace(/\s*!important\s*$/i, '').trim();
+    const unitMatch = trimmed.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
+    if (!unitMatch) return null;
+    const value = Number.parseFloat(unitMatch[1] ?? '');
+    if (!Number.isFinite(value)) return null;
+    return unitMatch[2] === 'rem' ? value * 16 : value;
+  }
+
+  function walkProductionTsxFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry).replace(/\\/g, '/');
+      if (statSync(full).isDirectory()) {
+        if (entry !== 'node_modules') out.push(...walkProductionTsxFiles(full));
+      } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  it('components/rechner/ verwendet keine Tailwind-Schriftgrößen unter 12 px', () => {
+    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
+    const offenders: string[] = [];
+
+    for (const file of walkProductionTsxFiles('components/rechner')) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node) ||
+          ts.isTemplateHead(node) ||
+          ts.isTemplateMiddle(node) ||
+          ts.isTemplateTail(node)
+        ) {
+          for (const match of node.text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
+            const value = Number.parseFloat(match[1] ?? '');
+            const unit = match[2];
+            const px = unit === 'rem' ? value * 16 : value;
+            if (Number.isFinite(px) && px < 12) {
+              const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+              offenders.push(`${file}:${line + 1} nutzt ${match[0]} (${px}px < 12px)`);
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `Sub-12px Tailwind-Schriftgrößen in components/rechner/:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('.electric-terminal__pin in app/planer/planner.css definiert font-size ≥ 12 px (0.75rem)', () => {
+    const fontSizes: Array<{ selector: string; raw: string; px: number | null }> = [];
+
+    plannerAst.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+      if (!selectors.includes('.electric-terminal__pin')) return;
+      rule.walkDecls('font-size', (decl) => {
+        fontSizes.push({
+          selector: rule.selector.trim(),
+          raw: decl.value.trim(),
+          px: parseLengthPx(decl.value),
+        });
+      });
+    });
+
+    expect(
+      fontSizes.length,
+      '.electric-terminal__pin font-size fehlt in app/planer/planner.css'
+    ).toBeGreaterThan(0);
+    for (const entry of fontSizes) {
+      expect(
+        entry.px,
+        `${entry.selector}: font-size ${entry.raw} muss auflösbar und ≥ 12 px sein`
+      ).not.toBeNull();
+      expect(entry.px!).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it('app/layout.tsx verwendet keine rohen Tailwind-Drop-Shadows', () => {
+    const RAW_TAILWIND_SHADOW_RE = /(?:^|[\s"'`:])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)(?=$|[\s"'`])/g;
+    const file = 'app/layout.tsx';
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const offenders: string[] = [];
+
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        for (const match of node.text.matchAll(RAW_TAILWIND_SHADOW_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rohen Tailwind-Schatten ${match[0].trim()}`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+
+    expect(offenders, `Rohe Tailwind-Schatten in app/layout.tsx:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('.node-card:hover und .analytics-consent in app/globals.css verwenden keine rohen Drop-Shadows', () => {
+    const offenders: string[] = [];
+    let foundNodeCardHover = false;
+    let foundAnalyticsConsent = false;
+
+    ast.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+
+      if (selectors.includes('.node-card:hover')) {
+        foundNodeCardHover = true;
+        rule.walkDecls('box-shadow', (decl) => {
+          if (decl.value.trim() !== 'none') {
+            offenders.push(`.node-card:hover: unerlaubtes box-shadow ${decl.value.trim()}`);
+          }
+        });
+      }
+
+      if (selectors.includes('.analytics-consent')) {
+        foundAnalyticsConsent = true;
+        rule.walkDecls('box-shadow', (decl) => {
+          const val = decl.value.trim();
+          if (val !== 'none' && val !== 'var(--cad-shadow-overlay)') {
+            offenders.push(
+              `.analytics-consent: rohes box-shadow ${val} statt var(--cad-shadow-overlay) oder flachem Rahmen`
+            );
+          }
+        });
+      }
+    });
+
+    expect(foundNodeCardHover, '.node-card:hover fehlt in app/globals.css').toBe(true);
+    expect(foundAnalyticsConsent, '.analytics-consent fehlt in app/globals.css').toBe(true);
+    expect(offenders, `Rohe Drop-Shadows in app/globals.css:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('app/ und components/ verwenden keine dekorativen "//"-Trenner in .kicker-Elementen oder kicker-Props', () => {
+    const DOUBLE_SLASH_RE = /(?:^|[^:])\/\//;
+
+    const collectStringChunks = (expr: ts.Node, out: Array<{ text: string; node: ts.Node }>): void => {
+      if (
+        ts.isStringLiteral(expr) ||
+        ts.isNoSubstitutionTemplateLiteral(expr) ||
+        ts.isTemplateHead(expr) ||
+        ts.isTemplateMiddle(expr) ||
+        ts.isTemplateTail(expr)
+      ) {
+        out.push({ text: expr.text, node: expr });
+      }
+      ts.forEachChild(expr, (child) => collectStringChunks(child, out));
+    };
+
+    const hasKickerClassToken = (opening: ts.JsxOpeningElement, sf: ts.SourceFile): boolean => {
+      for (const prop of opening.attributes.properties) {
+        if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
+          continue;
+        }
+        const chunks: Array<{ text: string; node: ts.Node }> = [];
+        collectStringChunks(prop.initializer, chunks);
+        if (chunks.some((chunk) => chunk.text.split(/\s+/).includes('kicker'))) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const checkJsxChildrenForDoubleSlash = (
+      children: ts.NodeArray<ts.JsxChild>,
+      file: string,
+      sf: ts.SourceFile,
+      offenders: string[]
+    ): void => {
+      for (const child of children) {
+        if (ts.isJsxText(child)) {
+          const text = child.getText(sf);
+          if (DOUBLE_SLASH_RE.test(text)) {
+            const { line } = sf.getLineAndCharacterOfPosition(child.getStart(sf));
+            offenders.push(`${file}:${line + 1} nutzt "//" im .kicker-Text "${text.trim()}"`);
+          }
+        } else if (ts.isJsxExpression(child) && child.expression) {
+          const chunks: Array<{ text: string; node: ts.Node }> = [];
+          collectStringChunks(child.expression, chunks);
+          for (const chunk of chunks) {
+            if (DOUBLE_SLASH_RE.test(chunk.text)) {
+              const { line } = sf.getLineAndCharacterOfPosition(chunk.node.getStart(sf));
+              offenders.push(`${file}:${line + 1} nutzt "//" im .kicker-Ausdruck "${chunk.text.trim()}"`);
+            }
+          }
+        } else if (ts.isJsxElement(child)) {
+          checkJsxChildrenForDoubleSlash(child.children, file, sf, offenders);
+        } else if (ts.isJsxFragment(child)) {
+          checkJsxChildrenForDoubleSlash(child.children, file, sf, offenders);
+        }
+      }
+    };
+
+    const files = [...walkProductionTsxFiles('app'), ...walkProductionTsxFiles('components')];
+    const offenders: string[] = [];
+
+    for (const file of files) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      const visit = (node: ts.Node) => {
+        if (ts.isJsxAttribute(node) && node.name.getText(sf) === 'kicker' && node.initializer) {
+          const chunks: Array<{ text: string; node: ts.Node }> = [];
+          collectStringChunks(node.initializer, chunks);
+          for (const chunk of chunks) {
+            if (DOUBLE_SLASH_RE.test(chunk.text)) {
+              const { line } = sf.getLineAndCharacterOfPosition(chunk.node.getStart(sf));
+              offenders.push(`${file}:${line + 1} nutzt "//" im kicker-Prop "${chunk.text.trim()}"`);
+            }
+          }
+        } else if (ts.isJsxElement(node) && hasKickerClassToken(node.openingElement, sf)) {
+          checkJsxChildrenForDoubleSlash(node.children, file, sf, offenders);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `Dekorative "//"-Trenner in .kicker-Elementen oder kicker-Props:\n${offenders.join('\n')}`
     ).toEqual([]);
   });
 });

@@ -6,7 +6,11 @@ import DachPlanerPage from './page';
 import DachPlanerInner from './DachPlanerInner';
 import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
-import { DACH_PLANER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
+import {
+  DACH_ONBOARDING_DISMISSED_KEY,
+  DACH_PLANER_STORAGE_KEY,
+  PLANNER_STORAGE_KEY,
+} from '@/lib/storageKeys';
 
 const { screenToFlowPositionMock, zoomInMock, zoomOutMock, fitViewMock, rfStoreSetStateMock, rfMockState } =
   vi.hoisted(() => ({
@@ -49,7 +53,27 @@ vi.mock('@/lib/store', () => {
 
 // Mock Next/Link
 vi.mock('next/link', () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({
+    children,
+    href,
+    onClick,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    href?: string;
+    onClick?: React.MouseEventHandler<HTMLAnchorElement>;
+  } & Record<string, unknown>) => (
+    <a
+      href={href ?? '#'}
+      onClick={(e) => {
+        e.preventDefault();
+        onClick?.(e);
+      }}
+      {...rest}
+    >
+      {children}
+    </a>
+  ),
 }));
 
 // Mock next/dynamic to resolve DachPlanerInner synchronously in JSDOM tests
@@ -516,7 +540,22 @@ describe('DachPlanerPage', () => {
 
     // Competing sub-header / sidebar "Im Schaltplan öffnen" buttons are removed
     expect(screen.queryByText(/Im Schaltplan öffnen/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { level: 1, name: 'Dach-Planer' });
+    expect(heading).toHaveClass('h1');
+    expect(heading).not.toHaveClass('text-xl');
+    expect(heading).not.toHaveClass('md:text-2xl');
+
+    const handoffCard = screen.getByTestId('dach-handoff-card');
+    expect(handoffCard).toBeInTheDocument();
+    expect(handoffCard).toHaveClass(
+      'bg-surface-raised',
+      'text-ink',
+      'border-rule-strong',
+      'rounded-none',
+      'ring-0'
+    );
+    expect(handoffCard.outerHTML).not.toContain('bg-surface-inverted');
+    expect(handoffCard.outerHTML).not.toContain('-on-inverted');
     expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
 
     const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
@@ -581,11 +620,12 @@ describe('DachPlanerPage', () => {
       const dock = screen.getByTestId('dach-mobile-dock');
       expect(dock).toBeInTheDocument();
       expect(dock.className).toContain('flex-col-reverse');
-      expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+      // No duplicate DachHandoffCard below the dock; handoff lives exclusively in the handoff sheet
+      expect(screen.queryByTestId('dach-handoff-card')).not.toBeInTheDocument();
 
       const componentsBtn = screen.getByRole('button', { name: /Bauteile/i });
       const editorBtn = screen.getByRole('button', { name: /Anpassen/i });
-      const handoffBtn = screen.getByRole('button', { name: /200 W/i });
+      const handoffBtn = screen.getByRole('button', { name: /Übernehmen\s*200 W/i });
 
       // Collapsed buttons expose aria-expanded="false" without dangling aria-controls
       for (const btn of [componentsBtn, editorBtn, handoffBtn]) {
@@ -661,19 +701,127 @@ describe('DachPlanerPage', () => {
       // Open handoff sheet — still keeps single unique dach-handoff-card and disables canvas
       fireEvent.click(handoffBtn);
       expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
-      expect(screen.getAllByTestId('dach-handoff-card')).toHaveLength(1);
+      const mobileHandoffCards = screen.getAllByTestId('dach-handoff-card');
+      expect(mobileHandoffCards).toHaveLength(1);
+      expect(mobileHandoffCards[0]).toHaveClass(
+        'bg-surface-raised',
+        'text-ink',
+        'border-rule-strong',
+        'rounded-none',
+        'ring-0'
+      );
+      expect(mobileHandoffCards[0]?.outerHTML).not.toContain('bg-surface-inverted');
+      expect(mobileHandoffCards[0]?.outerHTML).not.toContain('-on-inverted');
       expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
       expect(canvasWrapper).toHaveAttribute('inert');
       expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');
       expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
-      // Closing handoff sheet restores canvas and controls
+      // Closing handoff sheet restores canvas and controls and unmounts the single handoff card
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(canvasWrapper).not.toHaveAttribute('inert');
       expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
       expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
+      expect(screen.queryByTestId('dach-handoff-card')).not.toBeInTheDocument();
     } finally {
       matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('surfaces active roof warnings in the sticky mobile dock and opens them in the warnings sheet tab', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Initially no warnings -> warning strip is absent
+      expect(screen.queryByTestId('dach-mobile-warning-strip')).not.toBeInTheDocument();
+
+      // Add a second solar panel -> overlaps solar-1 inside safe zone
+      fireEvent.click(screen.getByRole('button', { name: /Bauteile/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }));
+
+      const warningStrip = screen.getByTestId('dach-mobile-warning-strip');
+      expect(warningStrip).toBeInTheDocument();
+      expect(warningStrip).toHaveAttribute('aria-expanded', 'false');
+      expect(warningStrip).toHaveTextContent(/2 Hinweise · Überlappung/i);
+      expect(screen.getByTestId('dach-mobile-warning-count')).toHaveTextContent('2');
+
+      // Alerts are not rendered below the dock before opening the warnings sheet
+      expect(screen.queryAllByRole('alert')).toHaveLength(0);
+
+      // Tapping the warning strip opens the warnings tab in dach-mobile-sheet
+      fireEvent.click(warningStrip);
+      const sheet = screen.getByTestId('dach-mobile-sheet');
+      expect(sheet).toBeInTheDocument();
+      expect(warningStrip).toHaveAttribute('aria-expanded', 'true');
+      expect(warningStrip).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+      expect(within(sheet).getAllByText(/überlappt sich mit einem anderen Element/i)).toHaveLength(2);
+
+      // Escape closes the warnings sheet and returns focus to the warning strip
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(warningStrip);
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('clamps repeated addNode placements inside SAFE_MARGINS and auto-selects each newly added node', () => {
+    render(<DachPlanerPage />);
+
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+
+    // Add 5 panels on default Ducato L1H1 (140 x 267 cm -> safe X: [10..270], safe Y: [30..524])
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(addSolarBtn);
+    }
+
+    const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+    expect(solarNodes).toHaveLength(6);
+
+    // Every single panel must stay strictly within SAFE_MARGINS (zero overrun warnings)
+    expect(solarNodes.every((n) => !n.data?.isInvalid)).toBe(true);
+    expect(screen.queryByText(/ragt .* über die/i)).not.toBeInTheDocument();
+
+    // Only the most recently added panel is selected, so the editor is immediately active for it
+    const selectedNodes = rfMockState.latestNodes.filter((n) => n.selected);
+    expect(selectedNodes).toHaveLength(1);
+    expect(selectedNodes[0]?.id).toBe(solarNodes[solarNodes.length - 1]?.id);
+    expect(screen.getByText('Solarpanel anpassen')).toBeInTheDocument();
+  });
+
+  it('never inverts clamped addNode coordinates on narrow roofs', () => {
+    render(<DachPlanerPage />);
+
+    // Select a narrower vehicle (VW T6 KR: 125 x 245 cm -> roofWidthPx = 250, safeMaxX = 240, safeMinX = 10)
+    const selectTrigger = screen.getByRole('combobox', { name: 'Fahrzeug Modell' });
+    fireEvent.change(selectTrigger, { target: { value: 'vw-t6-kr' } });
+
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.click(addSolarBtn);
+    }
+
+    const addedSolars = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar' && n.id !== 'solar-1');
+    expect(addedSolars).toHaveLength(4);
+    for (const node of addedSolars) {
+      expect(node.position.x).toBeGreaterThanOrEqual(10);
+      expect(node.position.y).toBeGreaterThanOrEqual(30);
+      expect(node.position.x + 200).toBeLessThanOrEqual(240);
+      expect(node.data?.isInvalid).toBe(false);
     }
   });
 
@@ -1113,5 +1261,426 @@ describe('DachPanel non-drag position controls', () => {
     expect(updateWatts).toHaveBeenCalledWith(350);
     expect(updateWidth).toHaveBeenCalledWith(120);
     expect(updateHeight).toHaveBeenCalledWith(80);
+  });
+});
+
+describe('Dach-Planer solar target banner and shortfall handoff', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  function mockSolarStore(sizingHandoff: Record<string, unknown>) {
+    const mockedStore = vi.mocked(useAppStore);
+    const prevImpl = mockedStore.getMockImplementation();
+    const prevGetState = (useAppStore as unknown as { getState?: unknown }).getState;
+
+    const state = {
+      calculatedSolarWatts: 0,
+      sizingHandoff,
+      setCalculatedSolarWatts: vi.fn((watts: number) => {
+        state.calculatedSolarWatts = watts;
+      }),
+      setSizingHandoff: vi.fn((key: string, payload: unknown) => {
+        state.sizingHandoff = { ...state.sizingHandoff, [key]: payload };
+      }),
+      clearSizingHandoff: vi.fn((key?: string) => {
+        if (!key) {
+          state.sizingHandoff = {};
+          return;
+        }
+        const next = { ...state.sizingHandoff };
+        delete next[key];
+        state.sizingHandoff = next;
+      }),
+      markSizingHandoffArrival: vi.fn(),
+    };
+
+    mockedStore.mockImplementation((selector) =>
+      typeof selector === 'function' ? selector(state as never) : (state as never)
+    );
+    (useAppStore as unknown as { getState: () => typeof state }).getState = () => state;
+
+    return {
+      state,
+      restore: () => {
+        if (prevImpl) {
+          mockedStore.mockImplementation(prevImpl);
+        } else {
+          mockedStore.mockReset();
+        }
+        if (prevGetState !== undefined) {
+          (useAppStore as unknown as { getState?: unknown }).getState = prevGetState;
+        } else {
+          delete (useAppStore as unknown as { getState?: unknown }).getState;
+        }
+      },
+    };
+  }
+
+  it('renders solar target banner and places calculated panels inside SAFE_MARGINS on one click', () => {
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      const banner = screen.getByTestId('dach-solar-target-banner');
+      expect(banner).toHaveTextContent('Ziel vom Solarrechner: 400 Wp (2 × 200 Wp)');
+      expect(screen.getByTestId('dach-solar-target-progress-text')).toHaveTextContent('200 / 400 Wp (50 %)');
+
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+      expect(screen.getByTestId('dach-solar-target-progress-text')).toHaveTextContent('400 / 400 Wp (100 %)');
+      expect(screen.queryByTestId('dach-solar-shortfall-notice')).not.toBeInTheDocument();
+
+      // Dismissing hides the banner and restores focus to #dach-vehicle-select
+      const dismissButton = screen.getByTestId('dach-dismiss-target-banner');
+      dismissButton.focus();
+      expect(document.activeElement).toBe(dismissButton);
+
+      fireEvent.click(dismissButton);
+      expect(screen.queryByTestId('dach-solar-target-banner')).not.toBeInTheDocument();
+      const vehicleSelect = document.getElementById('dach-vehicle-select');
+      expect(vehicleSelect).toBeInTheDocument();
+      expect(document.activeElement).toBe(vehicleSelect);
+    } finally {
+      restore();
+    }
+  });
+
+  it('preserves persisted custom roof layout on load and asks inline confirmation before replacing solar panels', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'ducato-l2h2',
+        nodes: [
+          {
+            id: 'custom-solar-1',
+            type: 'roofSolar',
+            position: { x: 40, y: 120 },
+            width: 200,
+            height: 120,
+            data: { label: 'Bestandsmodul', watts: 150, width: 100, height: 60 },
+          },
+          {
+            id: 'custom-window-1',
+            type: 'roofWindow',
+            position: { x: 100, y: 40 },
+            width: 80,
+            height: 80,
+            data: { label: 'Dachfenster', width: 40, height: 40 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 2000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Persisted custom layout remains untouched on mount
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
+
+      const expectedPrompt =
+        'Vorhandene Solarmodule durch 2 × 200 Wp ersetzen? Dachfenster bleiben erhalten.';
+      const placeButton = screen.getByTestId('dach-place-target-panels');
+      const liveRegion = screen.getByTestId('dach-status-announcement');
+
+      // Clicking "Module aufs Dach setzen" opens inline confirmation with role="alert" and live announcement
+      fireEvent.click(placeButton);
+      const confirmBanner = screen.getByTestId('dach-replace-solar-confirm');
+      expect(confirmBanner).toBeInTheDocument();
+      expect(confirmBanner).toHaveAttribute('role', 'alert');
+      expect(liveRegion).toHaveTextContent(expectedPrompt);
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
+
+      // Canceling restores focus to dach-place-target-panels and updates live region so reopening re-announces
+      const cancelButton = screen.getByTestId('dach-replace-solar-cancel');
+      cancelButton.focus();
+      expect(document.activeElement).toBe(cancelButton);
+      fireEvent.click(cancelButton);
+
+      expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(placeButton);
+      expect(liveRegion).toHaveTextContent('Ersetzen der Solarmodule abgebrochen.');
+
+      // Reopening re-announces the confirmation prompt
+      fireEvent.click(placeButton);
+      expect(screen.getByTestId('dach-replace-solar-confirm')).toHaveAttribute('role', 'alert');
+      expect(liveRegion).toHaveTextContent(expectedPrompt);
+
+      // Confirming replaces solar panels while preserving existing roof window and restores focus
+      const confirmButton = screen.getByTestId('dach-replace-solar-confirm-btn');
+      confirmButton.focus();
+      expect(document.activeElement).toBe(confirmButton);
+      fireEvent.click(confirmButton);
+
+      expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(placeButton);
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not steal focus from #dach-vehicle-select when vehicle change closes replace confirmation', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'ducato-l2h2',
+        nodes: [
+          {
+            id: 'custom-solar-1',
+            type: 'roofSolar',
+            position: { x: 40, y: 120 },
+            width: 200,
+            height: 120,
+            data: { label: 'Bestandsmodul', watts: 150, width: 100, height: 60 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 2500,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+      expect(screen.getByTestId('dach-replace-solar-confirm')).toBeInTheDocument();
+
+      const vehicleSelect = document.getElementById('dach-vehicle-select') as HTMLSelectElement;
+      expect(vehicleSelect).toBeInTheDocument();
+      vehicleSelect.focus();
+      expect(document.activeElement).toBe(vehicleSelect);
+
+      fireEvent.change(vehicleSelect, { target: { value: 'vw-t6-kr' } });
+
+      expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(vehicleSelect);
+    } finally {
+      restore();
+    }
+  });
+
+  it('announces plain German shortfall notice via role=status when compact roof cannot fit full target', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'vw-t6-kr',
+        nodes: [
+          {
+            id: 'mid-window',
+            type: 'roofWindow',
+            position: { x: 84, y: 200 }, // 42cm, 100cm on 125x245cm roof
+            width: 80,
+            height: 80,
+            data: { label: 'Dachfenster', width: 40, height: 40 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 600,
+        panelWatts: 200,
+        panelCount: 3,
+        expectedChargeCurrentA: 36,
+        winterDesign: false,
+        updatedAt: 3000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      // No solar panels yet -> no replacement confirmation needed
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+
+      const shortfallNotice = screen.getByTestId('dach-solar-shortfall-notice');
+      expect(shortfallNotice).toHaveAttribute('role', 'status');
+      expect(shortfallNotice).toHaveTextContent(
+        'Auf dem gewählten Fahrzeugdach passen nur 2 von 3 Modulen (400 Wp statt 600 Wp) ohne Überlappung in die Safe Zone.'
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('shows shortfall warning and dual non-destructive handoff actions in DachHandoffCard', () => {
+    const { state, restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 600,
+        panelWatts: 200,
+        panelCount: 3,
+        expectedChargeCurrentA: 36,
+        winterDesign: false,
+        updatedAt: 4000,
+      },
+    });
+
+    try {
+      render(
+        <DachPanel
+          selectedNode={undefined}
+          updateSelectedNodeWatts={vi.fn()}
+          updateSelectedNodeWidth={vi.fn()}
+          updateSelectedNodeHeight={vi.fn()}
+          updateSelectedNodePosition={vi.fn()}
+          nudgeSelectedNode={vi.fn()}
+          totalRoofSolarWatts={400}
+          solarPanelCount={2}
+          vehicleId="vw-t6-kr"
+        />
+      );
+
+      expect(screen.getByTestId('dach-handoff-solar-target')).toHaveTextContent('600 Wp');
+      expect(screen.getByTestId('dach-handoff-shortfall-warning')).toHaveTextContent(
+        '200 W unter dem Solarziel'
+      );
+
+      // Progress bar anchored to 600 Wp target -> 400 / 600 = 67%
+      const progressBar = screen.getByRole('progressbar', { name: 'Solarleistung Dachbelegung' });
+      expect(progressBar).toHaveAttribute('aria-valuenow', '67');
+
+      // Secondary action keeps sizingHandoff.solar intact without writing roofSolar
+      const keepTargetLink = screen.getByTestId('dach-handoff-keep-solar-target');
+      expect(keepTargetLink).toHaveTextContent('Mit Solarziel (600 Wp) zum Schaltplan');
+      fireEvent.click(keepTargetLink);
+
+      expect(state.setSizingHandoff).not.toHaveBeenCalledWith('roofSolar', expect.anything());
+      expect(state.sizingHandoff.solar).toEqual(expect.objectContaining({ recommendedPeakWatts: 600 }));
+      expect(state.markSizingHandoffArrival).toHaveBeenCalledTimes(1);
+
+      // Primary action writes roofSolar explicitly
+      fireEvent.click(screen.getByTestId('dach-handoff-transfer-roof'));
+      expect(state.setSizingHandoff).toHaveBeenCalledWith(
+        'roofSolar',
+        expect.objectContaining({ totalWatts: 400, panelCount: 2, vehicleId: 'vw-t6-kr' })
+      );
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('DachPlanerInner — Fokus-Übergabe beim Schließen der Anleitung', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    // Ohne gespeicherten Zustand legt useDachNodes ein Standard-Solarpanel an;
+    // ein leerer Dach-Speicherstand blendet das Onboarding-Banner deterministisch ein.
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({ version: 1, selectedVehicleId: 'ducato-l1h1', nodes: [] })
+    );
+    rfMockState.latestNodes = [];
+    rfMockState.latestOnNodesDelete = undefined;
+    rfMockState.shouldThrow = false;
+  });
+
+  it('stellt den Fokus beim Schließen der Anleitung auf #dach-vehicle-select wieder her', () => {
+    render(<DachPlanerPage />);
+
+    const dismissButton = screen.getByRole('button', { name: 'Anleitung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+    const vehicleSelect = document.getElementById('dach-vehicle-select');
+    expect(vehicleSelect).toBeInTheDocument();
+    expect(document.activeElement).toBe(vehicleSelect);
+  });
+
+  it('stiehlt keinen Fokus, wenn das Onboarding durch Platzieren eines Dach-Elements ausgeblendet wird', () => {
+    render(<DachPlanerPage />);
+
+    expect(screen.getByRole('button', { name: 'Anleitung schließen' })).toBeInTheDocument();
+
+    const addSolarButton = screen.getByRole('button', { name: 'Solarpanel aufs Dach setzen' });
+    addSolarButton.focus();
+    expect(document.activeElement).toBe(addSolarButton);
+
+    fireEvent.click(addSolarButton);
+
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(addSolarButton);
+  });
+
+  it('merkt sich das Schließen der Anleitung dauerhaft in localStorage über Neuladen hinweg', () => {
+    const { unmount } = render(<DachPlanerPage />);
+
+    const dismissButton = screen.getByRole('button', { name: 'Anleitung schließen' });
+    fireEvent.click(dismissButton);
+
+    expect(window.localStorage.getItem(DACH_ONBOARDING_DISMISSED_KEY)).toBe('1');
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+
+    unmount();
+
+    // Remount with empty roof -> onboarding banner stays hidden
+    render(<DachPlanerPage />);
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+  });
+
+  it('rendert normal weiter, wenn localStorage beim Lesen oder Schreiben wirft', () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+
+    try {
+      expect(() => render(<DachPlanerPage />)).not.toThrow();
+      expect(screen.getByRole('combobox', { name: 'Fahrzeug Modell' })).toBeInTheDocument();
+    } finally {
+      getItemSpy.mockRestore();
+      setItemSpy.mockRestore();
+    }
   });
 });

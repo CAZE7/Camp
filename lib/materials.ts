@@ -40,7 +40,28 @@ export const COPPER_RESISTIVITY_OHM_MM2_PER_M = 0.0175;
 
 /**
  * Temperaturkoeffizient von Kupfer in 1/K (lineare Näherung, 0…100 °C).
- * Nur für die Dokumentation/Konsistenzprüfung — kein Recheneingang der
- * Planungsfunktionen.
+ * Gemeinsame Quelle für temperaturabhängige Widerstandsrechnungen
+ * (`lib/verify/physics.ts` sowie die 70-°C-Betriebswerte unten).
  */
 export const COPPER_TEMPERATURE_COEFFICIENT_PER_K = 0.00393;
+
+/**
+ * Konservative Leiter-Betriebstemperatur für die Spannungsfallrechnung in °C
+ * (Grenzleitertemperatur PVC-isolierter Leitungen).
+ */
+export const COPPER_OPERATING_TEMPERATURE_C = 70;
+
+/**
+ * Spezifischer Widerstand ρ(70 °C) von Kupfer in Ω·mm²/m:
+ * ρ(70 °C) = ρ₂₀ · [1 + α₂₀ · (70 − 20)] = 0,0175 · 1,1965 = 0,02093875 Ω·mm²/m.
+ */
+export const COPPER_RESISTIVITY_70C_OHM_MM2_PER_M =
+  COPPER_RESISTIVITY_OHM_MM2_PER_M *
+  (1 + COPPER_TEMPERATURE_COEFFICIENT_PER_K * (COPPER_OPERATING_TEMPERATURE_C - 20));
+
+/**
+ * Leitfähigkeit κ(70 °C) von Kupfer in m/(Ω·mm²) — exakter Kehrwert von ρ(70 °C).
+ * Gemeinsame Basis für AutoWire (`lib/autoWire/primitives.ts`), Live-Anzeige
+ * (`components/edges/utils/voltageDrop.ts`) und Verifikation (`lib/verify/powerPath.ts`).
+ */
+export const COPPER_CONDUCTIVITY_70C_MS_PER_MM2 = 1 / COPPER_RESISTIVITY_70C_OHM_MM2_PER_M;

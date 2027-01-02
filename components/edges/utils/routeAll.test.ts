@@ -6,6 +6,7 @@ import { computeCableRouteFinalValidation } from './cableRouteStore';
 import {
   routeAllCables,
   portFanOutLanes,
+  fanOutLanesForEdge,
   resolveHandlePoint,
   labelAnchorClearOfNodes,
   LABEL_CLEARANCE,
@@ -13,6 +14,7 @@ import {
   LABEL_HALF_HEIGHT,
   type RouteEdgeRef,
 } from './routeAll';
+import type { PlannerWaterEdge } from '../../../store/slices/types';
 import { LABEL_BOX_WIDTH } from './pathUtils';
 import { nodesToObstacles, simplifyWaypoints } from './pathfinding';
 import { GOLDEN_PLANS } from '../../../scripts/goldenmaster/plans';
@@ -660,4 +662,31 @@ describe('Beschriftung verdeckt keine fremde Karte (Finding 2026-09-27)', () => 
     }
     expect(offenders, `Labels auf fremden Karten: ${offenders.join(', ')}`).toEqual([]);
   }, 120_000);
+
+  it('fanOutLanesForEdge akzeptiert PlannerWaterEdge[] direkt ohne Typ-Cast', () => {
+    const nodes: Node[] = [makeNode('pump', 0, 200), makeNode('sink', 480, 0), makeNode('shower', 480, 400)];
+    const waterEdges: PlannerWaterEdge[] = [
+      {
+        id: 'pipe-sink',
+        source: 'pump',
+        target: 'sink',
+        type: 'waterPipe',
+        data: { pipeType: 'fresh' },
+      },
+      {
+        id: 'pipe-shower',
+        source: 'pump',
+        target: 'shower',
+        type: 'waterPipe',
+        data: { pipeType: 'fresh' },
+      },
+    ];
+
+    const sinkLanes = fanOutLanesForEdge(nodes, waterEdges, 'pipe-sink');
+    const showerLanes = fanOutLanesForEdge(nodes, waterEdges, 'pipe-shower');
+
+    expect(sinkLanes).toBeDefined();
+    expect(showerLanes).toBeDefined();
+    expect(sinkLanes!.lane).not.toBe(showerLanes!.lane);
+  });
 });

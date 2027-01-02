@@ -16,7 +16,7 @@ import {
 } from '../../../lib/electricalGraph/currentFlow';
 import { solarDropBasisVoltageOf, solarPanelEndOf, type SolarArrayTopology } from '../../../lib/solar';
 import { PX_PER_METER } from '../../../lib/units';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../../lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2 } from '../../../lib/materials';
 
 /**
  * Einheitliche Spannungsfall-Berechnung für Kabel-Kanten.
@@ -376,7 +376,7 @@ export function hasVoltageDropError(
   }
 ): { totalDropPercentage: number; hasDropError: boolean } {
   const { I, length, crossSection, sysVoltage, cumulativeDropVolts } = input;
-  const ownDrop = (I * (length * 2)) / (COPPER_CONDUCTIVITY_MS_PER_MM2 * crossSection);
+  const ownDrop = (I * (length * 2)) / (COPPER_CONDUCTIVITY_70C_MS_PER_MM2 * crossSection);
   const ownPct = sysVoltage > 0 ? (ownDrop / sysVoltage) * 100 : 0;
   const pathPct = sysVoltage > 0 ? (cumulativeDropVolts / sysVoltage) * 100 : 0;
   const totalDropPercentage = ownPct + pathPct;

@@ -9,10 +9,12 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
-import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
+import { evaluateAcConverterOverload } from '../../lib/inverterSizing';
 import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
+import { rcdBadgeToneClass } from './rcdBadgeStyle';
 
 function positiveFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
@@ -43,7 +45,13 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     return hasAssignedIsland ? undefined : getDisplaySystemVoltage(nodes);
   }, [configuredDcVoltage, id, dcIslandModel, nodes]);
 
-  const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
+  const overloadStats = useMemo(() => evaluateAcConverterOverload({ data }, nodes), [data, nodes]);
+  const isSurgeOnlyWarning = !overloadStats.isOverloaded && overloadStats.isSurgeOverloaded;
+  const overloadCardClass = overloadStats.isOverloaded
+    ? 'node-card--error de-node-card--error bg-warn-critical-bg'
+    : isSurgeOnlyWarning
+      ? 'node-card--warning de-node-card--warning bg-warn-warning-bg'
+      : '';
 
   const chargerAmps =
     typeof data.chargerAmps === 'number' && Number.isFinite(data.chargerAmps) && data.chargerAmps > 0
@@ -69,18 +77,17 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     prevShowAcInRef.current = showAcIn;
     updateNodeInternals(id);
   }, [id, showAcIn, updateNodeInternals]);
-  const hasRcd = data.hasRcd === true;
-  const rcdStatus = hasRcd ? 'ok' : 'missing';
-  const rcdLabel = hasRcd
-    ? data.rcdType
-      ? `RCD (30mA): Typ ${data.rcdType}`
-      : 'RCD (30mA): Ja'
-    : 'RCD (30mA): Fehlt';
+  const rcdBadge = evaluateNodeRcdBadgeStatus({
+    hasRcd: data.hasRcd,
+    rcdType: data.rcdType,
+    rcdProofNoSmoothDc: data.rcdProofNoSmoothDc,
+    sourceKind: 'inverter',
+  });
 
   return (
     <div
       data-selected={selected || undefined}
-      className={`node-card de-node-card custom-drag-handle w-48 p-3 ${overloadStats.isOverloaded ? 'node-card--error' : ''} ${overloadStats.isOverloaded ? 'de-node-card--error bg-warn-critical-bg' : ''} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
+      className={`node-card de-node-card custom-drag-handle w-48 p-3 ${overloadCardClass} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="inverter" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
@@ -107,7 +114,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       {isCombi && (
         <div
           data-testid="inverter-combi-badge"
-          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-[11px] font-semibold text-foreground"
+          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-xs font-semibold text-foreground"
         >
           Kombi
           {chargerAmps > 0 ? ` · ${formatNumberDe(chargerAmps)} A Lader` : ''}
@@ -131,18 +138,14 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         )}
         <div
           data-testid="inverter-rcd-badge"
-          data-rcd-status={rcdStatus}
-          className={
-            hasRcd
-              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
-              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
-          }
+          data-rcd-status={rcdBadge.status}
+          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-xs font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
         >
-          {rcdLabel}
+          {rcdBadge.label}
         </div>
       </div>
 
-      {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null ? (
         // AUD-005: Der Badge rechnete mit der AUSWAHL „gleichzeitige Nutzung",
         // sprach aber von „angeschlossenen" Geräten. Kabel und Schutz werden
         // für die volle Insel ausgelegt — der Text trennt das jetzt sauber.
@@ -152,7 +155,14 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         >
           Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
         </div>
-      )}
+      ) : isSurgeOnlyWarning && overloadStats.surgePower !== null ? (
+        <div
+          className="mt-2 rounded bg-warn p-1 text-center text-xs leading-tight font-bold text-on-signal"
+          title={`Anlaufspitze: ${Math.round(overloadStats.peakSurgeWatts)} W · Spitzenleistung: ${Math.round(overloadStats.surgePower)} W`}
+        >
+          Anlaufspitze zu hoch! Spitzenleistung überschritten.
+        </div>
+      ) : null}
 
       {showAcIn && (
         <ElectricTerminal

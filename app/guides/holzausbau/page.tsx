@@ -47,30 +47,54 @@ export default function HolzausbauGuide() {
     >
       <PageStructuredData path="/guides/holzausbau/" breadcrumbItems={crumbs} howToSteps={howToSteps} />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10">
-        <header className="border-b border-rule pb-6">
-          <p className="kicker">Leitfaden Möbelbau</p>
-          <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
-          <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
-            {HOLZAUSBAU_LEAD}
-          </p>
+        <header className="grid gap-6 border-b border-rule pb-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(16rem,0.75fr)] lg:items-start lg:gap-10">
+          <div>
+            <p className="kicker">Leitfaden Möbelbau</p>
+            <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
+            <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
+              {HOLZAUSBAU_LEAD}
+            </p>
+          </div>
+          <nav aria-label="Ablauf der sechs Schritte" className="hidden border-l border-rule pl-6 lg:block">
+            <p className="panel-title">Ablauf</p>
+            <ol className="mt-2.5 divide-y divide-rule border-t border-rule text-sm">
+              {HOLZAUSBAU_STEPS.map((step) => (
+                <li key={step.n}>
+                  <a
+                    href={`#schritt-${step.n}`}
+                    className="flex items-baseline gap-2.5 py-1.5 text-ink-soft transition-colors hover:text-ink"
+                  >
+                    <span className="font-mono text-xs font-medium text-oxide tabular-nums">{step.n}</span>
+                    <span className="min-w-0 truncate">{step.de}</span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
         </header>
 
         <section aria-labelledby="schritte-titel">
           {/* Kein <h2>: die sechs Schritte tragen die Ebenen dieser Seite. */}
-          <p id="schritte-titel" className="panel-title border-b border-rule pb-3">
+          <p id="schritte-titel" className="panel-title border-b border-rule pb-3 tabular-nums">
             Sechs Schritte (01–06)
           </p>
-          <ol className="mt-5 grid gap-3 md:grid-cols-2">
+          <ol className="divide-y divide-rule border-b border-rule">
             {HOLZAUSBAU_STEPS.map((step) => (
-              <li key={step.n} className="node-card flex flex-col gap-2 rounded p-5">
-                <h2 className="font-display text-lg leading-snug font-semibold text-ink">
-                  {/* Leerzeichen bewusst als Text, nicht als Abstand: Die
-                      Ordnungszahl ist Teil des Verweistextes (Vertrag:
-                      page.test.tsx erwartet „01 Trennwand entfernen …"). */}
-                  <span className="mr-1 font-mono text-sm text-oxide">{step.n}</span> {step.de}
-                </h2>
-                <p className="caption-xs text-ink-soft">{step.title}</p>
-                <p className="mt-1 text-sm leading-relaxed text-ink-soft">{step.body}</p>
+              <li
+                key={step.n}
+                id={`schritt-${step.n}`}
+                className="grid scroll-mt-20 gap-3 py-6 md:grid-cols-[minmax(0,0.42fr)_minmax(0,0.58fr)] md:items-start md:gap-8"
+              >
+                <div>
+                  <h2 className="font-display text-lg leading-snug font-semibold text-ink">
+                    {/* Leerzeichen bewusst als Text, nicht als Abstand: Die
+                        Ordnungszahl ist Teil des Verweistextes (Vertrag:
+                        page.test.tsx erwartet „01 Trennwand entfernen …"). */}
+                    <span className="mr-1 font-mono text-sm text-oxide tabular-nums">{step.n}</span> {step.de}
+                  </h2>
+                  <p className="caption-xs mt-1.5 text-ink-soft">{step.title}</p>
+                </div>
+                <p className="text-sm leading-relaxed text-ink-soft md:text-base">{step.body}</p>
               </li>
             ))}
           </ol>
@@ -81,14 +105,14 @@ export default function HolzausbauGuide() {
             kein Gliederungspunkt — `aria-labelledby` darf auf beides zeigen. */}
         <section
           aria-labelledby="weiter-holz-titel"
-          className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8"
+          className="grid gap-5 rounded border border-rule bg-bone p-5 text-ink md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8"
         >
           <div>
-            <p className="panel-title text-ink-on-inverted-muted">Weiter im Thema</p>
-            <p id="weiter-holz-titel" className="h2 mt-2 text-ink-on-inverted">
+            <p className="panel-title">Weiter im Thema</p>
+            <p id="weiter-holz-titel" className="h2 mt-2">
               Erst die Reihenfolge, dann der Schaltplan.
             </p>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-on-inverted-muted">
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
               Der Ausbau-Fahrplan ordnet die Gewerke; der Schaltplan rechnet die Elektrik daraus.
             </p>
           </div>

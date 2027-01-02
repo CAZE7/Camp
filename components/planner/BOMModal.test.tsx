@@ -76,9 +76,10 @@ describe('BOMModal — Längen mit Quelle (AUDIT L1)', () => {
     expect(await screen.findByText('Stückliste')).toBeInTheDocument();
     // Nachtest Bug 7: Der Zeichenweg (100 px = 1 m, mit Umwegen) zeigte
     // zwischen Nachbarn 6,4 m und schlug per max() den Nutzereintrag.
-    // Jetzt gewinnt der Eintrag; der Widerspruch bleibt gemeldet.
-    expect(screen.getByText('22,1 m Kabel mit 4 mm²')).toBeInTheDocument();
-    expect(screen.queryByText('38,1 m Kabel mit 4 mm²')).not.toBeInTheDocument();
+    // Jetzt gewinnt der Eintrag (22,1 m + 22,1 m Rückleitung = 44,2 m);
+    // der Widerspruch bleibt gemeldet.
+    expect(screen.getByText('44,2 m Kabel mit 4 mm²')).toBeInTheDocument();
+    expect(screen.queryByText('76,2 m Kabel mit 4 mm²')).not.toBeInTheDocument();
     // Und der Widerspruch wird gesagt, mit beiden Zahlen.
     expect(
       screen.getByText(/widersprechen sich eingetragene Länge und gerouteter Verlegeweg/i)
@@ -95,9 +96,9 @@ describe('BOMModal — Längen mit Quelle (AUDIT L1)', () => {
     openBom();
 
     expect(await screen.findByText('Stückliste')).toBeInTheDocument();
-    // Verwendet wird der Eintrag (22,1 m); innerhalb der Toleranz entsteht
-    // kein Widerspruchshinweis.
-    expect(screen.getByText('22,1 m Kabel mit 4 mm²')).toBeInTheDocument();
+    // Verwendet wird der Eintrag (22,1 m + 22,1 m Rückleitung = 44,2 m);
+    // innerhalb der Toleranz entsteht kein Widerspruchshinweis.
+    expect(screen.getByText('44,2 m Kabel mit 4 mm²')).toBeInTheDocument();
     expect(
       screen.queryByText(/widersprechen sich eingetragene Länge und gerouteter Verlegeweg/i)
     ).not.toBeInTheDocument();
@@ -144,7 +145,7 @@ describe('BOMModal — Längen mit Quelle (AUDIT L1)', () => {
     openBom();
 
     expect(await screen.findByText('Stückliste')).toBeInTheDocument();
-    expect(screen.getByText('30,0 m Kabel mit 4 mm²')).toBeInTheDocument();
+    expect(screen.getByText('60,0 m Kabel mit 4 mm²')).toBeInTheDocument();
     expect(screen.queryByText(/Platzhalter/i)).not.toBeInTheDocument();
   });
 
@@ -1177,6 +1178,143 @@ describe('BOMModal — Exportieren-Menü Tastaturfokus', () => {
       expect(document.activeElement).toBe(screen.getByTestId('bom-copy-markdown'));
     } finally {
       shareSpy.mockRestore();
+    }
+  });
+});
+
+describe('BOMModal — Sichtbare Kopierbestätigung und Prüfungs-CTA', () => {
+  beforeEach(() => {
+    routes.clear();
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView: 'detail',
+        nodes: [
+          {
+            id: 'bat',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Batterie', capacity: 200 },
+          },
+          {
+            id: 'inv',
+            type: 'inverter',
+            position: { x: 200, y: 0 },
+            data: { label: 'Wechselrichter', watts: 2000 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-crit',
+            source: 'bat',
+            target: 'inv',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 1.5 },
+          },
+        ],
+      });
+    });
+  });
+
+  it('zeigt nach dem Kopieren eine sichtbare Bestätigungspille in bom-copy-status und blendet sie nach 2500 ms wieder auf sr-only aus', async () => {
+    const shareSpy = vi
+      .spyOn(sharePlanModule, 'buildShareUrl')
+      .mockResolvedValue('https://12v-planer.de/planer/#ready');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    vi.useFakeTimers();
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const status = screen.getByTestId('bom-copy-status');
+      expect(status).toHaveClass('sr-only');
+      expect(status.querySelector('svg')).toBeNull();
+
+      // Forum-Zusammenfassung kopieren -> sichtbare Pille mit Check-Icon
+      const exportTrigger = screen.getByTestId('bom-export-menu-trigger');
+      fireEvent.click(exportTrigger);
+      fireEvent.click(screen.getByTestId('bom-copy-markdown'));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(status).not.toHaveClass('sr-only');
+      expect(status).toHaveTextContent('Forum-Zusammenfassung in die Zwischenablage kopiert.');
+      expect(status.querySelector('svg')).not.toBeNull();
+
+      // Wechsel auf JSON vor Ablauf der 2500 ms setzt Timer zurück und aktualisiert den Text
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(status).not.toHaveClass('sr-only');
+
+      fireEvent.click(exportTrigger);
+      fireEvent.click(screen.getByTestId('bom-copy-json'));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(status).not.toHaveClass('sr-only');
+      expect(status).toHaveTextContent('Stückliste als JSON in die Zwischenablage kopiert.');
+
+      // 1500 ms nach dem zweiten Klick noch sichtbar (alter Timer wurde gelöscht)
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(status).not.toHaveClass('sr-only');
+
+      // Nach Ablauf der vollen 2500 ms kehrt bom-copy-status zu sr-only zurück
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(status).toHaveClass('sr-only');
+      expect(status.querySelector('svg')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      shareSpy.mockRestore();
+    }
+  });
+
+  it('zeigt „Prüfung öffnen“ nur im gesperrten Zustand, schließt den Dialog und sendet open-warning-center', async () => {
+    const openWarningsSpy = vi.fn();
+    window.addEventListener('open-warning-center', openWarningsSpy);
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const status = await screen.findByTestId('bom-release-status');
+      expect(status).toHaveAttribute('data-status', 'gesperrt');
+
+      const openWarningsBtn = within(status).getByTestId('bom-open-warnings');
+      expect(openWarningsBtn).toHaveTextContent('Prüfung öffnen');
+      expect(openWarningsBtn.className).toContain('min-h-11');
+
+      fireEvent.click(openWarningsBtn);
+      expect(screen.queryByText('Stückliste')).not.toBeInTheDocument();
+      expect(openWarningsSpy).toHaveBeenCalledTimes(1);
+
+      // Ohne kritischen Befund (nicht gesperrt) wird der Button nicht gerendert
+      act(() => {
+        usePlannerStore.getState().setEdges([]);
+      });
+      openBom();
+
+      const unblockedStatus = await screen.findByTestId('bom-release-status');
+      expect(unblockedStatus).not.toHaveAttribute('data-status', 'gesperrt');
+      expect(screen.queryByTestId('bom-open-warnings')).not.toBeInTheDocument();
+    } finally {
+      window.removeEventListener('open-warning-center', openWarningsSpy);
     }
   });
 });

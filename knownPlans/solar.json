@@ -21,7 +21,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 4,
+          "crossSection": 6,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 15,
@@ -38,7 +38,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 4,
+          "crossSection": 6,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -119,10 +119,11 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 4,
+          "crossSection": 6,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
+          "fuseType": "ato",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -136,7 +137,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 4,
+          "crossSection": 6,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -152,7 +153,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 10,
+          "crossSection": 16,
           "dropWarning": false,
           "edgeDomain": "Solar",
           "fuseSize": 25,
@@ -169,7 +170,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 10,
+          "crossSection": 16,
           "dropWarning": false,
           "edgeDomain": "Solar",
           "fuseWarning": false,
@@ -299,13 +300,13 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:plus-schiene": 0.082,
-      "auto:1:minus-schiene": 0.143,
-      "auto:2:12v-sicherungskasten": 0.197,
-      "auto:3:smart-shunt": 0.041,
-      "auto:4:batterie-hauptschalter": 0.041,
+      "auto:0:plus-schiene": 0.099,
+      "auto:1:minus-schiene": 0.174,
+      "auto:2:12v-sicherungskasten": 0.239,
+      "auto:3:smart-shunt": 0.05,
+      "auto:4:batterie-hauptschalter": 0.05,
       "battery-1": 0,
-      "cons-fridge": 0.326,
+      "cons-fridge": 0.344,
       "mppt-1": 0,
       "solar-1": 0
     },

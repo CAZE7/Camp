@@ -815,4 +815,45 @@ describe('lib/verify/graph — PV-Durchführungen auf Solar-Vmp-Basis', () => {
     expect(mppt2Edge?.carrier).toBe('solar');
     expect(mppt2Edge?.solarBasisVoltageV).toBeCloseTo(20, 6);
   });
+
+  it('leitet fehlende Kabellängen aus routeLengthPxByEdgeId oder Knotenpositionen ab und markiert lengthIsAssumption', () => {
+    const bat = {
+      ...fixtureNode('bat1', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      position: { x: 0, y: 0 },
+    };
+    const loadA = {
+      ...fixtureNode('loadA', 'consumer', { watts: 60 }),
+      position: { x: 300, y: 400 }, // euklidische Distanz = 500 px → 5,0 m
+    };
+    const loadB = {
+      ...fixtureNode('loadB', 'consumer', { watts: 60 }),
+      position: { x: 0, y: 0 }, // Distanz 0 px → Regel M: lengthM = null
+    };
+    const edges = [
+      fixtureEdge('e-explicit', 'bat1', 'plus', 'loadA', 'plus', { length: 2.5, crossSection: 4 }),
+      fixtureEdge('e-routed', 'loadA', 'minus', 'bat1', 'minus', { crossSection: 4 }),
+      fixtureEdge('e-geom', 'bat1', 'plus', 'loadA', 'plus', { crossSection: 4 }),
+      fixtureEdge('e-missing', 'bat1', 'plus', 'loadB', 'plus', { crossSection: 4 }),
+    ];
+
+    const graph = buildConductionGraph([bat, loadA, loadB], edges, {
+      routeLengthPxByEdgeId: { 'e-routed': 650, 'e-explicit': 999 },
+    });
+
+    const explicit = graph.cableById.get('e-explicit');
+    expect(explicit?.lengthM).toBe(2.5);
+    expect(explicit?.lengthIsAssumption).toBe(false);
+
+    const routed = graph.cableById.get('e-routed');
+    expect(routed?.lengthM).toBeCloseTo(6.5, 6);
+    expect(routed?.lengthIsAssumption).toBe(true);
+
+    const geom = graph.cableById.get('e-geom');
+    expect(geom?.lengthM).toBeCloseTo(5.0, 6);
+    expect(geom?.lengthIsAssumption).toBe(true);
+
+    const missing = graph.cableById.get('e-missing');
+    expect(missing?.lengthM).toBeNull();
+    expect(missing?.lengthIsAssumption).toBe(false);
+  });
 });

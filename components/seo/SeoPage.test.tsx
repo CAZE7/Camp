@@ -186,6 +186,48 @@ describe('SeoPage', () => {
     expect(time).toHaveTextContent('2026-10');
   });
 
+  it('passt die Desktop-Spaltenzahl im TrustBlock an 1, 2 oder 3 befüllte Blöcke an', () => {
+    const einBlock: SeoPageContent = {
+      ...SEITE,
+      limits: ['Keine Fachplanung.'],
+    };
+    const { rerender } = render(<SeoPage page={einBlock} />);
+    const gridOne = screen.getByRole('heading', {
+      name: 'Grundlage, Annahmen und Grenzen',
+    }).nextElementSibling;
+    expect(gridOne).not.toBeNull();
+    expect(gridOne).toHaveClass('mt-4', 'grid', 'gap-8');
+    expect(gridOne).not.toHaveClass('md:grid-cols-2');
+    expect(gridOne).not.toHaveClass('md:grid-cols-3');
+
+    const zweiBloecke: SeoPageContent = {
+      ...SEITE,
+      assumptions: ['Verlegeart B2 bei 30 °C.'],
+      limits: ['Keine Fachplanung.'],
+    };
+    rerender(<SeoPage page={zweiBloecke} />);
+    const gridTwo = screen.getByRole('heading', {
+      name: 'Grundlage, Annahmen und Grenzen',
+    }).nextElementSibling;
+    expect(gridTwo).not.toBeNull();
+    expect(gridTwo).toHaveClass('mt-4', 'grid', 'gap-8', 'md:grid-cols-2');
+    expect(gridTwo).not.toHaveClass('md:grid-cols-3');
+
+    const dreiBloecke: SeoPageContent = {
+      ...SEITE,
+      sources: [{ label: 'DIN VDE 0298-4', detail: 'Strombelastbarkeit' }],
+      assumptions: ['Verlegeart B2 bei 30 °C.'],
+      limits: ['Keine Fachplanung.'],
+    };
+    rerender(<SeoPage page={dreiBloecke} />);
+    const gridThree = screen.getByRole('heading', {
+      name: 'Grundlage, Annahmen und Grenzen',
+    }).nextElementSibling;
+    expect(gridThree).not.toBeNull();
+    expect(gridThree).toHaveClass('mt-4', 'grid', 'gap-8', 'md:grid-cols-3');
+    expect(gridThree).not.toHaveClass('md:grid-cols-2');
+  });
+
   it('gibt datePublished, dateModified, image, WebPage.image, WebPage.hasPart und author im JSON-LD normiert aus', () => {
     const graph = jsonLdFor(SEITE);
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
@@ -271,6 +313,37 @@ describe('SeoPage', () => {
     expect(extraAppWebPage?.['hasPart']).toEqual(
       expect.arrayContaining([{ '@id': `${siteUrl(pinBackedPage.path)}#webapplication` }])
     );
+  });
+
+  it('nimmt BreadcrumbList und ItemList nicht in hasPart auf, verknüpft sie aber über breadcrumb bzw. mainEntity', () => {
+    const standardGraph = jsonLdFor(SEITE, [
+      {
+        '@type': 'ItemList',
+        '@id': `${siteUrl(SEITE.path)}#itemlist`,
+        name: 'Vergleichsliste',
+        itemListElement: [],
+      },
+    ]);
+    const standardWebPage = standardGraph['@graph'].find((node) => node['@type'] === 'WebPage');
+    expect(standardWebPage?.['breadcrumb']).toEqual({ '@id': `${siteUrl(SEITE.path)}#breadcrumb` });
+    expect(standardWebPage?.['mainEntity']).toEqual({ '@id': `${siteUrl(SEITE.path)}#article` });
+    expect(standardWebPage?.['hasPart']).toEqual([{ '@id': `${siteUrl(SEITE.path)}#article` }]);
+
+    const collectionPage: SeoPageContent = {
+      ...SEITE,
+      path: '/beispiele-test/',
+      slug: 'beispiele-test',
+      collection: [{ name: 'Beispiel 1', path: '/camper-elektrik/' }],
+    };
+    const collectionGraph = jsonLdFor(collectionPage);
+    const collectionNode = collectionGraph['@graph'].find((node) => node['@type'] === 'CollectionPage');
+    expect(collectionNode?.['breadcrumb']).toEqual({
+      '@id': `${siteUrl(collectionPage.path)}#breadcrumb`,
+    });
+    expect(collectionNode?.['mainEntity']).toEqual({
+      '@id': `${siteUrl(collectionPage.path)}#itemlist`,
+    });
+    expect(collectionNode?.['hasPart']).toBeUndefined();
   });
 
   it('rendert auf zugeordneten Seiten eine 1000×1500-Merkkarte mit lazy-loading und data-pin-description', () => {

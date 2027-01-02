@@ -8,6 +8,7 @@ import { TEMPLATE_POWERSTATION_HYBRID, TEMPLATES_DICT, resolvePlannerTemplateId 
 import { verificationReportFor } from './utils/verificationWarnings';
 import { calculateEnergyBalance } from '../../lib/energyBalance';
 import { performAutoWiring } from '../../lib/autoWire';
+import { autoWireEdgeDiff } from '../../lib/autoWire/reviewDiff';
 import { useLiveValidation } from './hooks/useLiveValidation';
 import { buildBom, buildCableSchedule } from './utils/bom';
 
@@ -517,7 +518,20 @@ describe('Powerstation composite node — presets, template, safety checks & ene
     }));
     const first = performAutoWiring(unwiredNodes, []);
     expect(first).not.toBeNull();
-    expect(first!.report.conflicts).toEqual([]);
+    const acCoffeeEdge = first!.edges.find(
+      (e) => e.source === 'ps-1' && e.target === 'cons-coffee' && e.data?.edgeDomain === 'AC_230V'
+    );
+    expect(acCoffeeEdge).toBeDefined();
+    expect(acCoffeeEdge?.data?.acProtection).toBeUndefined();
+    expect(first!.report.conflicts).toHaveLength(1);
+    expect(first!.report.conflicts[0]).toMatchObject({
+      kind: 'missing-ac-rcd',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-RCD-001',
+      edgeIds: [acCoffeeEdge!.id],
+      nodeIds: ['cons-coffee', 'ps-1'],
+    });
+    expect(first!.report.questions).toHaveLength(1);
     // Kein externes MPPT wird erzeugt
     expect(first!.nodes.some((n) => n.type === 'mpptController')).toBe(false);
 
@@ -912,5 +926,93 @@ describe('Powerstation composite node — presets, template, safety checks & ene
       );
       expect(syntaxOrPolarity, `${topology.name}: ${JSON.stringify(syntaxOrPolarity, null, 2)}`).toEqual([]);
     }
+  });
+
+  it('meldet AUTO-AC-RCD-001 mit offener Frage bei fehlendem FI, hält RCD-001 aktiv und schweigt bei hasRcd oder RCBO', () => {
+    const unwiredNodes = TEMPLATE_POWERSTATION_HYBRID.nodes.map((node) => ({
+      ...node,
+      data: { ...(node.data || {}) },
+    }));
+
+    const unwired = performAutoWiring(unwiredNodes, []);
+    expect(unwired).not.toBeNull();
+    const acEdge = unwired!.edges.find(
+      (e) => e.source === 'ps-1' && e.target === 'cons-coffee' && e.data?.edgeDomain === 'AC_230V'
+    );
+    expect(acEdge).toBeDefined();
+    // AUDIT ELE-004: AutoWire erfindet weder acProtection noch hasRcd: true
+    expect(acEdge?.data?.acProtection).toBeUndefined();
+    expect(unwired!.nodes.find((n) => n.id === 'ps-1')?.data?.hasRcd).toBe(false);
+
+    const rcdConflicts = unwired!.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001');
+    expect(rcdConflicts).toHaveLength(1);
+    expect(rcdConflicts[0]).toMatchObject({
+      kind: 'missing-ac-rcd',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-RCD-001',
+      edgeIds: [acEdge!.id],
+      nodeIds: ['cons-coffee', 'ps-1'],
+    });
+    expect(unwired!.report.questions).toHaveLength(1);
+
+    // Klartext-Vertrag: keine rohen Regel-IDs oder internen Bezeichner im sichtbaren Text
+    const visibleTexts = [rcdConflicts[0]!.message, ...unwired!.report.questions];
+    for (const text of visibleTexts) {
+      expect(text).not.toMatch(/AUTO-[A-Z0-9-]+|RCD-001|hasRcd|acProtection|e-auto-|Auto-Wire/);
+    }
+
+    // Review-Diff ordnet den Konflikt der neu erzeugten AC-Leitung zu
+    const diffRows = autoWireEdgeDiff(
+      [],
+      unwired!.edges as Edge<CableEdgeData>[],
+      unwired!.nodes as Node[],
+      unwired!.report.conflicts
+    );
+    const acRow = diffRows.find((row) => row.id === acEdge!.id);
+    expect(acRow?.conflicts.map((c) => c.ruleId)).toEqual(['AUTO-AC-RCD-001']);
+
+    // verifyPlan meldet weiterhin CRITICAL_SAFETY RCD-001-rcd-deviation
+    const verification = verificationReportFor(
+      unwired!.nodes as Node[],
+      unwired!.edges as Edge<CableEdgeData>[]
+    );
+    expect(
+      verification.events.some(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          ev.severity === 'CRITICAL_SAFETY' &&
+          ev.ruleId === 'RCD-001-rcd-deviation'
+      )
+    ).toBe(true);
+
+    // 1. Quelle mit integriertem FI (`hasRcd: true`) ⇒ kein AUTO-AC-RCD-001
+    const withSourceRcd = unwiredNodes.map((node) =>
+      node.id === 'ps-1' ? { ...node, data: { ...node.data, hasRcd: true } } : node
+    );
+    const protectedBySource = performAutoWiring(withSourceRcd, []);
+    expect(protectedBySource).not.toBeNull();
+    expect(protectedBySource!.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001')).toEqual([]);
+    expect(protectedBySource!.report.questions).toEqual([]);
+
+    // 2. Vorhandene Nutzer-Kante mit RCBO-Metadaten ⇒ kein AUTO-AC-RCD-001
+    const existingRcboEdge: Edge<CableEdgeData> = {
+      id: 'e-user-rcbo',
+      source: 'ps-1',
+      target: 'cons-coffee',
+      sourceHandle: 'ac_out',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 1.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    };
+    const protectedByEdge = performAutoWiring(unwiredNodes, [existingRcboEdge]);
+    expect(protectedByEdge).not.toBeNull();
+    expect(protectedByEdge!.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001')).toEqual([]);
+    expect(protectedByEdge!.report.questions).toEqual([]);
   });
 });

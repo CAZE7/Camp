@@ -6,6 +6,7 @@ import {
   calculateBoosterInputCurrent,
   hasSmartAlternatorControlSignal,
 } from '../../../lib/alternator';
+import { formatDeDecimal, formatDeFixed } from '../../../lib/formatDe';
 import {
   hasImplausibleSolarIsc,
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
@@ -155,13 +156,6 @@ export interface ValidationWarningDetails {
     remedy: string;
   }[];
 }
-
-/** Reihenfolge der Schwere für die Sortierung in der Warn-Zentrale. */
-export const SEVERITY_ORDER: Record<ValidationWarning['type'], number> = {
-  critical: 0,
-  warning: 1,
-  info: 2,
-};
 
 /**
  * AUDIT T1 — Nutzertext ohne `[object Object]`.
@@ -723,9 +717,9 @@ export function useLiveValidation(
       const rawIsc = Number((panel.data as Record<string, unknown> | undefined)?.isc || 0);
       const imp = Number(solarImpOf(panel));
       const fallbackIsc = Number(solarIscOf(panel));
-      const rawIscText = rawIsc.toFixed(1).replace('.', ',');
-      const impText = imp.toFixed(1).replace('.', ',');
-      const fallbackIscText = fallbackIsc.toFixed(1).replace('.', ',');
+      const rawIscText = formatDeFixed(rawIsc, 1);
+      const impText = formatDeFixed(imp, 1);
+      const fallbackIscText = formatDeFixed(fallbackIsc, 1);
       warnings.push({
         id: `solar-isc-implausible-${panel.id}`,
         category: 'estimation',
@@ -764,7 +758,7 @@ export function useLiveValidation(
         expectedValue: 'plus→minus (Serie) oder plus→plus / minus→minus (Parallel)',
         unit: '',
         source:
-          'Regel M: fehlende Handle-IDs ⇒ Topologie unklar; für die Kalt-Voc-Prüfung konservativ als Serie gerechnet',
+          'Fehlende Polaritäts-Anschlüsse ⇒ Verschaltung unklar; für die Kalt-Voc-Prüfung konservativ als Reihenschaltung gerechnet',
         message: `Hinweis: Eine Verbindung zwischen zwei Solarmodulen trägt keine eindeutigen Polaritäts-Anschlüsse (plus/minus). Serie (Ns) und Parallel (Mp) können nicht sicher unterschieden werden; für die Kalt-Voc-Prüfung wird konservativ eine Reihenschaltung angenommen. Verbindung über die Plus-/Minus-Anschlüsse neu ziehen.`,
       });
     }
@@ -797,7 +791,8 @@ export function useLiveValidation(
           measuredValue: 'max. PV-Eingangsspannung fehlt',
           expectedValue: 'max. PV-Eingangsspannung laut Datenblatt',
           unit: '',
-          source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Voc(T_min) gegen maxPvVoltage',
+          source:
+            'Fehlende Eingabe ⇒ ungeprüft; Modell prüft Kalt-Leerlaufspannung Voc(T_min) gegen max. PV-Eingangsspannung',
           message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} ist die maximale PV-Eingangsspannung nicht eingetragen. Die Kalt-Voc-Prüfung (Strings können bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C über die Leerlaufspannung hinausgehen) ist damit unbewertet. Wert im Inspektor eintragen — erst dann prüft das Modell das Eingangsfenster.`,
         });
       } else if (mpptArray && hasConnectedStrings) {
@@ -875,11 +870,13 @@ export function useLiveValidation(
           measuredValue: 'max. PV-Kurzschlussstrom fehlt',
           expectedValue: 'max. PV-Kurzschlussstrom Isc laut Datenblatt',
           unit: '',
-          source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Σ Isc paralleler Strings gegen maxPvIsc',
+          source:
+            'Fehlende Eingabe ⇒ ungeprüft; Modell prüft Σ Isc paralleler Strings gegen max. PV-Kurzschlussstrom',
           message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} „${nodeLabel(
             mppt,
             deviceFallback
-          )}“ ist der maximal zulässige PV-Kurzschlussstrom nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
+          )}“ ist der maximal zulässige PV-Kurzschlussstrom nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${formatDeFixed(
+            mpptArray.combinedIsc,
             1
           )} A) ist damit unbewertet. Datenblattwert im Inspektor ergänzen.`,
         });
@@ -892,16 +889,17 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-isc-limit',
-          measuredValue: `Isc gesamt ≈ ${mpptArray.combinedIsc.toFixed(1)} A (${mpptArray.notation})`,
-          expectedValue: `max. ${maxPvIsc} A`,
+          measuredValue: `Isc gesamt ≈ ${formatDeFixed(mpptArray.combinedIsc, 1)} A (${mpptArray.notation})`,
+          expectedValue: `max. ${formatDeDecimal(maxPvIsc)} A`,
           unit: 'A',
-          source: 'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ maxPvIsc',
-          message: `Kritisch: Die parallelen Solar-Strings (${mpptArray.notation}) liefern zusammen ≈ ${mpptArray.combinedIsc.toFixed(
+          source: 'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ max. PV-Kurzschlussstrom',
+          message: `Kritisch: Die parallelen Solar-Strings (${mpptArray.notation}) liefern zusammen ≈ ${formatDeFixed(
+            mpptArray.combinedIsc,
             1
           )} A Kurzschlussstrom — ${isPowerstation ? 'die Powerstation' : 'der Laderegler'} „${nodeLabel(
             mppt,
             deviceFallback
-          )}“ erlaubt aber maximal ${maxPvIsc} A PV-Isc. Zu hoher Kurzschlussstrom kann den PV-Eingang beschädigen. Weniger Strings parallel schalten oder Gerät mit höherem max. PV-Isc wählen.`,
+          )}“ erlaubt aber maximal ${formatDeDecimal(maxPvIsc)} A PV-Isc. Zu hoher Kurzschlussstrom kann den PV-Eingang beschädigen. Weniger Strings parallel schalten oder Gerät mit höherem max. PV-Isc wählen.`,
         });
       }
 
@@ -923,20 +921,23 @@ export function useLiveValidation(
             focusId: mppt.id,
             focusType: 'node',
             ruleId: 'ELE-007-startup-voltage',
-            measuredValue: `Vmp ≈ ${mpptArray.operatingVmp.toFixed(1)} V (${mpptArray.notation})`,
-            expectedValue: `≥ ${requiredStartupV.toFixed(1)} V (Vbat + ${startupOffset} V)`,
+            measuredValue: `Vmp ≈ ${formatDeFixed(mpptArray.operatingVmp, 1)} V (${mpptArray.notation})`,
+            expectedValue: `≥ ${formatDeFixed(requiredStartupV, 1)} V (Vbat + ${formatDeDecimal(startupOffset)} V)`,
             unit: 'V',
-            source: `MPPT-Startbedingung: Vmp ≥ Vbat + ${startupOffset} V (Victron MPPT-Dimensionierung)`,
+            source: `MPPT-Startbedingung: Vmp ≥ Vbat + ${formatDeDecimal(startupOffset)} V (Victron MPPT-Dimensionierung)`,
             message: `Warnung: Die String-Betriebsspannung am Laderegler „${nodeLabel(
               mppt,
               'MPPT'
-            )}“ liegt bei ≈ ${mpptArray.operatingVmp.toFixed(
+            )}“ liegt bei ≈ ${formatDeFixed(
+              mpptArray.operatingVmp,
               1
-            )} V (${mpptArray.notation}), für die ${mpptBatteryVoltage.toFixed(
+            )} V (${mpptArray.notation}), für die ${formatDeFixed(
+              mpptBatteryVoltage,
               1
-            )}-V-Batteriebank werden zum Ladestart aber mindestens ${requiredStartupV.toFixed(
+            )}-V-Batteriebank werden zum Ladestart aber mindestens ${formatDeFixed(
+              requiredStartupV,
               1
-            )} V (Vbat + ${startupOffset} V) benötigt. Der MPPT kann nicht laden — Solarmodule in Serie schalten (z. B. 2s für 24 V oder 3s für 48 V).`,
+            )} V (Vbat + ${formatDeDecimal(startupOffset)} V) benötigt. Der MPPT kann nicht laden — Solarmodule in Serie schalten (z. B. 2s für 24 V oder 3s für 48 V).`,
           });
         }
       }
@@ -951,7 +952,7 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-parallel-mismatch',
-          measuredValue: `${mpptArray.notation} (${mpptArray.strings.map((s) => `${s.vmp.toFixed(1)} V`).join(' ‖ ')})`,
+          measuredValue: `${mpptArray.notation} (${mpptArray.strings.map((s) => `${formatDeFixed(s.vmp, 1)} V`).join(' ‖ ')})`,
           expectedValue: 'gleiche String-Länge und Spannung je Parallelstrang',
           unit: '',
           source: 'PV-Topologie: parallele Strings am selben MPPT müssen gleiche Spannung (Ns) aufweisen',
@@ -1056,18 +1057,21 @@ export function useLiveValidation(
     }
 
     // --- Rule BMMS: BMS-Dauerstromgrenzen (AUDIT ELE-005) ---
-    // Die Batterie-/BMS-Grenzwerte sind im Datenmodell vorhanden, wurden aber
-    // nie geprüft. Eine 50-A-BMS-Batterie mit einem 1,5-kW-Wechselrichter
-    // (~138 A) wäre sonst ein „sicherer“ AutoWire-Plan. Bei explizit
-    // eingetragener Grenze summieren wir die berechneten DC-Ströme über alle
-    // Plus-Abgänge jeder Batterie (je Komponente auf deren Gesamtstrom
-    // gedeckelt, damit konservative Parallelpfad-Annahmen nicht doppelt
-    // gezählt werden).
+    // Die Batterie-/BMS-Grenzwerte werden gegen den KCL-Netto-Klemmenstrom
+    // jeder Batterie je Betriebsregime (`currentModel.byBatteryId`) geprüft.
+    // Dadurch wird bei parallelen Batteriebänken (Daisy-Chain, Diagonal,
+    // Sammelschiene) jede Batterie exakt nach ihrem Netto-Anteil bewertet
+    // (ohne Durchgangsstrom benachbarter Batterien doppelt zu zählen).
     for (const battery of batteries) {
       const dischargeLimit = Number(battery.data?.bmsContinuousDischarge || 0);
       const chargeLimit = Number(battery.data?.bmsContinuousCharge || 0);
       if (dischargeLimit <= 0 && chargeLimit <= 0) continue;
 
+      const netCurrent = currentModel.byBatteryId.get(battery.id);
+      let totalDischargeA = netCurrent?.dischargeA ?? 0;
+      let totalChargeA = netCurrent?.chargeA ?? 0;
+
+      // Fallback für explizit deklarierte `totalAmps`-Kanten ohne Flussmodell-Beiträge.
       const positiveEdges: Array<{
         edge: Edge<CableEdgeData>;
         isBatterySourcePlus: boolean;
@@ -1095,55 +1099,19 @@ export function useLiveValidation(
         });
       }
 
-      const dischargeByComponent = new Map<string, { sum: number; cap: number }>();
-      const chargeByComponent = new Map<string, { sum: number; cap: number }>();
-      let fallbackDischargeA = 0;
-      let fallbackChargeA = 0;
-
       for (const {
         edge,
         isBatterySourcePlus,
         isBatteryTargetPlus,
         isInterBatteryPlusLink,
       } of positiveEdges) {
-        // Positive Querverbindungen zwischen parallelen Batterien tragen
-        // Durchgangsstrom anderer Batterien; wenn die Batterie eigene
-        // Plus-Abgänge hat, ignorieren wir den Querverbindungs-Durchgang.
         if (isInterBatteryPlusLink && hasNonInterBatteryPlusEdge) continue;
-
-        // Topologieabhängiger Strom aus dem gemeinsamen Modell. Die Richtung
-        // wird aus den Beiträgen bestimmt, NICHT aus der Zeichenrichtung:
-        // AutoWire zeichnet Batterie→Schiene auch dann, wenn geladen wird.
         const explanation = currentModel.byEdgeId.get(edge.id);
-        const I = explanation?.operatingCurrent ?? null;
-        if (I === null) continue; // nicht bestimmbar — die Engine weist es aus
-
-        const contributions = explanation?.contributingLoads ?? [];
-        if (contributions.length > 0) {
-          for (const entry of contributions) {
-            const targetMap = entry.role === 'load' ? dischargeByComponent : chargeByComponent;
-            const prev = targetMap.get(entry.componentId);
-            targetMap.set(entry.componentId, {
-              sum: (prev?.sum ?? 0) + entry.contribution,
-              cap: prev ? Math.max(prev.cap, entry.current) : entry.current,
-            });
-          }
-        } else {
-          // Fallback nur ohne Beiträge (z. B. expliziter totalAmps): dann
-          // entscheidet die Zeichenrichtung wie bisher.
-          if (isBatterySourcePlus) fallbackDischargeA += I;
-          if (isBatteryTargetPlus) fallbackChargeA += I;
-        }
-      }
-
-      let totalDischargeA = fallbackDischargeA;
-      for (const { sum, cap } of dischargeByComponent.values()) {
-        totalDischargeA += Math.min(sum, cap);
-      }
-
-      let totalChargeA = fallbackChargeA;
-      for (const { sum, cap } of chargeByComponent.values()) {
-        totalChargeA += Math.min(sum, cap);
+        if (explanation?.calculationMethod !== 'explicit-totalAmps') continue;
+        const I = explanation.operatingCurrent;
+        if (I === null) continue;
+        if (isBatterySourcePlus) totalDischargeA += I;
+        if (isBatteryTargetPlus) totalChargeA += I;
       }
 
       if (dischargeLimit > 0 && totalDischargeA > dischargeLimit + 1e-9) {
@@ -1338,7 +1306,7 @@ export function useLiveValidation(
           measuredValue: `Anlaufspitze ≈ ${Math.round(sizing.peakSurgeWatts)} W`,
           expectedValue: 'Spitzenleistung (W) laut Datenblatt eintragen',
           unit: '',
-          source: 'Regel M: fehlende Datenblatt-Spitzenleistung ⇒ ungeprüft statt still angenommen',
+          source: 'Fehlende Datenblatt-Spitzenleistung ⇒ ungeprüft statt still angenommen',
           remedy: `Spitzenleistung (W) im ${inspectorName} eintragen, damit der Anlaufstrom geprüft werden kann.`,
           message: `Hinweis: ${isPowerstation ? 'An der Powerstation' : 'Am Wechselrichter'} „${nodeLabel(
             inverter,
@@ -1447,7 +1415,7 @@ export function useLiveValidation(
             expectedValue: '≥ 1 Aufbaubatterie am Ladepfad',
             unit: '',
             source:
-              'Regel E2: Pfadprüfung Lader → Verteilung → Aufbaubatterie (Regel M: fehlendes Ziel ist UNKNOWN, nicht OK)',
+              'Pfadprüfung Lader → Verteilung → Aufbaubatterie (fehlendes Ziel gilt als ungeprüft, nicht als bestanden)',
             message: `Hinweis: Im Plan ist keine Aufbaubatterie vorhanden — der Ladebooster kann nichts laden. Eine Batterie mit Rolle „Aufbau" anlegen; die Starterseite zählt nicht.`,
           });
           continue;
@@ -1465,8 +1433,7 @@ export function useLiveValidation(
             measuredValue: '0 erreichbare Aufbaubatterien',
             expectedValue: '≥ 1 erreichbare Aufbaubatterie',
             unit: '',
-            source:
-              'Regel E2: Pfadprüfung Lader → Verteilung → Aufbaubatterie (Regel M: keine stille Annahme „angeschlossen")',
+            source: 'Pfadprüfung Lader → Verteilung → Aufbaubatterie (keine stille Annahme „angeschlossen“)',
             message: `Hinweis: Der Ladebooster hat Ein- und Ausgang, aber vom Ausgang führt kein Pfad zu einer Aufbaubatterie — geladen wird nur die Starterseite. Verbindung zur Verteilung/Sammelschiene prüfen, an der die Aufbaubatterie hängt.`,
           });
         }
@@ -1907,6 +1874,7 @@ const AUTO_WIRE_CATEGORY: Readonly<Record<AutoWireConflict['kind'], ValidationWa
   'load-exceeds-limit': 'safety',
   'voltage-mismatch': 'safety',
   'fused-busbar-slot-overflow': 'topology',
+  'missing-ac-rcd': 'safety',
 };
 
 /**
@@ -1932,4 +1900,5 @@ const AUTO_WIRE_TITLE: Readonly<Record<AutoWireConflict['kind'], string>> = {
   'load-exceeds-limit': 'Last übersteigt die zulässige Belastbarkeit',
   'voltage-mismatch': 'Bauteil passt nicht zur Spannungsebene',
   'fused-busbar-slot-overflow': 'Sicherungsverteiler-Plätze erschöpft',
+  'missing-ac-rcd': 'Fehlender 30-mA-FI-Schutz auf 230-V-Leitung',
 };

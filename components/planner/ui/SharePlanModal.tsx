@@ -275,8 +275,8 @@ export function SharePlanModal() {
                     value="readonly"
                     data-testid="share-mode-ro"
                     className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                    selectedClassName="border border-control-border bg-card text-foreground"
+                    unselectedClassName="border border-transparent text-muted-foreground hover:text-foreground"
                   >
                     <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Nur-Lese-Link (für Foren)
@@ -285,8 +285,8 @@ export function SharePlanModal() {
                     value="editable"
                     data-testid="share-mode-edit"
                     className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                    selectedClassName="border border-control-border bg-card text-foreground"
+                    unselectedClassName="border border-transparent text-muted-foreground hover:text-foreground"
                   >
                     <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Bearbeitbarer Link

@@ -108,6 +108,15 @@ function ChecklistRow({ item, testIdPrefix = '' }: { item: EblChecklistItem; tes
   );
 }
 
+const PREVIEW_SVG_WIDTH = 296;
+const PREVIEW_COL_LEFT = 12;
+const PREVIEW_COL_RIGHT = 156;
+const PREVIEW_NODE_W = 128;
+const PREVIEW_NODE_H = 42;
+const PREVIEW_ROW_GAP = 18;
+const PREVIEW_ROW_STEP = PREVIEW_NODE_H + PREVIEW_ROW_GAP;
+const PREVIEW_PAD_Y = 10;
+
 /**
  * Kompakte, deterministische Live-Schaltplan-Vorschau im rechten Panel.
  * Zeigt exakt die gewählten Komponenten und die orthogonale Leitungsführung
@@ -128,26 +137,54 @@ function LiveEblSchematicPreview({
   const hasSolar = config.solarWp > 0;
   const hasInverter = config.inverterWatts > 0;
   const hasNvs = hasInverter && config.enableNvs && config.keepShorePower;
+  const gridPatternId = `${testId}-grid`;
+
+  // Dynamische 2-Spalten-Zeilen von oben (Quellen) nach unten (Verteilung/230 V),
+  // sodass deaktivierte Optionen ohne vertikale Leerzeilen einklappen.
+  let nextRowY = PREVIEW_PAD_Y;
+  const starterRowY = nextRowY;
+  nextRowY += PREVIEW_ROW_STEP;
+
+  const solarRowY = hasSolar ? nextRowY : null;
+  if (hasSolar) nextRowY += PREVIEW_ROW_STEP;
+
+  const batteryRowY = nextRowY;
+  nextRowY += PREVIEW_ROW_STEP;
+
+  const eblRowY = nextRowY;
+  nextRowY += PREVIEW_ROW_STEP;
+
+  const shoreRowY = config.keepShorePower ? nextRowY : null;
+  if (config.keepShorePower) nextRowY += PREVIEW_ROW_STEP;
+
+  const inverterRowY = hasInverter ? nextRowY : null;
+  if (hasInverter) nextRowY += PREVIEW_ROW_STEP;
+
+  const svgHeight = nextRowY - PREVIEW_ROW_GAP + PREVIEW_PAD_Y;
+  const leftRightEdge = PREVIEW_COL_LEFT + PREVIEW_NODE_W; // 140
+  const rightRightEdge = PREVIEW_COL_RIGHT + PREVIEW_NODE_W; // 284
+  const leftCenterX = PREVIEW_COL_LEFT + PREVIEW_NODE_W / 2; // 76
+  const rightCenterX = PREVIEW_COL_RIGHT + PREVIEW_NODE_W / 2; // 220
 
   return (
-    <div className="rounded border border-border bg-paper p-3" data-testid={testId}>
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <div className="overflow-hidden rounded border border-border bg-paper" data-testid={testId}>
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
         <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           Live-Topologie-Vorschau
         </span>
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="shrink-0 font-mono text-xs whitespace-nowrap text-muted-foreground">
           12 V DC{config.keepShorePower || hasInverter ? ' · 230 V AC' : ''}
         </span>
       </div>
 
       <svg
-        viewBox="0 0 360 228"
-        className="h-auto w-full rounded border border-border/70 bg-card"
+        viewBox={`0 0 ${PREVIEW_SVG_WIDTH} ${svgHeight}`}
+        className="block h-auto w-full bg-card"
         role="img"
         aria-label={`Schematische Vorschau der Umrüstung für ${modelShortName}`}
       >
         <defs>
-          <pattern id="ebl-preview-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+          <pattern id={gridPatternId} width="16" height="16" patternUnits="userSpaceOnUse">
             <path
               d="M 16 0 L 0 0 0 16"
               fill="none"
@@ -157,28 +194,92 @@ function LiveEblSchematicPreview({
             />
           </pattern>
         </defs>
-        <rect x="0" y="0" width="360" height="228" fill="url(#ebl-preview-grid)" />
+        <rect x="0" y="0" width={PREVIEW_SVG_WIDTH} height={svgHeight} fill={`url(#${gridPatternId})`} />
 
         {/* Orthogonal DC+ & DC- bus wires */}
-        {/* Starter -> Booster -> LiFePO4 */}
+        {/* Starter -> Booster -> LiFePO4 / Shunt */}
         {hasBooster ? (
           <>
-            <path d="M 86 34 H 124" fill="none" stroke={WIRE_COLORS.dcPlus} strokeWidth="2.2" />
-            <path d="M 86 44 H 124" fill="none" stroke={WIRE_COLORS.dcMinus} strokeWidth="1.6" />
-            <path d="M 206 34 H 248" fill="none" stroke={WIRE_COLORS.dcPlus} strokeWidth="2.2" />
-            <path d="M 206 44 H 236 V 102 H 248" fill="none" stroke={WIRE_COLORS.dcMinus} strokeWidth="1.6" />
+            <path
+              d={`M ${leftRightEdge} ${starterRowY + 16} H ${PREVIEW_COL_RIGHT}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcPlus}
+              strokeWidth="2.2"
+            />
+            <path
+              d={`M ${leftRightEdge} ${starterRowY + 26} H ${PREVIEW_COL_RIGHT}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcMinus}
+              strokeWidth="1.6"
+            />
+            {hasSolar ? (
+              <>
+                <path
+                  d={`M 180 ${starterRowY + PREVIEW_NODE_H} V ${starterRowY + PREVIEW_NODE_H + 7} H 145 V ${batteryRowY - 12} H ${leftCenterX} V ${batteryRowY}`}
+                  fill="none"
+                  stroke={WIRE_COLORS.dcPlus}
+                  strokeWidth="2.2"
+                />
+                <path
+                  d={`M ${rightRightEdge} ${starterRowY + 26} H 290 V ${batteryRowY + 21} H ${rightRightEdge}`}
+                  fill="none"
+                  stroke={WIRE_COLORS.dcMinus}
+                  strokeWidth="1.6"
+                />
+              </>
+            ) : (
+              <>
+                <path
+                  d={`M 200 ${starterRowY + PREVIEW_NODE_H} V ${starterRowY + PREVIEW_NODE_H + 9} H ${leftCenterX} V ${batteryRowY}`}
+                  fill="none"
+                  stroke={WIRE_COLORS.dcPlus}
+                  strokeWidth="2.2"
+                />
+                <path
+                  d={`M ${rightCenterX} ${starterRowY + PREVIEW_NODE_H} V ${batteryRowY}`}
+                  fill="none"
+                  stroke={WIRE_COLORS.dcMinus}
+                  strokeWidth="1.6"
+                />
+              </>
+            )}
+          </>
+        ) : hasSolar ? (
+          <>
+            <path
+              d={`M ${leftRightEdge} ${starterRowY + 16} H 145 V ${batteryRowY - 12} H ${leftCenterX} V ${batteryRowY}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcPlus}
+              strokeWidth="2.2"
+            />
+            <path
+              d={`M ${leftRightEdge} ${starterRowY + 26} H 290 V ${batteryRowY + 21} H ${rightRightEdge}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcMinus}
+              strokeWidth="1.6"
+            />
           </>
         ) : (
           <>
-            <path d="M 86 34 H 248" fill="none" stroke={WIRE_COLORS.dcPlus} strokeWidth="2.2" />
-            <path d="M 86 44 H 236 V 102 H 248" fill="none" stroke={WIRE_COLORS.dcMinus} strokeWidth="1.6" />
+            <path
+              d={`M 70 ${starterRowY + PREVIEW_NODE_H} V ${batteryRowY}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcPlus}
+              strokeWidth="2.2"
+            />
+            <path
+              d={`M 82 ${starterRowY + PREVIEW_NODE_H} V ${starterRowY + PREVIEW_NODE_H + 9} H ${rightCenterX} V ${batteryRowY}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcMinus}
+              strokeWidth="1.6"
+            />
           </>
         )}
 
         {/* Trennrelais loop warning path if active */}
         {hasLoopError && (
           <path
-            d="M 48 56 V 146 H 124"
+            d={`M ${PREVIEW_COL_LEFT} ${starterRowY + 21} H 6 V ${eblRowY + 16} H ${PREVIEW_COL_LEFT}`}
             fill="none"
             stroke={WIRE_COLORS.dcPlus}
             strokeWidth="2"
@@ -186,38 +287,67 @@ function LiveEblSchematicPreview({
           />
         )}
 
-        {/* Solar -> MPPT -> Bus */}
-        {hasSolar && (
+        {/* Solar -> MPPT -> LiFePO4 */}
+        {solarRowY !== null && (
           <>
             <path
-              d="M 86 96 H 124"
+              d={`M ${leftRightEdge} ${solarRowY + 21} H ${PREVIEW_COL_RIGHT}`}
               fill="none"
               stroke={WIRE_COLORS.solar}
               strokeWidth="2"
               strokeDasharray="3 3"
             />
-            <path d="M 206 96 H 230 V 34 H 248" fill="none" stroke={WIRE_COLORS.dcPlus} strokeWidth="1.8" />
+            <path
+              d={`M 200 ${solarRowY + PREVIEW_NODE_H} V ${batteryRowY - 6} H 96 V ${batteryRowY}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcPlus}
+              strokeWidth="1.8"
+            />
           </>
         )}
 
-        {/* LiFePO4 -> Shunt -> Bus -> EBL */}
-        <path d="M 294 56 V 86" fill="none" stroke={WIRE_COLORS.dcMinus} strokeWidth="1.8" />
-        <path d="M 248 48 H 222 V 144 H 206" fill="none" stroke={WIRE_COLORS.dcPlus} strokeWidth="2.2" />
+        {/* LiFePO4 <-> Shunt -> EBL */}
         <path
-          d={hasExternalShunt ? 'M 248 106 H 228 V 156 H 206' : 'M 248 52 H 228 V 156 H 206'}
+          d={`M ${leftRightEdge} ${batteryRowY + 21} H ${PREVIEW_COL_RIGHT}`}
+          fill="none"
+          stroke={WIRE_COLORS.dcMinus}
+          strokeWidth="1.8"
+        />
+        <path
+          d={`M 70 ${batteryRowY + PREVIEW_NODE_H} V ${eblRowY}`}
+          fill="none"
+          stroke={WIRE_COLORS.dcPlus}
+          strokeWidth="2.2"
+        />
+        <path
+          d={
+            hasExternalShunt
+              ? `M 200 ${batteryRowY + PREVIEW_NODE_H} V ${batteryRowY + PREVIEW_NODE_H + 11} H 86 V ${eblRowY}`
+              : `M 86 ${batteryRowY + PREVIEW_NODE_H} V ${eblRowY}`
+          }
           fill="none"
           stroke={WIRE_COLORS.dcMinus}
           strokeWidth="1.6"
         />
 
         {/* EBL -> 12V Loads */}
-        <path d="M 206 148 H 248" fill="none" stroke={WIRE_COLORS.dcPlus} strokeWidth="2" />
-        <path d="M 206 158 H 248" fill="none" stroke={WIRE_COLORS.dcMinus} strokeWidth="1.5" />
+        <path
+          d={`M ${leftRightEdge} ${eblRowY + 16} H ${PREVIEW_COL_RIGHT}`}
+          fill="none"
+          stroke={WIRE_COLORS.dcPlus}
+          strokeWidth="2"
+        />
+        <path
+          d={`M ${leftRightEdge} ${eblRowY + 26} H ${PREVIEW_COL_RIGHT}`}
+          fill="none"
+          stroke={WIRE_COLORS.dcMinus}
+          strokeWidth="1.5"
+        />
 
-        {/* 230V Shore -> EBL (and optionally NVS) */}
-        {config.keepShorePower && (
+        {/* 230V Shore -> EBL */}
+        {shoreRowY !== null && (
           <path
-            d="M 86 164 H 106 V 126 H 165 V 134"
+            d={`M ${leftCenterX} ${shoreRowY} V ${eblRowY + PREVIEW_NODE_H}`}
             fill="none"
             stroke={WIRE_COLORS.acL}
             strokeWidth="1.8"
@@ -226,19 +356,24 @@ function LiveEblSchematicPreview({
         )}
 
         {/* Inverter + NVS */}
-        {hasInverter && (
+        {inverterRowY !== null && (
           <>
-            <path d="M 248 42 H 214 V 198 H 206" fill="none" stroke={WIRE_COLORS.dcPlus} strokeWidth="1.8" />
             <path
-              d="M 206 202 H 248"
+              d={`M 124 ${batteryRowY + PREVIEW_NODE_H} V ${batteryRowY + PREVIEW_NODE_H + 6} H 148 V ${inverterRowY - 9} H ${leftCenterX} V ${inverterRowY}`}
+              fill="none"
+              stroke={WIRE_COLORS.dcPlus}
+              strokeWidth="1.8"
+            />
+            <path
+              d={`M ${leftRightEdge} ${inverterRowY + 21} H ${PREVIEW_COL_RIGHT}`}
               fill="none"
               stroke={WIRE_COLORS.acL}
               strokeWidth="1.8"
               strokeDasharray="6 3"
             />
-            {hasNvs && (
+            {hasNvs && shoreRowY !== null && (
               <path
-                d="M 86 174 H 100 V 214 H 286 V 212"
+                d={`M ${leftRightEdge} ${shoreRowY + 21} H ${rightCenterX} V ${inverterRowY}`}
                 fill="none"
                 stroke={WIRE_COLORS.acL}
                 strokeWidth="1.4"
@@ -250,138 +385,134 @@ function LiveEblSchematicPreview({
 
         {/* Nodes */}
         {/* Starter Battery */}
-        <g transform="translate(14, 18)">
-          <rect width="72" height="38" rx="4" className="fill-card stroke-border" strokeWidth="1.2" />
-          <text x="36" y="16" textAnchor="middle" className="fill-foreground text-[8.5px] font-semibold">
+        <g transform={`translate(${PREVIEW_COL_LEFT}, ${starterRowY})`}>
+          <rect
+            width={PREVIEW_NODE_W}
+            height={PREVIEW_NODE_H}
+            rx="4"
+            className="fill-card stroke-border"
+            strokeWidth="1.2"
+          />
+          <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
             Starter
           </text>
-          <text x="36" y="29" textAnchor="middle" className="fill-muted-foreground font-mono text-[7.5px]">
+          <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
             12V AGM
           </text>
         </g>
 
         {/* Booster */}
         {hasBooster && (
-          <g transform="translate(124, 18)">
-            <rect width="82" height="38" rx="4" className="fill-card stroke-primary" strokeWidth="1.3" />
-            <text x="41" y="16" textAnchor="middle" className="fill-foreground text-[8.5px] font-semibold">
+          <g transform={`translate(${PREVIEW_COL_RIGHT}, ${starterRowY})`}>
+            <rect
+              width={PREVIEW_NODE_W}
+              height={PREVIEW_NODE_H}
+              rx="4"
+              className="fill-card stroke-primary"
+              strokeWidth="1.3"
+            />
+            <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
               Booster
             </text>
-            <text
-              x="41"
-              y="29"
-              textAnchor="middle"
-              className="fill-primary font-mono text-[8px] font-semibold"
-            >
+            <text x="64" y="34" textAnchor="middle" className="fill-primary font-mono text-xs font-semibold">
               {config.boosterAmps} A DC-DC
             </text>
           </g>
         )}
 
-        {/* House LiFePO4 */}
-        <g transform="translate(248, 18)">
-          <rect width="98" height="38" rx="4" className="fill-moss/10 stroke-moss" strokeWidth="1.4" />
-          <text x="49" y="16" textAnchor="middle" className="fill-foreground text-[8.5px] font-semibold">
-            LiFePO4
-          </text>
-          <text x="49" y="29" textAnchor="middle" className="fill-moss font-mono text-[8px] font-semibold">
-            {config.lifepo4CapacityAh} Ah · BMS
-          </text>
-        </g>
-
         {/* Solar + MPPT */}
-        {hasSolar && (
+        {solarRowY !== null && (
           <>
-            <g transform="translate(14, 78)">
+            <g transform={`translate(${PREVIEW_COL_LEFT}, ${solarRowY})`}>
               <rect
-                width="72"
-                height="34"
+                width={PREVIEW_NODE_W}
+                height={PREVIEW_NODE_H}
                 rx="4"
                 className="fill-primary/10 stroke-primary/70"
                 strokeWidth="1.1"
               />
-              <text x="36" y="15" textAnchor="middle" className="fill-foreground text-[8.5px] font-semibold">
+              <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
                 Solar
               </text>
-              <text
-                x="36"
-                y="26"
-                textAnchor="middle"
-                className="fill-muted-foreground font-mono text-[7.5px]"
-              >
+              <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
                 {config.solarWp} Wp
               </text>
             </g>
-            <g transform="translate(124, 78)">
-              <rect width="82" height="34" rx="4" className="fill-card stroke-primary/70" strokeWidth="1.1" />
-              <text x="41" y="15" textAnchor="middle" className="fill-foreground text-[8.5px] font-semibold">
+            <g transform={`translate(${PREVIEW_COL_RIGHT}, ${solarRowY})`}>
+              <rect
+                width={PREVIEW_NODE_W}
+                height={PREVIEW_NODE_H}
+                rx="4"
+                className="fill-card stroke-primary/70"
+                strokeWidth="1.1"
+              />
+              <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
                 MPPT
               </text>
-              <text
-                x="41"
-                y="26"
-                textAnchor="middle"
-                className="fill-muted-foreground font-mono text-[7.5px]"
-              >
+              <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
                 Solarregler
               </text>
             </g>
           </>
         )}
 
-        {/* SmartShunt */}
-        <g transform="translate(248, 86)">
+        {/* House LiFePO4 */}
+        <g transform={`translate(${PREVIEW_COL_LEFT}, ${batteryRowY})`}>
           <rect
-            width="98"
-            height="32"
+            width={PREVIEW_NODE_W}
+            height={PREVIEW_NODE_H}
+            rx="4"
+            className="fill-moss/10 stroke-moss"
+            strokeWidth="1.4"
+          />
+          <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
+            LiFePO4
+          </text>
+          <text x="64" y="34" textAnchor="middle" className="fill-moss font-mono text-xs font-semibold">
+            {config.lifepo4CapacityAh} Ah · BMS
+          </text>
+        </g>
+
+        {/* SmartShunt */}
+        <g transform={`translate(${PREVIEW_COL_RIGHT}, ${batteryRowY})`}>
+          <rect
+            width={PREVIEW_NODE_W}
+            height={PREVIEW_NODE_H}
             rx="4"
             className={hasExternalShunt ? 'fill-card stroke-primary' : 'fill-muted/50 stroke-border'}
             strokeWidth="1.2"
             strokeDasharray={hasExternalShunt ? undefined : '3 2'}
           />
-          <text x="49" y="14" textAnchor="middle" className="fill-foreground text-[8px] font-semibold">
+          <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
             {hasExternalShunt ? 'SmartShunt' : 'EBL-Shunt'}
           </text>
-          <text x="49" y="25" textAnchor="middle" className="fill-muted-foreground font-mono text-[7px]">
+          <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
             {hasExternalShunt ? '500 A zentral' : 'intern (Achtung)'}
           </text>
         </g>
 
-        {/* Shore Power */}
-        {config.keepShorePower && (
-          <g transform="translate(14, 148)">
-            <rect width="72" height="36" rx="4" className="fill-card stroke-border" strokeWidth="1.2" />
-            <text x="36" y="16" textAnchor="middle" className="fill-foreground text-[8px] font-semibold">
-              230V CEE
-            </text>
-            <text x="36" y="28" textAnchor="middle" className="fill-muted-foreground font-mono text-[7px]">
-              30mA FI/LS
-            </text>
-          </g>
-        )}
-
         {/* Electroblock (EBL) */}
-        <g transform="translate(124, 134)">
+        <g transform={`translate(${PREVIEW_COL_LEFT}, ${eblRowY})`}>
           <rect
-            width="82"
-            height="38"
+            width={PREVIEW_NODE_W}
+            height={PREVIEW_NODE_H}
             rx="4"
             className={
               hasLoopError ? 'fill-destructive/15 stroke-destructive' : 'fill-card stroke-foreground/60'
             }
             strokeWidth="1.5"
           />
-          <text x="41" y="16" textAnchor="middle" className="fill-foreground text-[8.5px] font-semibold">
+          <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
             {modelShortName}
           </text>
           <text
-            x="41"
-            y="29"
+            x="64"
+            y="34"
             textAnchor="middle"
             className={
               hasLoopError
-                ? 'fill-destructive font-mono text-[7px] font-semibold'
-                : 'fill-muted-foreground font-mono text-[7px]'
+                ? 'fill-destructive font-mono text-xs font-semibold'
+                : 'fill-muted-foreground font-mono text-xs'
             }
           >
             {hasLoopError
@@ -393,44 +524,71 @@ function LiveEblSchematicPreview({
         </g>
 
         {/* 12V Loads */}
-        <g transform="translate(248, 136)">
-          <rect width="98" height="34" rx="4" className="fill-card stroke-border" strokeWidth="1.2" />
-          <text x="49" y="15" textAnchor="middle" className="fill-foreground text-[8.5px] font-semibold">
+        <g transform={`translate(${PREVIEW_COL_RIGHT}, ${eblRowY})`}>
+          <rect
+            width={PREVIEW_NODE_W}
+            height={PREVIEW_NODE_H}
+            rx="4"
+            className="fill-card stroke-border"
+            strokeWidth="1.2"
+          />
+          <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
             12V Bordnetz
           </text>
-          <text x="49" y="26" textAnchor="middle" className="fill-muted-foreground font-mono text-[7.5px]">
+          <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
             Licht · Pumpe
           </text>
         </g>
 
+        {/* Shore Power */}
+        {shoreRowY !== null && (
+          <g transform={`translate(${PREVIEW_COL_LEFT}, ${shoreRowY})`}>
+            <rect
+              width={PREVIEW_NODE_W}
+              height={PREVIEW_NODE_H}
+              rx="4"
+              className="fill-card stroke-border"
+              strokeWidth="1.2"
+            />
+            <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
+              230V CEE
+            </text>
+            <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
+              30mA FI/LS
+            </text>
+          </g>
+        )}
+
         {/* Inverter + 230V Sockets */}
-        {hasInverter && (
+        {inverterRowY !== null && (
           <>
-            <g transform="translate(124, 184)">
-              <rect width="82" height="34" rx="4" className="fill-card stroke-border" strokeWidth="1.2" />
-              <text x="41" y="15" textAnchor="middle" className="fill-foreground text-[8px] font-semibold">
+            <g transform={`translate(${PREVIEW_COL_LEFT}, ${inverterRowY})`}>
+              <rect
+                width={PREVIEW_NODE_W}
+                height={PREVIEW_NODE_H}
+                rx="4"
+                className="fill-card stroke-border"
+                strokeWidth="1.2"
+              />
+              <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
                 Wechselr.
               </text>
-              <text
-                x="41"
-                y="26"
-                textAnchor="middle"
-                className="fill-muted-foreground font-mono text-[7.5px]"
-              >
+              <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
                 {config.inverterWatts} W
               </text>
             </g>
-            <g transform="translate(248, 184)">
-              <rect width="98" height="34" rx="4" className="fill-card stroke-border" strokeWidth="1.2" />
-              <text x="49" y="15" textAnchor="middle" className="fill-foreground text-[8px] font-semibold">
+            <g transform={`translate(${PREVIEW_COL_RIGHT}, ${inverterRowY})`}>
+              <rect
+                width={PREVIEW_NODE_W}
+                height={PREVIEW_NODE_H}
+                rx="4"
+                className="fill-card stroke-border"
+                strokeWidth="1.2"
+              />
+              <text x="64" y="18" textAnchor="middle" className="fill-foreground text-xs font-semibold">
                 {hasNvs ? 'NVS → 230V' : '230V Insel'}
               </text>
-              <text
-                x="49"
-                y="26"
-                textAnchor="middle"
-                className="fill-muted-foreground font-mono text-[7.5px]"
-              >
+              <text x="64" y="34" textAnchor="middle" className="fill-muted-foreground font-mono text-xs">
                 Steckdosenkreis
               </text>
             </g>
@@ -439,7 +597,7 @@ function LiveEblSchematicPreview({
       </svg>
 
       {/* Legend */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-2 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <svg className="h-1.5 w-3.5 shrink-0" viewBox="0 0 14 4" aria-hidden="true">
             <line x1="0" y1="2" x2="14" y2="2" stroke={WIRE_COLORS.dcPlus} strokeWidth="2.5" />

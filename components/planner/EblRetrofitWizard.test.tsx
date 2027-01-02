@@ -439,4 +439,110 @@ describe('EblRetrofitWizard', () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(document.activeElement?.tagName).toBe('H2');
   });
+
+  it('rendert die Live-Topologie-Vorschau einrahmig, mit viewBox <= 304 px und >= 12 px SVG-Labels', () => {
+    render(<EblRetrofitWizard open onClose={vi.fn()} initialStep={4} />);
+
+    // Mobile-Vorschau ebenfalls öffnen, um beide Instanzen zu prüfen
+    fireEvent.click(screen.getByTestId('ebl-mobile-preview-toggle'));
+
+    for (const testId of ['ebl-live-preview', 'ebl-mobile-live-preview']) {
+      const container = screen.getByTestId(testId);
+      expect(container).toHaveClass('border', 'border-border');
+      expect(container).not.toHaveClass('p-3');
+
+      const header = container.firstElementChild;
+      const footer = container.lastElementChild;
+      expect(header).toHaveClass('border-b', 'border-border');
+      expect(footer).toHaveClass('border-t', 'border-border');
+
+      const svg = container.querySelector('svg[role="img"]');
+      expect(svg).not.toBeNull();
+      expect(svg).not.toHaveClass('border');
+      expect(svg).toHaveAttribute('aria-label', expect.stringContaining('EBL 99'));
+
+      const viewBox = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number) ?? [];
+      expect(viewBox).toHaveLength(4);
+      const vbWidth = viewBox[2] ?? Number.POSITIVE_INFINITY;
+      expect(vbWidth).toBeLessThanOrEqual(304);
+
+      const textNodes = Array.from(svg?.querySelectorAll('text') ?? []);
+      expect(textNodes.length).toBeGreaterThanOrEqual(10);
+      for (const textNode of textNodes) {
+        const cls = textNode.getAttribute('class') ?? '';
+        expect(cls).toMatch(/\btext-xs\b/);
+        expect(cls).not.toMatch(/\btext-\[(?:[0-9]|1[01])(?:\.\d+)?px\]/);
+      }
+    }
+  });
+
+  it('blendet optionale Reihen dynamisch ein/aus und zeigt alle sicherheitsrelevanten Vorschau-Labels', () => {
+    render(<EblRetrofitWizard open onClose={vi.fn()} initialStep={1} />);
+
+    const getPreviewSvg = () => {
+      const preview = screen.getByTestId('ebl-live-preview');
+      const svg = preview.querySelector('svg[role="img"]');
+      expect(svg).not.toBeNull();
+      return { preview, svg: svg! };
+    };
+    const getViewBoxHeight = () => {
+      const parts = getPreviewSvg().svg.getAttribute('viewBox')?.split(/\s+/).map(Number) ?? [];
+      return parts[3] ?? 0;
+    };
+
+    // Langer Modellname (CBE DS300) + Standardzustand (Solar an, Landstrom an, kein WR)
+    fireEvent.click(screen.getByTestId('ebl-model-cbe-ds300'));
+    const baseHeight = getViewBoxHeight();
+    expect(getPreviewSvg().preview).toHaveTextContent('CBE DS300');
+    expect(getPreviewSvg().preview).toHaveTextContent('30mA FI/LS');
+    expect(getPreviewSvg().preview).toHaveTextContent('500 A zentral');
+    expect(getPreviewSvg().preview).toHaveTextContent('TR inaktiv');
+
+    // Schritt 2: 280 Ah + ohne Booster
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    fireEvent.click(screen.getByTestId('ebl-capacity-280'));
+    fireEvent.click(screen.getByTestId('ebl-booster-0'));
+    expect(getPreviewSvg().preview).toHaveTextContent('280 Ah · BMS');
+    expect(getPreviewSvg().preview).not.toHaveTextContent('DC-DC');
+
+    // Booster wieder aktivieren für Trennrelais-Schleife
+    fireEvent.click(screen.getByTestId('ebl-booster-50'));
+    expect(getPreviewSvg().preview).toHaveTextContent('50 A DC-DC');
+
+    // Schritt 3: Aktive Trennrelais-Schleife + interner EBL-Shunt
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    fireEvent.click(screen.getByTestId('ebl-trennrelais-active'));
+    fireEvent.click(screen.getByTestId('ebl-shunt-internal'));
+    expect(getPreviewSvg().preview).toHaveTextContent('TR-Schleife!');
+    expect(getPreviewSvg().preview).toHaveTextContent('EBL-Shunt');
+    expect(getPreviewSvg().preview).toHaveTextContent('intern (Achtung)');
+
+    // Schritt 4: Solar aus -> Höhe schrumpft
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    fireEvent.click(screen.getByTestId('ebl-solar-0'));
+    const withoutSolarHeight = getViewBoxHeight();
+    expect(withoutSolarHeight).toBeLessThan(baseHeight);
+    expect(getPreviewSvg().preview).not.toHaveTextContent('Solarregler');
+
+    // Wechselrichter mit NVS ein -> Höhe wächst
+    fireEvent.click(screen.getByTestId('ebl-inverter-1200'));
+    const withInverterHeight = getViewBoxHeight();
+    expect(withInverterHeight).toBeGreaterThan(withoutSolarHeight);
+    expect(getPreviewSvg().preview).toHaveTextContent('NVS → 230V');
+    expect(getPreviewSvg().preview).toHaveTextContent('Steckdosenkreis');
+
+    // NVS deaktivieren (Landstrom bleibt aktiv) -> 230V Insel statt NVS
+    fireEvent.click(screen.getByTestId('ebl-nvs-toggle'));
+    expect(getPreviewSvg().preview).toHaveTextContent('30mA FI/LS');
+    expect(getPreviewSvg().preview).toHaveTextContent('230V Insel');
+    expect(getPreviewSvg().preview).toHaveTextContent('Steckdosenkreis');
+
+    // Landstrom aus -> 230V CEE klappt ein, Wechselrichter bleibt 230V Insel
+    fireEvent.click(screen.getByTestId('ebl-shore-toggle'));
+    const withoutShoreHeight = getViewBoxHeight();
+    expect(withoutShoreHeight).toBeLessThan(withInverterHeight);
+    expect(getPreviewSvg().preview).not.toHaveTextContent('30mA FI/LS');
+    expect(getPreviewSvg().preview).toHaveTextContent('230V Insel');
+    expect(getPreviewSvg().preview).toHaveTextContent('Steckdosenkreis');
+  });
 });

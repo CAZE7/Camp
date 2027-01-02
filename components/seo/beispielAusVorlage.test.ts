@@ -8,6 +8,7 @@ import { EBL_NACHRUESTUNG_CONTENT } from '@/lib/seo/content/beispiele/ebl-nachru
 import { EXPEDITION_48V_CONTENT } from '@/lib/seo/content/beispiele/expedition-48v';
 import { BEISPIELE_HUB } from '@/lib/seo/content/beispiele/hub';
 import { GROSSES_AUTARK_CONTENT } from '@/lib/seo/content/beispiele/grosses-autark-setup';
+import { KABELQUERSCHNITT_CONTENT } from '@/lib/seo/content/kabelquerschnitt';
 import { NETZVORRANGSCHALTUNG_230V_CONTENT } from '@/lib/seo/content/beispiele/netzvorrangschaltung-230v';
 import { POWERSTATION_HYBRID_CONTENT } from '@/lib/seo/content/beispiele/powerstation-hybrid';
 import { WOCHENEND_CAMPER_CONTENT } from '@/lib/seo/content/beispiele/wochenend-camper';
@@ -21,6 +22,7 @@ import {
   mitVorlagenTabellen,
   tagesenergieWh,
   vorlagenKennwerte,
+  vorlagenVergleichsTabelle,
   type BeispielVorlageId,
 } from './beispielAusVorlage';
 
@@ -68,7 +70,7 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
 
     const autark = leitungsTabelle('autark');
     expect(autark.rows.find((row) => row[0] === 'Landstrom → Wechselrichter')?.[3]).toBe(
-      'FI/LS (RCBO) B16, Typ B, 6 kA'
+      'LS-Schalter (MCB) B16, 2-polig, 6 kA'
     );
     expect(autark.rows.find((row) => row[0] === 'Wechselrichter → 230-V-Verbraucher')?.[3]).toBe(
       'FI/LS (RCBO) B10, Typ B, 6 kA'
@@ -110,7 +112,12 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
       expect(hydrateBeispielPage(page), id).toEqual(rendered);
     }
 
-    expect(hydrateBeispielPage(BEISPIELE_HUB)).toBe(BEISPIELE_HUB);
+    const hydratedHub = hydrateBeispielPage(BEISPIELE_HUB);
+    const hubTable = hydratedHub.sections.find((s) => s.id === 'karten')?.table;
+    expect(hubTable?.rows).toHaveLength(PLANNER_TEMPLATES.length);
+    expect(hubTable?.rows).toEqual(vorlagenVergleichsTabelle().rows);
+    expect(JSON.stringify(hydratedHub)).toContain('2.400 W WR');
+    expect(hydrateBeispielPage(KABELQUERSCHNITT_CONTENT)).toBe(KABELQUERSCHNITT_CONTENT);
   });
 
   it('verlinkt jede Karte und Detailseite mit href, detailPath und primärem Planer-Button', () => {

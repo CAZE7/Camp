@@ -91,7 +91,7 @@ export function CadWizardStepper<TStep extends number = number>({
                         : undefined
                     }
                     onClick={() => onSelectStep(entry.step)}
-                    aria-label={`Schritt ${entry.step}: ${label}`}
+                    aria-label={`Schritt ${entry.step}: ${label}${isCompleted ? ' (abgeschlossen)' : ''}`}
                     aria-current={isActive ? 'step' : undefined}
                     className="flex min-h-11 min-w-11 items-center justify-center rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
@@ -133,6 +133,7 @@ export function CadWizardStepper<TStep extends number = number>({
                   className="flex min-h-11 min-w-0 items-center gap-2 rounded px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:min-h-9"
                 >
                   <span
+                    aria-hidden="true"
                     className={cn(
                       'flex h-6 w-6 shrink-0 items-center justify-center rounded font-mono text-xs font-semibold',
                       stepIndexClasses(isActive, isCompleted)
@@ -148,6 +149,7 @@ export function CadWizardStepper<TStep extends number = number>({
                   >
                     {entry.title}
                   </span>
+                  {isCompleted && <span className="sr-only"> (abgeschlossen)</span>}
                 </button>
                 {idx < steps.length - 1 && <div className="h-px flex-1 bg-border" aria-hidden="true" />}
               </div>

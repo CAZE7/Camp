@@ -55,6 +55,9 @@ export const SITE_ORIGIN = `https://${SITE_HOST}`;
  */
 export const SITE_NAME = '12V-Planer';
 
+/** Kanonischer Profilpfad des benannten Autors (JSON-LD `Person.url` und Open Graph `article:author`). */
+export const SITE_AUTHOR_PROFILE_PATH = '/ueber-12v-planer/#autor';
+
 /** Basis-Pfad des Exports, z. B. `/Camp`; leer bei Auslieferung unter `/`. */
 export const SITE_BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
 

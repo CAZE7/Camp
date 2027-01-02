@@ -1558,8 +1558,9 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
     applyFuseTypes(pvEdges48, pvNodes48, 12.8, pvEdges48);
     expect(pvEdges48[1]?.data?.fuseType).toBe('mrbf');
 
-    // 2) PV-Kante mit 2× 35 V STC in Reihe (Kalt-Voc ≈ 79,8 V > 58 V MRBF) bei 15 A (unter Class-T-Mindeststrom)
-    // -> keine modellierte Bauform passt -> bleibt ehrlich undefined (Regel M, kein stiller ATO-Fallback!)
+    // 2) PV-Kante mit 2× 35 V STC in Reihe (Kalt-Voc ≈ 79,8 V > 58 V MRBF):
+    //    - bei 15 A (1–30 A) -> wählt IEC 60269-6 gPV (nie 32-V-ATO oder 58-V-MRBF)
+    //    - bei 35 A (> 30 A gPV-Obergrenze, < 100 A Class-T-Mindeststrom) -> bleibt ehrlich undefined (Regel M!)
     const pvNodes80: Node[] = [
       fixtureNode('p1', 'solar', { label: 'PV1', watts: 200, voc: 35, isc: 8, tempCoefficient: -0.35 }),
       fixtureNode('p2', 'solar', { label: 'PV2', watts: 200, voc: 35, isc: 8, tempCoefficient: -0.35 }),
@@ -1584,7 +1585,20 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
       }) as CableEdge,
     ];
     applyFuseTypes(pvEdges80, pvNodes80, 12.8, pvEdges80);
-    expect(pvEdges80[1]?.data?.fuseType).toBeUndefined();
+    expect(pvEdges80[1]?.data?.fuseType).toBe('gpv');
+
+    const pvEdges80HighCurrent: CableEdge[] = [
+      pvEdges80[0]!,
+      fixtureEdge('e-s2-35a', 'p2', 'plus', 'mppt', 'pv_plus', {
+        edgeDomain: 'Solar',
+        crossSection: 10,
+        length: 2,
+        fuseSize: 35,
+      }) as CableEdge,
+      pvEdges80[2]!,
+    ];
+    applyFuseTypes(pvEdges80HighCurrent, pvNodes80, 12.8, pvEdges80HighCurrent);
+    expect(pvEdges80HighCurrent[1]?.data?.fuseType).toBeUndefined();
 
     // Sicherungs-Totzone: 1.5 mm² hat I_z = 11.55 A (max Norm-Sicherung 10 A), Laststrom 10.5 A ->
     // 10.5 A <= I_z (11.55 A), aber keine Norm-Sicherung im Intervall [10.5, 11.55] -> fuseWarning = true!
@@ -2193,9 +2207,9 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
     const schedule = buildCableSchedule(dualNodes, dualEdges);
     const loadRow = schedule.find((r) => r.edgeId === 'e-load-p');
     expect(loadRow).toBeDefined();
-    // 10 A auf 5 m (Hin+Rück = 10 m) mit 2,5 mm² bei κ=58: ΔU = 2*5*10/(58*2.5) = 0.6897 V -> bei 24 V = 2.87% (bei 12 V wären es 5.75%!)
+    // 10 A auf 5 m (Hin+Rück = 10 m) mit 2,5 mm² bei 70 °C (ρ = 0,02094): ΔU ≈ 0,838 V -> bei 24 V = 3,49% (bei 12 V wären es 6,98%!)
     expect(loadRow!.voltageDropPercent).not.toBeNull();
-    expect(loadRow!.voltageDropPercent!).toBeLessThan(3.5);
+    expect(loadRow!.voltageDropPercent!).toBeLessThan(4.0);
 
     // Spannungskonflikt-Insel (12,8 V + 25,6 V an gleicher Busbar) -> voltageDropPercent: null + voltageUnverifiable: true
     const conflictNodes: ReactFlowNode[] = [

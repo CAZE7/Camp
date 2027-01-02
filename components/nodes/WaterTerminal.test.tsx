@@ -64,7 +64,7 @@ describe('WaterTerminal — unified schematic handles across all 11 water nodes'
         if (!match) continue;
 
         const expectedPin = getWaterTerminalPinLabel(expectedHandle.type);
-        const expectedLabel = getWaterTerminalAccessibleLabel(expectedHandle.type);
+        const expectedLabel = getWaterTerminalAccessibleLabel(expectedHandle.type, nodeType);
         const expectedDotColor = getWaterTerminalDotColor(nodeType, expectedHandle.type);
 
         expect(match.getAttribute('data-handle-domain')).toBe('WATER');
@@ -132,6 +132,21 @@ describe('WaterTerminal — unified schematic handles across all 11 water nodes'
     expect(getWaterTerminalDotColor('shower', 'source')).toBe('var(--pipe-gray)');
     expect(getWaterTerminalDotColor('grayWaterTank', 'target')).toBe('var(--pipe-gray)');
     expect(getWaterTerminalDotColor('grayWaterTank', 'source')).toBe('var(--pipe-gray)');
+  });
+
+  it('labels graywater outputs and grayWaterTank inputs explicitly as Abwasser while keeping IN/OUT prefixes', () => {
+    expect(getWaterTerminalAccessibleLabel('source', 'grayWaterTank')).toBe('OUT – Abwasserausgang');
+    expect(getWaterTerminalAccessibleLabel('source', 'sink')).toBe('OUT – Abwasserausgang');
+    expect(getWaterTerminalAccessibleLabel('source', 'shower')).toBe('OUT – Abwasserausgang');
+    expect(getWaterTerminalAccessibleLabel('target', 'grayWaterTank')).toBe('IN – Abwassereingang');
+
+    expect(getWaterTerminalAccessibleLabel('target', 'sink')).toBe('IN – Wassereingang');
+    expect(getWaterTerminalAccessibleLabel('target', 'shower')).toBe('IN – Wassereingang');
+    expect(getWaterTerminalAccessibleLabel('source', 'freshWaterTank')).toBe('OUT – Wasserausgang');
+    expect(getWaterTerminalAccessibleLabel('target', 'freshWaterTank')).toBe('IN – Wassereingang');
+    expect(getWaterTerminalAccessibleLabel('source', 'boiler')).toBe('OUT – Wasserausgang');
+    expect(getWaterTerminalAccessibleLabel('source')).toBe('OUT – Wasserausgang');
+    expect(getWaterTerminalAccessibleLabel('target')).toBe('IN – Wassereingang');
   });
 
   it('keeps legacy handle-ID fallback in resolveHandleAccessibleName when data-handle-label is absent', () => {

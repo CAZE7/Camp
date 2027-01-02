@@ -490,7 +490,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('19.8 A');
+      expect(iscWarning?.measuredValue).toContain('19,8 A');
       // 2s2p bleibt bei ~54,9 V Kalt-Voc (< 75 V) -> keine fälschliche 4s1p-Überspannungswarnung
       expect(result.current.some((w) => w.ruleId === 'ELE-007-voc-window')).toBe(false);
     });
@@ -684,7 +684,7 @@ describe('useLiveValidation', () => {
           focusId: 'm1',
         })
       );
-      expect(iscWarning?.measuredValue).toContain('39.6 A');
+      expect(iscWarning?.measuredValue).toContain('39,6 A');
     });
 
     it('meldet MPPT-Isc-Überschreitung kritisch nach 400-W-Upgrade und warnt bei Altplan mit Isc < Imp', () => {
@@ -1087,10 +1087,10 @@ describe('useLiveValidation', () => {
     });
 
     it('ohne Querschnitt und Länge bleibt die ungeschützte Länge „nicht entscheidbar“', () => {
-      // Die Engine erfindet keine Länge: Ohne Eingaben ist der 0,2-m-Vergleich
-      // nicht führbar — der Befund ist ein Hinweis auf die Lücke, keine
-      // Behauptung über eine Verletzung.
-      const { result } = renderHook(() => useLiveValidation([battery, consumer], cable({})));
+      // Die Engine erfindet keine Länge: Ohne Eingaben und ohne verschiedene Knotenpositionen
+      // ist der 0,2-m-Vergleich nicht führbar — der Befund ist ein Hinweis auf die Lücke.
+      const stackedConsumer = { ...consumer, position: { ...battery.position } };
+      const { result } = renderHook(() => useLiveValidation([battery, stackedConsumer], cable({})));
       const gap = result.current.find(
         (w) => w.ruleId === 'AMP-003-source-protection-position' && w.type === 'info'
       );
@@ -1825,6 +1825,189 @@ describe('useLiveValidation', () => {
       expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
     });
 
+    it('erzeugt keine falschen ELE-005-BMS-Warnungen bei balancierter 2P-Daisy-Chain- und Diagonal-Bank (125 A Last, 60 A Ladung)', () => {
+      const makeNodes = (): Node[] => [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Batterie 1',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bankId: 'house-bank',
+            bankTopology: 'parallel',
+            bmsContinuousDischarge: 100,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Batterie 2',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bankId: 'house-bank',
+            bankTopology: 'parallel',
+            bmsContinuousDischarge: 100,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 140 },
+        },
+        {
+          id: 'load',
+          type: 'consumer',
+          data: { label: '1500W Last', watts: 1500 }, // 125 A
+          position: { x: 300, y: 0 },
+        },
+        {
+          id: 'chg',
+          type: 'acBatteryCharger',
+          data: { label: '60A Ladegerät', amps: 60 },
+          position: { x: 300, y: 140 },
+        },
+      ];
+
+      const daisyEdges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-jp',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-jn',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-lp',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-ln',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-cp',
+          source: 'chg',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 25, length: 1 },
+        },
+        {
+          id: 'e-cn',
+          source: 'chg',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 25, length: 1 },
+        },
+      ];
+
+      const diagonalEdges: Edge<CableEdgeData>[] = daisyEdges.map((edge) =>
+        edge.id === 'e-ln' ? { ...edge, source: 'b1' } : edge.id === 'e-cn' ? { ...edge, target: 'b1' } : edge
+      );
+
+      for (const edges of [daisyEdges, diagonalEdges]) {
+        const { result } = renderHook(() => useLiveValidation(makeNodes(), edges));
+        expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge')).toHaveLength(0);
+        expect(result.current.filter((w) => w.ruleId === 'ELE-005-bms-charge')).toHaveLength(0);
+      }
+    });
+
+    it('meldet ELE-005-bms-discharge gezielt auf der überlasteten Batterie einer gemischten Parallelbank', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Kleine Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bmsContinuousDischarge: 50, // 62.5 A > 50 A → Überlast!
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          data: {
+            label: 'Große Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            chemistry: 'LiFePO4',
+            bmsContinuousDischarge: 100, // 62.5 A <= 100 A → OK
+          },
+          position: { x: 0, y: 140 },
+        },
+        {
+          id: 'load',
+          type: 'consumer',
+          data: { label: '1500W Last', watts: 1500 }, // 125 A
+          position: { x: 300, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-jp',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-jn',
+          source: 'b1',
+          target: 'b2',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 35, length: 0.3 },
+        },
+        {
+          id: 'e-lp',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 70, length: 1 },
+        },
+        {
+          id: 'e-ln',
+          source: 'b2',
+          target: 'load',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 70, length: 1 },
+        },
+      ];
+
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const bmsWarnings = result.current.filter((w) => w.ruleId === 'ELE-005-bms-discharge');
+      expect(bmsWarnings).toHaveLength(1);
+      expect(bmsWarnings[0]?.id).toBe('bms-discharge-b1');
+      expect(bmsWarnings[0]?.measuredValue).toBe('63 A');
+    });
+
     // V2-LIMIT-001: Vorher wurde AUSSCHLIESSLICH das BMS geprüft. Jede andere
     // eingetragene Bauteilgrenze war unsichtbar.
     describe('Rule CMP: Bauteilgrenzen (V2-LIMIT-001)', () => {
@@ -1975,7 +2158,15 @@ describe('Autark-Vorlage — großer Standardplan', () => {
     expect(result.current.filter((warning) => warning.type !== 'info')).toEqual([]);
     expect(result.current.some((warning) => warning.ruleId === 'AMP-002-i2-vs-iz')).toBe(false);
     expect(result.current.some((warning) => warning.ruleId === 'ELE-008-voltage-unknown')).toBe(false);
-    expect(result.current).toHaveLength(4);
+    // 4 AC-Modellgrenzen (RCD-005 + 3× NET-003) + 8 ehrliche Regel-M-Hinweise (VDR-001/002)
+    // für die 4 einpolig gezeichneten DC-Zweige der Vorlage ohne Minus-Rückleiter.
+    expect(result.current).toHaveLength(12);
+    const vdrGaps = result.current.filter(
+      (warning) =>
+        warning.ruleId === 'VDR-001-voltage-drop-edge' || warning.ruleId === 'VDR-002-voltage-drop-path'
+    );
+    expect(vdrGaps).toHaveLength(8);
+    expect(vdrGaps.every((warning) => warning.unverified === true && warning.type === 'info')).toBe(true);
     const inverter = result.current.filter((warning) => warning.ruleId === 'RCD-005-loop-impedance');
     expect(inverter).toHaveLength(1);
     expect(inverter[0]?.title).toBe('Wechselrichter-Ausgang: Modellgrenze');
