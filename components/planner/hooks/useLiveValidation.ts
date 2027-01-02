@@ -1064,18 +1064,21 @@ export function useLiveValidation(
     }
 
     // --- Rule BMMS: BMS-Dauerstromgrenzen (AUDIT ELE-005) ---
-    // Die Batterie-/BMS-Grenzwerte sind im Datenmodell vorhanden, wurden aber
-    // nie geprüft. Eine 50-A-BMS-Batterie mit einem 1,5-kW-Wechselrichter
-    // (~138 A) wäre sonst ein „sicherer“ AutoWire-Plan. Bei explizit
-    // eingetragener Grenze summieren wir die berechneten DC-Ströme über alle
-    // Plus-Abgänge jeder Batterie (je Komponente auf deren Gesamtstrom
-    // gedeckelt, damit konservative Parallelpfad-Annahmen nicht doppelt
-    // gezählt werden).
+    // Die Batterie-/BMS-Grenzwerte werden gegen den KCL-Netto-Klemmenstrom
+    // jeder Batterie je Betriebsregime (`currentModel.byBatteryId`) geprüft.
+    // Dadurch wird bei parallelen Batteriebänken (Daisy-Chain, Diagonal,
+    // Sammelschiene) jede Batterie exakt nach ihrem Netto-Anteil bewertet
+    // (ohne Durchgangsstrom benachbarter Batterien doppelt zu zählen).
     for (const battery of batteries) {
       const dischargeLimit = Number(battery.data?.bmsContinuousDischarge || 0);
       const chargeLimit = Number(battery.data?.bmsContinuousCharge || 0);
       if (dischargeLimit <= 0 && chargeLimit <= 0) continue;
 
+      const netCurrent = currentModel.byBatteryId.get(battery.id);
+      let totalDischargeA = netCurrent?.dischargeA ?? 0;
+      let totalChargeA = netCurrent?.chargeA ?? 0;
+
+      // Fallback für explizit deklarierte `totalAmps`-Kanten ohne Flussmodell-Beiträge.
       const positiveEdges: Array<{
         edge: Edge<CableEdgeData>;
         isBatterySourcePlus: boolean;
@@ -1103,55 +1106,19 @@ export function useLiveValidation(
         });
       }
 
-      const dischargeByComponent = new Map<string, { sum: number; cap: number }>();
-      const chargeByComponent = new Map<string, { sum: number; cap: number }>();
-      let fallbackDischargeA = 0;
-      let fallbackChargeA = 0;
-
       for (const {
         edge,
         isBatterySourcePlus,
         isBatteryTargetPlus,
         isInterBatteryPlusLink,
       } of positiveEdges) {
-        // Positive Querverbindungen zwischen parallelen Batterien tragen
-        // Durchgangsstrom anderer Batterien; wenn die Batterie eigene
-        // Plus-Abgänge hat, ignorieren wir den Querverbindungs-Durchgang.
         if (isInterBatteryPlusLink && hasNonInterBatteryPlusEdge) continue;
-
-        // Topologieabhängiger Strom aus dem gemeinsamen Modell. Die Richtung
-        // wird aus den Beiträgen bestimmt, NICHT aus der Zeichenrichtung:
-        // AutoWire zeichnet Batterie→Schiene auch dann, wenn geladen wird.
         const explanation = currentModel.byEdgeId.get(edge.id);
-        const I = explanation?.operatingCurrent ?? null;
-        if (I === null) continue; // nicht bestimmbar — die Engine weist es aus
-
-        const contributions = explanation?.contributingLoads ?? [];
-        if (contributions.length > 0) {
-          for (const entry of contributions) {
-            const targetMap = entry.role === 'load' ? dischargeByComponent : chargeByComponent;
-            const prev = targetMap.get(entry.componentId);
-            targetMap.set(entry.componentId, {
-              sum: (prev?.sum ?? 0) + entry.contribution,
-              cap: prev ? Math.max(prev.cap, entry.current) : entry.current,
-            });
-          }
-        } else {
-          // Fallback nur ohne Beiträge (z. B. expliziter totalAmps): dann
-          // entscheidet die Zeichenrichtung wie bisher.
-          if (isBatterySourcePlus) fallbackDischargeA += I;
-          if (isBatteryTargetPlus) fallbackChargeA += I;
-        }
-      }
-
-      let totalDischargeA = fallbackDischargeA;
-      for (const { sum, cap } of dischargeByComponent.values()) {
-        totalDischargeA += Math.min(sum, cap);
-      }
-
-      let totalChargeA = fallbackChargeA;
-      for (const { sum, cap } of chargeByComponent.values()) {
-        totalChargeA += Math.min(sum, cap);
+        if (explanation?.calculationMethod !== 'explicit-totalAmps') continue;
+        const I = explanation.operatingCurrent;
+        if (I === null) continue;
+        if (isBatterySourcePlus) totalDischargeA += I;
+        if (isBatteryTargetPlus) totalChargeA += I;
       }
 
       if (dischargeLimit > 0 && totalDischargeA > dischargeLimit + 1e-9) {

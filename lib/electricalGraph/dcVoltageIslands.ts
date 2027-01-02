@@ -295,15 +295,22 @@ export function resolveDcVoltageIslands(
     const domain = edgeDomainForIsland(edge, src.type, tgt.type);
     if (domain !== 'DC_12V') continue;
 
-    // Batterie↔Batterie (inkl. Serien-Kabel plus↔minus) verbindet beide
-    // Batterien in derselben positiven Spannungsinsel.
+    const srcPol = handlePolarityOf(edge.sourceHandle);
+    const tgtPol = handlePolarityOf(edge.targetHandle);
+
+    // Batterie↔Batterie (inkl. Serien-Kabel plus↔minus und parallele Plus-Brücken)
+    // verbindet beide Batterien in derselben positiven Spannungsinsel — reine
+    // Minus-zu-Minus-Verbindungen (z. B. gemeinsame Masse zwischen Starter- und
+    // Aufbaubatterie hinter einem DC-DC-Wandler) bleiben negative Leitungen.
     if (src.type === 'battery' && tgt.type === 'battery') {
-      positiveEdges.push(edge);
+      if (srcPol === 'minus' && tgtPol === 'minus') {
+        negativeEdges.push(edge);
+      } else {
+        positiveEdges.push(edge);
+      }
       continue;
     }
 
-    const srcPol = handlePolarityOf(edge.sourceHandle);
-    const tgtPol = handlePolarityOf(edge.targetHandle);
     if (srcPol === 'minus' || tgtPol === 'minus') {
       negativeEdges.push(edge);
     } else {
