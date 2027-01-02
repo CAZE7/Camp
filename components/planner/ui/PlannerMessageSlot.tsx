@@ -59,19 +59,19 @@ export interface PlannerMessageSlotProps {
 
 const TONE = {
   success: {
-    border: 'border-l-success',
+    container: 'border-success/40 bg-success/10',
     icon: <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />,
   },
   warning: {
-    border: 'border-l-warn-warning',
+    container: 'border-warn-warning-border bg-warn-warning-bg',
     icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn-warning" aria-hidden="true" />,
   },
   error: {
-    border: 'border-l-destructive',
+    container: 'border-warn-critical-border bg-warn-critical-bg',
     icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />,
   },
   info: {
-    border: 'border-l-oxide',
+    container: 'border-oxide/40 bg-oxide/10',
     icon: <Info className="mt-0.5 h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />,
   },
 } as const;
@@ -126,7 +126,7 @@ export function PlannerMessageSlot({
       {visible && message && (
         <div
           data-testid="action-feedback"
-          className={`flex w-full max-w-3xl items-start gap-2 border border-l-4 border-border bg-surface-panel px-3 py-2 text-sm text-foreground ${TONE[message.type].border}`}
+          className={`flex w-full max-w-3xl items-start gap-2 rounded border px-3 py-2 text-sm text-foreground ${TONE[message.type].container}`}
         >
           {TONE[message.type].icon}
           <span className="min-w-0 flex-1 break-words">{message.message}</span>
