@@ -98,11 +98,25 @@ export function BatteryInspector({
               <select
                 {...fieldProps}
                 value={effectiveRole}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextRole = e.target.value === 'starter' ? 'starter' : 'house';
+                  if (nextRole === 'starter') {
+                    onUpdateNodeData?.(node.id, {
+                      role: 'starter',
+                      bankId: undefined,
+                      bankTopology: undefined,
+                      bankSeries: undefined,
+                      bankParallel: undefined,
+                    });
+                    return;
+                  }
                   onUpdateNodeData?.(node.id, {
-                    role: e.target.value === 'starter' ? 'starter' : 'house',
-                  })
-                }
+                    role: 'house',
+                    alternatorAmps: undefined,
+                    vehicleBaseLoadAmps: undefined,
+                    smartAlternator: undefined,
+                  });
+                }}
                 className="insp-field__input"
               >
                 <option value="house">Aufbaubatterie</option>
