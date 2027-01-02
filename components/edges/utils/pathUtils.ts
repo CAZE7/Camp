@@ -188,6 +188,16 @@ const sharePair = (a: LabelEdgeRef, b: LabelEdgeRef): boolean =>
   (a.source === b.source && a.target === b.target) || (a.source === b.target && a.target === b.source);
 
 /**
+ * Kollisionsfreier, richtungsunabhängiger Schlüssel für ein Knotenpaar.
+ * Das Längenpräfix stellt sicher, dass Sonderzeichen (z. B. `:` oder `\0`)
+ * in Knoten-IDs niemals verschiedene Paare zusammenfallen lassen.
+ */
+export const undirectedPairKey = (source: string, target: string): string => {
+  const [a, b] = source <= target ? [source, target] : [target, source];
+  return `${a.length}:${a}:${b}`;
+};
+
+/**
  * Kabeltyp einer Leitung, abgeleitet aus dem Quell-Anschluss.
  * Reihenfolge = Sortierrang der Lanes: gleiche Typen liegen dadurch
  * zwangsläufig nebeneinander im Bündel ("gleiche Kabeltypen gruppieren").
@@ -206,6 +216,36 @@ export const cableLaneType = (sourceHandle?: string | null): CableLaneType => {
 /** Plus zuerst, dann Minus, dann 230 V, dann Rest — deterministisch. */
 const cableTypeRank = (edge: LabelEdgeRef): number =>
   CABLE_TYPE_ORDER.indexOf(cableLaneType(edge.sourceHandle));
+
+const compareSiblingEdges = (a: LabelEdgeRef, b: LabelEdgeRef): number =>
+  cableTypeRank(a) - cableTypeRank(b) || compareIds(a.id, b.id);
+
+/**
+ * Gruppiert alle Kanten einmalig in O(E) nach ihrem ungerichteten Knotenpaar
+ * und sortiert Mehrfach-Buckets einmalig nach Kabeltyp und Kanten-ID.
+ * Vermeidet den O(E²)-Scan bei wiederholten `edgeLabelNudge`-Aufrufen im
+ * globalen Routing-Pass.
+ */
+export const groupSiblingEdgesByPair = (edges: readonly LabelEdgeRef[]): Map<string, LabelEdgeRef[]> => {
+  const groups = new Map<string, LabelEdgeRef[]>();
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i];
+    if (!edge) continue;
+    const key = undirectedPairKey(edge.source, edge.target);
+    const bucket = groups.get(key);
+    if (bucket) {
+      bucket.push(edge);
+    } else {
+      groups.set(key, [edge]);
+    }
+  }
+  for (const bucket of groups.values()) {
+    if (bucket.length > 1) {
+      bucket.sort(compareSiblingEdges);
+    }
+  }
+  return groups;
+};
 
 /**
  * Keeps labels apart and spreads labels when several edges share a node pair
@@ -228,20 +268,31 @@ export const edgeLabelNudge = (input: {
   source: string;
   target: string;
   sourceHandle?: string | null;
-  siblingEdges: LabelEdgeRef[];
+  siblingEdges: readonly LabelEdgeRef[];
+  /** True, wenn `siblingEdges` bereits ein vorsortierter Bucket aus `groupSiblingEdgesByPair` ist. */
+  preGrouped?: boolean;
 }): number => {
   const inputHandle = input.sourceHandle ?? null;
-  const group = input.siblingEdges
-    .filter((edge) => sharePair(edge, { id: input.edgeId, source: input.source, target: input.target }))
-    .sort((a, b) => cableTypeRank(a) - cableTypeRank(b) || compareIds(a.id, b.id));
+  const group = input.preGrouped
+    ? input.siblingEdges
+    : input.siblingEdges
+        .filter((edge) => sharePair(edge, { id: input.edgeId, source: input.source, target: input.target }))
+        .sort(compareSiblingEdges);
   if (group.length <= 1) return 0;
-  const sameHandleGroup = group.filter((edge) => (edge.sourceHandle ?? null) === inputHandle);
-  if (sameHandleGroup.length <= 1) return 0;
-  const idx = Math.max(
-    0,
-    sameHandleGroup.findIndex((edge) => edge.id === input.edgeId)
-  );
-  return (idx - (sameHandleGroup.length - 1) / 2) * PARALLEL_LABEL_SPREAD;
+  let sameHandleCount = 0;
+  let idx = -1;
+  for (let i = 0; i < group.length; i++) {
+    const edge = group[i];
+    if (edge && (edge.sourceHandle ?? null) === inputHandle) {
+      if (idx === -1 && edge.id === input.edgeId) {
+        idx = sameHandleCount;
+      }
+      sameHandleCount++;
+    }
+  }
+  if (sameHandleCount <= 1) return 0;
+  const resolvedIdx = idx === -1 ? 0 : idx;
+  return (resolvedIdx - (sameHandleCount - 1) / 2) * PARALLEL_LABEL_SPREAD;
 };
 
 const fmt = (n: number): string => (Math.round(n * 100) / 100).toString();

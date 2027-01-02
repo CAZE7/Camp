@@ -5,6 +5,8 @@ import {
   calculateEdgePath,
   polarityPathOffset,
   edgeLabelNudge,
+  groupSiblingEdgesByPair,
+  undirectedPairKey,
   SMOOTH_STEP_BORDER_RADIUS,
   PLUS_PATH_OFFSET,
   MINUS_PATH_OFFSET,
@@ -206,6 +208,80 @@ describe('Label-Sortierung derselben Node-Paar-Gruppe (M10-1)', () => {
       siblingEdges: [...siblings].reverse(),
     });
     expect(first).toBe(second);
+  });
+});
+
+describe('undirectedPairKey & groupSiblingEdgesByPair', () => {
+  it('ist symmetrisch und kollisionsfrei bei Trennzeichen in Knoten-IDs', () => {
+    expect(undirectedPairKey('node-a', 'node-b')).toBe(undirectedPairKey('node-b', 'node-a'));
+    expect(undirectedPairKey('a:b', 'c')).not.toBe(undirectedPairKey('a', 'b:c'));
+    expect(undirectedPairKey('a\0b', 'c')).not.toBe(undirectedPairKey('a', 'b\0c'));
+    expect(undirectedPairKey('', 'ab')).not.toBe(undirectedPairKey('a', 'b'));
+    expect(undirectedPairKey('1:a', 'b')).not.toBe(undirectedPairKey('1', 'a:b'));
+    expect(undirectedPairKey('a:b', 'c')).toBe(undirectedPairKey('c', 'a:b'));
+  });
+
+  it('liefert mit preGrouped exakt dieselben Versätze wie der ungruppierte Scan', () => {
+    const edges = [
+      { id: 'z-plus', source: 'a:1', target: 'b', sourceHandle: 'plus' },
+      { id: 'a-plus', source: 'b', target: 'a:1', sourceHandle: 'plus' },
+      { id: 'm-minus', source: 'a:1', target: 'b', sourceHandle: 'minus' },
+      { id: 'b-plus', source: 'a:1', target: 'b', sourceHandle: 'plus' },
+      { id: 'other-1', source: 'a', target: '1:b', sourceHandle: 'plus' },
+      { id: 'null-1', source: 'x', target: 'y', sourceHandle: null },
+      { id: 'null-2', source: 'y', target: 'x', sourceHandle: undefined },
+      { id: 'single', source: 'solo-1', target: 'solo-2', sourceHandle: 'ac-out' },
+    ];
+
+    const grouped = groupSiblingEdgesByPair(edges);
+    expect(grouped.get(undirectedPairKey('a:1', 'b'))?.map((edge) => edge.id)).toEqual([
+      'a-plus',
+      'b-plus',
+      'z-plus',
+      'm-minus',
+    ]);
+    expect(grouped.get(undirectedPairKey('a', '1:b'))?.map((edge) => edge.id)).toEqual(['other-1']);
+
+    for (const edge of edges) {
+      const ungroupedNudge = edgeLabelNudge({
+        edgeId: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle,
+        siblingEdges: edges,
+      });
+      const bucket = grouped.get(undirectedPairKey(edge.source, edge.target)) ?? [];
+      const preGroupedNudge = edgeLabelNudge({
+        edgeId: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle,
+        siblingEdges: bucket,
+        preGrouped: true,
+      });
+      expect(preGroupedNudge).toBe(ungroupedNudge);
+    }
+
+    // Fehlende edgeId im Mehrfach-Bucket liefert identischen Fallback (Index 0).
+    const bucket = grouped.get(undirectedPairKey('a:1', 'b')) ?? [];
+    expect(
+      edgeLabelNudge({
+        edgeId: 'unknown-id',
+        source: 'a:1',
+        target: 'b',
+        sourceHandle: 'plus',
+        siblingEdges: bucket,
+        preGrouped: true,
+      })
+    ).toBe(
+      edgeLabelNudge({
+        edgeId: 'unknown-id',
+        source: 'a:1',
+        target: 'b',
+        sourceHandle: 'plus',
+        siblingEdges: edges,
+      })
+    );
   });
 });
 
