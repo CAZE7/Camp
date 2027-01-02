@@ -48,6 +48,7 @@ import {
   getSystemVoltage,
   isStarterBatteryNode,
 } from '../vde-standards';
+import { isBusbarFused } from '../domain/connectionPolicy';
 import {
   FUSED_BUSBAR_ALL_HANDLES,
   FUSED_BUSBAR_MINUS_HANDLES,
@@ -552,7 +553,7 @@ function busbarBranchFusePlacement(
 ): ProtectionPlacement | null {
   if (isAc || sourceNode.type !== 'busbar' || from.polarity !== 'positive') return null;
   const sourceData = sourceNode.data as Record<string, unknown> | undefined;
-  if (sourceData?.fused !== true) return null;
+  if (!sourceData || !isBusbarFused(sourceData)) return null;
   const rating = numberField(sourceData, 'branchFuseRating');
   const variant = sourceData.fuseType;
   const repoVariant: FuseType | null = isFuseType(variant) ? variant : null;

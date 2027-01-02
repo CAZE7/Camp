@@ -501,7 +501,7 @@ export function ElectroblockInspector({
             ]}
           />
 
-          <div className="flex flex-col gap-3 rounded-lg border border-rule bg-paper/40 p-3">
+          <div className="flex flex-col gap-3 rounded border border-rule bg-paper/40 p-3">
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
               <input
                 type="checkbox"
@@ -541,7 +541,7 @@ export function ElectroblockInspector({
             </InspectorField>
           </div>
 
-          <div className="flex flex-col gap-3 rounded-lg border border-rule bg-paper/40 p-3">
+          <div className="flex flex-col gap-3 rounded border border-rule bg-paper/40 p-3">
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
               <input
                 type="checkbox"

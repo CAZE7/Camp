@@ -3796,6 +3796,26 @@ describe('lib/verify/ampacity — AMP-010 (Dauerstrom DC-Sammelschiene) & AMP-01
     expect(shuntCheck.events[0]!.kind).toBe('UNVERIFIABLE');
   });
 
+  it('AMP-010: ignoriert Alt-Daten fused=true auf einer Minus-Sammelschiene ohne falsche Sicherungs-Warnung', () => {
+    const plan = dcBackbonePlan({
+      plusBusRating: 250,
+      minusBusRating: 250,
+      shuntRating: 500,
+      loadWatts: 600,
+    });
+    const minusBus = plan.nodes.find((n) => n.id === 'bus-minus')!;
+    minusBus.data = {
+      ...minusBus.data,
+      role: 'negative',
+      fused: true,
+    };
+
+    const ctx = contextOf(plan);
+    const busCheck = checkBusbarAmpacity(ctx);
+    expect(busCheck.status).toBe('PASS');
+    expect(busCheck.events).toEqual([]);
+  });
+
   it('AMP-010 & AMP-011: melden UNVERIFIABLE bei nicht bestimmbarem Kabelstrom', () => {
     const ctx = contextOf(
       dcBackbonePlan({ plusBusRating: 250, minusBusRating: 250, shuntRating: 500, loadWatts: undefined })

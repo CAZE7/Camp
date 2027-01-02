@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
+import { isBusbarFused } from '@/lib/domain/connectionPolicy';
 import { ROUTING_TOKENS } from '@/lib/routing/tokens';
 import { isFuseType, type FuseType } from '@/lib/shortCircuit';
 
@@ -223,7 +224,7 @@ export function compactNodeRating(node: Node): string {
     case 'busbar': {
       const rating = numField(data, 'rating');
       const fuseType = strField(data, 'fuseType');
-      if (data.fused === true && rating !== null && fuseType) {
+      if (isBusbarFused(data) && rating !== null && fuseType) {
         const shortType = isFuseType(fuseType) ? FUSE_TYPE_SHORT[fuseType] : fuseType;
         return `${formatDe(rating, 0)} A ${shortType}`;
       }

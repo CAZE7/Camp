@@ -170,7 +170,7 @@ export function BatteryBankSection({
     >
       <div className="flex flex-col gap-3">
         {houseBatteries.length > 1 && (
-          <p className="rounded-lg bg-accent p-3 text-xs leading-relaxed text-foreground">
+          <p className="rounded bg-accent p-3 text-xs leading-relaxed text-foreground">
             In diesem Plan liegen {houseBatteries.length} Aufbaubatterien. Der Planer rät ihre Verschaltung
             nicht — er verdrahtet nur, was hier erklärt ist. Ohne Erklärung bleibt eine weitere Batterie
             sichtbar unverbunden.
@@ -282,7 +282,7 @@ export function BatteryBankSection({
         {/* Anzeige folgt der Rechnung: die Kennwerte kommen aus derselben
             Ableitung, die AutoWire und Bericht benutzen. */}
         {ownBank && (
-          <div className="rounded-lg border border-rule p-3 text-xs" data-testid="battery-bank-summary">
+          <div className="rounded border border-rule p-3 text-xs" data-testid="battery-bank-summary">
             <p className="mb-1 font-medium text-foreground">
               Bank „{ownBank.id}“ · {ownBank.batteryIds.length}{' '}
               {ownBank.batteryIds.length === 1 ? 'Batterie' : 'Batterien'}
