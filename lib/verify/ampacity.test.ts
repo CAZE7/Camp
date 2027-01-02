@@ -5358,4 +5358,115 @@ describe('AMP-001 auf Serien-Brücken in 3S-, 4S- und 4S2P-Batteriebänken', () 
       expect(violations.some((ev) => ev.entity.id === 'e-bat-sw')).toBe(true);
     });
   });
+
+  describe('Parallele Batteriebank: Hauptstrang-Schutz und Selektivität', () => {
+    function buildParallelBankPlan(overrides?: {
+      trunkFuseSize?: number;
+      trunkCrossSection?: number;
+    }): FixturePlan {
+      return {
+        nodes: [
+          fixtureNode('b1', 'battery', {
+            label: 'Batterie 1',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            bankId: 'haus',
+            bankTopology: 'parallel',
+          }),
+          fixtureNode('b2', 'battery', {
+            label: 'Batterie 2',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            bankId: 'haus',
+            bankTopology: 'parallel',
+          }),
+          fixtureNode('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+          fixtureNode('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+          fixtureNode('bp', 'busbar', { label: 'Plus-Busbar', role: 'plus', rating: 300 }),
+          fixtureNode('bm', 'busbar', { label: 'Minus-Busbar', role: 'minus', rating: 300 }),
+          fixtureNode('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+        ],
+        edges: [
+          fixtureEdge('e-b1-ms', 'b1', 'plus', 'ms', 'plus', {
+            crossSection: 70,
+            length: 0.2,
+            fuseSize: 100,
+            fuseType: 'classT',
+            fuseOffset: 0,
+          }),
+          fixtureEdge('e-b2-ms', 'b2', 'plus', 'ms', 'plus', {
+            crossSection: 70,
+            length: 0.2,
+            fuseSize: 100,
+            fuseType: 'classT',
+            fuseOffset: 0,
+          }),
+          fixtureEdge('e-b1-sh', 'b1', 'minus', 'sh', 'minus', { crossSection: 70, length: 0.2 }),
+          fixtureEdge('e-b2-sh', 'b2', 'minus', 'sh', 'minus', { crossSection: 70, length: 0.2 }),
+          fixtureEdge('e-ms-bp', 'ms', 'plus', 'bp', 'plus', {
+            crossSection: overrides?.trunkCrossSection ?? 120,
+            length: 0.2,
+            ...(overrides && 'trunkFuseSize' in overrides
+              ? overrides.trunkFuseSize !== undefined
+                ? { fuseSize: overrides.trunkFuseSize, fuseType: 'mrbf' as const, fuseOffset: 0 }
+                : {}
+              : { fuseSize: 160, fuseType: 'mrbf' as const, fuseOffset: 0 }),
+          }),
+          fixtureEdge('e-sh-bm', 'sh', 'minus', 'bm', 'minus', {
+            crossSection: overrides?.trunkCrossSection ?? 120,
+            length: 0.5,
+          }),
+          fixtureEdge('e-bp-inv', 'bp', 'plus', 'inv', 'plus', {
+            crossSection: 120,
+            length: 1,
+            fuseSize: 160,
+            fuseType: 'anl',
+            fuseOffset: 0,
+          }),
+          fixtureEdge('e-bm-inv', 'bm', 'minus', 'inv', 'minus', { crossSection: 120, length: 1 }),
+        ],
+      };
+    }
+
+    it('Negativkontrolle: Entfernen der Hauptstrang-Sicherung auf einer parallelen Bank löst weiterhin CRITICAL_SAFETY AMP-001 aus', () => {
+      const plan = buildParallelBankPlan({ trunkFuseSize: undefined });
+      const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+      const amp001 = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-001-ib-in-iz' && ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY'
+      );
+      expect(amp001.some((ev) => ev.entity.id === 'e-ms-bp')).toBe(true);
+      expect(amp001.some((ev) => ev.entity.id === 'e-sh-bm')).toBe(true);
+    });
+
+    it('Negativkontrolle: Unterdimensionierter Hauptstrang-Querschnitt auf einer parallelen Bank löst weiterhin CRITICAL_SAFETY AMP-001 aus', () => {
+      const plan = buildParallelBankPlan({ trunkCrossSection: 35 });
+      const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+      const amp001 = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-001-ib-in-iz' && ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY'
+      );
+      expect(amp001.some((ev) => ev.entity.id === 'e-ms-bp')).toBe(true);
+    });
+
+    it('prüft nachgelagerten WR-Zweig gegen die Hauptstrang-Sicherung und meldet keine Geschwister-AMP-005-Verstöße', () => {
+      const plan = buildParallelBankPlan();
+      const sel = checkSelectivity(contextOf(plan));
+      const siblingViolations = sel.events.filter(
+        (ev) => ev.kind === 'VIOLATION' && (ev.entity.id === 'e-b1-ms' || ev.entity.id === 'e-b2-ms')
+      );
+      expect(siblingViolations).toEqual([]);
+
+      const trunkEvent = sel.events.find((ev) => ev.entity.id === 'e-ms-bp');
+      expect(trunkEvent?.kind).toBe('UNVERIFIABLE');
+
+      const invViolation = sel.events.find((ev) => ev.kind === 'VIOLATION' && ev.entity.id === 'e-bp-inv');
+      expect(invViolation).toBeDefined();
+      expect(invViolation?.message).toContain('160 A');
+    });
+  });
 });

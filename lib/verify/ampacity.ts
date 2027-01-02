@@ -89,6 +89,7 @@ import {
   cachedUpstreamChain,
   effectiveOvercurrentDevice,
   isAdjacentUpstreamNodeType,
+  isSourceNode,
   protectionsOnCable,
   sortedCables,
   type OvercurrentPlacement,
@@ -1678,7 +1679,7 @@ export function checkSelectivity(context: PassContext): CheckResult {
 
     const chain = cachedUpstreamChain(context, cable);
 
-    const upstream = chain.devices
+    const upstreamCandidates = chain.devices
       .filter(isOvercurrentUpstream)
       .map((entry): OvercurrentUpstream => ({ entry, device: entry.placement.device }))
       // Das NÄCHSTGELEGENE vorgelagerte Organ ist der Selektivitätspartner.
@@ -1690,8 +1691,59 @@ export function checkSelectivity(context: PassContext): CheckResult {
         const bDistance = b.entry.distanceFromStartM ?? Number.POSITIVE_INFINITY;
         if (aDistance !== bDistance) return aDistance - bDistance;
         return a.device.ratedCurrentA - b.device.ratedCurrentA;
-      })[0];
+      });
+    const upstream = upstreamCandidates[0];
     if (!upstream) continue;
+
+    // Führen mehrere parallele Quellen-Zweigsicherungen (z. B. parallele
+    // Batteriezweige auf einen gemeinsamen Hauptschalter-/Sammelschienen-Strang)
+    // auf derselben kürzesten Entfernungsebene zusammen, teilt sich der Strom
+    // auf N Zweige auf. Der 1:1-Reihenvergleich (I_n,Zweig vs. I_n,Hauptstrang)
+    // wäre physikalisch unzulässig — Regel M: ehrlich als nicht entscheidbar melden.
+    const nearestDist = upstream.entry.distanceFromStartM;
+    const nearestTier = upstreamCandidates.filter((candidate) => {
+      const d = candidate.entry.distanceFromStartM;
+      if (nearestDist === null || d === null) return nearestDist === d;
+      return Math.abs(d - nearestDist) <= 1e-9;
+    });
+    if (nearestTier.length >= 2) {
+      const distinctSourceIds = new Set<string>();
+      let allDirectSourceBranches = true;
+      for (const candidate of nearestTier) {
+        if (candidate.entry.placement.host !== 'edge-data') {
+          allDirectSourceBranches = false;
+          break;
+        }
+        const upCable = context.graph.cableById.get(candidate.entry.hostId);
+        if (!upCable) {
+          allDirectSourceBranches = false;
+          break;
+        }
+        const fromIsSource = isSourceNode(context.graph, upCable.from.nodeId);
+        const toIsSource = isSourceNode(context.graph, upCable.to.nodeId);
+        if (fromIsSource === toIsSource) {
+          allDirectSourceBranches = false;
+          break;
+        }
+        distinctSourceIds.add(fromIsSource ? upCable.from.nodeId : upCable.to.nodeId);
+      }
+      if (allDirectSourceBranches && distinctSourceIds.size >= 2) {
+        evaluated += 1;
+        const entity = { kind: 'edge' as const, id: cable.edgeId };
+        const label = cableLabel(context, cable);
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Kabel ${label}: Selektivität zwischen ${distinctSourceIds.size} parallelen Quellenzweig-Sicherungen und dem gemeinsamen Hauptstrang (${describeDevice(downstream.device)}) ist mit der 1,6:1-Reihenheuristik nicht entscheidbar (Stromteilung auf parallele Zweige).`,
+            autoFixRemedy:
+              'Selektivität zwischen parallelen Batterie-Zweigsicherungen und Hauptstrang-Sicherung anhand der Hersteller-Kennlinien (I²t bei anteiligem Zweigstrom) prüfen.',
+          })
+        );
+        continue;
+      }
+    }
 
     const downstreamA = downstream.device.ratedCurrentA;
     const upstreamA = upstream.device.ratedCurrentA;
