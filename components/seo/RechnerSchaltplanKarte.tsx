@@ -196,38 +196,38 @@ export function RechnerSchaltplanKarte() {
           </g>
 
           {/* Interaktive Bauteil-Knoten */}
-          {CIRCUIT_MAP_NODES.map((node) => (
-            <a key={node.id} href={node.href} className="group cursor-pointer focus:outline-none">
+          {CIRCUIT_MAP_NODES.map((block) => (
+            <a key={block.id} href={block.href} className="group cursor-pointer focus:outline-none">
               <rect
-                x={node.x}
-                y={node.y}
-                width={node.width}
-                height={node.height}
+                x={block.x}
+                y={block.y}
+                width={block.width}
+                height={block.height}
                 rx="2"
                 fill="var(--surface-raised)"
-                stroke={node.accent ? 'var(--oxide)' : 'var(--rule-strong)'}
-                strokeWidth={node.accent ? '1.75' : '1.25'}
+                stroke={block.accent ? 'var(--oxide)' : 'var(--rule-strong)'}
+                strokeWidth={block.accent ? '1.75' : '1.25'}
                 className="transition-colors group-hover:stroke-oxide group-focus-visible:stroke-oxide group-focus-visible:stroke-[2.5]"
               />
               <text
-                x={node.x + 12}
-                y={node.y + 26}
+                x={block.x + 12}
+                y={block.y + 26}
                 fontFamily="var(--font-sans)"
                 fontSize="13"
                 fontWeight="600"
                 fill="var(--text-high)"
                 className="transition-colors group-hover:fill-oxide"
               >
-                {node.title}
+                {block.title}
               </text>
               <text
-                x={node.x + 12}
-                y={node.y + 45}
+                x={block.x + 12}
+                y={block.y + 45}
                 fontFamily="var(--font-mono)"
                 fontSize="12"
                 fill="var(--text-med)"
               >
-                {node.subtitle}
+                {block.subtitle}
               </text>
             </a>
           ))}
