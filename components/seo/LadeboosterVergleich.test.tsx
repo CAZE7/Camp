@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  LADEBOOSTER_C_RATE_WINDOWS,
+  LADEBOOSTER_DEFAULTS,
+  calculateLadeboosterSizing,
+  classifyLadeboosterDeviceClass,
+} from '@/lib/ladeboosterSizing';
+import { GERAETE, geraetAnker } from '@/lib/seo/ladeboosterGeraete';
+import { useAppStore } from '@/lib/store';
 
 import { LadeboosterVergleich } from './LadeboosterVergleich';
 
@@ -10,7 +19,9 @@ function setUrlSearch(search: string): void {
 }
 
 afterEach(() => {
+  cleanup();
   setUrlSearch('');
+  useAppStore.getState().clearSizingHandoff();
 });
 
 describe('LadeboosterVergleich', () => {
@@ -153,6 +164,64 @@ describe('LadeboosterVergleich — fertige Scan-Schicht', () => {
     const doppelt = texte.filter((text, index) => texte.indexOf(text) !== index);
     expect(doppelt, doppelt.slice(0, 3).join('\n---\n')).toEqual([]);
   });
+
+  it('rendert Einsatzfall-Kategorien im Klartext ohne „01 //“-Präfixe', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const indices = Array.from(container.querySelectorAll('.lb-verdict__index')).map((el) =>
+      (el.textContent ?? '').trim()
+    );
+    expect(indices).toEqual(['Einstieg', 'Sweet Spot', 'Mein Setup', 'Große Bänke']);
+    for (const label of indices) {
+      expect(label).not.toContain('//');
+    }
+  });
+
+  it('zeigt das B2B-Prinzipschaltbild sichtbar außerhalb von <details> über der Vergleichstabelle', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const geraeteSection = container.querySelector('#vergleich-geraete');
+    expect(geraeteSection).not.toBeNull();
+
+    const schematic = geraeteSection?.querySelector('figure.lb-schematic');
+    const tableWrap = geraeteSection?.querySelector('.lb-table-wrap');
+    expect(schematic).not.toBeNull();
+    expect(tableWrap).not.toBeNull();
+    expect(schematic?.closest('details')).toBeNull();
+    expect(
+      Boolean(
+        schematic &&
+        tableWrap &&
+        schematic.compareDocumentPosition(tableWrap) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true);
+
+    const svg = schematic?.querySelector('svg');
+    expect(svg).not.toBeNull();
+    expect(schematic?.querySelectorAll('[data-lb-fuse]')).toHaveLength(2);
+    expect(svg?.textContent).toContain('Starterbatterie');
+    expect(svg?.textContent).toContain('Ladebooster');
+    expect(svg?.textContent).toContain('Bordbatterie');
+    expect(svg?.textContent).toContain('Sicherung am Pol');
+    expect(svg?.textContent).toContain('D+ / Klemme 15');
+    expect(svg?.textContent).toContain('Masse in gleichem Querschnitt');
+
+    // Kein verstecktes SVG mehr im eingeklappten Rechen-Abschnitt.
+    expect(container.querySelector('#vergleich-rechnung svg')).toBeNull();
+  });
+
+  it('verwendet für jedes SVG-<text>-Label eine Schriftgröße von mindestens 12 px', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const svgTexts = Array.from(container.querySelectorAll('svg text'));
+    expect(svgTexts.length).toBeGreaterThan(0);
+
+    for (const textEl of svgTexts) {
+      const rawSize = textEl.getAttribute('font-size');
+      const parsed = rawSize ? Number.parseFloat(rawSize) : Number.NaN;
+      expect(
+        parsed,
+        `SVG <text> "${textEl.textContent?.trim()}" hat font-size="${rawSize}"`
+      ).toBeGreaterThanOrEqual(12);
+    }
+  });
 });
 
 /** Das Stylesheet gehört nur noch auf diese Route, nicht in die globale Kopfzeile. */
@@ -232,5 +301,146 @@ describe('LadeboosterVergleich — URL-Query-Hydration', () => {
     expect(ahInput).toHaveAttribute('aria-invalid', 'true');
     expect(container.querySelector('#ladebooster-fehler')?.textContent).toContain('50 und 1.200 Ah');
     expect(screen.queryByText('90-A-Klasse')).not.toBeInTheDocument();
+  });
+});
+
+describe('LadeboosterVergleich — Sprungziele & Planer-Übergabe', () => {
+  it('setzt bei Klick auf eine Kurzentscheidung den aktiven Klassenfilter zurück und aktualisiert den Live-Zähler', async () => {
+    const scrollIntoViewMock = vi.fn();
+    const originalDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    try {
+      const { container } = render(<LadeboosterVergleich />);
+      const filter60 = screen.getByRole('button', { name: '60–70 A' });
+      const filterAlle = screen.getByRole('button', { name: 'Alle' });
+      const zaehler = container.querySelector('[data-lb-count]');
+      const votronicCard = container.querySelector<HTMLElement>('#p-votronic-90');
+
+      expect(votronicCard).not.toBeNull();
+      fireEvent.click(filter60);
+      expect(votronicCard).toHaveClass('is-hidden');
+      expect(zaehler).toHaveTextContent('4 von 9 Geräten');
+
+      const verdictLink = container.querySelector<HTMLAnchorElement>(
+        '#vergleich-kurz a[href="#p-votronic-90"]'
+      );
+      expect(verdictLink).not.toBeNull();
+      fireEvent.click(verdictLink!);
+
+      expect(filterAlle).toHaveAttribute('aria-pressed', 'true');
+      expect(filter60).toHaveAttribute('aria-pressed', 'false');
+      expect(zaehler).toHaveTextContent('9 von 9 Geräten');
+      expect(votronicCard).not.toHaveClass('is-hidden');
+
+      await waitFor(() => {
+        expect(scrollIntoViewMock).toHaveBeenCalled();
+      });
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalDescriptor);
+      } else {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
+  });
+
+  it('setzt den Klassenfilter auch bei hashchange auf ein ausgeblendetes Gerät zurück', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const votronicCard = container.querySelector<HTMLElement>('#p-votronic-90');
+    const zaehler = container.querySelector('[data-lb-count]');
+
+    fireEvent.click(screen.getByRole('button', { name: '60–70 A' }));
+    expect(votronicCard).toHaveClass('is-hidden');
+
+    window.history.replaceState(null, '', '/camper-elektrik/ladebooster/#p-votronic-90');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+    expect(screen.getByRole('button', { name: 'Alle' })).toHaveAttribute('aria-pressed', 'true');
+    expect(zaehler).toHaveTextContent('9 von 9 Geräten');
+    expect(votronicCard).not.toHaveClass('is-hidden');
+  });
+
+  it('zeigt auf allen 9 Karten „Im Rechner prüfen" und „Im Schaltplan nutzen" nur bei belegtem stromA', () => {
+    const { container } = render(<LadeboosterVergleich />);
+
+    for (const geraet of GERAETE) {
+      const card = container.querySelector<HTMLElement>(`#${geraetAnker(geraet.id)}`);
+      expect(card, geraet.id).not.toBeNull();
+      const cardScope = within(card!);
+
+      const calcLink = cardScope.getByRole('link', { name: 'Im Rechner prüfen' });
+      expect(calcLink).toHaveAttribute('href', '#vergleich-rechner');
+
+      const plannerLink = cardScope.queryByRole('link', { name: 'Im Schaltplan nutzen' });
+      if (geraet.stromA === null) {
+        expect(plannerLink, `${geraet.id} darf keinen erfundenen Strom übergeben`).toBeNull();
+      } else {
+        expect(plannerLink, geraet.id).not.toBeNull();
+        expect(plannerLink?.getAttribute('href')).toMatch(/^\/planer\/?$/);
+      }
+    }
+  });
+
+  it('schreibt bei Klick auf „Im Schaltplan nutzen" eine gültige Ladebooster-Übergabe in useAppStore', () => {
+    const { container } = render(<LadeboosterVergleich />);
+
+    const votronicCard = container.querySelector<HTMLElement>('#p-votronic-90');
+    expect(votronicCard).not.toBeNull();
+    fireEvent.click(within(votronicCard!).getByRole('link', { name: 'Im Schaltplan nutzen' }));
+
+    const minC = LADEBOOSTER_C_RATE_WINDOWS[LADEBOOSTER_DEFAULTS.chemistry].min;
+    const expected90 = calculateLadeboosterSizing({
+      ...LADEBOOSTER_DEFAULTS,
+      batteryAh: 90 / minC,
+    });
+    const state = useAppStore.getState();
+    expect(state.pendingHandoffArrival).toBe(true);
+    expect(state.sizingHandoff.ladebooster).toMatchObject({
+      sizedCurrentA: 90,
+      targetCurrentA: 90,
+      deviceClass: classifyLadeboosterDeviceClass(90),
+      totalAlternatorLoadA: expected90.totalAlternatorLoadA,
+      alternatorUtilizationPercent: expected90.alternatorUtilizationPercent,
+      alternatorA: LADEBOOSTER_DEFAULTS.alternatorA,
+      batteryAh: LADEBOOSTER_DEFAULTS.batteryAh,
+      chemistry: LADEBOOSTER_DEFAULTS.chemistry,
+      driveHours: LADEBOOSTER_DEFAULTS.driveHours,
+    });
+
+    const orionCard = container.querySelector<HTMLElement>('#p-orion-30');
+    expect(orionCard).not.toBeNull();
+    fireEvent.click(within(orionCard!).getByRole('link', { name: 'Im Schaltplan nutzen' }));
+
+    const expected30 = calculateLadeboosterSizing({
+      ...LADEBOOSTER_DEFAULTS,
+      batteryAh: 30 / minC,
+    });
+    expect(useAppStore.getState().sizingHandoff.ladebooster).toMatchObject({
+      sizedCurrentA: 30,
+      targetCurrentA: 30,
+      deviceClass: classifyLadeboosterDeviceClass(30),
+      totalAlternatorLoadA: expected30.totalAlternatorLoadA,
+      alternatorUtilizationPercent: expected30.alternatorUtilizationPercent,
+    });
+  });
+
+  it('verlinkt in .lb-weiter auf den Ladestrom-Rechner und den Schaltplan', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const weiterNav = container.querySelector<HTMLElement>('nav.lb-weiter');
+    expect(weiterNav).not.toBeNull();
+    const weiterScope = within(weiterNav!);
+
+    expect(weiterScope.getByRole('link', { name: 'Ladestrom-Rechner' })).toHaveAttribute(
+      'href',
+      '#vergleich-rechner'
+    );
+    expect(weiterScope.getByRole('link', { name: 'Im Schaltplan planen' }).getAttribute('href')).toMatch(
+      /^\/planer\/?$/
+    );
   });
 });

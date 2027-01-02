@@ -8,6 +8,7 @@ import { requestAutoFit } from '@/lib/planner/viewportIntent';
 import { usePlannerStore } from '@/store/usePlannerStore';
 import { useProjectLibraryStore } from '@/store/useProjectLibraryStore';
 import { MAX_PROJECT_TITLE_LENGTH, type ProjectLibraryEntry } from '@/store/projectLibraryDb';
+import { InlineFeedbackBanner, type InlineFeedbackTone } from './InlineFeedbackBanner';
 
 /**
  * „Projekte“-Modal (Projektbibliothek und Wechsler).
@@ -39,6 +40,11 @@ function formatUpdatedAt(iso: string): string {
   }
 }
 
+type DialogFeedback = {
+  type: InlineFeedbackTone;
+  message: string;
+};
+
 export function ProjectLibraryModal() {
   const open = useProjectLibraryStore((state) => state.modalOpen);
   const closeModal = useProjectLibraryStore((state) => state.closeModal);
@@ -58,6 +64,7 @@ export function ProjectLibraryModal() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [dialogFeedback, setDialogFeedback] = useState<DialogFeedback | null>(null);
   const [deleteFocusNonce, setDeleteFocusNonce] = useState(0);
   const createButtonRef = useRef<HTMLButtonElement>(null);
   const renameButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -71,6 +78,14 @@ export function ProjectLibraryModal() {
         return button;
       }
     }
+    const createButton = createButtonRef.current;
+    if (createButton && createButton.isConnected && !createButton.disabled) {
+      return createButton;
+    }
+    return null;
+  }, []);
+
+  const resolveFeedbackDismissFocus = useCallback((): HTMLElement | null => {
     const createButton = createButtonRef.current;
     if (createButton && createButton.isConnected && !createButton.disabled) {
       return createButton;
@@ -114,22 +129,21 @@ export function ProjectLibraryModal() {
     setEditingId(null);
     setEditingTitle('');
     setRenameError(null);
+    setDialogFeedback(null);
     closeModal();
   };
 
   const handleCreate = async () => {
+    setDialogFeedback(null);
     const created = await createProject();
     if (!created) {
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'error',
         message: 'Neues Projekt konnte nicht angelegt werden.',
       });
       return;
     }
-    pendingFocusProjectIdRef.current = null;
-    setEditingId(null);
-    setRenameError(null);
-    closeModal();
+    handleClose();
     setPlannerMessage({
       type: 'success',
       message: `Neues Projekt „${created.title}“ angelegt.`,
@@ -137,13 +151,14 @@ export function ProjectLibraryModal() {
   };
 
   const handleSwitch = async (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     if (entry.id === activeProjectId) {
       handleClose();
       return;
     }
     const ok = await switchProject(entry.id);
     if (!ok) {
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'error',
         message: `Projekt „${entry.title}“ konnte nicht geladen werden.`,
       });
@@ -158,9 +173,10 @@ export function ProjectLibraryModal() {
   };
 
   const handleDuplicate = async (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     const copy = await duplicateProject(entry.id);
     if (!copy) {
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'error',
         message: `Projekt „${entry.title}“ konnte nicht dupliziert werden.`,
       });
@@ -169,13 +185,14 @@ export function ProjectLibraryModal() {
     pendingFocusProjectIdRef.current = null;
     setEditingId(null);
     setRenameError(null);
-    setPlannerMessage({
+    setDialogFeedback({
       type: 'success',
       message: `Projekt „${copy.title}“ als Kopie angelegt und geöffnet.`,
     });
   };
 
   const startRename = (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     pendingFocusProjectIdRef.current = null;
     setEditingId(entry.id);
     setEditingTitle(entry.title);
@@ -190,6 +207,7 @@ export function ProjectLibraryModal() {
   };
 
   const commitRename = (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     const trimmed = editingTitle.trim();
     if (!trimmed) {
       setRenameError('Bitte gib einen Projektnamen ein.');
@@ -201,14 +219,17 @@ export function ProjectLibraryModal() {
       setEditingId(null);
       setEditingTitle('');
       setRenameError(null);
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'success',
         message: `Projekt umbenannt in „${trimmed}“.`,
       });
+    } else {
+      setRenameError(`Projekt „${entry.title}“ konnte nicht umbenannt werden.`);
     }
   };
 
   const handleDelete = async (entry: ProjectLibraryEntry) => {
+    setDialogFeedback(null);
     const isLast = projects.length <= 1;
     const deletedIndex = sortedProjects.findIndex((item) => item.id === entry.id);
     const preferredFocusIds = [
@@ -227,7 +248,7 @@ export function ProjectLibraryModal() {
     const ok = await deleteProject(entry.id);
     if (!ok) {
       pendingDeleteFocusIdsRef.current = null;
-      setPlannerMessage({
+      setDialogFeedback({
         type: 'error',
         message: `Projekt „${entry.title}“ konnte nicht gelöscht werden.`,
       });
@@ -239,7 +260,7 @@ export function ProjectLibraryModal() {
       pendingFocusProjectIdRef.current = null;
     }
     setDeleteFocusNonce((count) => count + 1);
-    setPlannerMessage({
+    setDialogFeedback({
       type: 'info',
       message: isLast
         ? `Projekt „${entry.title}“ gelöscht und leeres Projekt angelegt.`
@@ -288,6 +309,16 @@ export function ProjectLibraryModal() {
           </button>
         </div>
 
+        <InlineFeedbackBanner
+          testId="project-library-feedback"
+          message={dialogFeedback?.message ?? null}
+          tone={dialogFeedback?.type ?? 'info'}
+          dismissLabel="Meldung schließen"
+          onDismiss={() => setDialogFeedback(null)}
+          resolveDismissFocus={resolveFeedbackDismissFocus}
+          className="shrink-0 px-5 pt-3"
+        />
+
         <div
           data-testid="project-library-list"
           className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-5 py-2"
@@ -305,6 +336,7 @@ export function ProjectLibraryModal() {
             sortedProjects.map((entry) => {
               const isActive = entry.id === activeProjectId;
               const isEditing = editingId === entry.id;
+              const renameErrorId = `rename-error-${entry.id}`;
               const formattedDate = formatUpdatedAt(entry.updatedAt);
 
               return (
@@ -340,6 +372,8 @@ export function ProjectLibraryModal() {
                             value={editingTitle}
                             maxLength={MAX_PROJECT_TITLE_LENGTH}
                             autoFocus
+                            aria-invalid={Boolean(renameError)}
+                            aria-describedby={renameError ? renameErrorId : undefined}
                             onChange={(event) => {
                               setEditingTitle(event.target.value);
                               if (renameError) setRenameError(null);
@@ -365,7 +399,7 @@ export function ProjectLibraryModal() {
                           </button>
                         </div>
                         {renameError && (
-                          <p role="alert" className="text-xs text-destructive">
+                          <p id={renameErrorId} role="alert" className="text-xs text-destructive">
                             {renameError}
                           </p>
                         )}
@@ -377,7 +411,7 @@ export function ProjectLibraryModal() {
                             {entry.title}
                           </span>
                           {isActive && (
-                            <span className="rounded border border-border bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                            <span className="rounded border border-border bg-surface-raised px-1.5 py-0.5 text-xs font-medium text-foreground">
                               Aktiv
                             </span>
                           )}

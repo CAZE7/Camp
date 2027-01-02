@@ -68,4 +68,16 @@ describe('HolzausbauGuide Component', () => {
     expect(downloadLink).toHaveAttribute('href', `/pins/${pin.filename}`);
     expect(downloadLink).toHaveAttribute('download', pin.filename);
   });
+
+  it('renders the bottom CTA as a lighter bg-bone editorial callout without adding an h2', () => {
+    render(<HolzausbauGuide />);
+
+    const title = screen.getByText('Erst die Reihenfolge, dann der Schaltplan.');
+    expect(title.tagName.toLowerCase()).toBe('p');
+    const section = title.closest('section');
+    expect(section).not.toBeNull();
+    expect(section).toHaveClass('border', 'border-rule', 'bg-bone', 'text-ink');
+    expect(section).not.toHaveClass('bg-surface-inverted');
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
+  });
 });

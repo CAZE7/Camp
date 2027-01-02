@@ -611,4 +611,18 @@ describe('lib/verify/pipeline — Leerrohr-Häufung in AMP-001, AMP-002, AutoFix
     const withoutConduit = assumptionStatements(verificationOptions(), {});
     expect(withoutConduit).toEqual(assumptionStatements(verificationOptions()));
   });
+
+  it('planFingerprintHash behandelt fehlende node.data, node.type und options deterministisch', () => {
+    const hashA = planFingerprintHash({
+      nodes: [{ id: 'n1', data: undefined } as unknown as VerificationInput['nodes'][number]],
+      edges: [],
+    });
+    const hashB = planFingerprintHash({
+      nodes: [{ id: 'n1', type: undefined, data: {} } as unknown as VerificationInput['nodes'][number]],
+      edges: [],
+      options: undefined,
+    });
+    expect(hashA).toBe(hashB);
+    expect(verifyPlan({ nodes: [], edges: [] }).verdict).toBe('INCOMPLETE');
+  });
 });

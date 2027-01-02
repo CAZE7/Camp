@@ -1,11 +1,14 @@
 import React from 'react';
+import type { Edge } from '@xyflow/react';
+import type { DcVoltageIslandModel } from '../../../lib/electricalGraph/dcVoltageIslands';
 import { getSingleConductorModelLimit } from '../../../lib/electrical';
 import { formatFixedComma } from '../../nodes/formatNumber';
 import { buildSchemaRules, COMMON_RULES } from '../../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
-import { RcdTypeSelectField } from '../ProtectionControls';
+import { InspectorRcdSection } from '../ProtectionControls';
 import { BatteryBankSection } from '../BatteryBankSection';
+import { resolveInspectorNodeDcVoltage, useDcIslandVoltage } from '../useDcIslandVoltage';
 import { DEFAULT_VEHICLE_BASE_LOAD_AMPS } from '../../../lib/alternator';
 import { BATTERY_CHEMISTRIES } from '../../../lib/nodeSchema';
 import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../../lib/peukert';
@@ -19,7 +22,12 @@ import {
   isStarterBatteryLabel,
   VDE_DISCHARGE_VOLTAGE_FACTOR,
 } from '../../../lib/vde-standards';
-import { effectiveSurgeMultiplier, isInverterLoadCategory, sizeInverter } from '../../../lib/inverterSizing';
+import {
+  effectiveSurgeMultiplier,
+  evaluateAcConverterContinuousOverload,
+  isInverterLoadCategory,
+  sizeInverter,
+} from '../../../lib/inverterSizing';
 import type { NodeDataPatch, PlannerFlowNode } from '../../nodes/types';
 import {
   type InspectorNode,
@@ -90,11 +98,25 @@ export function BatteryInspector({
               <select
                 {...fieldProps}
                 value={effectiveRole}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextRole = e.target.value === 'starter' ? 'starter' : 'house';
+                  if (nextRole === 'starter') {
+                    onUpdateNodeData?.(node.id, {
+                      role: 'starter',
+                      bankId: undefined,
+                      bankTopology: undefined,
+                      bankSeries: undefined,
+                      bankParallel: undefined,
+                    });
+                    return;
+                  }
                   onUpdateNodeData?.(node.id, {
-                    role: e.target.value === 'starter' ? 'starter' : 'house',
-                  })
-                }
+                    role: 'house',
+                    alternatorAmps: undefined,
+                    vehicleBaseLoadAmps: undefined,
+                    smartAlternator: undefined,
+                  });
+                }}
                 className="insp-field__input"
               >
                 <option value="house">Aufbaubatterie</option>
@@ -300,16 +322,28 @@ export function InverterInspector({
   node,
   onUpdateNodeData,
   nodes,
+  edges,
+  dcIslandModel,
 }: {
   node: InspectorNode<'inverter'>;
   onUpdateNodeData?: InspectorUpdate;
   nodes?: PlannerFlowNode[];
+  edges?: Edge[];
+  dcIslandModel?: DcVoltageIslandModel;
 }) {
   const consumerNodes = React.useMemo(() => {
     return nodes?.filter((n) => n.type === 'consumer230v') || [];
   }, [nodes]);
 
-  const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const effectiveIslandModel = useDcIslandVoltage(nodes, edges, dcIslandModel);
+  const sysVoltage = React.useMemo(() => {
+    const resolved = resolveInspectorNodeDcVoltage(node.id, effectiveIslandModel, nodes);
+    if (resolved !== undefined) return resolved;
+    const hasAssignedIsland =
+      effectiveIslandModel.islandIdByNodeId.has(node.id) ||
+      effectiveIslandModel.converterOutputIslandId.has(node.id);
+    return hasAssignedIsland ? undefined : getSystemVoltage([]);
+  }, [node.id, effectiveIslandModel, nodes]);
   const resolvedEfficiency = resolveConverterEfficiency('inverter', node.data?.efficiency);
   const resolvedChargerEfficiency = resolveConverterEfficiency(
     'inverterCharger',
@@ -319,6 +353,7 @@ export function InverterInspector({
   // AUD-005: dieselbe Auswahl, die Karten-Badge und Dashboard-Überlastwarnung
   // auswerten — hier nur angezeigt, nicht in die Kabelauslegung gerechnet.
   const concurrentSizing = React.useMemo(() => {
+    if (sysVoltage === undefined || sysVoltage <= 0) return null;
     const selected = new Set(node.data?.concurrentDevices ?? []);
     const selectedLoads = consumerNodes
       .filter((consumer) => selected.has(consumer.id))
@@ -332,14 +367,20 @@ export function InverterInspector({
       }));
     return sizeInverter({
       loads: selectedLoads,
-      systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+      systemVoltageV: sysVoltage,
       efficiency: resolvedEfficiency.fraction,
     });
   }, [consumerNodes, node.data?.concurrentDevices, sysVoltage, resolvedEfficiency.fraction]);
 
-  const selectedWatts = concurrentSizing.continuousWatts;
-  const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
-  const continuousPower = Number(node.data?.continuousPower ?? 0) || 0;
+  const continuousOverload = React.useMemo(
+    () => evaluateAcConverterContinuousOverload(node, consumerNodes),
+    [node, consumerNodes]
+  );
+
+  const selectedWatts = continuousOverload.selectedWatts;
+  const validContinuousPower = continuousOverload.continuousPower;
+  const continuousExceeded = continuousOverload.isOverloaded;
+  const peakSurgeWatts = concurrentSizing?.peakSurgeWatts ?? 0;
   const surgePower =
     typeof node.data?.surgePower === 'number' &&
     Number.isFinite(node.data.surgePower) &&
@@ -349,8 +390,14 @@ export function InverterInspector({
   const surgeExceeded = surgePower !== undefined && peakSurgeWatts > surgePower + 1e-9;
 
   const currentPowerW = Number(node.data?.continuousPower ?? node.data?.watts ?? 0) || 0;
-  const floorVoltage = Math.max(1, sysVoltage * VDE_DISCHARGE_VOLTAGE_FACTOR);
-  const dcInputAmps = calculateInverterDcInputCurrent(currentPowerW, floorVoltage, node.data?.efficiency);
+  const floorVoltage =
+    sysVoltage !== undefined && sysVoltage > 0
+      ? Math.max(1, sysVoltage * VDE_DISCHARGE_VOLTAGE_FACTOR)
+      : undefined;
+  const dcInputAmps =
+    floorVoltage !== undefined
+      ? calculateInverterDcInputCurrent(currentPowerW, floorVoltage, node.data?.efficiency)
+      : undefined;
 
   // M7: Automatische Leistungsbezeichnung („500W Inverter“ → „2000W Inverter“)
   // mitschreiben, ohne individuelle Nutzernamen („MultiPlus Sitzbank“) zu überschreiben.
@@ -389,12 +436,12 @@ export function InverterInspector({
             label="Dauerleistung (W)"
             isFloat
             min="0"
-            value={node.data?.continuousPower || 0}
+            value={node.data?.continuousPower ?? node.data?.watts ?? 0}
             rules={buildSchemaRules('inverter', 'continuousPower', 'W', { strictlyPositive: true })}
             onValidChange={handlePowerChange}
             footer={
               <>
-                {dcInputAmps > 0 && (
+                {dcInputAmps !== undefined && dcInputAmps > 0 && sysVoltage !== undefined && (
                   <span className="insp-field__mono">
                     DC-Eingangsstrom ≈ {dcInputAmps.toFixed(1).replace('.', ',')} A (bei{' '}
                     {sysVoltage.toFixed(1).replace(/\.0$/, '').replace('.', ',')} V Systemspannung)
@@ -404,7 +451,7 @@ export function InverterInspector({
                     — jeder direkte Textknoten wird darin zum eigenen Flex-Item,
                     und der Hinweis zerfiel in zwei Spalten. Ein einziges `p` hält
                     den Absatz zusammen. */}
-                {dcInputAmps > singleConductorLimit.deratedAmpacityA && (
+                {dcInputAmps !== undefined && dcInputAmps > singleConductorLimit.deratedAmpacityA && (
                   <div className="warn-card warn-card-warning mt-2 p-2 text-xs leading-relaxed">
                     <p>
                       <strong>
@@ -537,47 +584,17 @@ export function InverterInspector({
             label="Speisende 230-V-Quelle (Landstrom-Eingang)"
             helpText="Ordnet den AC-Eingang dieses Wechselrichters bei mehreren 230-V-Quellen eindeutig einer Einspeisung zu."
           />
-          {/* AUDIT AC-001: FI-Schutz am AC-Ausgangskreis pflegbar (30 mA Typ A),
-          sonst war die neue Live-Regel „Inverter-Kreis ohne RCD“ nicht behebbar. */}
-          <div className="mt-4 flex flex-col gap-2">
-            <label className="flex items-center gap-2 text-sm text-foreground">
-              <input
-                type="checkbox"
-                checked={node.data?.hasRcd || false}
-                onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-                className="rounded border-control-border text-primary focus:ring-ring"
-              />
-              FI/LS (RCBO) im AC-Ausgang installiert
-            </label>
-            {!node.data?.hasRcd && (
-              <div className="warn-card warn-card-critical p-2 text-xs">
-                Speist der Wechselrichter 230-V-Geräte, muss der Ausgangskreis einen FI-Schutzschalter (max.
-                30 mA, Typ A) haben — sonst droht Stromschlaggefahr auch ohne Landstrom.
-              </div>
-            )}
-            {node.data?.hasRcd && (
-              <div className="mt-2 flex flex-col gap-2 rounded border border-border p-3">
-                <RcdTypeSelectField
-                  controlId={`${node.id}-rcdType`}
-                  label="FI-Typ des integrierten FI/LS"
-                  help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
-                  value={node.data?.rcdType}
-                  onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-                />
-                <label className="flex items-center gap-2 text-sm text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={node.data?.rcdProofNoSmoothDc === true}
-                    onChange={(event) =>
-                      onUpdateNodeData?.(node.id, { rcdProofNoSmoothDc: event.target.checked })
-                    }
-                    className="rounded border-control-border text-primary focus:ring-ring"
-                  />
-                  Herstellernachweis: keine glatten Gleichfehlerströme
-                </label>
-              </div>
-            )}
-          </div>
+          {/* AUDIT AC-001: FI-Schutz am AC-Ausgangskreis pflegbar (30 mA Typ B
+          bzw. Typ A/F mit Herstellernachweis), sonst war die Live-Regel
+          „Inverter-Kreis ohne RCD“ nicht behebbar. */}
+          <InspectorRcdSection
+            nodeId={node.id}
+            sourceType="inverter"
+            hasRcd={node.data?.hasRcd === true}
+            rcdType={node.data?.rcdType}
+            rcdProofNoSmoothDc={node.data?.rcdProofNoSmoothDc === true}
+            onUpdate={(patch) => onUpdateNodeData?.(node.id, patch)}
+          />
         </div>
       </InspectorSection>
       <InspectorSection title="Kombi: Ladegerät & Netzvorrang">
@@ -593,7 +610,14 @@ export function InverterInspector({
                 {...fieldProps}
                 type="checkbox"
                 checked={node.data?.hasTransferSwitch === true}
-                onChange={(e) => onUpdateNodeData?.(node.id, { hasTransferSwitch: e.target.checked })}
+                onChange={(e) =>
+                  onUpdateNodeData?.(
+                    node.id,
+                    e.target.checked
+                      ? { hasTransferSwitch: true }
+                      : { hasTransferSwitch: false, transferSwitchAmps: undefined }
+                  )
+                }
                 className="rounded border-control-border text-primary focus:ring-ring"
               />
             )}
@@ -641,14 +665,16 @@ export function InverterInspector({
             onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
           />
-          <TransferSwitchAmpsField
-            nodeId={node.id}
-            nodeType="inverter"
-            value={node.data?.transferSwitchAmps}
-            label="Transferschalter-Nennstrom (A)"
-            placeholder="optional (z. B. 16 oder 32)"
-            onUpdateNodeData={onUpdateNodeData}
-          />
+          {node.data?.hasTransferSwitch === true && (
+            <TransferSwitchAmpsField
+              nodeId={node.id}
+              nodeType="inverter"
+              value={node.data?.transferSwitchAmps}
+              label="Transferschalter-Nennstrom (A)"
+              placeholder="optional (z. B. 16 oder 32)"
+              onUpdateNodeData={onUpdateNodeData}
+            />
+          )}
           <InspectorNumberField
             id={`${node.id}-acInputLimitAmps`}
             label="AC-Eingangslimit (A)"
@@ -688,9 +714,25 @@ export function InverterInspector({
                   data-testid="inverter-concurrent-watts"
                   data-standalone-note="true"
                 >
-                  Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
-                  {continuousPower > 0 && <> von dauerhaft {continuousPower} W</>}
+                  Ausgewählt:{' '}
+                  <strong
+                    className={continuousExceeded ? 'font-medium text-signal' : 'font-medium text-foreground'}
+                  >
+                    {selectedWatts} W
+                  </strong>
+                  {validContinuousPower !== null && <> von dauerhaft {validContinuousPower} W</>}
                 </p>
+                {continuousExceeded && validContinuousPower !== null && (
+                  <div
+                    className="warn-card warn-card-critical mt-1 p-2 text-xs leading-relaxed"
+                    data-testid="inverter-continuous-overload-warning"
+                  >
+                    <p>
+                      Die gewählte Dauerlast ({Math.round(selectedWatts)} W) überschreitet die Dauerleistung
+                      des Wechselrichters ({Math.round(validContinuousPower)} W).
+                    </p>
+                  </div>
+                )}
                 <p
                   className="insp-field__help"
                   data-testid="inverter-concurrent-surge"

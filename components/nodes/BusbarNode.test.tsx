@@ -260,5 +260,30 @@ describe('BusbarNode Component', () => {
       expect(handles.filter((h) => h.getAttribute('id') === 'plus')).toHaveLength(2);
       expect(handles.filter((h) => h.getAttribute('id') === 'minus')).toHaveLength(2);
     });
+
+    it('never renders fused attributes, Abgesichert badge, or fuse summary for a negative busbar with legacy fused data', () => {
+      const { container } = render(
+        <BusbarNode
+          id="neg-legacy-fused"
+          data={{
+            label: 'Minus-Sammelschiene',
+            role: 'negative',
+            rating: 250,
+            fused: true,
+            fuseSlots: 4,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          }}
+          isConnectable={true}
+        />
+      );
+
+      const mainDiv = container.firstChild as HTMLElement;
+      expect(mainDiv.getAttribute('data-busbar-role')).toBe('negative');
+      expect(mainDiv.getAttribute('data-busbar-fused')).toBeNull();
+      expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Minus (−)');
+      expect(screen.getByTestId('busbar-role-badge')).not.toHaveTextContent('Abgesichert');
+      expect(screen.queryByTestId('busbar-fuse-summary')).not.toBeInTheDocument();
+    });
   });
 });

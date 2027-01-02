@@ -22,7 +22,7 @@ import {
 } from './ladeboosterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 import type { CalculatorId } from './seo/types';
-import { DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
+import { DEFAULT_MPPT_EFFICIENCY, DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
 import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
 
 export interface SummaryPair {
@@ -167,8 +167,8 @@ function buildSolaranlageSummary(): CalculatorSummary {
     id: 'solaranlage',
     title: 'Solaranlage-Rechner (Wp & Modulanzahl)',
     subtitle: 'Referenzauslegung für mitteleuropäischen Sommerertrag mit Ladezeit-Aufschlag.',
-    formula: `P_erf = (E_Tag / Ertrag_kWh/kWp/Tag) · ${formatDe(VDE_CHARGE_DERATING_FACTOR, 2)}`,
-    formulaNote: `Flachdach-Referenz Mitteleuropa: ${formatDe(DEFAULT_YIELD_KWH_PER_KWP_DAY, 2)} kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag (15 %) im Dezember (5 Reiseregionen, 12 Monate).`,
+    formula: `P_erf = (E_Tag / (Ertrag_kWh/kWp/Tag · η_MPPT)) · ${formatDe(VDE_CHARGE_DERATING_FACTOR, 2)}`,
+    formulaNote: `Flachdach-Referenz Mitteleuropa: ${formatDe(DEFAULT_YIELD_KWH_PER_KWP_DAY, 2)} kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag (15 %) im Dezember (5 Reiseregionen, 12 Monate), MPPT-Wirkungsgrad η_MPPT = ${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} %.`,
     defaultInputs: [
       { label: 'Tagesbedarf', value: `${formatDe(dailyEnergyWh, 0)} Wh/Tag` },
       { label: 'Spezifischer Ertrag', value: `${formatDe(DEFAULT_YIELD_KWH_PER_KWP_DAY, 1)} kWh/kWp/Tag` },

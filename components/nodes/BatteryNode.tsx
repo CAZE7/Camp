@@ -9,6 +9,7 @@ import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry } from '../../lib/peukert';
+import { isStarterBatteryLabel } from '../../lib/vde-standards';
 import { ElectricTerminal } from './ElectricTerminal';
 
 const BATTERY_INLINE_OPTIONS = {
@@ -48,9 +49,19 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
     useInlineNodeEditing(id, BATTERY_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
   const nominalVoltage = positiveFiniteNumber(data.nominalVoltage);
-  const batteryRole = data.role === 'starter' || data.role === 'house' ? data.role : null;
-  const bankId = typeof data.bankId === 'string' && data.bankId.trim() !== '' ? data.bankId.trim() : null;
-  const bankTopologyLabel = formatBankTopology(data);
+  const batteryRole =
+    data.role === 'starter' || data.role === 'house'
+      ? data.role
+      : isStarterBatteryLabel(data.label)
+        ? 'starter'
+        : null;
+  const bankId =
+    batteryRole === 'starter'
+      ? null
+      : typeof data.bankId === 'string' && data.bankId.trim() !== ''
+        ? data.bankId.trim()
+        : null;
+  const bankTopologyLabel = batteryRole === 'starter' ? null : formatBankTopology(data);
   const bmsContinuousDischarge = positiveFiniteNumber(data.bmsContinuousDischarge);
   const bmsContinuousCharge = positiveFiniteNumber(data.bmsContinuousCharge);
 
@@ -82,7 +93,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           {nominalVoltage !== null && (
             <span
               data-testid="battery-voltage-badge"
-              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground"
             >
               {formatNumberDe(nominalVoltage)} V
             </span>
@@ -91,7 +102,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             <span
               data-testid="battery-role-badge"
               data-battery-role={batteryRole}
-              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground"
             >
               {batteryRole === 'starter' ? 'Starterbatterie' : 'Aufbaubatterie'}
             </span>

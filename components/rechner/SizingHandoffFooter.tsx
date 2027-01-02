@@ -6,6 +6,7 @@ import { ArrowRight, Check, Link2 } from 'lucide-react';
 import { useClipboardCopy } from '@/components/planner/hooks/useClipboardCopy';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
 /**
@@ -33,6 +34,8 @@ export interface SizingHandoffFooterProps {
     label: string;
     href: string;
     onTransfer?: () => void;
+    /** Sperrt die Sekundäraktion ebenfalls bei `transferDisabled` (Standard: `true`). */
+    disableWhenTransferDisabled?: boolean;
   };
   /** Serialisierte Query-Parameter (`?…`) zum Kopieren eines Direktlinks. */
   shareQuery?: string;
@@ -78,6 +81,18 @@ export function SizingHandoffFooter({
       {ARROW_ICON}
     </>
   );
+  const secondaryDisabled = transferDisabled && secondaryAction?.disableWhenTransferDisabled !== false;
+  const secondaryContent = secondaryAction && (
+    <>
+      {secondaryAction.label}
+      {ARROW_ICON}
+    </>
+  );
+
+  const handlePrimaryTransfer = () => {
+    onTransfer();
+    useAppStore.getState().markSizingHandoffArrival();
+  };
 
   return (
     <div className="border-t border-rule pt-3">
@@ -91,20 +106,24 @@ export function SizingHandoffFooter({
             {primaryContent}
           </button>
         ) : (
-          <Link href="/planer/" onClick={onTransfer} className={PRIMARY_CLASS}>
+          <Link href="/planer/" onClick={handlePrimaryTransfer} className={PRIMARY_CLASS}>
             {primaryContent}
           </Link>
         )}
-        {secondaryAction && (
-          <Link
-            href={secondaryAction.href}
-            onClick={secondaryAction.onTransfer ?? onTransfer}
-            className={OUTLINE_CLASS}
-          >
-            {secondaryAction.label}
-            {ARROW_ICON}
-          </Link>
-        )}
+        {secondaryAction &&
+          (secondaryDisabled ? (
+            <button type="button" disabled className={OUTLINE_CLASS}>
+              {secondaryContent}
+            </button>
+          ) : (
+            <Link
+              href={secondaryAction.href}
+              onClick={secondaryAction.onTransfer ?? onTransfer}
+              className={OUTLINE_CLASS}
+            >
+              {secondaryContent}
+            </Link>
+          ))}
         {shareQuery !== undefined && (
           <button type="button" onClick={handleCopyLink} className={OUTLINE_CLASS}>
             <CopyIcon className={ICON_CLASS} aria-hidden="true" />

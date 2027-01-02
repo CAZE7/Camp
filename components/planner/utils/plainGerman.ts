@@ -1,3 +1,4 @@
+import { LOAD_CLASS_LABELS } from '../../../lib/verify/types';
 import { getComponentSpec } from '../../registry';
 
 /**
@@ -28,9 +29,38 @@ const PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
   [/In\s*≤/g, 'Nennstrom höchstens'],
 ];
 
-const RULE_ID = /\b(?:AMP|RCD|VDR|POL|GND|BAT|SOL|STR|DOM|FUSE)-\d{3}[A-Za-z0-9-]*/g;
+const RULE_ID = /\b(?:AMP|RCD|VDR|POL|GND|BAT|SOL|STR|DOM|FUSE|NET|ELE|TOPO|AUD|PWR)-\d{3}[A-Za-z0-9-]*/g;
 const AUTO_RULE_ID = /\bAUTO-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g;
 const AUDIT_MARKER = /\bAUDIT\s+[A-Z]{2,6}-\d{3}[A-Za-z0-9-]*\b/g;
+const NOTE_MARKER = /\(\s*Hinweis\s+[A-Z]\d+[A-Za-z0-9-]*\s*\)/g;
+
+const SCHEMA_FIELD_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(?:`maxPvVoltage`|\bmaxPvVoltage\b)/g, 'max. PV-Eingangsspannung'],
+  [/(?:`maxPvIsc`|\bmaxPvIsc\b)/g, 'max. PV-Kurzschlussstrom'],
+  [/(?:`maxDcOutAmps`|\bmaxDcOutAmps\b)/g, 'max. 12-V-Ausgangsstrom'],
+  [/(?:`fuseOffset`|\bfuseOffset\b)/g, 'Sicherungsabstand zum Pol'],
+  [/(?:`fuseSize`|\bfuseSize\b)/g, 'Sicherungsgröße'],
+  [/(?:`acProtection`|\bacProtection\b)/g, '230-V-Schutzorgan'],
+  [/(?:`systemForm`|\bsystemForm\b)/g, 'Netzform'],
+  [/(?:`neutralEarthBond`|\bneutralEarthBond\b)/g, 'N-PE-Bezug'],
+  [/(?:`hasRcd`|\bhasRcd\b)/g, 'integrierter FI'],
+  [/(?:`interlocked`|\binterlocked\b)/g, 'Verriegelung'],
+  [/(?:`hasTransferSwitch`|\bhasTransferSwitch\b)/g, 'integrierte Netzvorrangschaltung'],
+  [/(?:`manufacturerIzA`|\bmanufacturerIzA\b)/g, 'Datenblatt-Strombelastbarkeit'],
+  [/(?:`fuseType`|\bfuseType\b)/g, 'Sicherungsbauform'],
+  [/(?:`fuseMaxVoltageV`|\bfuseMaxVoltageV\b)/g, 'max. Sicherungsspannung'],
+  [/(?:`fuseBreakingCapacity`|\bfuseBreakingCapacity\b)/g, 'Abschaltvermögen'],
+  [/(?:`preArcingI2tA2s`|\bpreArcingI2tA2s\b)/g, 'Schmelzintegral'],
+  [/(?:`clearingI2tA2s`|\bclearingI2tA2s\b)/g, 'Ausschaltintegral'],
+  [/(?:`assignedEdges`|\bassignedEdges\b)/g, 'zugeordnete Leitungen'],
+];
+
+const LOAD_CLASS_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bcharging\b/g, LOAD_CLASS_LABELS.charging],
+  [/\bsensitive\b/g, LOAD_CLASS_LABELS.sensitive],
+  [/\bstandard\b/g, LOAD_CLASS_LABELS.standard],
+  [/\bsafety\b/g, LOAD_CLASS_LABELS.safety],
+];
 
 const AUTO_NODE_TYPE: Readonly<Record<string, string>> = {
   shunt: 'Batteriecomputer',
@@ -90,13 +120,22 @@ export function toPlainGerman(text: string): string {
     .replace(/\bf₂(?![A-Za-z0-9_])/g, 'Häufungsfaktor')
     .replace(/ul248-classT(?:\s+classT)?/g, 'Class T')
     .replace(/\bclassT\b/g, 'Class T')
+    .replace(/iec60269-gpv(?:\s+gpv)?/g, 'gPV-PV-Sicherung')
     .replace(/im Feld `i2A`/g, 'als Prüfstrom laut Datenblatt')
     .replace(/Feld `i2A`/g, 'Prüfstrom laut Datenblatt')
     .replace(/`i2A`/g, 'Prüfstrom laut Datenblatt')
-    .replace(/\bi2A\b/g, 'Prüfstrom laut Datenblatt')
+    .replace(/\bi2A\b/g, 'Prüfstrom laut Datenblatt');
+  for (const [pattern, replacement] of SCHEMA_FIELD_LABELS) result = result.replace(pattern, replacement);
+  for (const [pattern, replacement] of LOAD_CLASS_PATTERNS) result = result.replace(pattern, replacement);
+  result = result
     .replace(/\(\s*Regel\s+[^)]*\)/g, '')
+    .replace(/\bRegel\s+[A-Z]\d*\s*:\s*/g, '')
+    .replace(NOTE_MARKER, '')
+    .replace(/\(\s*VDE_AMPACITY\s*\)/g, '')
+    .replace(/\bVDE_AMPACITY\b/g, 'Belastbarkeitstabelle')
     .replace(/\(\s*DERATE_FACTOR(?:\s*,\s*AUDIT\s+[A-Z]{2,6}-\d{3}[A-Za-z0-9-]*)?\s*\)/g, '')
     .replace(/\bDERATE_FACTOR\b/g, '')
+    .replace(/\bUNKNOWN\b/g, 'unbekannt')
     .replace(AUDIT_MARKER, '')
     .replace(RULE_ID, '')
     .replace(AUTO_RULE_ID, '')

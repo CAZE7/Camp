@@ -11,7 +11,8 @@ export const CONNECTION_REJECTION_MESSAGES: Record<ConnectionRejectionReason, st
   'self-loop': 'Ein Bauteil kann nicht mit sich selbst verbunden werden.',
   'unknown-node': 'Verbindung nicht möglich: Eines der Bauteile wurde im Plan nicht gefunden.',
   'non-connectable-node': 'Dieses Bauteil hat im aktuellen Modus keinen passenden Anschluss.',
-  'water-direction': 'Falsche Flussrichtung: Ein Grauwassertank darf nicht in die Spüle zurückführen.',
+  'water-direction':
+    'Falsche Flussrichtung: Abwasser aus Spüle, Dusche oder Grauwassertank darf nur in einen Grauwassertank führen.',
   'ac-dc-mismatch': '12-V-Gleichstrom (DC) und 230-V-Wechselstrom (AC) dürfen nicht direkt verbunden werden.',
   'polarity-mismatch': 'Falsche Polung: Plus und Minus dürfen im Gleichstromkreis nicht vertauscht werden.',
   'solar-requires-mppt':

@@ -5,6 +5,7 @@ import {
   stampStarterAutoLayoutAnchor,
 } from '../../../components/planner/templates';
 import { relevantCumulativeDrop } from '../../../lib/autoWire';
+import { volts } from '../../../lib/units';
 import { pruneConduitNodes } from '../../../lib/conduitAssignments';
 import { applyAdvancedLayout } from '../../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import { currentUserViewportGeneration, requestAutoFit } from '../../../lib/planner/viewportIntent';
@@ -24,6 +25,7 @@ import {
 import type { GraphSlice } from '../graphSlice';
 import { normalizeLegacyChargerEdges } from '../persistence';
 import type { LayoutV2Outcome, PlannerSlice } from '../types';
+import { clearWaterWarningTimer } from '../uiSlice';
 import {
   carryCurrentSelection,
   isLayoutV2SeqCurrent,
@@ -219,6 +221,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
       for (const edge of locked) reportLockedMutation(current, edge, 'replace-plan');
       return;
     }
+    clearWaterWarningTimer();
     set((state) =>
       withHistory(state, {
         nodes: [],
@@ -227,6 +230,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
         contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: [],
         waterEdges: [],
+        waterWarning: null,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
@@ -246,6 +250,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
       for (const edge of locked) reportLockedMutation(current, edge, 'replace-plan');
       return false;
     }
+    clearWaterWarningTimer();
     set((state) => {
       const normalizedEdges = normalizeLegacyChargerEdges(plan.nodes, plan.edges);
       const normalizedNodes = pruneConduitNodes(nodesWithUniqueDesignators(plan.nodes), normalizedEdges);
@@ -256,6 +261,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
         contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes),
         waterEdges: plan.waterEdges,
+        waterWarning: null,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
@@ -277,7 +283,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
     });
     return true;
   },
-  calculatePathVoltageDrop: (targetNodeId, customNodes, customEdges) => {
+  calculatePathVoltageDrop: (targetNodeId, customNodes, customEdges, domain = 'DC_12V') => {
     const edges = customEdges || get().edges;
     const nodes = customNodes || get().nodes;
     const signature = plannerGraphSignature(nodes, edges);
@@ -287,15 +293,16 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
       entry = { signature, nodes, map: new Map() };
       pathDropCache.set(edges, entry);
     }
-    const cached = entry.map.get(targetNodeId);
+    const cacheKey = `${domain}:${targetNodeId}`;
+    const cached = entry.map.get(cacheKey);
     if (cached !== undefined) return cached;
 
     // Identische Logik wie die Auto-Wire-Dimensionierung (cumulativeDropAt):
     // Versorgungspfad (Batterie/Landstrom) bevorzugt, sonst bester Ladezweig.
-    const sysVoltage = getSystemVoltage(nodes);
+    const sysVoltage = domain === 'AC_230V' ? volts(230) : getSystemVoltage(nodes);
     const nodesMap = getNodeMap(nodes, []);
-    const value = relevantCumulativeDrop(targetNodeId, nodesMap, edges, nodes, sysVoltage);
-    entry.map.set(targetNodeId, value);
+    const value = relevantCumulativeDrop(targetNodeId, nodesMap, edges, nodes, sysVoltage, domain);
+    entry.map.set(cacheKey, value);
     return value;
   },
 });

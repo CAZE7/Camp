@@ -562,6 +562,141 @@ describe('usePlannerStore - extended coverage', () => {
       expect(state.nodes.find((n) => n.id === 'bus')?.data.role).toBe('negative');
       expect(state.edges.map((e) => e.id)).toEqual(['e-minus', 'e-unrelated']);
     });
+
+    it('clears fused and all five dependent fuse fields atomically when switching a busbar to negative and restores them in one Undo step', () => {
+      const initialBusData = {
+        label: 'Plus-Verteiler',
+        role: 'positive' as const,
+        rating: 250,
+        fused: true,
+        fuseSlots: 4,
+        branchFuseRating: 100,
+        fuseType: 'mega' as const,
+        fuseMaxVoltageV: 58,
+        fuseBreakingCapacity: 2000,
+      };
+      usePlannerStore.setState({
+        nodes: [{ id: 'bus', type: 'busbar', position: { x: 100, y: 0 }, data: initialBusData }],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+      });
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus', { role: 'negative' });
+      });
+
+      const afterSwitch = usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data;
+      expect(afterSwitch?.role).toBe('negative');
+      expect(afterSwitch?.fused).toBeUndefined();
+      expect(afterSwitch?.fuseSlots).toBeUndefined();
+      expect(afterSwitch?.branchFuseRating).toBeUndefined();
+      expect(afterSwitch?.fuseType).toBeUndefined();
+      expect(afterSwitch?.fuseMaxVoltageV).toBeUndefined();
+      expect(afterSwitch?.fuseBreakingCapacity).toBeUndefined();
+      expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+
+      act(() => {
+        usePlannerStore.getState().undo();
+      });
+
+      const afterUndo = usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data;
+      expect(afterUndo).toEqual(initialBusData);
+    });
+
+    it('clears fused and dependent fuse fields when renaming an untyped fused busbar to a negative label', () => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bus',
+            type: 'busbar',
+            position: { x: 100, y: 0 },
+            data: {
+              label: 'Sammelschiene',
+              rating: 250,
+              fused: true,
+              fuseSlots: 6,
+              branchFuseRating: 60,
+              fuseType: 'anl',
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 2500,
+            },
+          },
+        ],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+      });
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus', { label: 'Minus-Sammelschiene' });
+      });
+
+      const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data;
+      expect(updated?.label).toBe('Minus-Sammelschiene');
+      expect(updated?.fused).toBeUndefined();
+      expect(updated?.fuseSlots).toBeUndefined();
+      expect(updated?.branchFuseRating).toBeUndefined();
+      expect(updated?.fuseType).toBeUndefined();
+      expect(updated?.fuseMaxVoltageV).toBeUndefined();
+      expect(updated?.fuseBreakingCapacity).toBeUndefined();
+    });
+
+    it('deletes all five dependent fuse fields when unchecking fused on a positive or dual busbar and ignores fused: true on a negative busbar', () => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bus-pos',
+            type: 'busbar',
+            position: { x: 100, y: 0 },
+            data: {
+              label: 'Lynx',
+              role: 'dual',
+              rating: 1000,
+              fused: true,
+              fuseSlots: 4,
+              branchFuseRating: 100,
+              fuseType: 'mega',
+              fuseMaxVoltageV: 58,
+              fuseBreakingCapacity: 2000,
+            },
+          },
+          {
+            id: 'bus-neg',
+            type: 'busbar',
+            position: { x: 300, y: 0 },
+            data: {
+              label: 'Minus-Schiene',
+              role: 'negative',
+              rating: 250,
+            },
+          },
+        ],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+      });
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus-pos', { fused: false });
+      });
+
+      const unfused = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-pos')?.data;
+      expect(unfused?.fused).toBe(false);
+      expect(unfused?.fuseSlots).toBeUndefined();
+      expect(unfused?.branchFuseRating).toBeUndefined();
+      expect(unfused?.fuseType).toBeUndefined();
+      expect(unfused?.fuseMaxVoltageV).toBeUndefined();
+      expect(unfused?.fuseBreakingCapacity).toBeUndefined();
+
+      const pastBeforeNoop = usePlannerStore.getState().historyPast.length;
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus-neg', { fused: true });
+      });
+      const stillUnfusedNeg = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-neg')?.data;
+      expect(stillUnfusedNeg?.fused).toBeUndefined();
+      expect(usePlannerStore.getState().historyPast).toHaveLength(pastBeforeNoop);
+    });
   });
 });
 
@@ -1739,34 +1874,69 @@ describe('applyTemplate: lässt den Wasserplan unberührt', () => {
   describe('Wasser-Modus-Negativregeln über den Store (AUDIT Verbindungsregeln)', () => {
     const wn = (id: string, type: string): Node => ({ id, type, position: { x: 0, y: 0 }, data: {} });
 
-    it('Grauwassertank → Spüle wird über isValidConnection blockiert (keine Gegen-Wasserlinie)', () => {
-      usePlannerStore.setState({
-        viewMode: 'water',
-        waterNodes: [wn('gray', 'grayWaterTank'), wn('sink', 'sink')],
-        waterEdges: [],
-      });
-      const ok = usePlannerStore.getState().isValidConnection({
-        source: 'gray',
-        target: 'sink',
-        sourceHandle: 'out',
-        targetHandle: 'in',
-      });
-      expect(ok).toBe(false);
+    it('Grauwasser-Rückfluss aus Tank, Spüle und Dusche wird über isValidConnection und onConnect blockiert', () => {
+      const blockedPairs: Array<readonly [string, string, string, string]> = [
+        ['gray', 'grayWaterTank', 'sink', 'sink'],
+        ['gray', 'grayWaterTank', 'fresh', 'freshWaterTank'],
+        ['gray', 'grayWaterTank', 'pump', 'pump'],
+        ['sink', 'sink', 'pump', 'pump'],
+        ['sink', 'sink', 'shower', 'shower'],
+        ['shower', 'shower', 'boiler', 'boiler'],
+        ['shower', 'shower', 'fresh', 'freshWaterTank'],
+      ];
+
+      for (const [srcId, srcType, tgtId, tgtType] of blockedPairs) {
+        usePlannerStore.setState({
+          viewMode: 'water',
+          waterNodes: [wn(srcId, srcType), wn(tgtId, tgtType)],
+          waterEdges: [],
+          waterWarning: null,
+        });
+        expect(
+          usePlannerStore.getState().isValidConnection({
+            source: srcId,
+            target: tgtId,
+            sourceHandle: 'out',
+            targetHandle: 'in',
+          }),
+          `${srcType} -> ${tgtType}`
+        ).toBe(false);
+
+        act(() => {
+          usePlannerStore
+            .getState()
+            .onConnect({ source: srcId, target: tgtId, sourceHandle: 'out', targetHandle: 'in' });
+        });
+        expect(usePlannerStore.getState().waterEdges, `${srcType} -> ${tgtType}`).toEqual([]);
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+      }
     });
 
-    it('Grauwassertank → Spüle wird über onConnect niemals angelegt', () => {
+    it('Spüle, Dusche und Grauwassertank dürfen über onConnect in einen Grauwassertank führen', () => {
       usePlannerStore.setState({
         viewMode: 'water',
-        waterNodes: [wn('gray', 'grayWaterTank'), wn('sink', 'sink')],
+        waterNodes: [
+          wn('sink', 'sink'),
+          wn('shower', 'shower'),
+          wn('gray1', 'grayWaterTank'),
+          wn('gray2', 'grayWaterTank'),
+        ],
         waterEdges: [],
       });
+
       act(() => {
         usePlannerStore
           .getState()
-          .onConnect({ source: 'gray', target: 'sink', sourceHandle: 'out', targetHandle: 'in' });
+          .onConnect({ source: 'sink', target: 'gray1', sourceHandle: 'out', targetHandle: 'in' });
+        usePlannerStore
+          .getState()
+          .onConnect({ source: 'shower', target: 'gray1', sourceHandle: 'out', targetHandle: 'in' });
+        usePlannerStore
+          .getState()
+          .onConnect({ source: 'gray1', target: 'gray2', sourceHandle: 'out', targetHandle: 'in' });
       });
-      expect(usePlannerStore.getState().waterEdges).toEqual([]);
-      expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+      expect(usePlannerStore.getState().waterEdges).toHaveLength(3);
     });
 
     it('Pumpe → Spüle ohne Accumulator: Hinweis wird gesetzt (Kat. A, Level: Info)', () => {
@@ -1782,6 +1952,207 @@ describe('applyTemplate: lässt den Wasserplan unberührt', () => {
       });
       expect(usePlannerStore.getState().waterEdges.length).toBe(1);
       expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+    });
+
+    it('Pumpe → Spüle: erneutes Auslösen setzt den 5000-ms-Timer zurück statt die neue Warnung frühzeitig zu löschen', () => {
+      vi.useFakeTimers();
+      try {
+        usePlannerStore.setState({
+          viewMode: 'water',
+          waterNodes: [wn('pump1', 'pump'), wn('sink1', 'sink'), wn('sink2', 'sink')],
+          waterEdges: [],
+        });
+
+        act(() => {
+          usePlannerStore
+            .getState()
+            .onConnect({ source: 'pump1', target: 'sink1', sourceHandle: 'out', targetHandle: 'in' });
+        });
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        vi.advanceTimersByTime(3000);
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        const edgeId = usePlannerStore.getState().waterEdges[0]!.id;
+        act(() => {
+          usePlannerStore.getState().reconnectEdge(edgeId, {
+            source: 'pump1',
+            target: 'sink2',
+            sourceHandle: 'out',
+            targetHandle: 'in',
+          });
+        });
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        // 2500 ms nach dem zweiten Trigger (5500 ms nach dem ersten): alter Timer darf nicht löschen.
+        vi.advanceTimersByTime(2500);
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        // Nach insgesamt 5000 ms seit dem zweiten Trigger wird die Warnung gelöscht.
+        vi.advanceTimersByTime(2500);
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('superseded 5000 ms timer does not clear a newer waterWarning', () => {
+      vi.useFakeTimers();
+      try {
+        usePlannerStore.setState({
+          viewMode: 'water',
+          waterNodes: [wn('pump1', 'pump'), wn('sink1', 'sink')],
+          waterEdges: [],
+        });
+
+        act(() => {
+          usePlannerStore
+            .getState()
+            .onConnect({ source: 'pump1', target: 'sink1', sourceHandle: 'out', targetHandle: 'in' });
+        });
+        expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+
+        vi.advanceTimersByTime(2000);
+        act(() => {
+          usePlannerStore.getState().setWaterWarning('Neuere Wasser-Warnung');
+        });
+
+        vi.advanceTimersByTime(4000);
+        expect(usePlannerStore.getState().waterWarning).toBe('Neuere Wasser-Warnung');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('clears waterWarning and pending timer on mode, planView, share, and plan transitions', () => {
+      vi.useFakeTimers();
+      try {
+        const triggerTimedWarning = () => {
+          usePlannerStore.setState({
+            viewMode: 'water',
+            planView: 'detail',
+            readOnlyShare: false,
+            readOnlySharePlan: null,
+            readOnlyShareBackup: null,
+            waterNodes: [wn('pump1', 'pump'), wn('sink1', 'sink')],
+            waterEdges: [],
+          });
+          act(() => {
+            usePlannerStore
+              .getState()
+              .onConnect({ source: 'pump1', target: 'sink1', sourceHandle: 'out', targetHandle: 'in' });
+          });
+          expect(usePlannerStore.getState().waterWarning).toContain('Accumulator');
+        };
+
+        // 1. setViewMode
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().setViewMode('electric');
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+        act(() => {
+          usePlannerStore.getState().setWaterWarning('Bleibt erhalten');
+        });
+        vi.advanceTimersByTime(6000);
+        expect(usePlannerStore.getState().waterWarning).toBe('Bleibt erhalten');
+
+        // 2. setPlanView
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().setPlanView('single-line');
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 3. enterReadOnlyShare (even when shared plan opens directly in water mode)
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().enterReadOnlyShare({
+            viewMode: 'water',
+            season: 'summer',
+            nodes: [],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+          });
+        });
+        expect(usePlannerStore.getState().viewMode).toBe('water');
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 4. exitReadOnlyShare
+        act(() => {
+          usePlannerStore.getState().setWaterWarning('Share-Warnung', 5000);
+        });
+        act(() => {
+          usePlannerStore.getState().exitReadOnlyShare();
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 5. promoteReadOnlyShareToEditable
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().enterReadOnlyShare({
+            viewMode: 'water',
+            season: 'summer',
+            nodes: [],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+          });
+          usePlannerStore.getState().setWaterWarning('Share-Warnung', 5000);
+        });
+        act(() => {
+          usePlannerStore.getState().promoteReadOnlyShareToEditable();
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 6. clearPlan
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().clearPlan();
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 7. importProject
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().importProject({
+            viewMode: 'water',
+            season: 'winter',
+            nodes: [],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+          });
+        });
+        expect(usePlannerStore.getState().viewMode).toBe('water');
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 8. applyTemplate
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().applyTemplate('minimalist');
+        });
+        expect(usePlannerStore.getState().viewMode).toBe('electric');
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        // 9. applyCustomPlan (with and without explicit edges)
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().applyCustomPlan(TEMPLATE_MINIMALIST.nodes, {
+            edges: TEMPLATE_MINIMALIST.edges,
+          });
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+
+        triggerTimedWarning();
+        act(() => {
+          usePlannerStore.getState().applyCustomPlan(TEMPLATE_MINIMALIST.nodes);
+        });
+        expect(usePlannerStore.getState().waterWarning).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('Solar-Modul → Batterie direkt bleibt im Produktivpfad blockiert (ELE-002-Store-Beweis)', () => {

@@ -23,6 +23,9 @@ import {
 } from './onboardingPlanBuilder';
 import { EMPTY_SIZING_HANDOFF, type SizingHandoffState } from '../../lib/sizingHandoffCore';
 import { verificationReportFor } from './utils/verificationWarnings';
+import { InlineFeedbackBanner } from './ui/InlineFeedbackBanner';
+import { CadStatusBadge } from './ui/CadStatusBadge';
+import { CadWizardStepper } from './ui/CadWizardStepper';
 
 function resolveHandoffSystemVoltage(handoff: SizingHandoffState): SystemVoltage {
   const candidates = [
@@ -179,10 +182,12 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const [sources, setSources] = useState<Record<string, boolean>>(() => initialHandoffSeed.sources);
   const [consumers, setConsumers] = useState<Record<string, boolean>>(() => initialHandoffSeed.consumers);
   const [inverterEnabled, setInverterEnabled] = useState<boolean>(() => initialHandoffSeed.inverterEnabled);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusKeyRef = useRef(`${view}-${step}`);
   const brandTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const resolveErrorDismissFocus = useCallback(() => stepHeadingRef.current, []);
 
   const focusKey = `${view}-${step}`;
   useEffect(() => {
@@ -218,6 +223,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
    * (Nachtest 2026-10-16: Vorher löste genau das „Plan wird geleert“ aus).
    */
   const dismiss = useCallback(() => {
+    setActionError(null);
     setHasOnboarded(true);
     onComplete?.('dismiss');
   }, [onComplete, setHasOnboarded]);
@@ -234,6 +240,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const startEmpty = async () => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
     if (
       hasOwnPlan() &&
@@ -251,6 +258,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleApplyTemplate = async (templateId: string) => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (
       hasOwnPlan() &&
@@ -262,8 +270,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     const applied = applyTemplate(templateId, { vehicleTemplateId });
     if (!applied) {
-      notifyActionFeedback(
-        'error',
+      setActionError(
         'Die Vorlage wurde nicht geladen: Der aktuelle Plan enthält fest verdrahtete Leitungen. Siehe Warnungen — oder löse die Fixierung und lade erneut.'
       );
       return;
@@ -288,6 +295,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleBuildCustomPlan = async () => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (shouldUseStarterFallback) {
       await handleStartWithStarter();
@@ -303,8 +311,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     const applied = applyCustomPlan(builtPlan.nodes, { vehicleTemplateId });
     if (!applied) {
-      notifyActionFeedback(
-        'error',
+      setActionError(
         'Der Schaltplan wurde nicht erstellt: Der aktuelle Plan enthält fest verdrahtete Leitungen. Siehe Warnungen — oder löse die Fixierung und starte erneut.'
       );
       return;
@@ -330,16 +337,19 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   };
 
   const handleSkipVehicle = () => {
+    setActionError(null);
     setVehicleTemplateId(null);
     setStep(2);
   };
 
   const handleNextStep = () => {
+    setActionError(null);
     if (step === 1) setStep(2);
     else if (step === 2) setStep(3);
   };
 
   const handlePreviousStep = () => {
+    setActionError(null);
     if (step === 3) setStep(2);
     else if (step === 2) setStep(1);
   };
@@ -390,6 +400,16 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       showClose
       closeOnBackdrop
     >
+      <InlineFeedbackBanner
+        testId="onboarding-action-error"
+        message={actionError}
+        tone="error"
+        dismissLabel="Fehlermeldung schließen"
+        onDismiss={() => setActionError(null)}
+        resolveDismissFocus={resolveErrorDismissFocus}
+        className="shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5"
+      />
+
       <div
         data-testid="onboarding-scroll-body"
         tabIndex={0}
@@ -401,57 +421,16 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
             scrollt bei flachen Bildschirmen (≤ 500 px Höhe) mit dem Inhalt mit. */}
         {view === 'wizard' && (
           <div className="sticky top-0 z-10 flex shrink-0 flex-col gap-2 border-b border-border bg-card px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 [@media(max-height:500px)]:static [@media(max-height:500px)]:py-1.5">
-            <nav
-              aria-label="Fortschritt"
-              data-testid="onboarding-stepper"
-              className="flex w-full min-w-0 items-center justify-between gap-1.5 sm:w-auto sm:flex-1 sm:gap-4"
-            >
-              {WIZARD_STEPS.map((entry, index) => {
-                const isActive = step === entry.step;
-                const isCompleted = step > entry.step;
-                return (
-                  <div
-                    key={entry.step}
-                    className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 sm:last:flex-none"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setStep(entry.step)}
-                      aria-current={isActive ? 'step' : undefined}
-                      className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:gap-2"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
-                          isActive
-                            ? 'bg-primary text-primary-foreground'
-                            : isCompleted
-                              ? 'bg-moss text-on-signal'
-                              : 'bg-muted text-muted-foreground'
-                        }`}
-                      >
-                        {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
-                      </span>
-                      <span
-                        className={`truncate text-xs sm:text-sm ${
-                          isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
-                        }`}
-                      >
-                        <span className="sm:hidden">
-                          <span className="sr-only">{entry.step}. </span>
-                          {entry.shortTitle}
-                        </span>
-                        <span className="hidden sm:inline">{entry.title}</span>
-                      </span>
-                      {isCompleted && <span className="sr-only"> (abgeschlossen)</span>}
-                    </button>
-                    {index < WIZARD_STEPS.length - 1 && (
-                      <div className="hidden h-px flex-1 bg-border sm:block" aria-hidden="true" />
-                    )}
-                  </div>
-                );
-              })}
-            </nav>
+            <CadWizardStepper
+              steps={WIZARD_STEPS}
+              activeStep={step}
+              onSelectStep={(nextStep) => {
+                setActionError(null);
+                setStep(nextStep);
+              }}
+              ariaLabel="Fortschritt"
+              testId="onboarding-stepper"
+            />
             <Button
               type="button"
               variant="outline"
@@ -490,7 +469,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                     </h4>
                     <RadioCardGroup<SystemVoltage>
                       value={systemVoltage}
-                      onChange={setSystemVoltage}
+                      onChange={(nextVoltage) => {
+                        setActionError(null);
+                        setSystemVoltage(nextVoltage);
+                      }}
                       aria-labelledby="onboarding-voltage-title"
                       data-testid="onboarding-voltage-grid"
                       className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
@@ -502,9 +484,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             key={voltage}
                             value={voltage}
                             data-testid={`voltage-card-${voltage}v`}
-                            className="flex min-h-11 items-start justify-between gap-2.5 rounded-lg border p-3 text-left"
+                            className="flex min-h-11 items-start justify-between gap-2.5 rounded border p-3 text-left"
                             selectedClassName="border-2 border-primary bg-primary/8"
-                            unselectedClassName="border-border bg-card hover:border-foreground/30 hover:bg-accent/50"
+                            unselectedClassName="border-control-border bg-card hover:border-foreground hover:bg-accent/50"
                           >
                             {({ selected }) => (
                               <>
@@ -566,9 +548,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             data-testid={`vehicle-brand-tab-${slug}`}
                             onClick={() => setActiveBrand(brand)}
                             onKeyDown={(event) => handleBrandTabKeyDown(event, index)}
-                            className={`min-h-9 rounded-md px-3 py-1.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                            className={`min-h-9 rounded px-3 py-1.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                               isActive
-                                ? 'bg-primary font-semibold text-primary-foreground shadow-sm'
+                                ? 'bg-primary font-semibold text-primary-foreground'
                                 : 'bg-muted font-medium text-muted-foreground hover:bg-accent hover:text-foreground'
                             }`}
                           >
@@ -593,11 +575,14 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             type="button"
                             aria-pressed={isSelected}
                             data-testid={`vehicle-card-${vehicle.id}`}
-                            onClick={() => setVehicleTemplateId(isSelected ? null : vehicle.id)}
-                            className={`relative flex min-h-11 flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                            onClick={() => {
+                              setActionError(null);
+                              setVehicleTemplateId(isSelected ? null : vehicle.id);
+                            }}
+                            className={`relative flex min-h-11 flex-col gap-0.5 rounded border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                               isSelected
                                 ? 'border-2 border-primary bg-primary/8'
-                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
+                                : 'border-control-border bg-card hover:border-foreground hover:bg-accent/50'
                             }`}
                           >
                             {isSelected && (
@@ -670,9 +655,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                                   type="checkbox"
                                   className="h-4 w-4 shrink-0 rounded accent-primary"
                                   checked={checked}
-                                  onChange={(event) =>
-                                    setSources({ ...sources, [source.id]: event.target.checked })
-                                  }
+                                  onChange={(event) => {
+                                    setActionError(null);
+                                    setSources({ ...sources, [source.id]: event.target.checked });
+                                  }}
                                 />
                                 <span>{source.label}</span>
                               </label>
@@ -699,7 +685,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                             type="checkbox"
                             className="mt-0.5 h-4 w-4 shrink-0 rounded accent-primary"
                             checked={inverterEnabled}
-                            onChange={(event) => setInverterEnabled(event.target.checked)}
+                            onChange={(event) => {
+                              setActionError(null);
+                              setInverterEnabled(event.target.checked);
+                            }}
                           />
                           <span className="flex flex-col gap-0.5">
                             <span>230-V-Wechselrichter ({voltageOption.defaultInverterW} W)</span>
@@ -753,9 +742,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                                 type="checkbox"
                                 className="h-4 w-4 shrink-0 rounded accent-primary"
                                 checked={checked}
-                                onChange={(event) =>
-                                  setConsumers({ ...consumers, [consumer.id]: event.target.checked })
-                                }
+                                onChange={(event) => {
+                                  setActionError(null);
+                                  setConsumers({ ...consumers, [consumer.id]: event.target.checked });
+                                }}
                               />
                               <span>{consumer.label}</span>
                             </label>
@@ -779,8 +769,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
 
                   {/* Kennzahlen-Übersicht */}
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Systemspannung</p>
+                    <div className="rounded border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Systemspannung</p>
                       <p
                         className="mt-1 font-mono text-base font-semibold text-foreground"
                         data-testid="preview-voltage"
@@ -791,8 +781,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                         {formatRunMetersDe(summary.batteryNominalVoltage)} V LiFePO4
                       </p>
                     </div>
-                    <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Batterie</p>
+                    <div className="rounded border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Batterie</p>
                       <p
                         className="mt-1 font-mono text-base font-semibold text-foreground"
                         data-testid="preview-battery"
@@ -803,8 +793,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                         {formatKwhDe(summary.batteryEnergyWh)} kWh
                       </p>
                     </div>
-                    <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Wechselrichter</p>
+                    <div className="rounded border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Wechselrichter</p>
                       <p
                         className="mt-1 font-mono text-base font-semibold text-foreground"
                         data-testid="preview-inverter"
@@ -815,8 +805,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                         {summary.inverterWatts > 0 ? '230 V inkl. FI' : 'Reines DC-Netz'}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-border bg-surface-panel p-3">
-                      <p className="font-mono text-[11px] text-muted-foreground uppercase">Fahrzeug</p>
+                    <div className="rounded border border-border bg-surface-panel p-3">
+                      <p className="font-mono text-xs text-muted-foreground uppercase">Fahrzeug</p>
                       <p
                         className="mt-1 truncate text-sm font-semibold text-foreground"
                         data-testid="preview-vehicle"
@@ -837,7 +827,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                     <section
                       aria-labelledby="onboarding-components-title"
-                      className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
+                      className="flex flex-col justify-between rounded border border-border bg-surface-panel p-4"
                     >
                       <div>
                         <h4
@@ -886,7 +876,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                     <section
                       aria-labelledby="onboarding-cables-title"
                       data-testid="onboarding-cable-runs"
-                      className="flex flex-col justify-between rounded-lg border border-border bg-surface-panel p-4"
+                      className="flex flex-col justify-between rounded border border-border bg-surface-panel p-4"
                     >
                       <div>
                         <h4
@@ -991,20 +981,20 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                       key={template.id}
                       disabled={!capabilities.canMutatePlan}
                       onClick={() => void handleApplyTemplate(template.id)}
-                      className={`flex min-h-11 w-full flex-col items-start gap-1 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                      className={`flex min-h-11 w-full flex-col items-start gap-1 rounded border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                         template.id === recommendedId
                           ? 'border-moss bg-moss/10 ring-1 ring-moss'
-                          : 'border-border hover:bg-accent'
+                          : 'border-control-border hover:bg-accent'
                       }`}
                     >
-                      <span className="font-semibold text-foreground">
-                        {template.label}
+                      <span className="inline-flex flex-wrap items-center gap-2 font-semibold text-foreground">
+                        <span>{template.label}</span>
                         {template.id === recommendedId && (
                           <>
                             {' '}
-                            <span className="ml-2 rounded-full bg-moss px-2 py-1 text-xs font-bold text-on-signal uppercase">
+                            <CadStatusBadge tone="ok" className="uppercase">
                               Empfohlen
-                            </span>
+                            </CadStatusBadge>
                           </>
                         )}
                       </span>{' '}
@@ -1032,7 +1022,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setView('templates')}
+                onClick={() => {
+                  setActionError(null);
+                  setView('templates');
+                }}
                 className="min-h-11 px-1 text-xs text-primary hover:text-primary"
               >
                 Feste Vorlagen ansehen
@@ -1057,7 +1050,14 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
           </Button>
         )}
         {view === 'templates' && (
-          <Button variant="outline" onClick={() => setView('wizard')} className="min-h-11 gap-1.5">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setActionError(null);
+              setView('wizard');
+            }}
+            className="min-h-11 gap-1.5"
+          >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Zurück zur Konfiguration
           </Button>

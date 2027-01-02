@@ -10,6 +10,14 @@ import { type OnNodeResize, type RoofNodeData } from '@/components/nodes/types';
 import { nodeHeight, nodeWidth } from '@/components/edges/utils/nodeGeometry';
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates, type VehicleTemplate } from '@/lib/vehicleTemplates';
 import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
+import {
+  isDefaultRoofSolarLayout,
+  planRoofSolarPlacements,
+  ROOF_PX_PER_CM,
+  type RoofRectCm,
+  type RoofSolarPlacementPlan,
+} from '@/lib/roofSolarTarget';
+import type { SolarHandoff } from '@/lib/sizingHandoffCore';
 import { SAFE_MARGINS, validateRoofNodes } from '../validation';
 import { useAppStore } from '@/lib/store';
 
@@ -535,6 +543,85 @@ export function useDachNodes(
     return total;
   }, [nodes]);
 
+  const hasCustomSolarLayout = useMemo(() => {
+    const solarNodes = nodes
+      .filter((n) => n.type === 'roofSolar')
+      .map((n) => ({
+        id: n.id,
+        position: n.position,
+        widthCm:
+          typeof n.data?.width === 'number' && Number.isFinite(n.data.width)
+            ? n.data.width
+            : nodeWidth(n, 200) / ROOF_PX_PER_CM,
+        heightCm:
+          typeof n.data?.height === 'number' && Number.isFinite(n.data.height)
+            ? n.data.height
+            : nodeHeight(n, 120) / ROOF_PX_PER_CM,
+        watts: typeof n.data?.watts === 'number' && Number.isFinite(n.data.watts) ? n.data.watts : 0,
+      }));
+    return !isDefaultRoofSolarLayout(solarNodes);
+  }, [nodes]);
+
+  const placeSolarTargetPanels = useCallback(
+    (
+      solar: Pick<SolarHandoff, 'recommendedPeakWatts' | 'panelCount' | 'panelWatts'>
+    ): RoofSolarPlacementPlan => {
+      const obstacles: RoofRectCm[] = nodes
+        .filter((n) => n.type === 'roofWindow')
+        .map((n) => {
+          const widthPx = nodeWidth(n, 80);
+          const heightPx = nodeHeight(n, 80);
+          return {
+            x: n.position.x / ROOF_PX_PER_CM,
+            y: n.position.y / ROOF_PX_PER_CM,
+            width:
+              typeof n.data?.width === 'number' && Number.isFinite(n.data.width)
+                ? n.data.width
+                : widthPx / ROOF_PX_PER_CM,
+            height:
+              typeof n.data?.height === 'number' && Number.isFinite(n.data.height)
+                ? n.data.height
+                : heightPx / ROOF_PX_PER_CM,
+          };
+        });
+
+      const plan = planRoofSolarPlacements({
+        vehicle: selectedVehicle,
+        panelCount: solar.panelCount,
+        panelWatts: solar.panelWatts,
+        obstacles,
+      });
+
+      const stamp = Date.now();
+      const placedSolarNodes: Node<RoofNodeData>[] = plan.placements.map((placement, index) => ({
+        id: `roofSolar-target-${stamp}-${index + 1}`,
+        type: 'roofSolar',
+        position: { x: placement.xPx, y: placement.yPx },
+        width: placement.widthPx,
+        height: placement.heightPx,
+        style: {
+          width: placement.widthPx,
+          height: placement.heightPx,
+        },
+        data: {
+          label: 'Solarpanel',
+          watts: placement.watts,
+          width: placement.widthCm,
+          height: placement.heightCm,
+          onNodeResize,
+        },
+      }));
+
+      setNodes((nds: Node<RoofNodeData>[]) => {
+        const preserved = nds.filter((n) => n.type !== 'roofSolar');
+        return validateNodes([...preserved, ...placedSolarNodes]);
+      });
+
+      return plan;
+    },
+    [nodes, onNodeResize, selectedVehicle, setNodes, validateNodes]
+  );
+
   useEffect(() => {
     setCalculatedSolarWatts(totalRoofSolarWatts);
   }, [totalRoofSolarWatts, setCalculatedSolarWatts]);
@@ -551,6 +638,8 @@ export function useDachNodes(
     nudgeSelectedNode,
     deleteSelectedNode,
     totalRoofSolarWatts,
+    hasCustomSolarLayout,
+    placeSolarTargetPanels,
     validateNodes,
     onNodeResize,
     resetToDefaults,

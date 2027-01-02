@@ -51,12 +51,12 @@ export function RechnerLeiste({
   return (
     <section
       aria-labelledby={titelId}
-      className={cn(variant === 'band' && 'border-y border-rule bg-bone', className)}
+      className={cn(variant === 'band' && 'border-y border-rule bg-bone', 'print:hidden', className)}
     >
       <div
         className={cn(
           'flex flex-col gap-3 md:flex-row md:items-center md:justify-between',
-          variant === 'band' ? 'py-5' : 'border border-rule bg-bone px-5 py-4'
+          variant === 'band' ? 'py-5' : 'border-y border-rule py-4'
         )}
       >
         <div className="md:max-w-xs">

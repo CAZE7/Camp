@@ -38,7 +38,9 @@ export type AutoWireConflictKind =
   /** Bauteil passt nicht zur Spannungsebene der Anlage. */
   | 'voltage-mismatch'
   /** Mehr Zweige als freie Sicherungsplätze am Sicherungsverteiler — Überlauf auf Durchgangsklemme. */
-  | 'fused-busbar-slot-overflow';
+  | 'fused-busbar-slot-overflow'
+  /** 230-V-Verbraucher an AC-Quelle ohne deklarierten 30-mA-FI/RCBO-Schutz. */
+  | 'missing-ac-rcd';
 
 export type AutoWireConflictSeverity = 'info' | 'warning' | 'critical';
 

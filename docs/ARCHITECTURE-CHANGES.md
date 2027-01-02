@@ -1,5 +1,13 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2027-01-02 — Gemeinsamer Schleifenimpedanz-Solver (`shortCircuitPath.ts`) & IEC 60364-4-43 §434.5.1 Back-up-Schutz
+
+**Anlass:** Sowohl `checkBreakingCapacity` (`lib/verify/ampacity.ts`) als auch `applyFuseTypes` (`lib/autoWire/sizing.ts`) berechneten `I_k` zuvor nur über die lokale Einzelkante (`shortCircuitAtFuseA`) ohne vorgelagerte Plus-/Minus-Schleifenimpedanz und ohne Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1. Realistische 200-Ah-LiFePO4-Verteilungen mit Class-T- oder MRBF-Hauptsicherung erzeugten dadurch falsche `CRITICAL_SAFETY`-`AMP-004`-Verstöße auf nachgelagerten MIDI- und ATO-Sicherungen, und AutoWire ließ `fuseType` auf nachgelagerten 12-V-/24-V-Zweigen ungesetzt.
+
+**Verhalten:** Neues reines Domänenmodul `lib/electricalGraph/shortCircuitPath.ts` (gemeinsam genutzt von `lib/verify/ampacity.ts` und `lib/autoWire/sizing.ts`, ohne Importe aus `lib/verify/` oder UI-Schichten) berechnet `I_k` je Einbauort über Bank-Innenwiderstand, minimal-impedanten vorgelagerten Plus-Pfad, gepaarten Minus-Rückleiter (`resolveDcReturnPairs`, Fallback `2·R_plus`), lokalen `fuseOffset` und konservative Übergangs-/Vorsicherungs-Pauschalen (`MODEL_ASSUMPTION`: 0,5 mΩ je Übergang bzw. Vorsicherung; fehlende Kabelmaße = 0 Ω nach Regel M). `checkBreakingCapacity` prüft jede Sicherung einmalig an ihrem eigenen Einbauort und stuft nachgelagerte DC-Sicherungen mit qualifiziertem vorgelagerten Back-up-Schutz als `UNVERIFIABLE` (`info`) mit Hinweis auf den fehlenden Hersteller-`I²t`-Nachweis ein; fehlender Back-up-Schutz, Spannungs- oder Katalogüberschreitungen bleiben `CRITICAL_SAFETY`-`VIOLATION`. `applyFuseTypes` verarbeitet DC-Kanten in topologischer Reihenfolge ab der Batteriebank nach außen.
+
+**Baseline-Diff (`knownPlans/{simple,solar,inverter,acdc}.json`, `test/invariants/verdict-snapshot.test.ts`):** Bewusst besser, weil nachgelagerte 12-V-Zweigleitungen in AutoWire nun katalogkonforme `ato`-Bauformen statt leerem `fuseType` erhalten (sowie `anl` bei gedämpftem `I_k < 6 kA` auf `inverter`/`acdc` `e-auto-8`), wodurch `AMP-004|UNVERIFIABLE` (`simple` 7→2, `solar` 7→5, `inverter` 3→2, `acdc` 4→3) und `AMP-002|UNVERIFIABLE` (`simple` 9→4, `solar` 10→8, `inverter` 9→6, `acdc` 11→6) sinken. `knownPlans/camper.json` und `knownPlans/complex.json`, alle Routing-Ergebnisse, Querschnitte und Sicherheitsverstöße bleiben unverändert.
+
 ## LEDGER 2026-12-30 — Entfernung doppelter AMP-008- bis AMP-011-Fallback-Blöcke aus `useLiveValidation.ts`
 
 **Anlass:** `components/planner/hooks/useLiveValidation.ts` enthielt einen 459 Zeilen langen Fallback-Block für `AMP-008-transfer-switch-ampacity`, `AMP-009-ac-input-limit`, `AMP-010-busbar-ampacity` und `AMP-011-shunt-ampacity` hinter `hasRuleWarningForNode`-Guards. Da `lib/verify/ampacity.ts` alle vier Regeln bereits in `runPass3` ausführt und `useLiveValidation.ts` deren Befunde über `verificationWarnings(report)` einspeist, lief der Duplikat-Block bei bestandenen Knoten weiterhin mit und wich bei Schweregrad (`critical` statt `warning`), zweipoligen Sammelschienen (`role: 'dual'` — falsche Überlast durch Hin-/Rückleiter-Doppelzählung) sowie Shunt-Klemmenseiten ab (Verstoß gegen Regel M).
@@ -4309,3 +4317,35 @@ Workflow-Gates; Ergebnisse stehen im PR.
    (Launch-Platzhalter oder Teil-/Fehlkonfiguration → weiter hart Exit 1 unter
    `PRIVACY_NOTICE_GATE=block`). `GA4_PRIVACY_CONFIG` bleibt unverändert deaktiviert;
    Regressionstests in `verifyPrivacyNotice.test.ts` verschärft.
+
+---
+
+## 70-°C-Spannungsfall-Abgleich, Vollkreis-DC-Rückleiter & abgeleitete Kabellängen
+
+1. **Einheitliche 70-°C-Betriebsbasis (`lib/materials.ts`, `lib/autoWire/primitives.ts`, `components/edges/utils/voltageDrop.ts`):**
+   `COPPER_RESISTIVITY_70C_OHM_MM2_PER_M` (`0,02093875 Ω·mm²/m`) und
+   `COPPER_CONDUCTIVITY_70C_MS_PER_MM2` (`≈ 47,7583 m/(Ω·mm²)`) als gemeinsame
+   70-°C-Betriebskonstanten exportiert. AutoWire (`edgeVoltageDrop`,
+   `crossSectionForDrop`, `sizeDcEdges`) und Live-Kabelanzeige
+   (`hasVoltageDropError`) rechnen nun identisch zur Verifikations-Engine
+   (`lib/verify/`). Die 20-°C-Referenzkonstanten für Kurzschluss- und
+   Nachschlageformeln (`lib/shortCircuit.ts`, `lib/acProtection.ts`,
+   `lib/electrical.ts`, `lib/seo/**`) bleiben unverändert.
+2. **Vollkreis-DC-Rückleiterprüfung (`lib/verify/powerPath.ts`, `lib/verify/autoFixPlan.ts`):**
+   `VDR-001` und `VDR-002` summieren für DC-Stromkreise nun den realen Hin- und
+   Rückleiter (`ΔU_+ + ΔU_-`, `currentPathFactor: 1` je DC-Leiter, über
+   `dcReturnPairsFor` bzw. den günstigsten negativen Rückpfad inkl. Shunts und
+   Minus-Sammelschienen). Fehlende oder mehrdeutige DC-Rückleiter werden nach
+   Regel M ehrlich als `UNVERIFIABLE` gemeldet. AutoFix erkennt Engpässe auf
+   Hin- und Rückleiter (inkl. asymmetrisch dünner Minus-Leitungen) und stuft den
+   größten Spannungsfall-Beitrag gezielt hoch.
+3. **Abgeleitete Kabellängen (`lib/verify/graph.ts`, `lib/verify/pipeline.ts`, `lib/verify/autoFixPlan.ts`):**
+   Optionale `routeLengthPxByEdgeId` in `BuildGraphOptions`, `VerificationInput`
+   und `AutoFixOptions` ergänzt. Ohne explizite `edge.data.length` wird die Länge
+   aus `routeLengthPxByEdgeId / 100` oder der euklidischen Knotendistanz `/ 100`
+   abgeleitet (`lengthIsAssumption: true`); ohne Geometrie bleibt `lengthM: null`
+   (`UNVERIFIABLE`).
+4. **Golden Master & Verdikt-Snapshots (`knownPlans/*.json`, `test/invariants/verdict-snapshot.test.ts`):**
+   Begründet aktualisiert: Durch die 70-°C-Dimensionierung in AutoWire fallen
+   die bisherigen `VDR-002-voltage-drop-path|VIOLATION`-Befunde in `simple`,
+   `solar` und `acdc` auf `0`.

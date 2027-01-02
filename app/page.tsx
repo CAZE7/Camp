@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { InlineLink } from '@/components/seo/InlineLink';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
+import { pageByPath } from '@/lib/seo/inventory';
 import { dataCatalogNode } from '@/lib/seo/jsonLd';
 import { ArrowRight, CalendarCheck, Flame, Sun, Zap, type LucideIcon } from 'lucide-react';
 import { metadataForPage } from '@/app/seoMetadata';
@@ -49,6 +50,10 @@ import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
 
 export const metadata: Metadata = metadataForPage('/');
 
+const HOME_PAGE = pageByPath('/');
+if (!HOME_PAGE) throw new Error('Route "/" fehlt im SEO-Inventar.');
+const HOME_H1 = HOME_PAGE.h1;
+
 const TOOL_ICONS: Readonly<Record<HomeToolIconId, LucideIcon>> = {
   zap: Zap,
   sun: Sun,
@@ -85,21 +90,16 @@ export default function Home() {
         collectionItems={homeCollectionItems()}
         extraJsonLdNodes={[dataCatalogNode()]}
       />
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
-          <span className="panel-title border border-rule px-2 py-1">12V-PLANER // WERKSTATT</span>
-          <span className="panel-title">ELEKTRIK · DACH · HEIZUNG</span>
-        </header>
-
-        <section className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)] lg:gap-12">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 md:gap-12">
+        <section className="grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)] lg:gap-10">
           <div className="lg:py-2">
-            <p className="kicker">TECHNISCHE PRAXIS // CAMPER-AUSBAU</p>
-            <h1 className="h1 mt-4 max-w-3xl">Camper planen — erst der Plan, dann das Blech.</h1>
-            <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
+            <p className="kicker">Camper-Ausbau</p>
+            <h1 className="h1 mt-3 max-w-3xl">{HOME_H1}</h1>
+            <p className="prose-measure mt-4 text-base leading-relaxed text-ink-soft md:mt-5 md:text-lg">
               {HOME_LEAD}
             </p>
-            <p className="prose-measure mt-4 text-sm leading-relaxed text-ink-soft">{HOME_SUBLEAD}</p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            <p className="prose-measure mt-3 text-sm leading-relaxed text-ink-soft md:mt-4">{HOME_SUBLEAD}</p>
+            <div className="mt-6 flex flex-wrap items-center gap-3 md:mt-7">
               <Link href="/planer" className={buttonVariants({ variant: 'default' })}>
                 Schaltplan starten
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -113,7 +113,7 @@ export default function Home() {
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </div>
-            <p className="caption-xs mt-5 text-ink-soft">{HOME_RECOMMENDED_ORDER}</p>
+            <p className="caption-xs mt-4 text-ink-soft md:mt-5">{HOME_RECOMMENDED_ORDER}</p>
             {/* AUD-002: Die 230-V-Grenze gehört dorthin, wo der Nutzer die
                 Leistungszusage liest — nicht erst ins Warnzentrum. Wortlaut
                 kommt aus lib/verify/acScope.ts, damit Produkt und Engine
@@ -125,7 +125,7 @@ export default function Home() {
                 vor der Planung lesbar sein, aber sie darf den Einstieg nicht
                 verdecken. */}
             <p
-              className="prose-measure mt-5 rounded border border-rule bg-paper p-3 text-xs leading-relaxed text-ink-soft"
+              className="prose-measure mt-4 border-t border-rule pt-3 text-xs leading-relaxed text-ink-soft md:mt-5"
               data-testid="ac-scope-note"
             >
               <strong className="font-semibold text-ink">{HOME_AC_SCOPE_LABEL}</strong>{' '}
@@ -133,33 +133,29 @@ export default function Home() {
             </p>
           </div>
 
-          <aside className="flex flex-col gap-4 lg:border-l lg:border-rule lg:pl-8">
+          <aside className="flex flex-col gap-5 lg:border-l lg:border-rule lg:pl-8">
             <nav
               aria-label="Inhaltsverzeichnis der Startseite"
-              className="rounded border border-rule bg-surface-panel p-4"
+              className="lg:border-b lg:border-rule lg:pb-1"
             >
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <p className="panel-title">AUF DIESER SEITE</p>
-                <span className="panel-title">01—03</span>
-              </div>
-              <ol>
-                {PAGE_SECTIONS.map((section, index) => (
-                  <li key={section.href}>
+              <p className="panel-title hidden lg:mb-2 lg:block">Auf dieser Seite</p>
+              <ol className="flex flex-wrap gap-2 lg:block lg:border-t lg:border-rule">
+                {PAGE_SECTIONS.map((section) => (
+                  <li key={section.href} className="lg:border-b lg:border-rule lg:last:border-b-0">
                     <Link
                       href={section.href}
-                      className="group flex min-h-16 items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                      className="group inline-flex min-h-11 items-center gap-2 rounded border border-control-border bg-surface-raised px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide lg:flex lg:min-h-14 lg:w-full lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-0 lg:py-2.5 lg:text-sm"
                     >
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-rule bg-surface-raised font-mono text-xs font-medium text-oxide">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold text-ink">{section.title}</span>
-                        <span className="mt-0.5 block text-xs leading-relaxed text-ink-soft">
+                      <span className="min-w-0 lg:flex-1">
+                        <span className="block font-semibold text-ink group-hover:text-oxide">
+                          {section.title}
+                        </span>
+                        <span className="hidden lg:mt-0.5 lg:block lg:text-xs lg:leading-relaxed lg:font-normal lg:text-ink-soft">
                           {section.detail}
                         </span>
                       </span>
                       <ArrowRight
-                        className="h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5"
+                        className="hidden h-4 w-4 shrink-0 text-copper transition-transform group-hover:translate-x-0.5 lg:block"
                         aria-hidden="true"
                       />
                     </Link>
@@ -169,20 +165,16 @@ export default function Home() {
             </nav>
 
             <PlanPreview />
-            <p className="caption-xs text-ink-soft">
-              Der Planer beschriftet jede Leitung mit Querschnitt, Länge und Absicherung — gerechnet aus
-              deinem Plan, nicht geschätzt.
-            </p>
           </aside>
         </section>
 
         <SiteSection
           id="werkzeuge"
-          kicker="DIREKTZUGRIFF // WERKZEUGE"
+          kicker="Werkzeuge"
           title="Fokus-Themen"
-          aside={<span className="panel-title">PLANEN · RECHNEN · DOKUMENTIEREN</span>}
+          aside={<span className="panel-title">Planen · Rechnen · Dokumentieren</span>}
         >
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
             {HOME_TOOLS.map((tool) => (
               <li key={tool.href}>
                 <ToolCard
@@ -199,16 +191,16 @@ export default function Home() {
           </ul>
         </SiteSection>
 
-        <RechnerLeiste variant="inline" className="overflow-hidden rounded" />
+        <RechnerLeiste variant="inline" />
 
         <SiteSection
           id="guides"
-          kicker="LESESTOFF // ANLEITUNGEN"
+          kicker="Anleitungen"
           title="Wissen für den Ausbau"
           lead={HOME_GUIDES_LEAD}
-          aside={<span className="panel-title">{HOME_GUIDES.length} BEITRÄGE</span>}
+          aside={<span className="panel-title tabular-nums">{HOME_GUIDES.length} Beiträge</span>}
         >
-          <ul className="grid gap-3 lg:grid-cols-2">
+          <ul className="grid gap-x-8 gap-y-1 lg:grid-cols-2">
             {HOME_GUIDES.map((guide, index) => (
               <li key={guide.href}>
                 <GuideCard
@@ -231,11 +223,11 @@ export default function Home() {
           </p>
         </SiteSection>
 
-        <section className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
+        <section className="grid gap-5 rounded border border-rule bg-bone p-5 text-ink md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
           <div>
-            <p className="panel-title text-ink-on-inverted-muted">WERKZEUG // SCHALTPLAN</p>
-            <h2 className="h2 mt-2 text-ink-on-inverted">Vom Überblick zum eigenen Schaltplan.</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-on-inverted-muted">
+            <p className="panel-title">Schaltplan</p>
+            <h2 className="h2 mt-2">Vom Überblick zum eigenen Schaltplan.</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
               Bauteile verbinden, Angaben strukturieren und den Plan dokumentieren. Vor dem Einbau bleibt eine
               fachliche Prüfung wichtig.
             </p>

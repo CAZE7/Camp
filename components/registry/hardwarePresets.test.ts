@@ -18,6 +18,7 @@ import {
   listHardwarePresetsForType,
   listPresetManufacturers,
   normalizePresetManufacturer,
+  resolveHardwarePreset,
 } from './index';
 import { createCustomPreset } from '../../lib/domain/customPresets';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
@@ -27,7 +28,8 @@ import {
   HARDWARE_PRESET_NODE_TYPES,
   PRESET_MANAGED_KEYS_BY_TYPE as DOMAIN_PRESET_MANAGED_KEYS_BY_TYPE,
 } from '../../lib/domain/hardwarePresetMetadata';
-import { internalResistanceMilliOhmOf } from '../../lib/shortCircuit';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
+import { internalResistanceMilliOhmOf, isFuseTypeRatedForCurrent } from '../../lib/shortCircuit';
 import { verificationOptions } from '../../lib/verify/context';
 import { buildConductionGraph } from '../../lib/verify/graph';
 import { checkBreakingCapacity } from '../../lib/verify/ampacity';
@@ -45,6 +47,10 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     expect(HARDWARE_PRESETS.length).toBeGreaterThanOrEqual(20);
 
     for (const preset of HARDWARE_PRESETS) {
+      expect(
+        preset.id.startsWith('custom-'),
+        `${preset.id}: eingebautes Preset darf nicht mit custom- beginnen`
+      ).toBe(false);
       expect(hasComponentSpec(preset.type), `${preset.id}: unbekannter Typ ${preset.type}`).toBe(true);
       const spec = getComponentSpec(preset.type);
       expect(spec?.mode, `${preset.id}: Mode stimmt nicht mit Spec überein`).toBe(preset.mode);
@@ -54,6 +60,20 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
 
   it('hält Hersteller, Knotentypen und Labels exakt synchron mit lib/domain/hardwarePresetMetadata', () => {
     expect(HARDWARE_PRESETS).toHaveLength(105);
+
+    const gpvPresets = HARDWARE_PRESETS.filter(
+      (preset) => preset.type === 'fuse' && preset.data.fuseType === 'gpv'
+    );
+    expect(gpvPresets.map((preset) => preset.id)).toEqual([
+      'littelfuse-spf-15a-gpv',
+      'littelfuse-spf-30a-gpv',
+    ]);
+    for (const preset of gpvPresets) {
+      expect(preset.manufacturer).toBe('Littelfuse');
+      expect(preset.supportedVoltages).toEqual([12, 24, 48]);
+      expect(preset.data.fuseMaxVoltageV).toBe(1_000);
+      expect(preset.data.fuseBreakingCapacity).toBe(10_000);
+    }
 
     const liveManufacturers = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.manufacturer));
     const canonicalManufacturers = new Set<string>(HARDWARE_PRESET_MANUFACTURERS);
@@ -85,6 +105,70 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       seenLabels.add(label);
     }
     expect(duplicateLabels, `Doppelte Preset-Labels gefunden: ${duplicateLabels.join(', ')}`).toEqual([]);
+
+    // Keine doppelten elektrischen Signaturen (Hersteller, Typ, Spannungen, elektrische Daten).
+    // Dokumentierte Ausnahme: SmartShunt 500A (ohne Display) vs. BMV-712 Smart (mit Runddisplay)
+    // sind zwei verschiedene Victron-Produkte, deren Shunt-Datenmodell nur `rating: 500` erfasst.
+    const ALLOWED_SHARED_ELECTRICAL_PAIRS = new Set([
+      'victron-bmv-712-smart-500a <-> victron-smartshunt-500a',
+    ]);
+    const METADATA_KEYS = new Set(['presetId', 'manufacturer', 'model']);
+    const seenElectricalSignatures = new Map<string, string>();
+    const duplicateElectricalSignatures: string[] = [];
+    for (const preset of HARDWARE_PRESETS) {
+      const voltages = [...(preset.supportedVoltages ?? [])].sort((a, b) => a - b);
+      const electricalEntries = Object.entries(preset.data)
+        .filter(([key]) => !METADATA_KEYS.has(key))
+        .sort(([a], [b]) => a.localeCompare(b));
+      const signature = JSON.stringify([preset.manufacturer, preset.type, voltages, electricalEntries]);
+      const existingId = seenElectricalSignatures.get(signature);
+      if (existingId) {
+        const pairKey = [existingId, preset.id].sort().join(' <-> ');
+        if (!ALLOWED_SHARED_ELECTRICAL_PAIRS.has(pairKey)) {
+          duplicateElectricalSignatures.push(pairKey);
+        }
+      } else {
+        seenElectricalSignatures.set(signature, preset.id);
+      }
+    }
+    expect(
+      duplicateElectricalSignatures,
+      `Doppelte elektrische Preset-Signaturen gefunden: ${duplicateElectricalSignatures.join(', ')}`
+    ).toEqual([]);
+
+    // Keine normalisierten Produktfamilien-Kollisionen innerhalb verwandter Typen (z. B. busbar vs. fusedBusbar)
+    const RELATED_TYPE_GROUP: Readonly<Record<string, string>> = {
+      busbar: 'dc-distribution',
+      fusedBusbar: 'dc-distribution',
+    };
+    const normalizeProductFamily = (model: string): string =>
+      model
+        .toLowerCase()
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const seenProductFamilies = new Map<string, string>();
+    const duplicateProductFamilies: string[] = [];
+    for (const preset of HARDWARE_PRESETS) {
+      const typeGroup = RELATED_TYPE_GROUP[preset.type] ?? preset.type;
+      const voltages = [...(preset.supportedVoltages ?? [])].sort((a, b) => a - b);
+      const familyKey = JSON.stringify([
+        preset.manufacturer,
+        typeGroup,
+        normalizeProductFamily(preset.model),
+        voltages,
+      ]);
+      const existingId = seenProductFamilies.get(familyKey);
+      if (existingId) {
+        duplicateProductFamilies.push(`${existingId} <-> ${preset.id}`);
+      } else {
+        seenProductFamilies.set(familyKey, preset.id);
+      }
+    }
+    expect(
+      duplicateProductFamilies,
+      `Doppelte Produktfamilien-Presets gefunden: ${duplicateProductFamilies.join(', ')}`
+    ).toEqual([]);
   });
 
   it('löst die entfernte Duplikat-ID bluesea-m-series-6006-300a rückwärtskompatibel auf blue-sea-m-series-6006 auf', () => {
@@ -109,6 +193,32 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     const comparison = compareNodeToPreset(legacySavedNode);
     expect(comparison.hasPresetId).toBe(true);
     expect(comparison.preset?.id).toBe('blue-sea-m-series-6006');
+    expect(comparison.isModified).toBe(false);
+  });
+
+  it('löst die entfernte Duplikat-ID ective-us-12-12a rückwärtskompatibel auf ective-us-12-ats auf', () => {
+    expect(HARDWARE_PRESETS.some((preset) => preset.id === 'ective-us-12-12a')).toBe(false);
+
+    const canonical = getHardwarePreset('ective-us-12-ats');
+    const viaRetiredAlias = getHardwarePreset('ective-us-12-12a');
+    expect(canonical).toBeDefined();
+    expect(canonical?.manufacturer).toBe('Ective');
+    expect(viaRetiredAlias).toBe(canonical);
+
+    const legacySavedNode = {
+      type: 'transferSwitch',
+      data: {
+        label: 'Ective US 12 (12A ATS)',
+        presetId: 'ective-us-12-12a',
+        manufacturer: 'Ective',
+        model: 'US 12 (230V / 12A ATS)',
+        transferSwitchAmps: 12,
+        interlocked: true,
+      },
+    };
+    const comparison = compareNodeToPreset(legacySavedNode);
+    expect(comparison.hasPresetId).toBe(true);
+    expect(comparison.preset?.id).toBe('ective-us-12-ats');
     expect(comparison.isModified).toBe(false);
   });
 
@@ -240,15 +350,61 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       expect(preset.supportedVoltages?.length, `${preset.id}: supportedVoltages leer`).toBeGreaterThan(0);
     }
 
-    const lynx = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-1000');
-    expect(lynx?.data).toMatchObject({
+    expect(HARDWARE_PRESETS.some((p) => p.id === 'victron-lynx-distributor-1000')).toBe(false);
+    const lynxLegacy = getHardwarePreset('victron-lynx-distributor-1000');
+    expect(lynxLegacy?.type).toBe('busbar');
+    expect(lynxLegacy?.data).toMatchObject({
       role: 'dual',
       rating: 1000,
       fused: true,
       fuseSlots: 4,
       fuseType: 'mega',
     });
-    expect(lynx?.supportedVoltages).toEqual([12, 24]);
+    expect(lynxLegacy?.supportedVoltages).toEqual([12, 24]);
+    const legacyLynxComparison = compareNodeToPreset({
+      type: 'busbar',
+      data: {
+        label: 'Victron Lynx Distributor (1000A)',
+        ...lynxLegacy!.data,
+      },
+    });
+    expect(legacyLynxComparison.hasPresetId).toBe(true);
+    expect(legacyLynxComparison.preset?.id).toBe('victron-lynx-distributor-1000');
+    expect(legacyLynxComparison.isModified).toBe(false);
+
+    expect(HARDWARE_PRESETS.some((p) => p.id === 'blue-sea-st-blade-12')).toBe(false);
+    const stBlade12Legacy = getHardwarePreset('blue-sea-st-blade-12');
+    expect(stBlade12Legacy?.type).toBe('fuse');
+    expect(stBlade12Legacy?.data).toMatchObject({
+      rating: 100,
+      fuseType: 'ato',
+    });
+    expect(stBlade12Legacy?.supportedVoltages).toEqual([12, 24]);
+    const legacyStBlade12Comparison = compareNodeToPreset({
+      type: 'fuse',
+      data: {
+        label: 'Blue Sea ST Blade 12-fach Sicherungskasten',
+        ...stBlade12Legacy!.data,
+      },
+    });
+    expect(legacyStBlade12Comparison.hasPresetId).toBe(true);
+    expect(legacyStBlade12Comparison.isTypeMismatch).toBe(false);
+    expect(legacyStBlade12Comparison.preset?.id).toBe('blue-sea-st-blade-12');
+    expect(legacyStBlade12Comparison.isModified).toBe(false);
+
+    const stBlade12Dual = HARDWARE_PRESETS.find((p) => p.id === 'bluesea-st-blade-12-dual');
+    expect(stBlade12Dual?.type).toBe('busbar');
+    expect(stBlade12Dual?.manufacturer).toBe('Blue Sea Systems');
+    expect(stBlade12Dual?.model).toBe('ST Blade Fuse Block 5026 (12-fach)');
+    expect(stBlade12Dual?.supportedVoltages).toEqual([12, 24]);
+    expect(stBlade12Dual?.data).toMatchObject({
+      role: 'dual',
+      rating: 100,
+      fused: true,
+      fuseSlots: 12,
+      branchFuseRating: 15,
+      fuseType: 'ato',
+    });
 
     const lynxM10 = HARDWARE_PRESETS.find((p) => p.id === 'victron-lynx-distributor-m10');
     expect(lynxM10?.supportedVoltages).toEqual([12, 24]);
@@ -636,9 +792,47 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
         ).toBe(true);
       }
     }
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.solar).toContain('voltage');
+    expect(PRESET_MANAGED_KEYS_BY_TYPE.powerstation).toContain('watts');
     expect(USER_OWNED_PRESET_SWAP_KEYS.has('role')).toBe(false);
     expect(isUserOwnedPresetSwapKey('battery', 'role')).toBe(true);
     expect(isUserOwnedPresetSwapKey('busbar', 'role')).toBe(false);
+  });
+
+  it('löscht Legacy-Alias voltage beim Solar-Preset-Wechsel', () => {
+    const solarPreset = getHardwarePresetById('victron-bluesolar-115w-mono')!;
+    const legacySolarData: Record<string, unknown> = {
+      label: 'Solarpanel',
+      watts: 200,
+      voltage: 22,
+      designator: 'PV-1',
+    };
+
+    const patch = buildHardwarePresetPatch(solarPreset, legacySolarData);
+
+    expect('voltage' in patch).toBe(true);
+    expect(patch.voltage).toBeUndefined();
+    expect(patch.vmp).toBe(solarPreset.data.vmp);
+    expect(patch.watts).toBe(solarPreset.data.watts);
+    expect(patch.presetId).toBe(solarPreset.id);
+  });
+
+  it('löscht Legacy-Alias watts beim Powerstation-Preset-Wechsel', () => {
+    const powerstationPreset = getHardwarePresetById('ecoflow-delta-2-max')!;
+    const legacyPowerstationData: Record<string, unknown> = {
+      label: 'Powerstation',
+      capacityWh: 1000,
+      watts: 1200,
+      designator: 'PS-1',
+    };
+
+    const patch = buildHardwarePresetPatch(powerstationPreset, legacyPowerstationData);
+
+    expect('watts' in patch).toBe(true);
+    expect(patch.watts).toBeUndefined();
+    expect(patch.continuousPower).toBe(powerstationPreset.data.continuousPower);
+    expect(patch.capacityWh).toBe(powerstationPreset.data.capacityWh);
+    expect(patch.presetId).toBe(powerstationPreset.id);
   });
 
   it('löscht veraltete BMS-Felder beim Wechsel von LiFePO4 auf AGM und bewahrt Nutzerfelder', () => {
@@ -981,7 +1175,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
   });
 
   it('aktualisiert busbar role beim Preset-Wechsel, trennt inkompatible Kanten im Store und meldet keinen Drift', () => {
-    const dualBusbar = getHardwarePresetById('victron-lynx-distributor-1000')!;
+    const dualBusbar = getHardwarePresetById('blue-sea-dualbus-plus-150a')!;
     const negativeBusbar = getHardwarePresetById('bluesea-2301-busbar-150a')!;
 
     // 1. Wechsel von positiver Standard-Sammelschiene auf zweipoliges Preset bewahrt benutzerdefiniertes Label
@@ -1213,7 +1407,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect('i2A' in fusePatch).toBe(true);
     expect(fusePatch.i2A).toBeUndefined();
 
-    // 3. Landstrom mit rcdType/acCurrentA/prospectiveIkA -> Preset ohne diese Felder
+    // 3. Landstrom mit rcdType/acCurrentA/prospectiveIkA -> Preset setzt rcdType auf 'A' und leert ungesetzte Felder
     const shorePreset = listHardwarePresetsForType('shorePower')[0]!;
     const shorePatch = buildHardwarePresetPatch(shorePreset, {
       label: 'Landstrom',
@@ -1223,7 +1417,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
       prospectiveIkA: 1500,
     });
     expect('rcdType' in shorePatch).toBe(true);
-    expect(shorePatch.rcdType).toBeUndefined();
+    expect(shorePatch.rcdType).toBe('A');
     expect('acCurrentA' in shorePatch).toBe(true);
     expect(shorePatch.acCurrentA).toBeUndefined();
     expect('prospectiveIkA' in shorePatch).toBe(true);
@@ -1337,6 +1531,252 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
           placedData[managedKey],
           `${preset.id} (${preset.type}).${managedKey}: addNode vs buildHardwarePresetPatch`
         ).toEqual(patch[managedKey]);
+      }
+    }
+  });
+
+  it('erkennt Typabweichungen in compareNodeToPreset (isTypeMismatch) und blockiert Cross-Type-Patches in buildHardwarePresetPatch', () => {
+    const inverterPreset = HARDWARE_PRESETS.find((preset) => preset.type === 'inverter');
+    expect(inverterPreset).toBeDefined();
+
+    const batteryWithInverterPreset = {
+      type: 'battery',
+      data: {
+        label: 'Aufbaubatterie',
+        presetId: inverterPreset!.id,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      },
+    };
+
+    const comparison = compareNodeToPreset(batteryWithInverterPreset);
+    expect(comparison.isTypeMismatch).toBe(true);
+    expect(comparison.hasPresetId).toBe(true);
+    expect(comparison.preset).toBeNull();
+    expect(comparison.mismatchedPreset?.id).toBe(inverterPreset!.id);
+    expect(comparison.isModified).toBe(false);
+    expect(comparison.changedFields).toEqual([
+      { field: 'type', presetValue: 'inverter', actualValue: 'battery' },
+    ]);
+
+    const refusedPatch = buildHardwarePresetPatch(
+      inverterPreset!,
+      batteryWithInverterPreset.data,
+      undefined,
+      undefined,
+      'battery'
+    );
+    expect(refusedPatch).toEqual({});
+    expect(refusedPatch).not.toHaveProperty('continuousPower');
+    expect(refusedPatch).not.toHaveProperty('surgePower');
+    expect(refusedPatch).not.toHaveProperty('hasTransferSwitch');
+  });
+
+  it('bevorzugt customPresets vor eingebauten Presets bei ID-Kollision in resolveHardwarePreset und compareNodeToPreset', () => {
+    const builtin = getHardwarePreset('victron-lifepo4-12-100-smart')!;
+    expect(builtin.data.capacity).toBe(100);
+
+    const shadowedCustom = {
+      id: builtin.id,
+      type: 'battery' as const,
+      mode: 'electric' as const,
+      label: 'Eigene Legacy-Batterie 280Ah',
+      manufacturer: 'Eigenbau',
+      model: 'LF280K',
+      category: 'Eigene Modelle',
+      description: 'Legacy-Custom-Preset mit kollidierender ID',
+      specsSummary: '280 Ah · LiFePO4 · 12 V',
+      supportedVoltages: [12] as const,
+      data: {
+        presetId: builtin.id,
+        manufacturer: 'Eigenbau',
+        model: 'LF280K',
+        capacity: 280,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const resolvedWithCustom = resolveHardwarePreset(builtin.id, [shadowedCustom]);
+    expect(resolvedWithCustom?.isCustom).toBe(true);
+    expect(resolvedWithCustom?.label).toBe('Eigene Legacy-Batterie 280Ah');
+    expect(resolvedWithCustom?.data.capacity).toBe(280);
+
+    // Ohne passendes Custom-Preset wird weiterhin das eingebaute Preset aufgelöst
+    const resolvedBuiltin = resolveHardwarePreset(builtin.id, []);
+    expect(resolvedBuiltin?.isCustom).toBeUndefined();
+    expect(resolvedBuiltin?.data.capacity).toBe(100);
+
+    // compareNodeToPreset vergleicht gegen das Custom-Preset statt gegen das eingebaute Datenblatt
+    const placedNode = {
+      type: 'battery',
+      data: {
+        label: shadowedCustom.label,
+        ...shadowedCustom.data,
+      },
+    };
+    const comparison = compareNodeToPreset(placedNode, [shadowedCustom]);
+    expect(comparison.preset?.isCustom).toBe(true);
+    expect(comparison.isModified).toBe(false);
+    expect(comparison.changedFields).toEqual([]);
+  });
+
+  it('hält für alle Katalog-Sicherungen und abgesicherten Verteiler gültige Nennströme nach isFuseTypeRatedForCurrent ein', () => {
+    const fusePresets = HARDWARE_PRESETS.filter((preset) => preset.type === 'fuse');
+    expect(fusePresets.length).toBeGreaterThan(0);
+    for (const preset of fusePresets) {
+      const rating = preset.data.rating;
+      const fuseType = preset.data.fuseType;
+      expect(typeof rating, `${preset.id}: rating muss eine Zahl sein`).toBe('number');
+      expect(
+        isFuseTypeRatedForCurrent(fuseType, rating as number),
+        `${preset.id}: ${String(fuseType)} ist nicht für ${String(rating)} A zugelassen`
+      ).toBe(true);
+    }
+
+    const fusedBusbarPresets = HARDWARE_PRESETS.filter(
+      (preset) => preset.type === 'busbar' && preset.data.fused === true
+    );
+    expect(fusedBusbarPresets.some((preset) => preset.id === 'bluesea-st-blade-12-dual')).toBe(true);
+    for (const preset of fusedBusbarPresets) {
+      const branchRating = preset.data.branchFuseRating;
+      const fuseType = preset.data.fuseType;
+      expect(typeof branchRating, `${preset.id}: branchFuseRating muss eine Zahl sein`).toBe('number');
+      expect(
+        isFuseTypeRatedForCurrent(fuseType, branchRating as number),
+        `${preset.id}: Zweigsicherung ${String(fuseType)} ist nicht für ${String(branchRating)} A zugelassen`
+      ).toBe(true);
+    }
+
+    const multiSlotFusedBusbars = HARDWARE_PRESETS.filter((preset) => preset.type === 'fusedBusbar');
+    for (const preset of multiSlotFusedBusbars) {
+      const data = preset.data as Record<string, unknown>;
+      for (const slot of [1, 2, 3, 4] as const) {
+        const slotRating = data[`slot${slot}Rating`];
+        const slotFuseType = data[`slot${slot}FuseType`];
+        if (typeof slotRating === 'number' && typeof slotFuseType === 'string') {
+          expect(
+            isFuseTypeRatedForCurrent(slotFuseType, slotRating),
+            `${preset.id} Slot ${slot}: ${slotFuseType} ist nicht für ${slotRating} A zugelassen`
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('bluesea-st-blade-12-dual besteht AMP-004 (checkBreakingCapacity) im 12-V-Verteilerpfad ohne Sicherheitsverstoß', () => {
+    const preset = HARDWARE_PRESETS.find((p) => p.id === 'bluesea-st-blade-12-dual');
+    expect(preset).toBeDefined();
+
+    const nodes = [
+      {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '12V LiFePO4 100Ah',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+          internalResistanceMilliOhm: 20,
+        },
+      },
+      {
+        id: 'st-blade-12',
+        type: preset!.type,
+        position: { x: 200, y: 0 },
+        data: {
+          label: preset!.label,
+          ...preset!.data,
+        },
+      },
+      {
+        id: 'load-12',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { label: 'Kühlbox', watts: 60 },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-bat-in-plus',
+        source: 'bat-12',
+        target: 'st-blade-12',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1.0, crossSection: 16, fuseSize: 100, fuseType: 'mrbf', fuseOffset: 0.1 },
+      },
+      {
+        id: 'e-bat-in-minus',
+        source: 'st-blade-12',
+        target: 'bat-12',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 1.0, crossSection: 16 },
+      },
+      {
+        id: 'e-branch-plus',
+        source: 'st-blade-12',
+        target: 'load-12',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2.0, crossSection: 2.5 },
+      },
+      {
+        id: 'e-branch-minus',
+        source: 'load-12',
+        target: 'st-blade-12',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 2.0, crossSection: 2.5 },
+      },
+    ];
+
+    const graph = buildConductionGraph(nodes, edges);
+    const result = checkBreakingCapacity({
+      nodes,
+      edges,
+      graph,
+      options: verificationOptions({ profile: 'CAMP_MODEL', context: 'VEHICLE' }),
+    });
+    const violations = result.events.filter((e) => e.kind === 'VIOLATION');
+    expect(
+      violations,
+      `bluesea-st-blade-12-dual: unerwartete AMP-004-Verstöße: ${violations.map((v) => v.message).join('; ')}`
+    ).toEqual([]);
+  });
+
+  it('deklariert bei allen eingebauten Presets mit hasRcd: true einen gültigen, nicht-leeren rcdType', () => {
+    const validRcdTypes = ['A', 'F', 'B'] as const;
+    const presetsWithRcd = HARDWARE_PRESETS.filter((preset) => preset.data.hasRcd === true);
+    expect(presetsWithRcd.length).toBeGreaterThan(0);
+
+    for (const preset of presetsWithRcd) {
+      const rcdType = preset.data.rcdType;
+      expect(typeof rcdType, `${preset.id}: rcdType muss ein String sein`).toBe('string');
+      expect(
+        typeof rcdType === 'string' && rcdType.trim().length > 0,
+        `${preset.id}: rcdType darf bei hasRcd: true nicht leer sein`
+      ).toBe(true);
+      expect(validRcdTypes, `${preset.id}: rcdType muss ein gültiger FI-Typ (A, F oder B) sein`).toContain(
+        rcdType
+      );
+
+      if (preset.type === 'shorePower') {
+        expect(
+          evaluateNodeRcdBadgeStatus({
+            hasRcd: preset.data.hasRcd,
+            rcdType: preset.data.rcdType,
+            sourceKind: 'shore',
+          }),
+          `${preset.id}: Shore-Power-Preset muss direkt als belegt (ok) bewertet werden`
+        ).toEqual({
+          status: 'ok',
+          label: `RCD (30mA): Typ ${String(rcdType)}`,
+        });
       }
     }
   });

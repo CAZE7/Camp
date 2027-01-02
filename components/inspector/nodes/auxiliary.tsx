@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import type { Edge } from '@xyflow/react';
 import { AlertTriangle, History } from 'lucide-react';
-import { allowedPoleForNode, handlePolarity } from '../../../lib/domain/connectionPolicy';
+import {
+  allowedPoleForNode,
+  busbarRoleOf,
+  handlePolarity,
+  isBusbarFused,
+} from '../../../lib/domain/connectionPolicy';
 import {
   analyzeConduitAssignments,
   countDistinctConduitCircuits,
@@ -58,10 +63,10 @@ export function ComponentInfoInspector({
     // Engstelle wie im Inspector-Switch: das `type`-Literal garantiert die
     // Datenform, erst danach ist `rating` eine Zahl statt `unknown`.
     const busbar = node as unknown as TypedNode<'busbar'>;
-    const currentAllowedPole = allowedPoleForNode(
-      'busbar',
-      busbar.data as Record<string, unknown> | undefined
-    );
+    const busbarData = busbar.data as Record<string, unknown> | undefined;
+    const isNegativeBusbar = busbarRoleOf(busbarData) === 'negative';
+    const busbarFused = isBusbarFused(busbarData);
+    const currentAllowedPole = allowedPoleForNode('busbar', busbarData);
     const attachedEdges = (edges ?? []).filter((edge) => edge.source === node.id || edge.target === node.id);
     const incompatibleCountForPole = (pole: 'plus' | 'minus' | null): number => {
       if (pole === null) return 0;
@@ -155,25 +160,34 @@ export function ComponentInfoInspector({
                 </select>
               )}
             </InspectorField>
-            <InspectorField
-              layout="checkbox"
-              controlId={`${node.id}-fused`}
-              label={<span>Integrierte Sicherungen</span>}
-              labelClassName="flex cursor-pointer items-center gap-2 text-sm text-foreground"
-              className="border-t border-border/60 pt-3"
-              help="Für abgesicherte Stromverteiler (z. B. Victron Lynx Distributor, Blue Sea ST Blade): jeder Plus-Abgang wird direkt an der Sammelschiene abgesichert."
-            >
-              {(fieldProps) => (
-                <input
-                  {...fieldProps}
-                  type="checkbox"
-                  checked={busbar.data?.fused === true}
-                  onChange={(e) => onUpdateNodeData?.(node.id, { fused: e.target.checked })}
-                  className="h-4 w-4 rounded border-control-border"
-                />
-              )}
-            </InspectorField>
-            {busbar.data?.fused === true && (
+            {isNegativeBusbar ? (
+              <div className="border-t border-border/60 pt-3">
+                <p className="insp-note text-xs">
+                  Integrierte Sicherungen stehen nur für Plus- oder zweipolige Sammelschienen zur Verfügung.
+                  Minus-Sammelschienen führen den Rückleiter und werden nicht abgesichert.
+                </p>
+              </div>
+            ) : (
+              <InspectorField
+                layout="checkbox"
+                controlId={`${node.id}-fused`}
+                label={<span>Integrierte Sicherungen</span>}
+                labelClassName="flex cursor-pointer items-center gap-2 text-sm text-foreground"
+                className="border-t border-border/60 pt-3"
+                help="Für abgesicherte Stromverteiler (z. B. Victron Lynx Distributor, Blue Sea ST Blade): jeder Plus-Abgang wird direkt an der Sammelschiene abgesichert."
+              >
+                {(fieldProps) => (
+                  <input
+                    {...fieldProps}
+                    type="checkbox"
+                    checked={busbarFused}
+                    onChange={(e) => onUpdateNodeData?.(node.id, { fused: e.target.checked })}
+                    className="h-4 w-4 rounded border-control-border"
+                  />
+                )}
+              </InspectorField>
+            )}
+            {busbarFused && (
               <div className="flex flex-col gap-3 rounded border border-border/70 bg-muted/30 p-2.5">
                 <InspectorNumberField
                   id={`${node.id}-fuseSlots`}
@@ -547,12 +561,12 @@ export function ConduitInspector({
                             {endpointLabel}
                           </span>
                           <span
-                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] leading-none ${badge.toneClass}`}
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-xs leading-none ${badge.toneClass}`}
                           >
                             {badge.label}
                           </span>
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        <div className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
                           {crossSectionText} · {lengthText}
                         </div>
                       </div>
@@ -609,7 +623,7 @@ export function ConduitInspector({
             className="rounded border border-border bg-paper px-3 py-2.5"
             data-testid="conduit-bom-preview"
           >
-            <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+            <div className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Stückliste-Vorschau
             </div>
             <div className="mt-1 font-mono text-xs text-foreground tabular-nums">

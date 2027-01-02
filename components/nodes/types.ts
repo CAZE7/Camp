@@ -239,6 +239,8 @@ export type MpptControllerNodeData = ChargerNodeData & {
   startupVoltageOffset?: number;
 };
 export type DcdcChargerNodeData = ChargerNodeData & {
+  /** Nenn-Ausgangsspannung des DC-DC-Wandlers in V (z. B. 12, 24 oder 48 V) für batterielose Ausgangsinseln. */
+  outputVoltageV?: number;
   /** Tägliche Fahr-/Betriebsdauer des Ladeboosters in h/Tag (Standard: 0). */
   hours?: number;
   /** Steuersignal zur Motorlauferkennung ('dplus' | 'ign' | 'voltage' | 'none'). */

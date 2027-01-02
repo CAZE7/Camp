@@ -248,7 +248,7 @@ export function SharePlanModal() {
           {liveStatusMessage}
         </div>
         {snapshot?.projectEmpty ? (
-          <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+          <p className="rounded border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             Der Plan ist noch leer — füge zuerst Bauteile hinzu, bevor du ihn teilst.
           </p>
         ) : (
@@ -269,14 +269,14 @@ export function SharePlanModal() {
                     clearCopied('url');
                   }}
                   aria-labelledby="share-mode-label"
-                  className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
+                  className="grid grid-cols-1 gap-1.5 rounded border border-border bg-muted/40 p-1 sm:grid-cols-2"
                 >
                   <RadioCardOption
                     value="readonly"
                     data-testid="share-mode-ro"
                     className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                    selectedClassName="border border-control-border bg-card text-foreground"
+                    unselectedClassName="border border-transparent text-muted-foreground hover:text-foreground"
                   >
                     <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Nur-Lese-Link (für Foren)
@@ -285,8 +285,8 @@ export function SharePlanModal() {
                     value="editable"
                     data-testid="share-mode-edit"
                     className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                    selectedClassName="border border-control-border bg-card text-foreground"
+                    unselectedClassName="border border-transparent text-muted-foreground hover:text-foreground"
                   >
                     <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Bearbeitbarer Link
@@ -363,7 +363,7 @@ export function SharePlanModal() {
                 {snapshot && !activeViewEmpty && snapshot.warnings.length > 0 && (
                   <span
                     data-testid="share-warnings-badge"
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground"
                   >
                     <AlertTriangle className="h-3 w-3 text-warning" aria-hidden="true" />
                     {snapshot.hasCriticalFindings
@@ -397,7 +397,7 @@ export function SharePlanModal() {
               className="flex flex-col gap-2 border-t border-border pt-4"
               aria-labelledby="share-pinterest-label"
             >
-              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <span
                     id="share-pinterest-label"

@@ -12,6 +12,7 @@
  * steht auch in der strukturierten Beschreibung.
  */
 
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { pageByPath } from '@/lib/seo/inventory';
 import {
   breadcrumbNode,
@@ -53,16 +54,18 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
       description: PAGE_DESCRIPTION,
       ...(contentRevision ? { dateModified: contentRevision } : {}),
       mainEntityId: applicationId,
-      hasPartIds: [applicationId, faqId, breadcrumbId],
+      hasPartIds: [applicationId, faqId],
       breadcrumbId,
       images: webPageImages,
     }),
     breadcrumbNode({
       path: ELEKTRIK_PLANUNG_PATH,
-      items: [
-        { name: 'Startseite', path: '/' },
-        { name: 'Elektrik-Planung', path: ELEKTRIK_PLANUNG_PATH },
-      ],
+      items: page
+        ? breadcrumbsFor(page)
+        : [
+            { name: 'Startseite', path: '/' },
+            { name: PAGE_H1, path: ELEKTRIK_PLANUNG_PATH },
+          ],
     }),
     webApplicationNode({
       path: ELEKTRIK_PLANUNG_PATH,

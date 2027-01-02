@@ -59,7 +59,7 @@ const FOOTER_COLUMNS = [
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-rule bg-paper" role="contentinfo">
+    <footer className="border-t border-rule bg-paper print:hidden" role="contentinfo">
       <div className="mx-auto max-w-5xl px-5 py-10">
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
           <div className="lg:col-span-4">

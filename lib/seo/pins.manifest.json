@@ -97,7 +97,7 @@
       "badge": "12 V DC · OHNE 230 V",
       "specs": [
         ["Bordbatterie", "100 Ah AGM (12 V)"],
-        ["Hauptsicherung", "25 A Class T · 16 mm² (0,2 m am Pol)"],
+        ["Hauptsicherung", "25 A Polsicherung (10 kA) · 16 mm² (0,2 m am Pol)"],
         ["Verteilung", "Sicherungskasten mit ATO-Abgängen"],
         ["Verbraucher", "LED-Licht (5 A), USB (10 A), Kühlbox (10 A)"],
         ["Ladequelle", "Externes Ladegerät (kein Booster/Solar)"]
@@ -107,11 +107,11 @@
         "2,5 mm² für LED-Licht (5 m) und USB (3 m) unter 3 % Spannungsfall",
         "Kein Wechselrichter und kein 230-V-Landstrom erforderlich"
       ],
-      "flow": ["100 Ah AGM", "25 A Class T", "Verteiler", "LED, USB, Kühlbox"],
+      "flow": ["100 Ah AGM", "25 A Polsicherung (10 kA)", "Verteiler", "LED, USB, Kühlbox"],
       "ctaLabel": "Vorlage öffnen: 12v-planer.de/beispiele/wochenend-camper/",
-      "alt": "Schaltplan-Vorlage Wochenend-Camper (12 V): 100 Ah AGM, 25 A Class T Hauptsicherung, Sicherungskasten, LED-Licht, USB und Kühlbox",
+      "alt": "Schaltplan-Vorlage Wochenend-Camper (12 V): 100 Ah AGM, 25 A Polsicherung (10 kA) als Hauptsicherung, Sicherungskasten, LED-Licht, USB und Kühlbox",
       "caption": "Schaltplan-Steckbrief für den Wochenend-Camper (Vorlage minimalist) zum Merken.",
-      "pinDescription": "Wochenend-Camper Schaltplan ohne 230 V: 100 Ah AGM, 25 A Class T Hauptsicherung, Sicherungskasten, LED, USB und Kühlbox — kostenlos öffnen auf 12v-planer.de."
+      "pinDescription": "Wochenend-Camper Schaltplan ohne 230 V: 100 Ah AGM, 25 A Polsicherung (10 kA) als Hauptsicherung, Sicherungskasten, LED, USB und Kühlbox — kostenlos öffnen auf 12v-planer.de."
     },
     {
       "id": "blueprint-kastenwagen",
@@ -126,8 +126,8 @@
       "specs": [
         ["Bordbatterie", "100 Ah LiFePO4 · 100 A Class T (70 mm²)"],
         ["Solaranlage", "200 Wp Modul + 30 A MPPT-Regler"],
-        ["Ladebooster", "30 A (beidseitig 40 A MIDI, 16 mm²)"],
-        ["Wechselrichter", "500 W · 25 mm² · 60 A Class T"],
+        ["Ladebooster", "30 A · Start 40 A MRBF (25 mm²) / Bord 40 A MIDI (16 mm²)"],
+        ["Wechselrichter", "500 W · 25 mm² · 60 A MRBF"],
         ["230-V-Schutz", "FI/LS B10 Typ B (Aufbau: Fachbetrieb)"]
       ],
       "bullets": [
@@ -155,7 +155,7 @@
         ["Bordbatterie", "200 Ah LiFePO4 · 100 A Class T (70 mm²)"],
         ["Solaranlage", "400 Wp + 35 A MPPT-Laderegler"],
         ["Ladewege", "20 A Ladebooster + 16 A Landstrom (FI/LS B16)"],
-        ["Wechselrichter", "600 W · 35 mm² · 60 A Class T + FI/LS B10"],
+        ["Wechselrichter", "600 W · 35 mm² · 60 A MRBF + FI/LS B10"],
         ["12-V-Verbraucher", "Kühlschrank, Standheizung (4 mm²), Dachlüfter"]
       ],
       "bullets": [
@@ -296,7 +296,7 @@
         ["Lichtmaschine", "800 W Alternator Charger (50 A · 25 mm²)"],
         ["Solaranlage", "200 Wp Modul (38 V Voc · 60 V Limit)"],
         ["12-V-Abgang", "30 A Anderson -> Sicherungskasten -> Kühlbox"],
-        ["230-V-Abgang", "Einzelverbraucher 1200 W (FI/LS Typ B)"]
+        ["230-V-Abgang", "Einzelverbraucher 800 W (FI/LS Typ B)"]
       ],
       "bullets": [
         "Prüft Kalt-Voc bei −20 °C gegen das PV-Eingangslimit der Powerstation",
@@ -349,7 +349,7 @@
       "subtitle": "Nötige Ah aus Tagesverbrauch, Autarkietagen und Batteriechemie sicher bestimmen.",
       "badge": "LIFEPO4 · AGM · GEL",
       "metrics": [
-        ["LiFePO4 DoD", "ca. 80 % nutzbar"],
+        ["LiFePO4 DoD", "ca. 90 % nutzbar"],
         ["AGM / Gel DoD", "ca. 50 % nutzbar"],
         ["Systemspannung", "12 V · 24 V · 48 V"],
         ["Reserve", "Kälte & Puffer inkl."]
@@ -357,7 +357,7 @@
       "exampleTitle": "RECHENBEISPIEL: 500 WH/TAG · 3 TAGE AUTARK",
       "exampleLines": [
         "Energiebedarf: 1.500 Wh -> ca. 125 Ah nutzbar bei 12 V",
-        "Nennkapazität: ca. 160 Ah LiFePO4 (80 %) oder 250 Ah AGM (50 %)"
+        "Nennkapazität: 140 Ah LiFePO4 (90 %) oder 250 Ah AGM (50 %)"
       ],
       "bullets": [
         "Vergleicht nutzbare Kapazität und Nennkapazität direkt je Chemie",
@@ -365,7 +365,7 @@
         "Direkter Übergang in den 12V-Schaltplan-Planer"
       ],
       "ctaLabel": "Jetzt rechnen auf 12v-planer.de/rechner/batteriekapazitaet/",
-      "alt": "Batteriekapazität-Rechner für Camper: vergleicht LiFePO4 (80 % DoD) und AGM/Gel (50 % DoD) nach Tagesverbrauch und Autarkietagen",
+      "alt": "Batteriekapazität-Rechner für Camper: vergleicht LiFePO4 (90 % DoD) und AGM/Gel (50 % DoD) nach Tagesverbrauch und Autarkietagen",
       "caption": "Schnellübersicht zur Batterieauslegung (LiFePO4 vs. AGM) im Camper.",
       "pinDescription": "Camper-Batteriekapazität berechnen: Tagesverbrauch, Autarkietage, LiFePO4 vs. AGM Entladetiefe und Kältereserve — kostenloser Rechner auf 12v-planer.de."
     },
@@ -409,14 +409,14 @@
       "subtitle": "230-V-Dauerleistung, Anlaufstrom, DC-Eingangsstrom und Batteriezuleitung gemeinsam prüfen.",
       "badge": "230 V AC AUS 12/24/48 V",
       "metrics": [
-        ["Wirkungsgrad", "typ. 85–90 % einrechnen"],
-        ["Anlaufstrom", "Kaffeemaschine · Föhn"],
-        ["DC-Strom", "P / (U × Wirkungsgrad)"],
+        ["Wirkungsgrad", "85 % (konservativ)"],
+        ["Anlaufstrom", "Kompressor · Pumpe"],
+        ["DC-Strom", "P / (U_min × 85 %)"],
         ["Zuleitung", "Querschnitt & Class T"]
       ],
-      "exampleTitle": "RECHENBEISPIEL: 1000 W AC BEI 12 V (88 % ETA)",
+      "exampleTitle": "RECHENBEISPIEL: 1000 W AC BEI 12 V (11,25 V · 85 % ETA)",
       "exampleLines": [
-        "DC-Eingangsstrom: rund 95 A auf der Batteriezuleitung",
+        "DC-Eingangsstrom: 104,6 A auf der Batteriezuleitung",
         "Konsequenz: kurze Leitung, hoher Querschnitt, hohe Class-T-Sicherung"
       ],
       "bullets": [
@@ -441,7 +441,7 @@
       "metrics": [
         ["Spannungsfall", "max. 3 % planen"],
         ["Stromprüfung", "DIN VDE 0298-4"],
-        ["Normreihe", "1,5 bis 120 mm²"],
+        ["Normreihe", "1,5 bis 185 mm²"],
         ["Absicherung", "I_B <= I_n <= I_z"]
       ],
       "exampleTitle": "BEISPIEL: 30 A LADEBOOSTER ÜBER 4 M (12 V)",

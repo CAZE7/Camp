@@ -1,5 +1,5 @@
 'use client';
-import React, { useContext } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { Position } from '@xyflow/react';
 import { type SolarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
@@ -8,15 +8,22 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
-
-const SOLAR_INLINE_OPTIONS = {
-  buildPatch: (field: string, value: string | number) =>
-    field === 'vmp' ? { vmp: value, voltage: undefined } : { [field]: value },
-} as const;
+import { buildSolarElectricPatch } from '../../lib/solar';
 
 const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<SolarNodeData>) {
+  const inlineOptions = useMemo(
+    () => ({
+      buildPatch: (field: string, value: string | number) => {
+        if (typeof value === 'number' && (field === 'watts' || field === 'vmp' || field === 'amps')) {
+          return buildSolarElectricPatch(data, field, value);
+        }
+        return { [field]: value };
+      },
+    }),
+    [data]
+  );
   const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
-    useInlineNodeEditing(id, SOLAR_INLINE_OPTIONS);
+    useInlineNodeEditing(id, inlineOptions);
   const designators = useContext(DesignatorContext);
   const resolvedVoltage = data.vmp ?? data.voltage ?? 0;
 
@@ -48,9 +55,21 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
-        {data.watts !== undefined && (
-          <div className="font-semibold text-copper">Leistung: {formatNumberDe(data.watts)} W</div>
-        )}
+        {editingField === 'watts' ? (
+          <InlineNodeInput
+            variant="metric"
+            label="Leistung:"
+            unit="W"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
+        ) : data.watts !== undefined ? (
+          <div {...getEditableFieldProps('watts', data.watts, 'font-semibold text-copper')}>
+            Leistung: {formatNumberDe(data.watts)} W
+          </div>
+        ) : null}
         {editingField === 'vmp' ? (
           <InlineNodeInput
             variant="metric"

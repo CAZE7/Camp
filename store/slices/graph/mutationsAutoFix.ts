@@ -1,8 +1,13 @@
 import type { Edge } from '@xyflow/react';
 import { normalizeLockedWaypoints } from '../../../components/edges/utils/segmentDrag';
+import { clearDatasheetOnCrossSectionChange } from '../../../lib/cableConditions';
 import { pruneConduitNodes } from '../../../lib/conduitAssignments';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
-import { allowedPoleForNode, handlePolarity } from '../../../lib/domain/connectionPolicy';
+import {
+  allowedPoleForNode,
+  busbarFuseKeysToClear,
+  handlePolarity,
+} from '../../../lib/domain/connectionPolicy';
 import { isEdgeDataFieldValid } from '../../../lib/edgeSchema';
 import { isRouteLocked } from '../../../lib/electricalGraph/intent';
 import { isNodeDataFieldValid } from '../../../lib/nodeSchema';
@@ -46,9 +51,21 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
       nodeType: string | null | undefined,
       patch: Record<string, unknown>
     ): Record<string, unknown> => {
+      const entries = Object.entries(patch);
+      let hasInvalidValue = false;
+      for (const [key, value] of entries) {
+        if (value !== undefined && !isNodeDataFieldValid(nodeType, key, value)) {
+          hasInvalidValue = true;
+          break;
+        }
+      }
       const valid: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(patch)) {
-        if (isNodeDataFieldValid(nodeType, key, value)) {
+      for (const [key, value] of entries) {
+        if (value === undefined) {
+          if (!hasInvalidValue) {
+            valid[key] = value;
+          }
+        } else if (isNodeDataFieldValid(nodeType, key, value)) {
           valid[key] = value;
         }
       }
@@ -73,6 +90,26 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
         }
       }
       return { nextData, changedKeys };
+    };
+
+    const applyBusbarFuseInvariant = (
+      currentData: Record<string, unknown>,
+      nextData: Record<string, unknown>,
+      changedKeys: string[]
+    ): { nextData: Record<string, unknown>; changedKeys: string[] } => {
+      const keysToClear = busbarFuseKeysToClear(nextData);
+      if (keysToClear.length === 0) return { nextData, changedKeys };
+      const normalizedData: Record<string, unknown> = { ...nextData };
+      const changedSet = new Set(changedKeys);
+      for (const key of keysToClear) {
+        delete normalizedData[key];
+        if (Object.prototype.hasOwnProperty.call(currentData, key)) {
+          changedSet.add(key);
+        } else {
+          changedSet.delete(key);
+        }
+      }
+      return { nextData: normalizedData, changedKeys: Array.from(changedSet) };
     };
 
     const isIncompatibleBusbarEdge = (
@@ -129,8 +166,13 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
 
       const nextNodes = state.nodes.map((n) => {
         if (n.id !== id) return n;
+        const currentData = n.data as Record<string, unknown>;
         const validPatch = filterValidPatch(n.type, effectivePatch);
-        const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
+        const patched = applyNodeDataPatch(currentData, validPatch);
+        const { nextData, changedKeys } =
+          n.type === 'busbar'
+            ? applyBusbarFuseInvariant(currentData, patched.nextData, patched.changedKeys)
+            : patched;
         if (changedKeys.length === 0) return n;
         electricChanged = true;
         for (const key of changedKeys) appliedKeys.add(key);
@@ -227,9 +269,16 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
-          edges: state.edges.map((e) =>
-            targetIds.has(e.id) ? { ...e, data: { ...e.data!, crossSection } } : e
-          ),
+          edges: state.edges.map((e) => {
+            if (!targetIds.has(e.id)) return e;
+            const currentData = e.data ?? {};
+            const invalidated = clearDatasheetOnCrossSectionChange(
+              currentData,
+              currentData.crossSection,
+              crossSection
+            );
+            return { ...e, data: { ...invalidated.data, crossSection } };
+          }),
         }),
         `edge-cross-section:${id}`
       );
@@ -278,7 +327,7 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
         if (!patch) return edge;
 
         const currentData = edge.data ?? {};
-        const nextData: CableEdgeData = { ...currentData };
+        let nextData: CableEdgeData = { ...currentData };
         let edgeChanged = false;
 
         if (
@@ -287,7 +336,12 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
           patch.crossSection > 0 &&
           patch.crossSection !== currentData.crossSection
         ) {
-          nextData.crossSection = patch.crossSection;
+          const invalidated = clearDatasheetOnCrossSectionChange(
+            nextData,
+            currentData.crossSection,
+            patch.crossSection
+          );
+          nextData = { ...invalidated.data, crossSection: patch.crossSection };
           edgeChanged = true;
         }
 

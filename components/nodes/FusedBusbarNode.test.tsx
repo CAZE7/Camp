@@ -168,5 +168,55 @@ describe('FusedBusbarNode', () => {
 
       expect(mockUpdateNodeData).toHaveBeenCalledWith('dist-1', { rating: 600 });
     });
+
+    it.each([
+      { label: 'undefined', rating: undefined },
+      { label: '0', rating: 0 },
+      { label: 'negative', rating: -50 },
+      { label: 'NaN', rating: Number.NaN },
+    ])(
+      'shows Bus: nicht angegeben for $label rating and opens an empty inline input that commits 1000 on blur',
+      ({ rating }) => {
+        const mockUpdateNodeData = vi.fn();
+        usePlannerStore.setState({ updateNodeData: mockUpdateNodeData, readOnlyShare: false });
+
+        render(
+          <ReactFlowProvider>
+            <FusedBusbarNode
+              id="dist-unset"
+              data={{
+                label: 'Sicherungsverteiler ohne Angabe',
+                rating,
+              }}
+            />
+          </ReactFlowProvider>
+        );
+
+        const card = screen.getByTestId('fused-busbar-node');
+        expect(card.querySelectorAll('[role], [aria-label]')).toHaveLength(0);
+        expect(screen.getByText('Bus: nicht angegeben')).toBeInTheDocument();
+        expect(screen.queryByText('1000 A Bus')).not.toBeInTheDocument();
+        expect(screen.queryByText('0 A Bus')).not.toBeInTheDocument();
+
+        fireEvent.doubleClick(screen.getByText('Bus: nicht angegeben'));
+
+        const input = screen.getByLabelText(/Sammelschienen-Belastbarkeit.*A/) as HTMLInputElement;
+        expect(input.value).toBe('');
+
+        // 0 must be rejected by useInlineNodeEditing
+        fireEvent.change(input, { target: { value: '0' } });
+        fireEvent.blur(input);
+        expect(mockUpdateNodeData).not.toHaveBeenCalled();
+
+        // Re-open inline input, enter 1000, and commit on blur
+        fireEvent.doubleClick(screen.getByText('Bus: nicht angegeben'));
+        const reopenedInput = screen.getByLabelText(/Sammelschienen-Belastbarkeit.*A/) as HTMLInputElement;
+        expect(reopenedInput.value).toBe('');
+        fireEvent.change(reopenedInput, { target: { value: '1000' } });
+        fireEvent.blur(reopenedInput);
+
+        expect(mockUpdateNodeData).toHaveBeenCalledWith('dist-unset', { rating: 1000 });
+      }
+    );
   });
 });

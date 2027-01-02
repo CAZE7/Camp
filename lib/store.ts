@@ -20,7 +20,15 @@ export interface AppState {
   hasOnboarded: boolean;
   setHasOnboarded: (val: boolean) => void;
   sizingHandoff: SizingHandoffState;
+  /**
+   * Markiert eine frische Übergabe aus einem der elektrischen Rechner oder dem
+   * Dach-Planer, damit `/planer/` beim Einstieg einmalig in den Elektrik-Modus
+   * wechselt und das Flag danach konsumiert.
+   */
+  pendingHandoffArrival: boolean;
   setSizingHandoff: <K extends SizingHandoffKey>(key: K, payload: NonNullable<SizingHandoffState[K]>) => void;
+  markSizingHandoffArrival: () => void;
+  consumeSizingHandoffArrival: () => void;
   clearSizingHandoff: (key?: SizingHandoffKey) => void;
 }
 
@@ -48,6 +56,7 @@ export function migrateAppPersisted(persisted: unknown, version: number): Partia
     safe.calculatedSolarWatts = p.calculatedSolarWatts;
   }
   if (typeof p.hasOnboarded === 'boolean') safe.hasOnboarded = p.hasOnboarded;
+  if (typeof p.pendingHandoffArrival === 'boolean') safe.pendingHandoffArrival = p.pendingHandoffArrival;
 
   safe.sizingHandoff = sanitizeSizingHandoff(p.sizingHandoff);
 
@@ -63,6 +72,7 @@ export const useAppStore = create<AppState>()(
       hasOnboarded: false,
       setHasOnboarded: (val) => set({ hasOnboarded: val }),
       sizingHandoff: EMPTY_SIZING_HANDOFF,
+      pendingHandoffArrival: false,
       setSizingHandoff: (key, payload) =>
         set((state) => ({
           sizingHandoff: {
@@ -70,12 +80,17 @@ export const useAppStore = create<AppState>()(
             [key]: payload,
           },
         })),
+      markSizingHandoffArrival: () => set({ pendingHandoffArrival: true }),
+      consumeSizingHandoffArrival: () => set({ pendingHandoffArrival: false }),
       clearSizingHandoff: (key) =>
         set((state) => {
-          if (!key) return { sizingHandoff: EMPTY_SIZING_HANDOFF };
+          if (!key) return { sizingHandoff: EMPTY_SIZING_HANDOFF, pendingHandoffArrival: false };
           const next = { ...state.sizingHandoff };
           delete next[key];
-          return { sizingHandoff: next };
+          return {
+            sizingHandoff: next,
+            ...(Object.keys(next).length === 0 ? { pendingHandoffArrival: false } : {}),
+          };
         }),
     }),
     {
@@ -89,6 +104,7 @@ export const useAppStore = create<AppState>()(
         calculatedSolarWatts: state.calculatedSolarWatts,
         hasOnboarded: state.hasOnboarded,
         sizingHandoff: state.sizingHandoff,
+        pendingHandoffArrival: state.pendingHandoffArrival,
       }),
     }
   )
