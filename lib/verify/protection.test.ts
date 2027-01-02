@@ -548,6 +548,62 @@ describe('lib/verify/protection — RCD-004 (zweipolige Abschaltung)', () => {
     expect(check.status).toBe('UNPROVABLE');
     expect(check.events[0]?.message).toContain('kein Schutzorgan an der Einspeiseleitung');
   });
+
+  it('bewertet umgekehrt gezeichnete Landstromkanten identisch für 1-polige (FAIL) und 2-polige (PASS) Schutzorgane', () => {
+    const reverseShoreEdges = (plan: FixturePlan): FixturePlan => ({
+      ...plan,
+      edges: plan.edges.map((edge) =>
+        edge.source === 'shore1' || edge.target === 'shore1'
+          ? {
+              ...edge,
+              source: edge.target,
+              sourceHandle: edge.targetHandle,
+              target: edge.source,
+              targetHandle: edge.sourceHandle,
+            }
+          : edge
+      ),
+    });
+
+    const onePolePlan = shoreWith(
+      {},
+      {
+        acProtection: {
+          kind: 'mcb',
+          characteristic: 'B',
+          breakingCapacityKA: 6,
+          poles: 1,
+        },
+      }
+    );
+    const onePoleForward = checkTwoPoleSwitching(contextOf(onePolePlan));
+    const onePoleReversed = checkTwoPoleSwitching(contextOf(reverseShoreEdges(onePolePlan)));
+    expect(onePoleReversed.status).toBe('FAIL');
+    expect(onePoleReversed.evaluatedEntities).toBe(onePoleForward.evaluatedEntities);
+    expect(onePoleReversed.events[0]?.calculatedValue).toBe(1);
+    expect(onePoleReversed.events[0]?.allowedLimit).toBe(2);
+
+    const twoPolePlan = shoreWith(
+      {},
+      {
+        acProtection: {
+          kind: 'mcb',
+          characteristic: 'B',
+          breakingCapacityKA: 6,
+          poles: 2,
+        },
+      }
+    );
+    const twoPoleForward = checkTwoPoleSwitching(contextOf(twoPolePlan));
+    const twoPoleReversed = checkTwoPoleSwitching(contextOf(reverseShoreEdges(twoPolePlan)));
+    expect(twoPoleReversed.status).toBe('PASS');
+    expect(twoPoleReversed.evaluatedEntities).toBe(twoPoleForward.evaluatedEntities);
+    expect(twoPoleReversed.events).toEqual([]);
+
+    const rcboReversed = checkTwoPoleSwitching(contextOf(reverseShoreEdges(shorePlan())));
+    expect(rcboReversed.status).toBe('PASS');
+    expect(rcboReversed.evaluatedEntities).toBe(2);
+  });
 });
 
 describe('lib/verify/protection — RCD-005 (Abschaltbedingung)', () => {
