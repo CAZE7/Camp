@@ -221,7 +221,7 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - **Titel:** Kabelquerschnitt-Tabelle 12 V nach Ampere: Rechner & Formel
 - **Beschreibung:** Kabelquerschnitt-Tabelle 12 V nach Ampere: Werte von 10 bis 150 A, Formel und Rechner. Max. 3 % Spannungsfall, dann auf die nächste Normgröße aufrunden.
 - **Thema:** Kabelquerschnitt
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).
 
@@ -397,7 +397,7 @@ Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 ·
 ### Modellannahmen
 - Der Spannungsfall wird bei 20 °C Leitertemperatur gerechnet. Betriebswarm liegt der Widerstand höher; das ist die übliche Planungsgrundlage, kein Messwert.
 - Das Derating 0,7 auf die Tabellenwerte ist eine dokumentierte Modellannahme für Bündelung und Umgebungstemperatur.
-- Die Praxis-Entscheidung (Ducato, Kühlbox, 2,5 mm²) ist eine individuelle Erfahrung, keine allgemeine Empfehlung.
+- Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²) ist eine individuelle Erfahrung, keine allgemeine Empfehlung.
 
 ### Grenzen
 - Leitungen im Fahrzeug werden überwiegend nach ISO 6722 (FLRY) ausgeführt. Dieser Nachweis wird nicht getrennt geführt — die verwendete Spalte liegt damit auf der konservativen Seite.
