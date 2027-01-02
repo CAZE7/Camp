@@ -1,9 +1,11 @@
 import Link from 'next/link';
+import { ArrowRight } from 'lucide-react';
 
 // Nur diese Route lädt das Stylesheet; vorher hing es global in app/layout.tsx.
 import '@/app/ladebooster-vergleich.css';
 
 import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
+import { buttonVariants } from '@/components/ui/button';
 import {
   ATTRIBUTE,
   EINSATZFAELLE,
@@ -12,8 +14,20 @@ import {
   PREISSTAND_LABEL,
   geraetAnker,
 } from '@/lib/seo/ladeboosterGeraete';
+import { cn } from '@/lib/utils';
 
+import { LadeboosterDeviceHandoffLink } from './LadeboosterDeviceHandoffLink';
 import { LadeboosterVergleichBehavior } from './LadeboosterVergleichBehavior';
+
+const CARD_HANDOFF_LINK_CLASS = cn(
+  buttonVariants({ size: 'sm' }),
+  'h-auto min-h-11 max-w-full gap-1.5 py-2 text-left whitespace-normal no-underline! text-primary-foreground! hover:text-primary-foreground!'
+);
+
+const CARD_RECHNER_LINK_CLASS = cn(
+  buttonVariants({ variant: 'outline', size: 'sm' }),
+  'h-auto min-h-11 max-w-full py-2 text-left whitespace-normal no-underline! text-ink! hover:text-ink!'
+);
 
 export function LadeboosterVergleich() {
   return (
@@ -518,7 +532,7 @@ export function LadeboosterVergleich() {
           <div className="lb-device-grid" id="geraete-karten">
             {GERAETE.map((g) => (
               <article
-                className="lb-device"
+                className="lb-device scroll-mt-20"
                 id={geraetAnker(g.id)}
                 key={g.id}
                 data-lb-class={g.klasse}
@@ -561,6 +575,17 @@ export function LadeboosterVergleich() {
                       ))}
                     </div>
                   )}
+                  <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+                    {g.stromA !== null && (
+                      <LadeboosterDeviceHandoffLink stromA={g.stromA} className={CARD_HANDOFF_LINK_CLASS}>
+                        Im Schaltplan nutzen
+                        <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                      </LadeboosterDeviceHandoffLink>
+                    )}
+                    <a href="#vergleich-rechner" className={CARD_RECHNER_LINK_CLASS}>
+                      Im Rechner prüfen
+                    </a>
+                  </div>
                 </div>
               </article>
             ))}
@@ -568,6 +593,8 @@ export function LadeboosterVergleich() {
 
           <nav className="lb-weiter mt-5" aria-label="Weiterrechnen und vertiefen">
             <span className="caption-xs text-ink-soft">Bevor du bestellst:</span>
+            <a href="#vergleich-rechner">Ladestrom-Rechner</a>
+            <Link href="/planer/">Im Schaltplan planen</Link>
             <Link href="/camper-elektrik/kabelquerschnitt/">Kabelquerschnitt</Link>
             <Link href="/camper-elektrik/sicherungen/">Sicherungen</Link>
             <Link href="/camper-elektrik/lifepo4/">LiFePO4</Link>
