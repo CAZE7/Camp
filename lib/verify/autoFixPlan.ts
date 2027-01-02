@@ -82,6 +82,7 @@ export const MAX_AUTO_FIX_PASSES = 3;
 export const AUTO_FIXABLE_RULE_IDS = [
   'AMP-001-ib-in-iz',
   'AMP-003-source-protection-position',
+  'AMP-005-selectivity',
   'VDR-001-voltage-drop-edge',
   'VDR-002-voltage-drop-path',
 ] as const;
@@ -1510,6 +1511,170 @@ export function computeAutoFixPlan(
         ],
       };
       recordAndApply(mutation);
+    }
+
+    // 4. AMP-005 (Selektivität: vorgelagerte Kantensicherung und bei Bedarf
+    //    deren Querschnitt + gepaarten Rückleiter anheben)
+    for (const event of edgeViolations) {
+      if (event.ruleId !== 'AMP-005-selectivity') continue;
+      const downstreamCable = context.graph.cableById.get(event.entity.id);
+      if (!downstreamCable) continue;
+
+      const ownOvercurrent = downstreamCable.protections
+        .filter((placement): placement is OvercurrentPlacement => isOvercurrentProtection(placement.device))
+        .map((placement) => {
+          if (placement.host === 'edge-data') {
+            const liveFuse = workingEdgeById.get(placement.hostId)?.data?.fuseSize;
+            if (typeof liveFuse === 'number' && Number.isFinite(liveFuse) && liveFuse > 0) {
+              return { placement, ratedCurrentA: liveFuse };
+            }
+          }
+          return { placement, ratedCurrentA: placement.device.ratedCurrentA };
+        })
+        .filter((entry) => entry.ratedCurrentA > 0)
+        .sort((a, b) => {
+          const byRating = a.ratedCurrentA - b.ratedCurrentA;
+          if (byRating !== 0) return byRating;
+          return `${a.placement.host}:${a.placement.hostId}`.localeCompare(
+            `${b.placement.host}:${b.placement.hostId}`
+          );
+        });
+      const downstream = ownOvercurrent[0];
+      if (!downstream) continue;
+
+      const chain = upstreamChain(context.graph, portGraph, downstreamCable);
+      const nearestUpstream = chain.devices
+        .filter((entry): entry is UpstreamDevice & { placement: OvercurrentPlacement } =>
+          isOvercurrentProtection(entry.placement.device)
+        )
+        .sort((a, b) => {
+          const aDist = a.distanceFromStartM ?? Number.POSITIVE_INFINITY;
+          const bDist = b.distanceFromStartM ?? Number.POSITIVE_INFINITY;
+          if (aDist !== bDist) return aDist - bDist;
+          return a.placement.device.ratedCurrentA - b.placement.device.ratedCurrentA;
+        })[0];
+      if (!nearestUpstream || nearestUpstream.placement.host !== 'edge-data') continue;
+
+      const upstreamEdge = workingEdgeById.get(nearestUpstream.hostId);
+      const upstreamMm2 = upstreamEdge?.data?.crossSection;
+      if (
+        !upstreamEdge ||
+        !upstreamEdge.data ||
+        typeof upstreamMm2 !== 'number' ||
+        !Number.isFinite(upstreamMm2)
+      ) {
+        continue;
+      }
+      const isFusedBusbarSlotEdge =
+        resolveFusedBusbarPlusSlotForEdge(
+          upstreamEdge,
+          nodesById.get(upstreamEdge.source),
+          nodesById.get(upstreamEdge.target)
+        ) !== null;
+      const hasOwnFuse =
+        !isFusedBusbarSlotEdge &&
+        typeof upstreamEdge.data.fuseSize === 'number' &&
+        Number.isFinite(upstreamEdge.data.fuseSize) &&
+        upstreamEdge.data.fuseSize > 0;
+      if (!hasOwnFuse) continue;
+
+      const catalog = fuseCatalogForEdge(context, upstreamEdge);
+      if (catalog.kind === 'voltage-exceeded') {
+        manualNotes.set(
+          manualNoteKey(event.ruleId, 'edge', event.entity.id),
+          formatVoltageExceededNote(catalog)
+        );
+        continue;
+      }
+      if (catalog.kind === 'unresolved-voltage') {
+        manualNotes.set(
+          manualNoteKey(event.ruleId, 'edge', event.entity.id),
+          formatUnresolvedVoltageNote(catalog)
+        );
+        continue;
+      }
+
+      const upstreamIz = effectiveIzForEdge(context, upstreamEdge.id, upstreamMm2);
+      if (upstreamIz === null) continue;
+
+      const upstreamCable = context.graph.cableById.get(upstreamEdge.id);
+      const upstreamIb = upstreamCable?.currentA ?? 0;
+      const requiredUpstreamA = Math.max(
+        MIN_SELECTIVITY_UPSTREAM_A,
+        downstream.ratedCurrentA * SELECTIVITY_RATIO_HEURISTIC
+      );
+      const minFuseA = Math.max(
+        requiredUpstreamA,
+        upstreamIb,
+        getSolarFuseFloorA(upstreamEdge),
+        getSelectivityFloorA(upstreamEdge.id)
+      );
+      const coordination = selectCoordinatedFuseFromCatalog(catalog, minFuseA, upstreamIz);
+
+      if (coordination.kind === 'matched') {
+        if (upstreamEdge.data.fuseSize !== coordination.rating) {
+          const mutation: CandidateMutation = {
+            key: `amp005-fuse-up:${upstreamEdge.id}:${coordination.rating}`,
+            ruleId: event.ruleId,
+            entityKind: 'edge',
+            entityId: event.entity.id,
+            steps: [
+              {
+                edgeId: upstreamEdge.id,
+                fuseSize: coordination.rating,
+                clearI2A: true,
+                ruleId: event.ruleId,
+                reason: `Stellt Selektivität her: ${coordination.rating}-A-Sicherung erfüllt ≥ 1,6 × ${formatDe(downstream.ratedCurrentA, 0)} A (${formatDe(requiredUpstreamA)} A).`,
+              },
+            ],
+          };
+          recordAndApply(mutation);
+        }
+      } else if (coordination.kind === 'below-min-current') {
+        manualNotes.set(
+          manualNoteKey(event.ruleId, 'edge', event.entity.id),
+          formatMinCurrentEscalationNote(coordination)
+        );
+      } else if (coordination.kind === 'above-max-current') {
+        manualNotes.set(
+          manualNoteKey(event.ruleId, 'edge', event.entity.id),
+          formatMaxCurrentEscalationNote(coordination)
+        );
+      } else if (coordination.minStandardFuse !== null) {
+        const minStandardFuse = coordination.minStandardFuse;
+        const targetCross = smallestVdeCrossSectionForCurrent(
+          context,
+          upstreamEdge.id,
+          upstreamMm2,
+          minStandardFuse
+        );
+        if (targetCross && targetCross.size > upstreamMm2 + EPSILON) {
+          const mutation: CandidateMutation = {
+            key: `amp005-cs-fuse:${upstreamEdge.id}:${targetCross.size}:${minStandardFuse}`,
+            ruleId: event.ruleId,
+            entityKind: 'edge',
+            entityId: event.entity.id,
+            steps: [
+              {
+                edgeId: upstreamEdge.id,
+                crossSection: targetCross.size,
+                fuseSize: minStandardFuse,
+                clearI2A: true,
+                ruleId: event.ruleId,
+                reason: `Stellt Selektivität her: hebt Querschnitt und vorgelagerte Sicherung auf ${minStandardFuse} A an (≥ 1,6 × ${formatDe(downstream.ratedCurrentA, 0)} A, Belastbarkeit ${formatDe(targetCross.izA)} A).`,
+              },
+              ...buildPairedReturnSteps(
+                context,
+                workingEdgeById,
+                upstreamEdge.id,
+                targetCross.size,
+                event.ruleId
+              ),
+            ],
+          };
+          recordAndApply(mutation);
+        }
+      }
     }
 
     if (passMutations.length === 0) break;

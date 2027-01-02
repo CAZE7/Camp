@@ -159,12 +159,22 @@ export function upstreamChain(
   portGraph: PortGraph,
   cable: CableModel
 ): UpstreamChain {
-  const seedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
+  const rawSeedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
     .filter((key) => {
       const port = portGraph.ports.get(key);
       return Boolean(port && graph.components.has(port.nodeId));
     })
     .sort();
+  // Liegt die Leitung unmittelbar an mindestens einer Quelle (`SOURCE`), startet
+  // die Aufwärtssuche ausschließlich an diesem Quellen-Endpunkt. Andernfalls
+  // liefe die ungerichtete BFS bei parallelen Batteriebänken über Hauptschalter
+  // oder Sammelschiene in Geschwister-Batteriezweige zurück und meldete deren
+  // Zweigsicherungen fälschlich als vorgelagerte Reihenorgane (AMP-005).
+  const directSourceSeedKeys = rawSeedKeys.filter((key) => {
+    const port = portGraph.ports.get(key);
+    return port ? graph.components.get(port.nodeId)?.behavior.kind === 'SOURCE' : false;
+  });
+  const seedKeys = directSourceSeedKeys.length > 0 ? directSourceSeedKeys : rawSeedKeys;
 
   interface ForwardEdge {
     from: PortKey;

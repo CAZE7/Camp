@@ -4487,3 +4487,277 @@ describe('autoWire — Powerstation mit Netzvorrangschaltung (ATS)', () => {
     expect(new Set(rcdA.flatMap((c) => c.edgeIds)).size).toBe(2);
   });
 });
+
+describe('Parallele und Reihe-Parallel-Batteriebänke: Hauptstrang-Sicherung, Zweig-Bauform und Geschwister-Isolation', () => {
+  const parallelTopologies: ReadonlyArray<{ name: string; nodes: () => Node[] }> = [
+    {
+      name: '2p + mainSwitch + busbars (2×200 Ah LiFePO4, 1500 W WR)',
+      nodes: () => [
+        n('b1', 'battery', {
+          label: 'Batterie 1',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('b2', 'battery', {
+          label: 'Batterie 2',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        n('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+        n('bp', 'busbar', { label: 'Plus-Busbar', polarity: 'plus', rating: 300 }),
+        n('bm', 'busbar', { label: 'Minus-Busbar', polarity: 'minus', rating: 300 }),
+        n('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+      ],
+    },
+    {
+      name: '2p ohne vorplatzierten mainSwitch (2×200 Ah LiFePO4, 1500 W WR)',
+      nodes: () => [
+        n('b1', 'battery', {
+          label: 'Batterie 1',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('b2', 'battery', {
+          label: 'Batterie 2',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+        n('bp', 'busbar', { label: 'Plus-Busbar', polarity: 'plus', rating: 300 }),
+        n('bm', 'busbar', { label: 'Minus-Busbar', polarity: 'minus', rating: 300 }),
+        n('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+      ],
+    },
+    {
+      name: '2p + mainSwitch + fusedBusbar (2×200 Ah LiFePO4, 1500 W WR)',
+      nodes: () => [
+        n('b1', 'battery', {
+          label: 'Batterie 1',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('b2', 'battery', {
+          label: 'Batterie 2',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        n('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+        n('fb', 'fusedBusbar', { label: 'Lynx Distributor', rating: 1000 }),
+        n('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+      ],
+    },
+    {
+      name: '3p + mainSwitch + busbars (3×100 Ah LiFePO4, 1500 W WR)',
+      nodes: () => [
+        n('b1', 'battery', {
+          label: 'Batterie 1',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('b2', 'battery', {
+          label: 'Batterie 2',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('b3', 'battery', {
+          label: 'Batterie 3',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        n('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        n('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+        n('bp', 'busbar', { label: 'Plus-Busbar', polarity: 'plus', rating: 300 }),
+        n('bm', 'busbar', { label: 'Minus-Busbar', polarity: 'minus', rating: 300 }),
+        n('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+      ],
+    },
+  ];
+
+  for (const topology of parallelTopologies) {
+    it(`${topology.name}: keine CRITICAL_SAFETY-Fehler, keine Geschwister-AMP-005-Verstöße und vollständige Bauform-Stempelung`, () => {
+      const wired = performAutoWiring(topology.nodes(), [])!;
+      expect(wired).not.toBeNull();
+      const report = verifyPlan({ nodes: wired.nodes, edges: wired.edges });
+
+      const criticalViolations = report.events.filter(
+        (ev) => ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY'
+      );
+      expect(criticalViolations).toEqual([]);
+
+      const mainSwitchNode = wired.nodes.find((nd) => nd.type === 'mainSwitch');
+      expect(mainSwitchNode).toBeDefined();
+
+      const branchEdges = wired.edges.filter(
+        (ed) => ed.target === mainSwitchNode!.id && ed.sourceHandle?.includes('plus')
+      );
+      expect(branchEdges.length).toBeGreaterThanOrEqual(2);
+      for (const branch of branchEdges) {
+        expect(branch.data?.fuseSize).toBeGreaterThanOrEqual(100);
+        expect(branch.data?.fuseType).toBe('classT');
+      }
+
+      const trunkEdge = wired.edges.find(
+        (ed) => ed.source === mainSwitchNode!.id && ed.sourceHandle?.includes('plus')
+      );
+      expect(trunkEdge).toBeDefined();
+      expect(trunkEdge?.data?.fuseSize).toBeGreaterThanOrEqual(160);
+      expect(trunkEdge?.data?.fuseType).toBeDefined();
+
+      const branchIds = new Set(branchEdges.map((ed) => ed.id));
+      const siblingSelectivity = report.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          ev.ruleId === 'AMP-005-selectivity' &&
+          ev.entity.kind === 'edge' &&
+          branchIds.has(ev.entity.id)
+      );
+      expect(siblingSelectivity).toEqual([]);
+
+      const relevantEdgeIds = new Set([...branchIds, trunkEdge!.id]);
+      const missingBauformOnBank = report.events.filter(
+        (ev) =>
+          ev.entity.kind === 'edge' &&
+          relevantEdgeIds.has(ev.entity.id) &&
+          ev.message.includes('Bauform nicht angegeben')
+      );
+      expect(missingBauformOnBank).toEqual([]);
+    });
+  }
+
+  it('behält Hauptstrang-Sicherung auch bei series-parallel (2s2p) mit >= 2 parallelen Strängen am Hauptschalter', () => {
+    const nodes = [
+      n('b1', 'battery', {
+        label: 'Batterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      n('b2', 'battery', {
+        label: 'Batterie 2',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      n('b3', 'battery', {
+        label: 'Batterie 3',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      n('b4', 'battery', {
+        label: 'Batterie 4',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      n('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+      n('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+      n('bp', 'busbar', { label: 'Plus-Busbar', polarity: 'plus', rating: 300 }),
+      n('bm', 'busbar', { label: 'Minus-Busbar', polarity: 'minus', rating: 300 }),
+      n('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+    ];
+
+    const wired = performAutoWiring(nodes, [])!;
+    expect(wired).not.toBeNull();
+    const branchEdges = wired.edges.filter((ed) => ed.target === 'ms' && ed.sourceHandle?.includes('plus'));
+    expect(branchEdges).toHaveLength(2);
+    const trunkEdge = wired.edges.find(
+      (ed) => ed.source === 'ms' && ed.target === 'bp' && ed.sourceHandle?.includes('plus')
+    );
+    expect(trunkEdge?.data?.fuseSize).toBeGreaterThan(0);
+    expect(trunkEdge?.data?.fuseType).toBeDefined();
+
+    const report = verifyPlan({ nodes: wired.nodes, edges: wired.edges });
+    const amp001Critical = report.events.filter(
+      (ev) => ev.kind === 'VIOLATION' && ev.severity === 'CRITICAL_SAFETY' && ev.ruleId === 'AMP-001-ib-in-iz'
+    );
+    expect(amp001Critical).toEqual([]);
+  });
+
+  it('Regel M: lässt fuseType ehrlich ungesetzt, wenn I_k auf 3p×200 Ah (> 20 kA) selbst Class T übersteigt', () => {
+    const nodes = [
+      n('b1', 'battery', {
+        label: 'Batterie 1',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      n('b2', 'battery', {
+        label: 'Batterie 2',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      n('b3', 'battery', {
+        label: 'Batterie 3',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'haus',
+        bankTopology: 'parallel',
+      }),
+      n('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+      n('sh', 'shunt', { label: 'Shunt', rating: 500 }),
+      n('bp', 'busbar', { label: 'Plus-Busbar', polarity: 'plus', rating: 300 }),
+      n('bm', 'busbar', { label: 'Minus-Busbar', polarity: 'minus', rating: 300 }),
+      n('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+    ];
+
+    const wired = performAutoWiring(nodes, [])!;
+    const branchEdges = wired.edges.filter((ed) => ed.target === 'ms' && ed.sourceHandle?.includes('plus'));
+    expect(branchEdges).toHaveLength(3);
+    for (const branch of branchEdges) {
+      // 3 × 200 Ah LiFePO4 → I_k ≈ 25,6 kA > 20 kA (Class T) → kein stiller Fallback
+      expect(branch.data?.fuseType).toBeUndefined();
+    }
+  });
+});
