@@ -624,12 +624,20 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
 
   if (!hasDetails) return revisionLine;
 
+  const populatedCount = Number(hasSources) + Number(hasAssumptions) + Number(hasLimits);
+  const trustGridClassName =
+    populatedCount === 1
+      ? 'mt-4 grid gap-8'
+      : populatedCount === 2
+        ? 'mt-4 grid gap-8 md:grid-cols-2'
+        : 'mt-4 grid gap-8 md:grid-cols-3';
+
   return (
     <section aria-labelledby="transparenz-titel" className="scroll-mt-20">
       <h2 id="transparenz-titel" className="h2 border-b border-rule pb-3">
         Grundlage, Annahmen und Grenzen
       </h2>
-      <div className="mt-4 grid gap-8 md:grid-cols-3">
+      <div className={trustGridClassName}>
         {hasSources && (
           <div>
             <h3 className="panel-title">Quellen</h3>

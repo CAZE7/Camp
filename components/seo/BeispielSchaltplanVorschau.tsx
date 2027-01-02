@@ -70,7 +70,7 @@ export function BeispielSchaltplanVorschau({
     <section aria-labelledby={headingId} className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div>
-          <p className="kicker">SCHALTPLAN // KENNWERTE</p>
+          <p className="kicker">Schaltplan und Kennwerte</p>
           <h2 id={headingId} className="h2 mt-1">
             Schaltplan-Vorschau und Eckdaten
           </h2>

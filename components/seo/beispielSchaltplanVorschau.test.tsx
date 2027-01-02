@@ -137,6 +137,12 @@ describe('BeispielSchaltplanVorschau (Server-Komponente)', () => {
       const kennwerte = vorlagenKennwerte(id);
       const geometry = buildBeispielSchaltplan(id);
 
+      // Werkstatt-Kicker ohne dekorative Schrägstrich-Trenner
+      const kicker = container.querySelector('.kicker');
+      expect(kicker).not.toBeNull();
+      expect(kicker).toHaveTextContent('Schaltplan und Kennwerte');
+      expect(kicker?.textContent ?? '').not.toContain('//');
+
       // Kennwerte-Leiste
       const specs = screen.getByLabelText('Technische Eckdaten der Vorlage');
       expect(specs).toHaveTextContent(`${kennwerte.systemVoltage} V`);
