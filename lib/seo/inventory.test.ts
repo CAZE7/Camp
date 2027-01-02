@@ -64,6 +64,23 @@ describe('Seiteninventar', () => {
     }
   });
 
+  it('hält indexierbare Seitentitel frei von fest codierten Kalenderjahren (2010–2099)', () => {
+    const hardcodedCalendarYear = /(?<!\d)20[1-9]\d(?!\d)(?!\s*-?\s*(?:W|Wh|kW|kWh|VA|V|A|Ah)\b)/;
+
+    expect(hardcodedCalendarYear.test('Wohnmobilzulassung 2026: Voraussetzungen und Ablauf')).toBe(true);
+    expect(hardcodedCalendarYear.test('48-V-Expeditionsmobil Schaltplan: 800 W Solar & 2000 W WR')).toBe(
+      false
+    );
+    expect(hardcodedCalendarYear.test('Wechselrichter 2020 W im Camper')).toBe(false);
+
+    for (const page of indexablePages()) {
+      expect(
+        hardcodedCalendarYear.test(page.title),
+        `Fest codiertes Kalenderjahr im Seitentitel von ${page.path}: "${page.title}"`
+      ).toBe(false);
+    }
+  });
+
   it('führt nur indexierbare Inventarziele in der Sitemap', () => {
     const sitemapPaths = new Set(SITEMAP_ROUTES.map((route) => route.path));
     for (const route of SITEMAP_ROUTES) {

@@ -1104,6 +1104,127 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
       expect(amp004Events[0]?.message).toContain('Voc');
     });
 
+    it('meldet keine falsche AMP-004 VIOLATION auf 1S-22-V-Zwischenkante mit 32-V-ATO-Sicherung neben unabhängigem 4S-Array', () => {
+      const multiMpptPlan: FixturePlan = {
+        nodes: [
+          // Array A: 1S 22 V (Kalt-Voc ≈ 25,47 V) über Fuse + Conduit an MPPT A
+          fixtureNode('pvA', 'solar', { label: '1S Panel', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+          fixtureNode('fuseA', 'fuse', { label: 'PV-Sicherung A', rating: 20, fuseType: 'ato' }),
+          fixtureNode('conduitA', 'conduit', { label: 'Dachdurchführung A' }),
+          fixtureNode('mpptA', 'mpptController', { label: 'MPPT A', amps: 30, maxPvVoltage: 75 }),
+          // Array B: 4S 24 V (Kalt-Voc ≈ 111,12 V) an MPPT B
+          fixtureNode('pvB1', 'solar', { label: '4S Panel 1', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('pvB2', 'solar', { label: '4S Panel 2', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('pvB3', 'solar', { label: '4S Panel 3', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('pvB4', 'solar', { label: '4S Panel 4', watts: 200, vmp: 20, voc: 24, isc: 10 }),
+          fixtureNode('mpptB', 'mpptController', { label: 'MPPT B', amps: 30, maxPvVoltage: 150 }),
+        ],
+        edges: [
+          fixtureEdge('e-a-1', 'pvA', 'plus', 'fuseA', 'in', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-a-mid', 'fuseA', 'out', 'conduitA', 'in', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 2,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+          fixtureEdge('e-a-3', 'conduitA', 'out', 'mpptA', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-a-neg', 'pvA', 'minus', 'mpptA', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+          fixtureEdge('e-b-s1', 'pvB1', 'plus', 'pvB2', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-b-s2', 'pvB2', 'plus', 'pvB3', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-b-s3', 'pvB3', 'plus', 'pvB4', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-b-pos', 'pvB4', 'plus', 'mpptB', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+          fixtureEdge('e-b-neg', 'pvB1', 'minus', 'mpptB', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 3,
+          }),
+        ],
+      };
+
+      const report = verifyPlan({ nodes: multiMpptPlan.nodes, edges: multiMpptPlan.edges });
+      const midEvents = report.events.filter(
+        (event) => event.ruleId === 'AMP-004-breaking-capacity' && event.entity.id === 'e-a-mid'
+      );
+      expect(midEvents).toEqual([]);
+    });
+
+    it('erkennt AMP-004 Abschaltvermögen-Verstoß mit 2×Isc auf paralleler Panel-Sammelleitung (pv1 -> pv2 -> mppt)', () => {
+      const parallelFeederPlan: FixturePlan = {
+        nodes: [
+          fixtureNode('pv1', 'solar', { label: 'Panel 1', watts: 200, vmp: 18, voc: 22, isc: 13.89 }),
+          fixtureNode('pv2', 'solar', { label: 'Panel 2', watts: 200, vmp: 18, voc: 22, isc: 13.89 }),
+          fixtureNode('mppt1', 'mpptController', { label: 'MPPT', amps: 40, maxPvVoltage: 100 }),
+        ],
+        edges: [
+          fixtureEdge('e-par', 'pv1', 'plus', 'pv2', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-feed', 'pv2', 'plus', 'mppt1', 'plus', {
+            edgeDomain: 'Solar',
+            crossSection: 6,
+            length: 2,
+            fuseSize: 45,
+            fuseMaxVoltageV: 100,
+            fuseBreakingCapacity: 20, // > 13,89 A (Einzelstring), aber < 27,78 A (2 parallele Strings)
+          }),
+          fixtureEdge('e-par-m', 'pv1', 'minus', 'pv2', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 4,
+            length: 1,
+          }),
+          fixtureEdge('e-feed-m', 'pv2', 'minus', 'mppt1', 'minus', {
+            edgeDomain: 'Solar',
+            crossSection: 6,
+            length: 2,
+          }),
+        ],
+      };
+
+      const report = verifyPlan({ nodes: parallelFeederPlan.nodes, edges: parallelFeederPlan.edges });
+      const feedEvents = report.events.filter(
+        (event) => event.ruleId === 'AMP-004-breaking-capacity' && event.entity.id === 'e-feed'
+      );
+      expect(feedEvents).toHaveLength(1);
+      expect(feedEvents[0]).toMatchObject({
+        ruleId: 'AMP-004-breaking-capacity',
+        kind: 'VIOLATION',
+        calculatedValue: 20,
+        unit: 'A',
+      });
+      expect(feedEvents[0]?.allowedLimit).toBeCloseTo(27.78, 2);
+    });
+
     it('meldet AMP-004 VIOLATION bei PV-Sicherung mit Abschaltvermögen unter Strang-I_sc und UNVERIFIABLE ohne Bauform/I_cn', () => {
       const underBreakingPlan = build3sSolarPlan(
         {

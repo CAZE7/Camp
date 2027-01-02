@@ -1,5 +1,5 @@
 import type React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HeatingCalculatorPage from './page';
 import { HEIZUNG_BOUNDS } from '@/components/rechner/inputBounds';
@@ -38,6 +38,7 @@ if (typeof window !== 'undefined' && !window.PointerEvent) {
 }
 
 afterEach(() => {
+  cleanup();
   window.history.replaceState(null, '', '/');
 });
 

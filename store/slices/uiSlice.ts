@@ -16,6 +16,15 @@ import { selectPlannerCapabilities } from '../plannerCapabilities';
 import { withHistory } from './graphInternals';
 import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 
+let waterWarningTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function clearWaterWarningTimer(): void {
+  if (waterWarningTimer !== null) {
+    clearTimeout(waterWarningTimer);
+    waterWarningTimer = null;
+  }
+}
+
 function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
@@ -195,12 +204,14 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setViewMode: (mode) =>
     set((state) => {
       if (state.viewMode === mode) return state;
+      clearWaterWarningTimer();
       const nextNodes = clearElementSelection(state.nodes);
       const nextEdges = clearElementSelection(state.edges);
       const nextWaterNodes = clearElementSelection(state.waterNodes);
       const nextWaterEdges = clearElementSelection(state.waterEdges);
       return {
         viewMode: mode,
+        waterWarning: null,
         firstTappedHandle: null,
         selectedNodes: state.selectedNodes.length > 0 ? [] : state.selectedNodes,
         selectedEdges: state.selectedEdges.length > 0 ? [] : state.selectedEdges,
@@ -294,7 +305,16 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setVehicleTemplateId: (vehicleTemplateId) =>
     set((state) => (state.vehicleTemplateId === vehicleTemplateId ? state : { vehicleTemplateId })),
   waterWarning: null,
-  setWaterWarning: (warning) => set({ waterWarning: warning }),
+  setWaterWarning: (warning, autoClearMs) => {
+    clearWaterWarningTimer();
+    set((state) => (state.waterWarning === warning ? state : { waterWarning: warning }));
+    if (warning !== null && autoClearMs !== undefined && autoClearMs > 0) {
+      waterWarningTimer = setTimeout(() => {
+        waterWarningTimer = null;
+        set((state) => (state.waterWarning === null ? state : { waterWarning: null }));
+      }, autoClearMs);
+    }
+  },
   firstTappedHandle: null,
   setFirstTappedHandle: (update) =>
     set({ firstTappedHandle: typeof update === 'function' ? update(get().firstTappedHandle) : update }),
@@ -417,6 +437,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setPlanView: (view) =>
     set((state) => {
       if (state.planView === view) return state;
+      clearWaterWarningTimer();
       const nextCapabilities = selectPlannerCapabilities({
         readOnlyShare: state.readOnlyShare,
         viewMode: state.viewMode,
@@ -427,6 +448,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         (!nextCapabilities.canEditDetailTopology || state.viewMode === 'water');
       return {
         planView: view,
+        waterWarning: null,
         ...(view !== 'circuits' ? { lastCanvasView: view } : {}),
         ...(shouldClearAutoWirePreview ? { autoWirePreview: null } : {}),
       };
@@ -459,6 +481,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   readOnlySharePlan: null,
   readOnlyShareBackup: null,
   enterReadOnlyShare: (plan) => {
+    clearWaterWarningTimer();
     setReadOnlyPersistenceSuppressed(true);
     set((state) => {
       const backup: ReadOnlyShareBackup = state.readOnlyShare
@@ -498,6 +521,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         readOnlySharePlan: plan,
         readOnlyShareBackup: backup,
         viewMode: plan.viewMode,
+        waterWarning: null,
         season: plan.season,
         energyBalanceRegionId: isSolarRegionId(plan.energyBalanceRegionId)
           ? plan.energyBalanceRegionId
@@ -528,6 +552,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   exitReadOnlyShare: () => {
     const current = get();
     if (!current.readOnlyShare) return;
+    clearWaterWarningTimer();
     const backup = current.readOnlyShareBackup;
     // Während der Wiederherstellung bleibt Persistenz unterdrückt, damit das
     // Zurückschalten keinen überflüssigen Schreibvorgang auslöst.
@@ -536,6 +561,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
       readOnlyShare: false,
       readOnlySharePlan: null,
       readOnlyShareBackup: null,
+      waterWarning: null,
       ...(backup
         ? {
             viewMode: backup.viewMode,
@@ -569,6 +595,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   promoteReadOnlyShareToEditable: () => {
     const current = get();
     if (!current.readOnlyShare) return false;
+    clearWaterWarningTimer();
     const backup = current.readOnlyShareBackup;
     const sharedPlan = current.readOnlySharePlan;
     setReadOnlyPersistenceSuppressed(false);
@@ -612,6 +639,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         readOnlySharePlan: null,
         readOnlyShareBackup: null,
         viewMode: sharedPlan ? sharedPlan.viewMode : state.viewMode,
+        waterWarning: null,
         season: sharedPlan ? sharedPlan.season : state.season,
         energyBalanceRegionId: sharedPlan
           ? isSolarRegionId(sharedPlan.energyBalanceRegionId)

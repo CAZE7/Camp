@@ -215,10 +215,10 @@ export function ExpertPanel({ open, onOpenChange, phoneSheet = false }: ExpertPa
             <span className="text-xs leading-tight font-bold text-ink-soft">{fabHint}</span>
           </span>
 
-          {/* Notification dot */}
+          {/* Selection indicator */}
           {hasSelection && (
             <span
-              className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-surface-panel bg-oxide text-on-signal shadow-md"
+              className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-[2px] border border-rule-strong bg-oxide text-on-signal"
               aria-hidden="true"
             >
               <Info size={12} strokeWidth={2.5} />
