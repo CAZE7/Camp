@@ -28,25 +28,37 @@ export function TopicIndex({ topicId }: { topicId: string }) {
       <h2 id="themen-titel" className="font-display text-xl font-semibold text-ink">
         Alle Themen dieser Übersicht
       </h2>
-      <div className="mt-4 grid gap-6 md:grid-cols-2">
-        {groups.map((group) => (
-          <div key={group.id}>
-            <h3 className="panel-title">{group.heading}</h3>
-            <ul className="mt-2 divide-y divide-rule border border-rule bg-bone">
-              {group.entries.map((page) => (
-                <li key={page.path}>
-                  <Link
-                    href={page.path}
-                    className="flex min-h-11 flex-col justify-center px-4 py-2 transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+      <div className="mt-4 space-y-6">
+        {groups.map((group) => {
+          const isMultiColumn = group.entries.length > 1;
+          return (
+            <div key={group.id}>
+              <h3 className="panel-title">{group.heading}</h3>
+              <ul
+                className={
+                  isMultiColumn
+                    ? 'mt-2 grid border-t border-l border-rule md:grid-cols-2'
+                    : 'mt-2 divide-y divide-rule border border-rule bg-bone'
+                }
+              >
+                {group.entries.map((page) => (
+                  <li
+                    key={page.path}
+                    className={isMultiColumn ? 'border-r border-b border-rule bg-bone' : undefined}
                   >
-                    <span className="font-medium text-ink">{page.h1}</span>
-                    <span className="caption-xs mt-0.5 text-ink-soft">{topicOf(page.topicId).summary}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+                    <Link
+                      href={page.path}
+                      className="flex h-full min-h-11 flex-col justify-center px-4 py-2 transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+                    >
+                      <span className="font-medium text-ink">{page.h1}</span>
+                      <span className="caption-xs mt-0.5 text-ink-soft">{topicOf(page.topicId).summary}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
