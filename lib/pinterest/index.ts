@@ -27,6 +27,7 @@ export {
   PINTEREST_BULK_CSV_HEADERS,
   serializePublishBatch,
   serializePublishBatchCsv,
+  serializePublishBatchCsvWaves,
   type CsvPublishCadence,
 } from './batchGenerator';
 export { PINTEREST_API_V5_BASE_URL, PinterestV5Client } from './client';
@@ -58,6 +59,7 @@ export {
   MAX_BOARD_DESCRIPTION_LENGTH,
   MAX_BOARD_NAME_LENGTH,
   MAX_BULK_CSV_DESCRIPTION_LENGTH,
+  MAX_BULK_CSV_SCHEDULE_DAYS,
   MAX_PIN_ALT_TEXT_LENGTH,
   MAX_PIN_DESCRIPTION_LENGTH,
   MAX_PIN_TITLE_LENGTH,
@@ -65,6 +67,7 @@ export {
   VALID_PLANNER_TEMPLATE_KEYS,
   validateBoardDraft,
   validateBulkCsvPinDraft,
+  validateBulkCsvScheduleOffset,
   validateImageUrl,
   validatePinDestinationUrl,
   validatePinDraft,
