@@ -1,3 +1,4 @@
+import { formatDeDecimal, formatDeFixed } from './formatDe';
 import { COPPER_RESISTIVITY_OHM_MM2_PER_M as COPPER_RESISTIVITY_OHM_MM2_PER_M_SOURCE } from './materials';
 
 /**
@@ -127,15 +128,14 @@ export function protectiveEarthCrossSectionMm2(phaseCrossSectionMm2: number): nu
 /** 3-adrige AC-Leitung (L/N/PE): N wie S, PE nach Tabelle 54.2. */
 export function acCableComposition(phaseCrossSectionMm2: number): AcCableComposition {
   const protectiveEarth = protectiveEarthCrossSectionMm2(phaseCrossSectionMm2);
-  const format = (mm2: number): string => String(mm2).replace('.', ',');
   return {
     phase: phaseCrossSectionMm2,
     neutral: phaseCrossSectionMm2,
     protectiveEarth,
     label:
       protectiveEarth === phaseCrossSectionMm2
-        ? `3G${format(phaseCrossSectionMm2)}`
-        : `3x${format(phaseCrossSectionMm2)}/${format(protectiveEarth)}`,
+        ? `3G${formatDeDecimal(phaseCrossSectionMm2)}`
+        : `3x${formatDeDecimal(phaseCrossSectionMm2)}/${formatDeDecimal(protectiveEarth)}`,
   };
 }
 
@@ -393,7 +393,7 @@ export function evaluateAcEdgeProtection(params: {
       verdict: 'not-modeled',
       limitation: 'missing-rated-current',
       reason:
-        'Kein Bemessungsstrom (fuseSize) an der AC-Kante — Abschaltbedingung nicht bewertbar (UNKNOWN, kein Freibrief).',
+        'Kein Bemessungsstrom an der 230-V-Leitung angegeben — Abschaltbedingung nicht bewertbar (unbekannt, kein Freibrief).',
     };
   }
 
@@ -408,8 +408,8 @@ export function evaluateAcEdgeProtection(params: {
       verdict: 'not-modeled',
       limitation: !hasLength ? 'missing-length' : 'missing-cross-section',
       reason: !hasLength
-        ? 'Leitungslänge der AC-Kante nicht angegeben — Schleifenimpedanz und Abschaltbedingung sind nicht bewertbar (UNKNOWN). Länge im Leitungs-Inspektor eintragen.'
-        : 'Querschnitt der AC-Kante nicht angegeben — Schleifenimpedanz und Abschaltbedingung sind nicht bewertbar (UNKNOWN). Querschnitt im Leitungs-Inspektor eintragen.',
+        ? 'Leitungslänge der 230-V-Leitung nicht angegeben — Schleifenimpedanz und Abschaltbedingung sind nicht bewertbar. Länge im Leitungs-Inspektor eintragen.'
+        : 'Querschnitt der 230-V-Leitung nicht angegeben — Schleifenimpedanz und Abschaltbedingung sind nicht bewertbar. Querschnitt im Leitungs-Inspektor eintragen.',
     };
   }
 
@@ -500,10 +500,10 @@ export function evaluateAcEdgeProtection(params: {
       prospectiveIkUpperBoundA,
       prospectiveIkSource,
       limitation: 'breaking-capacity-reach',
-      reason: `Abschaltvermögen Icn = ${descriptor.breakingCapacityKA} kA liegt unter dem prospektiven Kurzschlussstrom ≈ ${(prospectiveIkA / 1000).toFixed(2)} kA (${
+      reason: `Abschaltvermögen Icn = ${formatDeDecimal(descriptor.breakingCapacityKA)} kA liegt unter dem prospektiven Kurzschlussstrom ≈ ${formatDeFixed(prospectiveIkA / 1000, 2)} kA (${
         declaredIkA !== null
           ? 'angegebener/gemessener Wert an der Einspeisestelle'
-          : `I_p = U0 / Zs aus der Netzimpedanz-Annahme ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`
+          : `I_p = U0 / Zs aus der Netzimpedanz-Annahme ${formatDeDecimal(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM)} Ω`
       }).${assumptionNote}`,
     };
   }
@@ -521,7 +521,7 @@ export function evaluateAcEdgeProtection(params: {
     declaredIkA === null && prospectiveIkUpperBoundA !== null && prospectiveIkUpperBoundA > breakingCapacityA;
   const reachNote =
     reachExceeded && prospectiveIkUpperBoundA !== null
-      ? ` Reichweitengrenze: Bei niederimpedanter Einspeisung (${UPSTREAM_IMPEDANCE_MIN_OHM} Ω vorgelagert, z. B. netznahe Steckdose oder Generator mit kurzem Zuleitungsweg) läge der prospektive Kurzschlussstrom bei ≈ ${(prospectiveIkUpperBoundA / 1000).toFixed(2)} kA — über dem Abschaltvermögen Icn = ${descriptor.breakingCapacityKA} kA. Das Verdikt gilt nur für die hochohmige Einspeisung (Campingplatz-Pitch). Einen gemessenen I_k der Einspeisestelle eintragen, um das endgültig zu entscheiden.`
+      ? ` Reichweitengrenze: Bei niederimpedanter Einspeisung (${formatDeDecimal(UPSTREAM_IMPEDANCE_MIN_OHM)} Ω vorgelagert, z. B. netznahe Steckdose oder Generator mit kurzem Zuleitungsweg) läge der prospektive Kurzschlussstrom bei ≈ ${formatDeFixed(prospectiveIkUpperBoundA / 1000, 2)} kA — über dem Abschaltvermögen Icn = ${formatDeDecimal(descriptor.breakingCapacityKA)} kA. Das Verdikt gilt nur für die hochohmige Einspeisung (Campingplatz-Stellplatz). Einen gemessenen I_k der Einspeisestelle eintragen, um das endgültig zu entscheiden.`
       : '';
   const reachLimitation: AcLimitation | undefined = reachExceeded ? 'breaking-capacity-reach' : undefined;
 
@@ -532,7 +532,7 @@ export function evaluateAcEdgeProtection(params: {
    */
   const declaredIkNote =
     declaredIkA !== null
-      ? ` Prospektiver Kurzschlussstrom der Einspeisung angegeben/gemessen: ≈ ${(declaredIkA / 1000).toFixed(2)} kA (vorgelagerte Netzimpedanz ≈ ${upstreamImpedanceOhm.toFixed(2)} Ω) — das Abschaltvermögen Icn = ${descriptor.breakingCapacityKA} kA und Z_s wurden gegen diesen Wert geprüft, nicht gegen eine Netzimpedanz-Annahme.`
+      ? ` Prospektiver Kurzschlussstrom der Einspeisung angegeben/gemessen: ≈ ${formatDeFixed(declaredIkA / 1000, 2)} kA (vorgelagerte Netzimpedanz ≈ ${formatDeFixed(upstreamImpedanceOhm, 2)} Ω) — das Abschaltvermögen Icn = ${formatDeDecimal(descriptor.breakingCapacityKA)} kA und Z_s wurden gegen diesen Wert geprüft, nicht gegen eine Netzimpedanz-Annahme.`
       : '';
 
   // FI-Falle: 30-mA-Fehlerschutz deckt Personen-/Fehlerschutz auch dann,
@@ -552,7 +552,7 @@ export function evaluateAcEdgeProtection(params: {
         prospectiveIkSource,
         limitation: reachLimitation,
         verdict: 'rcd-covered',
-        reason: `Geschätzte Schleifenimpedanz ≈ ${zsEstimateOhm.toFixed(2)} Ω über dem TN-Zulasswert ${zsMaxOhm.toFixed(2)} Ω — Fehlerschutz über den 30-mA-FI${descriptor.kind === 'rcbo' ? ' des FI/LS' : ' am Einspeisepunkt'} gedeckt; Messung vor Ort bleibt Pflicht.${assumptionNote}${declaredIkNote}${reachNote}`,
+        reason: `Geschätzte Schleifenimpedanz ≈ ${formatDeFixed(zsEstimateOhm, 2)} Ω über dem TN-Zulasswert ${formatDeFixed(zsMaxOhm, 2)} Ω — Fehlerschutz über den 30-mA-FI${descriptor.kind === 'rcbo' ? ' des FI/LS' : ' am Einspeisepunkt'} gedeckt; Messung vor Ort bleibt Pflicht.${assumptionNote}${declaredIkNote}${reachNote}`,
       };
     }
     return {
@@ -567,7 +567,7 @@ export function evaluateAcEdgeProtection(params: {
       prospectiveIkSource,
       limitation: reachLimitation,
       verdict: 'fail',
-      reason: `Geschätzte Schleifenimpedanz ≈ ${zsEstimateOhm.toFixed(2)} Ω über dem zulässigen ${zsMaxOhm.toFixed(2)} Ω (Ia = ${Math.round(iaA)} A, 2/3-Regel) — magnetische Abschaltung im Fehlerfall nicht gesichert.${assumptionNote}${declaredIkNote}${reachNote}`,
+      reason: `Geschätzte Schleifenimpedanz ≈ ${formatDeFixed(zsEstimateOhm, 2)} Ω über dem zulässigen ${formatDeFixed(zsMaxOhm, 2)} Ω (Ia = ${Math.round(iaA)} A, 2/3-Regel) — magnetische Abschaltung im Fehlerfall nicht gesichert.${assumptionNote}${declaredIkNote}${reachNote}`,
     };
   }
 
@@ -586,9 +586,9 @@ export function evaluateAcEdgeProtection(params: {
       prospectiveIkSource,
       limitation: reachLimitation,
       verdict: 'borderline',
-      reason: `Leitungsanteil ≈ ${totalCableLoopOhm.toFixed(2)} Ω beträgt mehr als die Hälfte des zulässigen ${zsMaxOhm.toFixed(2)} Ω — Abschaltbedingung hängt an der ${
+      reason: `Leitungsanteil ≈ ${formatDeFixed(totalCableLoopOhm, 2)} Ω beträgt mehr als die Hälfte des zulässigen ${formatDeFixed(zsMaxOhm, 2)} Ω — Abschaltbedingung hängt an der ${
         declaredIkA !== null
-          ? `vorgelagerten Netzimpedanz (≈ ${upstreamImpedanceOhm.toFixed(2)} Ω aus angegebenem/gemessenem I_k)`
+          ? `vorgelagerten Netzimpedanz (≈ ${formatDeFixed(upstreamImpedanceOhm, 2)} Ω aus angegebenem/gemessenem I_k)`
           : '(angenommenen) Netzimpedanz'
       }; Schleifenimpedanz messen lassen.${assumptionNote}${declaredIkNote}${reachNote}`,
     };
@@ -596,8 +596,8 @@ export function evaluateAcEdgeProtection(params: {
 
   const upstreamImpedanceLabel =
     declaredIkA !== null
-      ? `vorgelagert ≈ ${upstreamImpedanceOhm.toFixed(2)} Ω aus angegebenem/gemessenem I_k`
-      : `vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`;
+      ? `vorgelagert ≈ ${formatDeFixed(upstreamImpedanceOhm, 2)} Ω aus angegebenem/gemessenem I_k`
+      : `vorgelagert ≈ ${formatDeDecimal(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM)} Ω`;
 
   return {
     ...base,
@@ -611,7 +611,7 @@ export function evaluateAcEdgeProtection(params: {
     prospectiveIkSource,
     limitation: reachLimitation,
     verdict: 'ok-with-assumption',
-    reason: `Abschaltbedingung rechnerisch erfüllt unter Annahmen (${upstreamImpedanceLabel}, 2/3-Regel, ρ_Cu 20 °C): ≈ ${zsEstimateOhm.toFixed(2)} Ω ≤ ${zsMaxOhm.toFixed(2)} Ω.${assumptionNote}${declaredIkNote}${reachNote}`,
+    reason: `Abschaltbedingung rechnerisch erfüllt unter Annahmen (${upstreamImpedanceLabel}, 2/3-Regel, ρ_Cu 20 °C): ≈ ${formatDeFixed(zsEstimateOhm, 2)} Ω ≤ ${formatDeFixed(zsMaxOhm, 2)} Ω.${assumptionNote}${declaredIkNote}${reachNote}`,
   };
 }
 
@@ -622,7 +622,7 @@ export function describeAcProtection(descriptor: AcProtectionDescriptor | undefi
   const kA = Number(descriptor?.breakingCapacityKA);
   if (!kind || !ch || !(kA > 0)) return 'nicht angegeben';
   const label = kind === 'rcbo' ? 'FI/LS (RCBO, 30 mA)' : 'LS-Schalter (MCB)';
-  return `${label} ${ch} · ${kA} kA`;
+  return `${label} ${ch} · ${formatDeDecimal(kA)} kA`;
 }
 
 /** Quellkategorie für die RCD-Statusbewertung auf AC-Bauteilkarten. */

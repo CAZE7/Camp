@@ -6,6 +6,7 @@ import {
   calculateBoosterInputCurrent,
   hasSmartAlternatorControlSignal,
 } from '../../../lib/alternator';
+import { formatDeDecimal, formatDeFixed } from '../../../lib/formatDe';
 import {
   hasImplausibleSolarIsc,
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
@@ -723,9 +724,9 @@ export function useLiveValidation(
       const rawIsc = Number((panel.data as Record<string, unknown> | undefined)?.isc || 0);
       const imp = Number(solarImpOf(panel));
       const fallbackIsc = Number(solarIscOf(panel));
-      const rawIscText = rawIsc.toFixed(1).replace('.', ',');
-      const impText = imp.toFixed(1).replace('.', ',');
-      const fallbackIscText = fallbackIsc.toFixed(1).replace('.', ',');
+      const rawIscText = formatDeFixed(rawIsc, 1);
+      const impText = formatDeFixed(imp, 1);
+      const fallbackIscText = formatDeFixed(fallbackIsc, 1);
       warnings.push({
         id: `solar-isc-implausible-${panel.id}`,
         category: 'estimation',
@@ -881,7 +882,8 @@ export function useLiveValidation(
           message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} „${nodeLabel(
             mppt,
             deviceFallback
-          )}“ ist der maximal zulässige PV-Kurzschlussstrom nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
+          )}“ ist der maximal zulässige PV-Kurzschlussstrom nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${formatDeFixed(
+            mpptArray.combinedIsc,
             1
           )} A) ist damit unbewertet. Datenblattwert im Inspektor ergänzen.`,
         });
@@ -894,16 +896,17 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-isc-limit',
-          measuredValue: `Isc gesamt ≈ ${mpptArray.combinedIsc.toFixed(1)} A (${mpptArray.notation})`,
-          expectedValue: `max. ${maxPvIsc} A`,
+          measuredValue: `Isc gesamt ≈ ${formatDeFixed(mpptArray.combinedIsc, 1)} A (${mpptArray.notation})`,
+          expectedValue: `max. ${formatDeDecimal(maxPvIsc)} A`,
           unit: 'A',
           source: 'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ max. PV-Kurzschlussstrom',
-          message: `Kritisch: Die parallelen Solar-Strings (${mpptArray.notation}) liefern zusammen ≈ ${mpptArray.combinedIsc.toFixed(
+          message: `Kritisch: Die parallelen Solar-Strings (${mpptArray.notation}) liefern zusammen ≈ ${formatDeFixed(
+            mpptArray.combinedIsc,
             1
           )} A Kurzschlussstrom — ${isPowerstation ? 'die Powerstation' : 'der Laderegler'} „${nodeLabel(
             mppt,
             deviceFallback
-          )}“ erlaubt aber maximal ${maxPvIsc} A PV-Isc. Zu hoher Kurzschlussstrom kann den PV-Eingang beschädigen. Weniger Strings parallel schalten oder Gerät mit höherem max. PV-Isc wählen.`,
+          )}“ erlaubt aber maximal ${formatDeDecimal(maxPvIsc)} A PV-Isc. Zu hoher Kurzschlussstrom kann den PV-Eingang beschädigen. Weniger Strings parallel schalten oder Gerät mit höherem max. PV-Isc wählen.`,
         });
       }
 
@@ -925,20 +928,23 @@ export function useLiveValidation(
             focusId: mppt.id,
             focusType: 'node',
             ruleId: 'ELE-007-startup-voltage',
-            measuredValue: `Vmp ≈ ${mpptArray.operatingVmp.toFixed(1)} V (${mpptArray.notation})`,
-            expectedValue: `≥ ${requiredStartupV.toFixed(1)} V (Vbat + ${startupOffset} V)`,
+            measuredValue: `Vmp ≈ ${formatDeFixed(mpptArray.operatingVmp, 1)} V (${mpptArray.notation})`,
+            expectedValue: `≥ ${formatDeFixed(requiredStartupV, 1)} V (Vbat + ${formatDeDecimal(startupOffset)} V)`,
             unit: 'V',
-            source: `MPPT-Startbedingung: Vmp ≥ Vbat + ${startupOffset} V (Victron MPPT-Dimensionierung)`,
+            source: `MPPT-Startbedingung: Vmp ≥ Vbat + ${formatDeDecimal(startupOffset)} V (Victron MPPT-Dimensionierung)`,
             message: `Warnung: Die String-Betriebsspannung am Laderegler „${nodeLabel(
               mppt,
               'MPPT'
-            )}“ liegt bei ≈ ${mpptArray.operatingVmp.toFixed(
+            )}“ liegt bei ≈ ${formatDeFixed(
+              mpptArray.operatingVmp,
               1
-            )} V (${mpptArray.notation}), für die ${mpptBatteryVoltage.toFixed(
+            )} V (${mpptArray.notation}), für die ${formatDeFixed(
+              mpptBatteryVoltage,
               1
-            )}-V-Batteriebank werden zum Ladestart aber mindestens ${requiredStartupV.toFixed(
+            )}-V-Batteriebank werden zum Ladestart aber mindestens ${formatDeFixed(
+              requiredStartupV,
               1
-            )} V (Vbat + ${startupOffset} V) benötigt. Der MPPT kann nicht laden — Solarmodule in Serie schalten (z. B. 2s für 24 V oder 3s für 48 V).`,
+            )} V (Vbat + ${formatDeDecimal(startupOffset)} V) benötigt. Der MPPT kann nicht laden — Solarmodule in Serie schalten (z. B. 2s für 24 V oder 3s für 48 V).`,
           });
         }
       }
@@ -953,7 +959,7 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-parallel-mismatch',
-          measuredValue: `${mpptArray.notation} (${mpptArray.strings.map((s) => `${s.vmp.toFixed(1)} V`).join(' ‖ ')})`,
+          measuredValue: `${mpptArray.notation} (${mpptArray.strings.map((s) => `${formatDeFixed(s.vmp, 1)} V`).join(' ‖ ')})`,
           expectedValue: 'gleiche String-Länge und Spannung je Parallelstrang',
           unit: '',
           source: 'PV-Topologie: parallele Strings am selben MPPT müssen gleiche Spannung (Ns) aufweisen',
