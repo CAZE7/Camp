@@ -608,6 +608,78 @@ describe('Inspector Component', () => {
       expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-preset-detach')).not.toBeInTheDocument();
     });
+
+    it('zeigt Angepasst-Badge und Reset bei hinzugefügter Fähigkeit und geleertem Werksfeld und stellt Modellwerte wieder her', () => {
+      const phoenixWithTransferSwitch: PlannerFlowNode = {
+        id: 'inv-phoenix',
+        type: 'inverter',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron Phoenix 12/500 VE.Direct',
+          presetId: 'victron-phoenix-12-500',
+          manufacturer: 'Victron Energy',
+          model: 'Phoenix Inverter 12/500 VE.Direct',
+          nominalVoltage: 12,
+          continuousPower: 400,
+          watts: 400,
+          surgePower: 900,
+          idleWatts: 6,
+          efficiency: 85,
+          hasTransferSwitch: true,
+        },
+      };
+
+      const onUpdateInverter = vi.fn();
+      const { rerender } = render(
+        <Inspector selectedNode={phoenixWithTransferSwitch} onUpdateNodeData={onUpdateInverter} />
+      );
+      expect(screen.getByTestId('hardware-preset-adapted-badge')).toHaveTextContent('Angepasst');
+      expect(screen.getByTestId('inspector-preset-reset')).toHaveTextContent('Auf Modellwerte zurücksetzen');
+
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      expect(onUpdateInverter).toHaveBeenCalledWith(
+        'inv-phoenix',
+        expect.objectContaining({
+          presetId: 'victron-phoenix-12-500',
+          hasTransferSwitch: undefined,
+          continuousPower: 400,
+        })
+      );
+
+      const batteryWithClearedBms: PlannerFlowNode = {
+        id: 'bat-cleared',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 100Ah Smart',
+          presetId: 'victron-lifepo4-12-100-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          hasInternalBms: false,
+          hasExternalBms: true,
+          bmsContinuousDischarge: undefined,
+          bmsPeakDischarge: 300,
+          bmsContinuousCharge: 100,
+          peukertExponent: 1.05,
+        },
+      };
+
+      const onUpdateBattery = vi.fn();
+      rerender(<Inspector selectedNode={batteryWithClearedBms} onUpdateNodeData={onUpdateBattery} />);
+      expect(screen.getByTestId('hardware-preset-adapted-badge')).toHaveTextContent('Angepasst');
+
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      expect(onUpdateBattery).toHaveBeenCalledWith(
+        'bat-cleared',
+        expect.objectContaining({
+          presetId: 'victron-lifepo4-12-100-smart',
+          bmsContinuousDischarge: 200,
+        })
+      );
+    });
   });
 
   describe('Inline Hardware-Modell-Picker (HardwarePresetPicker)', () => {
@@ -807,6 +879,9 @@ describe('Inspector Component', () => {
           capacity: 110,
           chemistry: 'AGM',
           nominalVoltage: 12,
+          hasInternalBms: false,
+          hasExternalBms: false,
+          peukertExponent: 1.25,
         },
       };
 
