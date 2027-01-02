@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
+import { pageByPath } from '../../lib/seo/inventory';
 import { findNonTrailingSlashSiteUrls, resolveRichText } from '../../lib/seo/llms';
 import { buildPinterestSaveUrl, type PinCard } from '../../lib/seo/pinCards';
 import {
@@ -2170,6 +2172,57 @@ describe('checkCapabilityParity', () => {
         checkStaleCalculators: false,
       })
     ).toEqual([]);
+  });
+
+  it('meldet veraltete Hardware-Preset-Anzahlen und akzeptiert den aktuellen Katalogstand sowie unbeteiligte Zahlen', () => {
+    const stalePresets = [
+      '<p>Interaktiver Elektroplaner: 105 Hardware-Presets, 40 Prüfregeln.</p>',
+      '<p>Katalog mit 99 Hardware-Presets und Stückliste.</p>',
+    ].join('\n');
+
+    const findings = checkCapabilityParity('out/planer/index.html', stalePresets, {
+      checkStaleVoltages: false,
+      checkStaleTemplates: false,
+      checkStaleAmpacityCeiling: false,
+      checkStaleCalculators: false,
+      checkStaleSolarModel: false,
+    });
+    expect(findings.length).toBe(2);
+    expect(findings.every((f) => f.rule === 'capability-hardware-presets-parity')).toBe(true);
+
+    // Abschaltbar über checkStaleHardwarePresets: false
+    expect(
+      checkCapabilityParity('out/planer/index.html', stalePresets, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: false,
+        checkStaleSolarModel: false,
+        checkStaleHardwarePresets: false,
+      })
+    ).toEqual([]);
+
+    // Aktueller Katalogstand und fremde Zahlen lösen keine Fehlalarme aus.
+    const clean = [
+      `<p>Interaktiver Elektroplaner: ${HARDWARE_PRESETS.length} Hardware-Presets, 40 Prüfregeln.</p>`,
+      '<p>Kuratierte Hardware-Presets für 105 Ah Batterien oder 105 Wp Solarmodule.</p>',
+    ].join('\n');
+    expect(
+      checkCapabilityParity('out/planer/index.html', clean, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: false,
+        checkStaleSolarModel: false,
+      })
+    ).toEqual([]);
+  });
+
+  it('hält die /planer/-Beschreibung im Inventar synchron mit HARDWARE_PRESETS.length', () => {
+    const planerEntry = pageByPath('/planer/');
+    expect(planerEntry).toBeDefined();
+    expect(planerEntry!.description).toContain(`${HARDWARE_PRESETS.length} Hardware-Presets`);
+    expect(checkCapabilityParity('lib/seo/inventory.ts', planerEntry!.description)).toEqual([]);
   });
 });
 

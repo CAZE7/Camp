@@ -35,7 +35,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - [12V-Planer – Camper-Elektrik, 12V-Schaltplan & Elektroplaner](https://12v-planer.de/): 12V-Planer: Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen – 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer & Heizlast nach DIN VDE 0298-4 im Browser. ([Markdown](https://12v-planer.de/index.md))
 
 ## Werkzeuge
-- [Kostenloses Programm: Camper-Schaltplan](https://12v-planer.de/planer/): Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste. ([Markdown](https://12v-planer.de/planer.md))
+- [Kostenloses Programm: Camper-Schaltplan](https://12v-planer.de/planer/): Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 103 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste. ([Markdown](https://12v-planer.de/planer.md))
 - [Dach-Planer: Solar & Dachluken platzieren](https://12v-planer.de/tools/dach/): Solarpanels, Dachluken und Kabeldurchlässe auf der Dachfläche platzieren, Belegung prüfen und die Gesamtleistung in Watt ablesen. ([Markdown](https://12v-planer.de/tools/dach.md))
 - [Heizlastrechner Camper: 2 kW oder 4 kW?](https://12v-planer.de/tools/heizung/): Heizlast für Camper berechnen: Fahrzeug, Dämmung und Temperaturen eingeben und sehen, ob eine 2-kW- oder 4-kW-Standheizung (z. B. Autoterm) reicht. ([Markdown](https://12v-planer.de/tools/heizung.md))
 
