@@ -27,13 +27,16 @@ describe('buildElektrikPlanungJsonLd', () => {
     expect(page['mainEntity']).toEqual({
       '@id': `${siteUrl('/elektrik-planung/')}#webapplication`,
     });
-    expect(page['hasPart']).toEqual(
-      expect.arrayContaining([
-        { '@id': `${siteUrl('/elektrik-planung/')}#webapplication` },
-        { '@id': `${siteUrl('/elektrik-planung/')}#faq` },
-        { '@id': `${siteUrl('/elektrik-planung/')}#breadcrumb` },
-      ])
-    );
+    expect(page['breadcrumb']).toEqual({
+      '@id': `${siteUrl('/elektrik-planung/')}#breadcrumb`,
+    });
+    expect(page['hasPart']).toEqual([
+      { '@id': `${siteUrl('/elektrik-planung/')}#webapplication` },
+      { '@id': `${siteUrl('/elektrik-planung/')}#faq` },
+    ]);
+    expect(page['hasPart']).not.toContainEqual({
+      '@id': `${siteUrl('/elektrik-planung/')}#breadcrumb`,
+    });
     expect(page['image']).toEqual([
       expect.objectContaining({
         '@type': 'ImageObject',

@@ -4,6 +4,7 @@ import {
   bauteilTabelle,
   hydrateBeispielPage,
   leitungsTabelle,
+  vorlagenKennwerte,
   type BeispielVorlageId,
 } from '../../components/seo/beispielAusVorlage';
 import {
@@ -1043,6 +1044,48 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
 
     expect(totalComponentRows).toBe(95);
     expect(totalWiringRows).toBe(105);
+  });
+
+  it('hydriert die Vergleichstabelle im /beispiele/-Hub für /beispiele.md, llms-beispiele.txt und llms-full.txt inklusive basePath-Auflösung', () => {
+    const expectedHeader =
+      '| Vorlage | Spannung | Batterie | Solar | 230 V / WR | Tagesbedarf | Bauteile / Leitungen | Planer |';
+
+    for (const basePath of ['', '/Camp'] as const) {
+      const fullHydrated = generateLlmsFullTxt(basePath, hydrateBeispielPage);
+      const beispieleHydrated = generateLlmsBeispieleTxt(basePath, hydrateBeispielPage);
+      const markdownHydrated = generatePageMarkdownFiles(basePath, hydrateBeispielPage);
+      const hubMd = markdownHydrated.find((entry) => entry.routePath === '/beispiele/');
+
+      expect(hubMd, `Markdown-Datei fehlt für /beispiele/ (basePath="${basePath}")`).toBeDefined();
+      expect(checkUnexpandedTemplateTokens(hubMd!.markdownPath, hubMd!.content)).toEqual([]);
+      expect(checkEmptyMarkdownTables(hubMd!.markdownPath, hubMd!.content)).toEqual([]);
+
+      for (const [label, output] of [
+        ['/beispiele.md', hubMd!.content],
+        ['llms-beispiele.txt', beispieleHydrated],
+        ['llms-full.txt', fullHydrated],
+      ] as const) {
+        expect(output, `${label} vermisst Tabellenkopf (basePath="${basePath}")`).toContain(expectedHeader);
+        expect(output, `${label} vermisst 2.400 W WR (basePath="${basePath}")`).toContain('2.400 W WR');
+        expect(output, `${label} vermisst 2.400 W AC-Wechselrichter (basePath="${basePath}")`).toContain(
+          '2.400 W AC-Wechselrichter'
+        );
+
+        for (const template of PLANNER_TEMPLATES) {
+          const templateId = template.id as BeispielVorlageId;
+          const k = vorlagenKennwerte(templateId);
+          const dailyDemand = `${k.dailyEnergyWh.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Wh/Tag`;
+          const counts = `${k.componentCount} Bauteile / ${k.cableCount} Leitungen`;
+          const detailLink = `[${template.label}](${siteUrl(template.detailPath!, basePath)})`;
+          const plannerLink = `[Öffnen](${siteUrl(template.href, basePath)})`;
+
+          expect(output, `${label} vermisst Detail-Link für ${template.id}`).toContain(detailLink);
+          expect(output, `${label} vermisst Planer-Link für ${template.id}`).toContain(plannerLink);
+          expect(output, `${label} vermisst Tagesbedarf für ${template.id}`).toContain(dailyDemand);
+          expect(output, `${label} vermisst Bauteil-/Leitungsanzahl für ${template.id}`).toContain(counts);
+        }
+      }
+    }
   });
 
   it('enthält in keinem LLMs-Paket oder per-Route-Markdown leere Überschriften ohne Inhalt', () => {

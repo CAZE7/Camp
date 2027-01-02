@@ -27,6 +27,7 @@ import {
   checkRenderedPinCards,
   checkSitemap,
   checkStructuredData,
+  checkStructuredDataGraphConsistency,
   checkUnexpandedTemplateTokens,
   checkUnlinkedSourceNorms,
   exportFileCandidates,
@@ -657,6 +658,15 @@ describe('checkStructuredData', () => {
   it('prüft TechArticle-Knoten auf Pflichtfelder (inkl. author), dateModified und Übereinstimmung mit H1, Beschreibung und Canonical', () => {
     const validArticle = graph([
       {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/artikel/#webpage`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        name: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        dateModified: '2026-11-01',
+      },
+      {
         '@type': 'TechArticle',
         '@id': `${ORIGIN}${BASE}/artikel/#article`,
         url: `${ORIGIN}${BASE}/artikel/`,
@@ -680,7 +690,7 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', validArticle, {
         origin: ORIGIN,
         basePath: BASE,
-        expectedTypes: ['TechArticle'],
+        expectedTypes: ['WebPage', 'TechArticle'],
         expectedCanonical: `${ORIGIN}${BASE}/artikel/`,
         expectedH1: 'Artikel-H1',
         expectedDescription: 'Artikel-Beschreibung.',
@@ -898,7 +908,18 @@ describe('checkStructuredData', () => {
         name: 'Rechner',
         description: 'Beschreibung.',
         isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
-        hasPart: [{ '@id': `${ORIGIN}${BASE}/rechner/#breadcrumb` }],
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/rechner/#faq` }],
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${ORIGIN}${BASE}/rechner/#faq`,
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: 'Wie funktioniert der Rechner?',
+            acceptedAnswer: { '@type': 'Answer', text: 'Direkt im Browser.' },
+          },
+        ],
       },
       {
         '@type': 'WebApplication',
@@ -928,7 +949,127 @@ describe('checkStructuredData', () => {
     ]);
 
     const findings = checkStructuredData('f', missingHasPart, { origin: ORIGIN, basePath: BASE });
-    expect(findings.map((finding) => finding.rule)).toContain('json-ld-haspart');
+    const hasPartFindings = findings.filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(hasPartFindings).toHaveLength(1);
+    expect(hasPartFindings[0]?.message).toContain('WebApplication');
+  });
+
+  it('lehnt BreadcrumbList, ItemList und unbekannte @id in WebPage.hasPart / CollectionPage.hasPart ab und erlaubt CreativeWork-Untertypen', () => {
+    const withBreadcrumbInHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        breadcrumb: { '@id': `${ORIGIN}${BASE}/seite/#breadcrumb` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#breadcrumb` }],
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${ORIGIN}${BASE}/seite/#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Startseite', item: `${ORIGIN}${BASE}/` },
+        ],
+      },
+    ]);
+    const breadcrumbFindings = checkStructuredData('f', withBreadcrumbInHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(breadcrumbFindings).toHaveLength(1);
+    expect(breadcrumbFindings[0]?.severity).toBe('fehler');
+    expect(breadcrumbFindings[0]?.message).toContain('BreadcrumbList');
+
+    const withItemListInCollectionHasPart = graph([
+      {
+        '@type': 'CollectionPage',
+        '@id': `${ORIGIN}${BASE}/beispiele/#webpage`,
+        url: `${ORIGIN}${BASE}/beispiele/`,
+        name: 'Beispiele',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntity: { '@id': `${ORIGIN}${BASE}/beispiele/#itemlist` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/beispiele/#itemlist` }],
+      },
+      {
+        '@type': 'ItemList',
+        '@id': `${ORIGIN}${BASE}/beispiele/#itemlist`,
+        name: 'Beispiele',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Beispiel', url: `${ORIGIN}${BASE}/beispiele/` },
+        ],
+      },
+    ]);
+    const itemListFindings = checkStructuredData('f', withItemListInCollectionHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(itemListFindings).toHaveLength(1);
+    expect(itemListFindings[0]?.severity).toBe('fehler');
+    expect(itemListFindings[0]?.message).toContain('ItemList');
+
+    const withUnresolvedHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#fehlt` }],
+      },
+    ]);
+    const unresolvedFindings = checkStructuredData('f', withUnresolvedHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(unresolvedFindings).toHaveLength(1);
+    expect(unresolvedFindings[0]?.severity).toBe('fehler');
+    expect(unresolvedFindings[0]?.message).toContain('#fehlt');
+
+    const validCreativeWorkHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        breadcrumb: { '@id': `${ORIGIN}${BASE}/seite/#breadcrumb` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#faq` }, { '@id': `${ORIGIN}${BASE}/seite/#howto` }],
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${ORIGIN}${BASE}/seite/#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Startseite', item: `${ORIGIN}${BASE}/` },
+        ],
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${ORIGIN}${BASE}/seite/#faq`,
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: 'Frage?',
+            acceptedAnswer: { '@type': 'Answer', text: 'Antwort.' },
+          },
+        ],
+      },
+      {
+        '@type': 'HowTo',
+        '@id': `${ORIGIN}${BASE}/seite/#howto`,
+        name: 'Anleitung',
+        step: [{ '@type': 'HowToStep', position: 1, name: 'Schritt 1', text: 'Text.' }],
+      },
+    ]);
+    const validFindings = checkStructuredData('f', validCreativeWorkHasPart, {
+      origin: ORIGIN,
+      basePath: BASE,
+    }).filter((finding) => finding.rule === 'json-ld-haspart');
+    expect(validFindings).toEqual([]);
   });
 
   it('prüft DataCatalog auf Katalog-Routen inkl. Pflichtfelder und weist DataCatalog auf Nicht-Katalog-Routen zurück', () => {
@@ -1363,7 +1504,17 @@ describe('checkStructuredData', () => {
     const urlTemplate = `${ORIGIN}${BASE}/tools/dach/?vehicle={vehicle}`;
     const validApp = graph([
       {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/tools/dach/#webpage`,
+        url: `${ORIGIN}${BASE}/tools/dach/`,
+        name: 'Dach-Planer',
+        description: 'Dachbelegung planen.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/tools/dach/#webapplication` }],
+      },
+      {
         '@type': 'WebApplication',
+        '@id': `${ORIGIN}${BASE}/tools/dach/#webapplication`,
         url: `${ORIGIN}${BASE}/tools/dach/`,
         name: 'Dach-Planer',
         description: 'Dachbelegung planen.',
@@ -1461,6 +1612,238 @@ describe('checkStructuredData', () => {
         expectedPotentialActionUrlTemplate: 'https://fremde-domain.test/tools/dach/?vehicle={vehicle}',
       }).map((f) => f.rule)
     ).toContain('json-ld-adresse');
+  });
+
+  it('meldet doppelte Top-Level-@ids, widersprüchliche @type-Deklarationen und unaufgelöste interne @id-Verweise', () => {
+    const duplicateTopLevel = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', duplicateTopLevel, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-id-doppelt');
+
+    const conflictingTypesSamePage = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/artikel/#webpage`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        name: 'Artikel',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel',
+        description: 'Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        about: {
+          '@type': 'DefinedTerm',
+          '@id': `${ORIGIN}${BASE}/#topic-batterie`,
+          name: 'Batterie',
+          description: 'Beschreibung.',
+          inDefinedTermSet: {
+            '@type': 'DefinedTermSet',
+            '@id': `${ORIGIN}${BASE}/#topic-batterie`,
+            name: 'Batterie',
+            description: 'Beschreibung.',
+          },
+        },
+      },
+    ]);
+    const conflictFindings = checkStructuredData('f', conflictingTypesSamePage, {
+      origin: ORIGIN,
+      basePath: BASE,
+    });
+    expect(conflictFindings.map((f) => f.rule)).toContain('json-ld-id-typ-konflikt');
+
+    const unresolvedRef = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntity: { '@id': `${ORIGIN}${BASE}/seite/#nicht-vorhanden` },
+      },
+    ]);
+    const refFindings = checkStructuredData('f', unresolvedRef, { origin: ORIGIN, basePath: BASE });
+    expect(refFindings.map((f) => f.rule)).toContain('json-ld-id-referenz');
+    expect(refFindings.find((f) => f.rule === 'json-ld-id-referenz')?.message).toContain(
+      `${ORIGIN}${BASE}/seite/#nicht-vorhanden`
+    );
+
+    const wrongBasePathSharedRef = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Seite',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}/#website` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', wrongBasePathSharedRef, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
+    ).toContain('json-ld-id-referenz');
+
+    const repeatedStubsAndSharedNodes = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/artikel/#webpage`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        name: 'Artikel',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntity: { '@id': `${ORIGIN}${BASE}/artikel/#article` },
+      },
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel',
+        description: 'Beschreibung.',
+        inLanguage: 'de-DE',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        about: {
+          '@type': 'DefinedTerm',
+          '@id': `${ORIGIN}${BASE}/#topic-lifepo4`,
+          name: 'LiFePO4',
+          description: 'Beschreibung.',
+          inDefinedTermSet: {
+            '@type': 'DefinedTermSet',
+            '@id': `${ORIGIN}${BASE}/#topic-set-batterie`,
+            name: 'Batterie',
+            description: 'Beschreibung.',
+          },
+        },
+      },
+    ]);
+    expect(checkStructuredData('f', repeatedStubsAndSharedNodes, { origin: ORIGIN, basePath: BASE })).toEqual(
+      []
+    );
+  });
+});
+
+describe('checkStructuredDataGraphConsistency', () => {
+  const graph = (nodes: unknown[]) =>
+    `<html><head><script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': nodes,
+    })}</script></head><body></body></html>`;
+
+  it('akzeptiert gemeinsame Site-Knoten und getrennte #topic-/#topic-set-URIs über mehrere Seiten', () => {
+    const sharedNodes = [
+      { '@type': 'WebSite', '@id': `${ORIGIN}${BASE}/#website` },
+      { '@type': 'Organization', '@id': `${ORIGIN}${BASE}/#organization` },
+      { '@type': 'Person', '@id': `${ORIGIN}${BASE}/#author` },
+      { '@type': 'DataCatalog', '@id': `${ORIGIN}${BASE}/#datacatalog` },
+    ];
+    const pageA = graph([
+      ...sharedNodes,
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/batterie/#article`,
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        about: {
+          '@type': 'DefinedTerm',
+          '@id': `${ORIGIN}${BASE}/#topic-batterie`,
+          name: 'Batterie',
+        },
+      },
+    ]);
+    const pageB = graph([
+      ...sharedNodes,
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/lifepo4/#article`,
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        about: {
+          '@type': 'DefinedTerm',
+          '@id': `${ORIGIN}${BASE}/#topic-lifepo4`,
+          name: 'LiFePO4',
+          inDefinedTermSet: {
+            '@type': 'DefinedTermSet',
+            '@id': `${ORIGIN}${BASE}/#topic-set-batterie`,
+            name: 'Batterie',
+          },
+        },
+      },
+    ]);
+
+    expect(
+      checkStructuredDataGraphConsistency([
+        { file: 'out/batterie/index.html', html: pageA },
+        { file: 'out/lifepo4/index.html', html: pageB },
+      ])
+    ).toEqual([]);
+  });
+
+  it('meldet seitenübergreifende @id-Typkonflikte mit @id, @type-Werten und betroffenen Dateien', () => {
+    const pageA = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/batterie/#article`,
+        about: {
+          '@type': 'DefinedTerm',
+          '@id': `${ORIGIN}${BASE}/#topic-batterie`,
+          name: 'Batterie',
+        },
+      },
+    ]);
+    const pageB = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/lifepo4/#article`,
+        about: {
+          '@type': 'DefinedTerm',
+          '@id': `${ORIGIN}${BASE}/#topic-lifepo4`,
+          name: 'LiFePO4',
+          inDefinedTermSet: {
+            '@type': 'DefinedTermSet',
+            '@id': `${ORIGIN}${BASE}/#topic-batterie`,
+            name: 'Batterie',
+          },
+        },
+      },
+    ]);
+
+    const findings = checkStructuredDataGraphConsistency([
+      { file: 'out/batterie/index.html', html: pageA },
+      { file: 'out/lifepo4/index.html', html: pageB },
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.severity).toBe('fehler');
+    expect(findings[0]?.rule).toBe('json-ld-id-typ-konflikt-global');
+    expect(findings[0]?.message).toContain(`${ORIGIN}${BASE}/#topic-batterie`);
+    expect(findings[0]?.message).toContain('DefinedTerm');
+    expect(findings[0]?.message).toContain('DefinedTermSet');
+    expect(findings[0]?.message).toContain('out/batterie/index.html');
+    expect(findings[0]?.message).toContain('out/lifepo4/index.html');
   });
 });
 

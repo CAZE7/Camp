@@ -315,6 +315,37 @@ describe('SeoPage', () => {
     );
   });
 
+  it('nimmt BreadcrumbList und ItemList nicht in hasPart auf, verknüpft sie aber über breadcrumb bzw. mainEntity', () => {
+    const standardGraph = jsonLdFor(SEITE, [
+      {
+        '@type': 'ItemList',
+        '@id': `${siteUrl(SEITE.path)}#itemlist`,
+        name: 'Vergleichsliste',
+        itemListElement: [],
+      },
+    ]);
+    const standardWebPage = standardGraph['@graph'].find((node) => node['@type'] === 'WebPage');
+    expect(standardWebPage?.['breadcrumb']).toEqual({ '@id': `${siteUrl(SEITE.path)}#breadcrumb` });
+    expect(standardWebPage?.['mainEntity']).toEqual({ '@id': `${siteUrl(SEITE.path)}#article` });
+    expect(standardWebPage?.['hasPart']).toEqual([{ '@id': `${siteUrl(SEITE.path)}#article` }]);
+
+    const collectionPage: SeoPageContent = {
+      ...SEITE,
+      path: '/beispiele-test/',
+      slug: 'beispiele-test',
+      collection: [{ name: 'Beispiel 1', path: '/camper-elektrik/' }],
+    };
+    const collectionGraph = jsonLdFor(collectionPage);
+    const collectionNode = collectionGraph['@graph'].find((node) => node['@type'] === 'CollectionPage');
+    expect(collectionNode?.['breadcrumb']).toEqual({
+      '@id': `${siteUrl(collectionPage.path)}#breadcrumb`,
+    });
+    expect(collectionNode?.['mainEntity']).toEqual({
+      '@id': `${siteUrl(collectionPage.path)}#itemlist`,
+    });
+    expect(collectionNode?.['hasPart']).toBeUndefined();
+  });
+
   it('rendert auf zugeordneten Seiten eine 1000×1500-Merkkarte mit lazy-loading und data-pin-description', () => {
     const mappedPage: SeoPageContent = {
       ...SEITE,

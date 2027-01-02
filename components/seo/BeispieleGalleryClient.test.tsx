@@ -264,4 +264,35 @@ describe('BeispieleGalleryClient', () => {
     fireEvent.click(screen.getByRole('button', { name: '48 V' }));
     expect(table).toHaveTextContent('Keine Vorlage für diesen Filter.');
   });
+
+  it('rendert offene Datenblatt-Zeilen ohne verschachtelte Rahmen, ohne SVG-Text und mit lesbarer Gruppen-Legende vor der Tabelle', () => {
+    render(<BeispieleGalleryClient items={sampleItems} />);
+
+    const articles = screen.getAllByRole('article');
+    expect(articles).toHaveLength(sampleItems.length);
+
+    const table = screen.getByRole('table', { name: /Direktvergleich/i });
+    const firstArticle = articles[0]!;
+    // Galerie-Zeilen stehen im DOM vor der Direktvergleich-Tabelle
+    expect(firstArticle.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+
+    for (const article of articles) {
+      expect(article.className).not.toContain('border-rule');
+      const svg = within(article).getByRole('img');
+      expect(svg.querySelectorAll('text')).toHaveLength(0);
+      expect(svg.parentElement?.className).not.toContain('border-rule');
+
+      const dl = article.querySelector('dl');
+      expect(dl).not.toBeNull();
+      expect(dl?.className).not.toContain('border-rule');
+      expect(dl?.className).not.toContain('bg-surface-panel');
+
+      expect(article).toHaveTextContent('Quelle');
+      expect(article).toHaveTextContent('Speicher (1)');
+      expect(article).toHaveTextContent('Verteilung (1)');
+      expect(article).toHaveTextContent('Verbraucher (1)');
+    }
+  });
 });
