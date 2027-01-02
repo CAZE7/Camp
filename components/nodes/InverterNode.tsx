@@ -10,7 +10,7 @@ import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
 import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
-import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
+import { evaluateAcConverterOverload } from '../../lib/inverterSizing';
 import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
@@ -45,7 +45,13 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     return hasAssignedIsland ? undefined : getDisplaySystemVoltage(nodes);
   }, [configuredDcVoltage, id, dcIslandModel, nodes]);
 
-  const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
+  const overloadStats = useMemo(() => evaluateAcConverterOverload({ data }, nodes), [data, nodes]);
+  const isSurgeOnlyWarning = !overloadStats.isOverloaded && overloadStats.isSurgeOverloaded;
+  const overloadCardClass = overloadStats.isOverloaded
+    ? 'node-card--error de-node-card--error bg-warn-critical-bg'
+    : isSurgeOnlyWarning
+      ? 'node-card--warning de-node-card--warning bg-warn-warning-bg'
+      : '';
 
   const chargerAmps =
     typeof data.chargerAmps === 'number' && Number.isFinite(data.chargerAmps) && data.chargerAmps > 0
@@ -81,7 +87,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
   return (
     <div
       data-selected={selected || undefined}
-      className={`node-card de-node-card custom-drag-handle w-48 p-3 ${overloadStats.isOverloaded ? 'node-card--error' : ''} ${overloadStats.isOverloaded ? 'de-node-card--error bg-warn-critical-bg' : ''} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
+      className={`node-card de-node-card custom-drag-handle w-48 p-3 ${overloadCardClass} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="inverter" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
@@ -139,7 +145,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       </div>
 
-      {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null ? (
         // AUD-005: Der Badge rechnete mit der AUSWAHL „gleichzeitige Nutzung",
         // sprach aber von „angeschlossenen" Geräten. Kabel und Schutz werden
         // für die volle Insel ausgelegt — der Text trennt das jetzt sauber.
@@ -149,7 +155,14 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         >
           Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
         </div>
-      )}
+      ) : isSurgeOnlyWarning && overloadStats.surgePower !== null ? (
+        <div
+          className="mt-2 rounded bg-warn p-1 text-center text-xs leading-tight font-bold text-on-signal"
+          title={`Anlaufspitze: ${Math.round(overloadStats.peakSurgeWatts)} W · Spitzenleistung: ${Math.round(overloadStats.surgePower)} W`}
+        >
+          Anlaufspitze zu hoch! Spitzenleistung überschritten.
+        </div>
+      ) : null}
 
       {showAcIn && (
         <ElectricTerminal
