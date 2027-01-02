@@ -177,7 +177,7 @@ export function useInlineNodeEditing<K extends string = string>(
     // oder Moduleigene Objekte der aufrufenden Komponente); ein Re-Memoing pro
     // Render wäre Rauschen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEdit, editingField, tempValue, id, updateNodeData]);
+  }, [canEdit, editingField, tempValue, id, updateNodeData, options.buildPatch]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {

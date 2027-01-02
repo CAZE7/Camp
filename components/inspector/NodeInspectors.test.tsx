@@ -167,6 +167,37 @@ describe('SolarInspector — Temperaturkoeffizient Voc (AUDIT S1)', () => {
     expect((screen.getByLabelText(/Arbeitsspannung \(V\)/i) as HTMLInputElement).value).toBe('19.4');
   });
 
+  it('synchronisiert Leistung, Arbeitsspannung und Strom im SolarInspector konsistent', () => {
+    const { rerender } = render(
+      <SolarInspector
+        node={solarNode({ watts: 175, vmp: 19.4, voltage: 18, amps: 9.03 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    // Leistung (W) ändern → Strom (A) aus watts / vmp auf 0,1 A runden, vmp bleibt unverändert
+    fireEvent.change(screen.getByLabelText(/Leistung \(W\)/i), { target: { value: '200' } });
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('solar-1', { watts: 200, amps: 10.3 });
+
+    // Arbeitsspannung (V) ändern → Legacy-voltage löschen und Leistung aus vmp × amps berechnen
+    fireEvent.change(screen.getByLabelText(/Arbeitsspannung \(V\)/i), { target: { value: '36' } });
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('solar-1', {
+      vmp: 36,
+      voltage: undefined,
+      watts: 325,
+    });
+
+    // Strom (A) ändern → Leistung aus aktiver vmp × amps berechnen
+    rerender(
+      <SolarInspector
+        node={solarNode({ watts: 325, vmp: 36, amps: 9.03 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Strom \(A\)/i), { target: { value: '10' } });
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('solar-1', { amps: 10, watts: 360 });
+  });
+
   it('akzeptiert Dezimalkomma und Dezimaltastatur für die Ladeleistung', () => {
     const node: InspectorNode<'acBatteryCharger'> = {
       id: 'charger-1',
