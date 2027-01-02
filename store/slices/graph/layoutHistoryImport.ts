@@ -24,6 +24,7 @@ import {
 import type { GraphSlice } from '../graphSlice';
 import { normalizeLegacyChargerEdges } from '../persistence';
 import type { LayoutV2Outcome, PlannerSlice } from '../types';
+import { clearWaterWarningTimer } from '../uiSlice';
 import {
   carryCurrentSelection,
   isLayoutV2SeqCurrent,
@@ -219,6 +220,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
       for (const edge of locked) reportLockedMutation(current, edge, 'replace-plan');
       return;
     }
+    clearWaterWarningTimer();
     set((state) =>
       withHistory(state, {
         nodes: [],
@@ -227,6 +229,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
         contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: [],
         waterEdges: [],
+        waterWarning: null,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
@@ -246,6 +249,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
       for (const edge of locked) reportLockedMutation(current, edge, 'replace-plan');
       return false;
     }
+    clearWaterWarningTimer();
     set((state) => {
       const normalizedEdges = normalizeLegacyChargerEdges(plan.nodes, plan.edges);
       const normalizedNodes = pruneConduitNodes(nodesWithUniqueDesignators(plan.nodes), normalizedEdges);
@@ -256,6 +260,7 @@ export const createLayoutHistoryImportSlice: PlannerSlice<LayoutHistoryImportSli
         contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes),
         waterEdges: plan.waterEdges,
+        waterWarning: null,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,

@@ -2028,12 +2028,8 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
     );
     if (connected.length === 0) continue;
 
-    // Nachgelagerter geschalteter Betriebsstrom: ausgehende Leitungen am Schalter;
-    // falls nur eingehende Leitungen vorliegen, diese heranziehen.
-    const outgoing = connected.filter((cable) => cable.from.nodeId === sw.id);
-    const relevant = outgoing.length > 0 ? outgoing : connected;
-
-    if (relevant.some((cable) => cable.currentA === null)) {
+    const summary = poleCurrentSummary(connected, sw.id);
+    if (summary.hasUnknown) {
       events.push(
         auditEvent({
           ruleId,
@@ -2046,7 +2042,7 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    const switchedCurrentA = relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    const switchedCurrentA = summary.currentA;
     if (switchedCurrentA > ratingA + EPSILON_A) {
       events.push(
         auditEvent({

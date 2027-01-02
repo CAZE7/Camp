@@ -692,7 +692,8 @@ export type CustomPresetImportResult =
 function validateRawPreset(
   raw: unknown,
   index: number,
-  nowIso: string
+  nowIso: string,
+  options?: { strict?: boolean }
 ): { ok: true; preset: CustomHardwarePreset } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: `Eintrag #${index + 1} ist kein gültiges Objekt.` };
@@ -740,9 +741,34 @@ function validateRawPreset(
     return { ok: false, error: `Eintrag #${index + 1} („${label}“): Feld „data“ muss ein Objekt sein.` };
   }
 
-  const rawId = typeof obj.id === 'string' && obj.id.trim() !== '' ? obj.id.trim() : '';
+  const strict = options?.strict === true;
+  const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+  if (strict && obj.id !== undefined) {
+    const suffix = rawId.startsWith('custom-') ? rawId.slice('custom-'.length).trim() : '';
+    if (!rawId.startsWith('custom-') || suffix === '') {
+      return {
+        ok: false,
+        error: `Eintrag #${index + 1} („${label}“): Ungültige Modell-ID – eigene Modelle müssen mit „custom-“ beginnen und eine Kennung enthalten.`,
+      };
+    }
+  }
   const id = rawId || `custom-${slugify(`${manufacturer}-${model}`) || `import-${index + 1}`}`;
-  const data = cleanDataRecord(obj.type, (obj.data as Record<string, unknown> | undefined) ?? {}, {
+  const rawData = (obj.data as Record<string, unknown> | undefined) ?? {};
+  const normalizedData = normalizeElectroblockNodeData(obj.type, rawData);
+  if (strict) {
+    const validation = validateCustomPresetData(obj.type, normalizedData);
+    if (!validation.ok) {
+      const details =
+        validation.errors.length === 1
+          ? `„${validation.errors[0]!.label}“: ${validation.errors[0]!.message}`
+          : `ungültige Datenblatt-Werte bei: ${validation.errors.map((err) => `„${err.label}“`).join(', ')}.`;
+      return {
+        ok: false,
+        error: `Eintrag #${index + 1} („${label}“): ${details}`,
+      };
+    }
+  }
+  const data = cleanDataRecord(obj.type, normalizedData, {
     id,
     manufacturer,
     model,
@@ -813,7 +839,7 @@ export function importCustomPresetsJson(
 
   const validated: CustomHardwarePreset[] = [];
   for (let i = 0; i < envelope.presets.length; i += 1) {
-    const res = validateRawPreset(envelope.presets[i], i, nowIso);
+    const res = validateRawPreset(envelope.presets[i], i, nowIso, { strict: true });
     if (!res.ok) return res;
     validated.push(res.preset);
   }

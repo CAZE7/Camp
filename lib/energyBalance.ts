@@ -55,6 +55,12 @@ export { DEFAULT_MPPT_EFFICIENCY, isHeaterConsumer };
 /** Referenz-Systemspannung als sicherer Fallback bei fehlender Batterieangabe. */
 const FALLBACK_SYSTEM_VOLTAGE = 12.8;
 
+/** Untergrenze für den manuellen spezifischen Solarertrag in kWh/kWp/Tag. */
+export const MANUAL_YIELD_MIN_KWH_PER_KWP_DAY = 0;
+
+/** Obergrenze für den manuellen spezifischen Solarertrag in kWh/kWp/Tag. */
+export const MANUAL_YIELD_MAX_KWH_PER_KWP_DAY = 10;
+
 export type SolarYieldPresetId =
   'summer_central_eu' | 'transition_central_eu' | 'winter_flat_roof' | 'winter_southern_eu';
 
@@ -890,7 +896,8 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
   const manualYield =
     input.scenario.manualYieldKwhPerKwpDay !== undefined &&
     Number.isFinite(input.scenario.manualYieldKwhPerKwpDay) &&
-    input.scenario.manualYieldKwhPerKwpDay >= 0
+    input.scenario.manualYieldKwhPerKwpDay >= MANUAL_YIELD_MIN_KWH_PER_KWP_DAY &&
+    input.scenario.manualYieldKwhPerKwpDay <= MANUAL_YIELD_MAX_KWH_PER_KWP_DAY
       ? input.scenario.manualYieldKwhPerKwpDay
       : undefined;
   const isManualYield = manualYield !== undefined;
