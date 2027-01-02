@@ -138,20 +138,14 @@ export default function Home() {
               aria-label="Inhaltsverzeichnis der Startseite"
               className="rounded border border-rule bg-surface-panel p-2.5 lg:p-4"
             >
-              <div className="hidden lg:mb-2 lg:flex lg:items-center lg:justify-between lg:gap-3">
-                <p className="panel-title">AUF DIESER SEITE</p>
-                <span className="panel-title">01—03</span>
-              </div>
+              <p className="panel-title hidden lg:mb-2 lg:block">AUF DIESER SEITE</p>
               <ol className="flex flex-wrap gap-2 lg:block">
-                {PAGE_SECTIONS.map((section, index) => (
+                {PAGE_SECTIONS.map((section) => (
                   <li key={section.href} className="lg:border-b lg:border-rule lg:last:border-b-0">
                     <Link
                       href={section.href}
                       className="group inline-flex min-h-11 items-center gap-2 rounded border border-control-border bg-surface-raised px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide lg:flex lg:min-h-16 lg:w-full lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-0 lg:py-3 lg:text-sm"
                     >
-                      <span className="font-mono text-xs font-medium text-oxide lg:flex lg:h-10 lg:w-10 lg:shrink-0 lg:items-center lg:justify-center lg:rounded lg:border lg:border-rule lg:bg-surface-raised">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
                       <span className="min-w-0 lg:flex-1">
                         <span className="block font-semibold text-ink">{section.title}</span>
                         <span className="hidden lg:mt-0.5 lg:block lg:text-xs lg:leading-relaxed lg:font-normal lg:text-ink-soft">
@@ -227,11 +221,11 @@ export default function Home() {
           </p>
         </SiteSection>
 
-        <section className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
+        <section className="grid gap-5 rounded border border-rule bg-bone p-5 text-ink md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
           <div>
-            <p className="panel-title text-ink-on-inverted-muted">Schaltplan</p>
-            <h2 className="h2 mt-2 text-ink-on-inverted">Vom Überblick zum eigenen Schaltplan.</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-on-inverted-muted">
+            <p className="panel-title">Schaltplan</p>
+            <h2 className="h2 mt-2">Vom Überblick zum eigenen Schaltplan.</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
               Bauteile verbinden, Angaben strukturieren und den Plan dokumentieren. Vor dem Einbau bleibt eine
               fachliche Prüfung wichtig.
             </p>

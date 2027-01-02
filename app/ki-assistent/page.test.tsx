@@ -61,6 +61,8 @@ describe('Planungshilfe (/ki-assistent/)', () => {
     expect(text).not.toContain('/api/chat');
     expect(text).not.toContain('NEXT_PUBLIC_CHAT_API_URL');
     expect(text).not.toContain('.env.example');
+    expect(text).not.toContain('DIREKTZUGRIFF // WERKZEUGE');
+    expect(text).not.toMatch(/\b01\s*Schaltplan-Planer/);
   });
 
   it('bleibt für Suchmaschinen auf noindex', () => {

@@ -6,7 +6,8 @@ import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
-import { Check } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check } from 'lucide-react';
+import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { pageByPath } from '@/lib/seo/inventory';
 import { resolveNormCitations } from '@/lib/seo/normCatalog';
@@ -39,12 +40,11 @@ function CalloutBlock({ callout }: { callout: GuideCallout }) {
     if (!item) return null;
     return (
       <div className="warn-card warn-card-critical my-8">
-        <span
+        <AlertTriangle
           aria-hidden="true"
-          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-warn-critical text-xs font-bold text-paper"
-        >
-          !
-        </span>
+          focusable="false"
+          className="mt-1 h-4 w-4 shrink-0 text-warn-critical"
+        />
         <p
           className={cn('text-base leading-relaxed text-warn-critical', callout.boldText && 'font-semibold')}
         >
@@ -248,20 +248,20 @@ export default function CamperAusbauguide() {
 
           <hr className="my-12 border-rule" />
 
-          <div className="mt-12 border border-rule bg-surface-inverted p-6 text-center text-ink-on-inverted md:p-10">
-            <h3 className="mb-4 font-display text-md font-semibold text-ink-on-inverted">
-              {CAMPER_AUSBAUGUIDE_CTA.heading}
-            </h3>
-            <p className="mx-auto mb-6 max-w-2xl text-base leading-relaxed text-ink-on-inverted-muted">
-              {CAMPER_AUSBAUGUIDE_CTA.body}
-            </p>
-            <Link
-              href={CAMPER_AUSBAUGUIDE_CTA.href}
-              className="inline-flex min-h-12 items-center border border-ink-on-inverted bg-ink-on-inverted px-6 py-3 text-sm font-semibold text-surface-inverted hover:bg-ink-on-inverted/90 focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:ring-offset-2 focus-visible:ring-offset-surface-inverted focus-visible:outline-none"
-            >
-              {CAMPER_AUSBAUGUIDE_CTA.label} →
+          <section className="mt-12 grid gap-5 rounded border border-rule bg-bone p-5 text-ink md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
+            <div>
+              <h3 className="font-display text-md font-semibold text-ink">
+                {CAMPER_AUSBAUGUIDE_CTA.heading}
+              </h3>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
+                {CAMPER_AUSBAUGUIDE_CTA.body}
+              </p>
+            </div>
+            <Link href={CAMPER_AUSBAUGUIDE_CTA.href} className={buttonVariants({ variant: 'default' })}>
+              {CAMPER_AUSBAUGUIDE_CTA.label}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-          </div>
+          </section>
           <PinPreviewSection pins={pinCards} className="mt-12" />
           <ContentRevisionStamp
             path="/guides/camper-ausbauguide/"

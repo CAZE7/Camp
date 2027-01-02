@@ -5720,10 +5720,10 @@ Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026,
 - **90 A+:** Große Bänke und hohe Verbraucher
 
 #### Einsatzfälle (Kurzentscheidung)
-- **01 // Einstieg (30 A):** Für 100–200 Ah, kurze Fahrten, Solar als Stütze. Zuverlässig, günstig und für viele Ausbauten völlig ausreichend. Beispielgerät: Victron Energy Orion-Tr Smart 12/12-30. Grenze: Bei 330 Ah sind 30 A nur 0,09 C. Für Induktion und kurze Etappen zu wenig.
-- **02 // Sweet Spot (60–70 A):** Für 200–400 Ah ohne großen Wechselrichter. Kühlschrank, Licht, Laptop, Kaffeemaschine — dafür ist diese Klasse gebaut. Beispielgerät: ECTIVE BB 60. Grenze: 60 A sind an 330 Ah 0,18 C. Im Winter mit Induktion fehlt die Reserve.
-- **03 // Mein Setup (90 A):** Für 300–600 Ah und hohe Verbraucher. Ein Gerät, ein Kabelweg, 0–75 A drosselbar. Genau die Reserve, die ich wollte. Beispielgerät: Votronic VCC 1212-90. Grenze: 25/35 mm², Luft für den Lüfter und ein sauberer D+-Anschluss sind Pflicht.
-- **04 // Große Bänke (100–120 A):** Für Expeditionsmobile, 24-V-Systeme und große Lithium-Bänke. Sterling BB12120 oder Victron Buck-Boost 100 A. Beispielgerät: Sterling Power Saturn BB12120. Grenze: Teuer, aufwendig, und die Lichtmaschine muss die Eingangsleistung wirklich liefern.
+- **Einstieg (30 A):** Für 100–200 Ah, kurze Fahrten, Solar als Stütze. Zuverlässig, günstig und für viele Ausbauten völlig ausreichend. Beispielgerät: Victron Energy Orion-Tr Smart 12/12-30. Grenze: Bei 330 Ah sind 30 A nur 0,09 C. Für Induktion und kurze Etappen zu wenig.
+- **Sweet Spot (60–70 A):** Für 200–400 Ah ohne großen Wechselrichter. Kühlschrank, Licht, Laptop, Kaffeemaschine — dafür ist diese Klasse gebaut. Beispielgerät: ECTIVE BB 60. Grenze: 60 A sind an 330 Ah 0,18 C. Im Winter mit Induktion fehlt die Reserve.
+- **Mein Setup (90 A):** Für 300–600 Ah und hohe Verbraucher. Ein Gerät, ein Kabelweg, 0–75 A drosselbar. Genau die Reserve, die ich wollte. Beispielgerät: Votronic VCC 1212-90. Grenze: 25/35 mm², Luft für den Lüfter und ein sauberer D+-Anschluss sind Pflicht.
+- **Große Bänke (100–120 A):** Für Expeditionsmobile, 24-V-Systeme und große Lithium-Bänke. Sterling BB12120 oder Victron Buck-Boost 100 A. Beispielgerät: Sterling Power Saturn BB12120. Grenze: Teuer, aufwendig, und die Lichtmaschine muss die Eingangsleistung wirklich liefern.
 
 #### Gerätevergleich (Tabelle)
 

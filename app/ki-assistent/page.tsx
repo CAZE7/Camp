@@ -100,13 +100,13 @@ export default function KiAssistent() {
 
         <SiteSection
           id="werkzeuge"
-          kicker="DIREKTZUGRIFF // WERKZEUGE"
+          kicker="Direktzugriff"
           title="Planungswerkzeuge"
           aside={<span className="panel-title">{TOOLS.length} WERKZEUGE</span>}
           bodyClassName="mt-0"
         >
           <ul className="border-b border-rule">
-            {TOOLS.map((tool, index) => {
+            {TOOLS.map((tool) => {
               const Icon = tool.icon;
               return (
                 <li
@@ -115,9 +115,6 @@ export default function KiAssistent() {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2.5">
-                      <span className="font-mono text-xs text-ink-soft" aria-hidden="true">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
                       <Icon className="h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />
                       <h3 className="text-lg font-semibold text-ink">{tool.title}</h3>
                     </div>
