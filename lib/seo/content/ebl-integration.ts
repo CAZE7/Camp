@@ -107,7 +107,7 @@ export const EBL_INTEGRATION_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.7,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'aufbau-serien-ebl',
@@ -410,7 +410,7 @@ export const EBL_INTEGRATION_CONTENT: SeoPageContent = {
     },
   ],
   assumptions: [
-    'Gerechnet wird mit 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.',
+    'Gerechnet wird mit 12 V Nennspannung, Kupfer (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.',
     'Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.',
     'Der geführte EBL-Umrüstungs-Assistent im Planer unterstützt sechs Werks-EBL-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) inklusive Trennrelais- und Shunt-Prüfungen (TOPO-007/TOPO-008); physische Stecker-Pinbelegungen und interne Brücken folgen weiterhin dem Herstellerhandbuch.',
   ],

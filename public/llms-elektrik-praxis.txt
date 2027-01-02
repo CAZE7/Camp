@@ -2,7 +2,7 @@
 
 > Themenspezifisches LLMs-Paket (llms-elektrik-praxis.txt): Ladebooster-Vergleich, EBL-Integration, Standby-Charger, Stromverbrauch, 12-V-Kühlschrank, Elektrik-Fehler, Powerstation vs. Festverbau und Fahrzeug-Guides (Ducato, T6, Sprinter, Transit/Crafter). Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH, 12 V, 24 V und 48 V), ohne Konto, lokal im Browser.
 
-Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
 Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · Vollständige Gesamtausgabe: [llms-full.txt](https://12v-planer.de/llms-full.txt) · RSS-Feed: [rss.xml](https://12v-planer.de/rss.xml)
 Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt) · [Camper-Elektrik Grundlagen (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt) · [Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt) · [Schaltplan-Beispiele (llms-beispiele.txt)](https://12v-planer.de/llms-beispiele.txt) · [Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt)
@@ -97,10 +97,10 @@ Wer eine Powerstation der 1 800-W- oder 2 000-W-Klasse durch einen festen 12-V-W
 
 | 230-V-Dauerleistung | DC-Eingangsstrom | Querschnitt (1,5 m) | Sicherung | Spannungsfall |
 | --- | --- | --- | --- | --- |
-| 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
-| 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 1.800 W | 176 A | 185,0 mm² | 200 A | 0,41 % |
-| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
+| 500 W | 49 A | 25,0 mm² | 50 A | 1,03 % |
+| 1.000 W | 98 A | 70,0 mm² | 100 A | 0,73 % |
+| 1.800 W | 176 A | 185,0 mm² | 200 A | 0,50 % |
+| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,55 % |
 
 Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 185 mm² (205,8 A) ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
 
@@ -349,7 +349,7 @@ Tagesverbrauch mal Autarkietage geteilt durch (Spannung × Entladetiefe). Bei 1 
 - **Titel:** 12-V-Kühlschrank im Camper: Kabel, Unterspannung & AES/D+
 - **Beschreibung:** 12-V-Kühlschrank im Camper verkabeln: Kompressor vs. Absorber, gerechnete Kabeltabelle, Batteriewächter-Diagnose (10,4–11,8 V), AES/D+ und Umrüstung.
 - **Thema:** 12-V-Kühlschrank
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Ein Kühlschrank ist im Camper einer der wichtigsten und zugleich empfindlichsten 12-V-Verbraucher. Kompressor-Geräte schalten bei zu dünner Leitung im Anlaufmoment ab, Absorber heizen während der Fahrt nur mit intaktem D+-Relais und sauberem Querschnitt — und bei der Umrüstung von Absorber auf Kompressor muss der gesamte 12-V-Zweig umgeklemmt werden.
 
@@ -404,19 +404,19 @@ Hinweis zur Tabelle: Beispielwerte gängiger Kompressor-Steuerungen (z. B. Danfo
 
 Alle Querschnitte, Spannungsfälle und Sicherungsvorschläge in der Tabelle unten werden direkt aus dem Rechenmodell dieser Seite bestimmt (3 % Planungsgrenze für den Spannungsfall bei 12 V, einfache Leitungslänge intern für Hin- und Rückleiter verdoppelt, Strombelastbarkeit nach DIN VDE 0298-4 Verlegeart B2 mit Derating 0,7).
 
-Im Vergleich zeigt sich sofort der Unterschied zwischen beiden Gerätetypen: Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Strecke genügen rechnerisch 2,5 mm² (2,3 % Spannungsfall, Sicherung 5 A), während ein Absorber mit 12 A über 5 m bereits 6,0 mm² (2,9 % Spannungsfall, Sicherung 15 A) und ein großer Absorber mit 15 A über 7,5 m sogar 16,0 mm² benötigt.
+Im Vergleich zeigt sich sofort der Unterschied zwischen beiden Gerätetypen: Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Strecke genügen rechnerisch 2,5 mm² (2,8 % Spannungsfall, Sicherung 5 A), während ein Absorber mit 12 A über 5 m bereits 10,0 mm² (2,1 % Spannungsfall, Sicherung 15 A) und ein großer Absorber mit 15 A über 7,5 m sogar 16,0 mm² benötigt.
 
 *Gerechnete 12-V-Kühlschrankleitungen (einfache Länge, 12 V Nennspannung, 3-%-Planungsgrenze)*
 
 | Einsatzfall | Strom | Länge | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- | --- |
-| Kompressor-Kühlbox (4 A, kurzer Weg im Sitzkasten) | 4 A | 2 m | 1,5 mm² | 1,5 % | 5 A | Norm-Minimum |
-| Kompressor-Kühlbox / -Schrank (5 A, mittlere Strecke) | 5 A | 4 m | 2,5 mm² | 2,3 % | 5 A | Spannungsfall |
-| Kompressor-Kühlschrank (6 A, Küche im Heck) | 6 A | 6 m | 4,0 mm² | 2,6 % | 7,5 A | Spannungsfall |
-| Kompressor-Kühlschrank (6 A, langer Kastenwagen L3/L4) | 6 A | 7,5 m | 6,0 mm² | 2,2 % | 7,5 A | Spannungsfall |
-| Absorber 12-V-Heizpatrone (10 A, ca. 120 W, D+-Zweig) | 10 A | 4 m | 4,0 mm² | 2,9 % | 10 A | Spannungsfall |
-| Absorber 12-V-Heizpatrone (12 A, ca. 145 W, mittlere Strecke) | 12 A | 5 m | 6,0 mm² | 2,9 % | 15 A | Spannungsfall |
-| Großer Absorber (15 A, ca. 180 W, langer Weg zum EBL) | 15 A | 7,5 m | 16,0 mm² | 2,0 % | 15 A | Spannungsfall |
+| Kompressor-Kühlbox (4 A, kurzer Weg im Sitzkasten) | 4 A | 2 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
+| Kompressor-Kühlbox / -Schrank (5 A, mittlere Strecke) | 5 A | 4 m | 2,5 mm² | 2,8 % | 5 A | Spannungsfall |
+| Kompressor-Kühlschrank (6 A, Küche im Heck) | 6 A | 6 m | 6,0 mm² | 2,1 % | 7,5 A | Spannungsfall |
+| Kompressor-Kühlschrank (6 A, langer Kastenwagen L3/L4) | 6 A | 7,5 m | 6,0 mm² | 2,6 % | 7,5 A | Spannungsfall |
+| Absorber 12-V-Heizpatrone (10 A, ca. 120 W, D+-Zweig) | 10 A | 4 m | 6,0 mm² | 2,3 % | 10 A | Spannungsfall |
+| Absorber 12-V-Heizpatrone (12 A, ca. 145 W, mittlere Strecke) | 12 A | 5 m | 10,0 mm² | 2,1 % | 15 A | Spannungsfall |
+| Großer Absorber (15 A, ca. 180 W, langer Weg zum EBL) | 15 A | 7,5 m | 16,0 mm² | 2,5 % | 15 A | Spannungsfall |
 
 Hinweis zur Tabelle: Die Sicherung schützt immer die Leitung (I_B ≤ I_n ≤ I_z), nicht das Gerät, und sitzt nah an der Batterie bzw. Sammelschiene (max. 20 cm ungeschützte Leitung als planerinterne Planungsvorgabe). Bei Kompressoren mit langer Strecke lohnt für die Anlaufspitze oft eine Normstufe über dem 3-%-Minimum.
 
@@ -480,7 +480,7 @@ Zeigt das Bedienfeld eines Kühlschranks einen gerätespezifischen Fehlercode an
 
 #### Welchen Kabelquerschnitt braucht ein 12-V-Kühlschrank im Camper?
 
-Im Modell dieser Seite gelten 3 % Spannungsfall (einfache Länge intern für Hin- und Rückleitung verdoppelt) und DIN VDE 0298-4 mit Derating 0,7. Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Länge ergibt das 2,5 mm² (2,3 % Spannungsfall, Sicherung 5 A), bei 6 A über 6 m 4,0 mm². Ein Absorber mit 12 A über 5 m verlangt 6,0 mm² (2,9 % Spannungsfall, Sicherung 15 A), bei 15 A über 7,5 m 16,0 mm².
+Im Modell dieser Seite gelten 3 % Spannungsfall (einfache Länge intern für Hin- und Rückleitung verdoppelt) und DIN VDE 0298-4 mit Derating 0,7. Für einen Kompressor-Kühlschrank mit 5 A über 4 m einfache Länge ergibt das 2,5 mm² (2,8 % Spannungsfall, Sicherung 5 A), bei 6 A über 6 m 6,0 mm². Ein Absorber mit 12 A über 5 m verlangt 10,0 mm² (2,1 % Spannungsfall, Sicherung 15 A), bei 15 A über 7,5 m 16,0 mm².
 
 #### Warum schaltet mein Kompressor-Kühlschrank auf 12 V sporadisch ab, obwohl die Batterie voll ist?
 
@@ -499,7 +499,7 @@ Der Kompressor darf nicht am D+-geschalteten Absorber-Ausgang bleiben, weil er d
 Herstellerspezifische Fehlercodes wie Dometic E51 weisen auf interne Modul- oder Kommunikationsfehler (z. B. Leistungsmodul) hin. Neben der Prüfung der Versorgungsspannung direkt am Gerät ist hier immer das Original-Handbuch oder ein autorisierter Fachbetrieb bzw. Werkskundendienst maßgeblich — niemals das Leistungsmodul ohne Herstellerunterlagen überbrücken.
 
 ### Modellannahmen
-- Alle berechneten Querschnitte, Spannungsfälle und Sicherungen gelten für 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
+- Alle berechneten Querschnitte, Spannungsfälle und Sicherungen gelten für 12 V Nennspannung, Kupfer (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
 - Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.
 - Die genannten Batteriewächter-Schwellen (10,4 / 11,1 / 11,8 V) und Anlaufstromfaktoren (3× bis 5×) sind typische Praxis-Richtwerte, keine gerätespezifischen Messwerte.
 
@@ -862,14 +862,14 @@ Die Zuleitung zum Booster ist der anspruchsvollste Teil der Anlage: Sie führt d
 
 | Ladestrom | Länge (einfach) | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- |
-| 30 A | 2 m | 10,0 mm² | 1,7 % | 30 A | Strombelastbarkeit |
-| 30 A | 4 m | 16,0 mm² | 2,2 % | 30 A | Spannungsfall |
-| 30 A | 6 m | 25,0 mm² | 2,1 % | 30 A | Spannungsfall |
-| 50 A | 2 m | 25,0 mm² | 1,1 % | 50 A | Strombelastbarkeit |
-| 50 A | 4 m | 25,0 mm² | 2,3 % | 50 A | Strombelastbarkeit |
-| 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
+| 30 A | 2 m | 10,0 mm² | 2,1 % | 30 A | Strombelastbarkeit |
+| 30 A | 4 m | 16,0 mm² | 2,6 % | 30 A | Spannungsfall |
+| 30 A | 6 m | 25,0 mm² | 2,5 % | 30 A | Spannungsfall |
+| 50 A | 2 m | 25,0 mm² | 1,4 % | 50 A | Strombelastbarkeit |
+| 50 A | 4 m | 25,0 mm² | 2,8 % | 50 A | Strombelastbarkeit |
+| 50 A | 6 m | 35,0 mm² | 3,0 % | 50 A | Spannungsfall |
 
-Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 185 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
+Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 35,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 185 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
 
 #### Welche Grenze den Querschnitt bestimmt
 
@@ -947,7 +947,7 @@ Das hängt an der Bordbatterie und der Lichtmaschine. Bei Bleibatterie, kurzer L
 
 #### Welcher Kabelquerschnitt gehört zu einem Ladebooster?
 
-Der Querschnitt folgt aus zwei Grenzen, und die strengere gewinnt. Mit 3 % Planungsgrenze und dem Derating von 0,7 fordert das Modell bei 30 A über 2 m Leitung 10,0 mm² (Spannungsfall der gewählten Leitung 1,7 %), über 6 m 25,0 mm² — und bei 50 A über 4 m 25,0 mm². Maßgeblich ist immer der größere der beiden Werte: Die Strombelastbarkeit fordert bei 30 A dauerhaft mindestens 10,0 mm², der Spannungsfall wächst mit der Länge.
+Der Querschnitt folgt aus zwei Grenzen, und die strengere gewinnt. Mit 3 % Planungsgrenze und dem Derating von 0,7 fordert das Modell bei 30 A über 2 m Leitung 10,0 mm² (Spannungsfall der gewählten Leitung 2,1 %), über 6 m 25,0 mm² — und bei 50 A über 4 m 25,0 mm². Maßgeblich ist immer der größere der beiden Werte: Die Strombelastbarkeit fordert bei 30 A dauerhaft mindestens 10,0 mm², der Spannungsfall wächst mit der Länge.
 
 #### Reicht ein 30-A-Booster für eine 100-Ah-LiFePO4-Batterie?
 
@@ -1131,7 +1131,7 @@ Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026,
 - **Titel:** EBL im Wohnmobil: LiFePO4, Ladebooster & Solar integrieren
 - **Beschreibung:** Schaudt EBL 99/119/211/227, CBE DS300 & Nordelettronica: LiFePO4, Ladebooster-Bypass, MPPT-Shunt, Parallelladung und 230-V-FI-Sicherheit mit Planer-Vorlage.
 - **Thema:** EBL-Integration
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 In Serien-Kastenwagen und Wohnmobilen steckt ab Werk fast immer ein Elektroblock — etwa Schaudt EBL 99, 119, 211 oder 227, CBE DS300, Nordelettronica NE274 oder ein Lippert-Verteiler. Wer eine LiFePO4-Batterie, einen Ladebooster oder einen MPPT-Solarregler nachrüstet, muss verstehen, welche Pfade über den EBL laufen bleiben und welche sauber über eine Haupt-Sammelschiene und einen zentralen Shunt geführt werden.
 
@@ -1184,13 +1184,13 @@ Alle Querschnitte, Spannungsfälle und Sicherungsvorschläge unten stammen direk
 
 | Leitungspfad | Strom | Länge | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- | --- |
-| Starterbatterie → Ladebooster (30 A, Sitzkasten) | 30 A | 4 m | 16,0 mm² | 2,2 % | 30 A | Spannungsfall |
-| Starterbatterie → Ladebooster (45 A, z. B. WA 121545) | 45 A | 4 m | 25,0 mm² | 2,1 % | 50 A | Spannungsfall |
-| Starterbatterie → Ladebooster (50 A, langer Weg) | 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
-| Ladebooster → Plus-Sammelschiene (30 A) | 30 A | 1 m | 10,0 mm² | 0,9 % | 30 A | Strombelastbarkeit |
-| MPPT-Ausgang → Plus-Sammelschiene (20 A) | 20 A | 1,5 m | 4,0 mm² | 2,2 % | 20 A | Strombelastbarkeit |
-| MPPT-Ausgang → Plus-Sammelschiene (30 A) | 30 A | 2 m | 10,0 mm² | 1,7 % | 30 A | Strombelastbarkeit |
-| Plus-Sammelschiene → EBL-Verteilung (40 A Bestand) | 40 A | 1 m | 16,0 mm² | 0,7 % | 40 A | Strombelastbarkeit |
+| Starterbatterie → Ladebooster (30 A, Sitzkasten) | 30 A | 4 m | 16,0 mm² | 2,6 % | 30 A | Spannungsfall |
+| Starterbatterie → Ladebooster (45 A, z. B. WA 121545) | 45 A | 4 m | 25,0 mm² | 2,5 % | 50 A | Spannungsfall |
+| Starterbatterie → Ladebooster (50 A, langer Weg) | 50 A | 6 m | 35,0 mm² | 3,0 % | 50 A | Spannungsfall |
+| Ladebooster → Plus-Sammelschiene (30 A) | 30 A | 1 m | 10,0 mm² | 1,0 % | 30 A | Strombelastbarkeit |
+| MPPT-Ausgang → Plus-Sammelschiene (20 A) | 20 A | 1,5 m | 4,0 mm² | 2,6 % | 20 A | Strombelastbarkeit |
+| MPPT-Ausgang → Plus-Sammelschiene (30 A) | 30 A | 2 m | 10,0 mm² | 2,1 % | 30 A | Strombelastbarkeit |
+| Plus-Sammelschiene → EBL-Verteilung (40 A Bestand) | 40 A | 1 m | 16,0 mm² | 0,9 % | 40 A | Strombelastbarkeit |
 
 Hinweis zur Tabelle: Gerechnet bei 12 V Nennspannung. Die Sicherung schützt immer die Leitung, nicht das Gerät — jede Quelle (Starterbatterie, Aufbaubatterie) braucht ihre eigene polnahe Sicherung (max. 20 cm im Modell).
 
@@ -1262,7 +1262,7 @@ Ja — technisch ist der Parallelbetrieb an einer gemeinsamen Sammelschiene der 
 
 #### Welche Kabelquerschnitte brauche ich beim EBL-Umbau mit Ladebooster und MPPT?
 
-Die Querschnitte folgen im Modell aus der strengeren der beiden Grenzen: 3 % Spannungsfall (einfache Länge intern verdoppelt) und Strombelastbarkeit mit Derating 0,7. Für einen 30-A-Booster über 4 m einfache Länge ergibt das 16,0 mm² (2,2 % Spannungsfall, Sicherung 30 A), für 45 A über 4 m 25,0 mm² und für die kurze Zuleitung von der Sammelschiene zur EBL-Verteilung (40 A, 1 m) 16,0 mm² (max. 40 A).
+Die Querschnitte folgen im Modell aus der strengeren der beiden Grenzen: 3 % Spannungsfall (einfache Länge intern verdoppelt) und Strombelastbarkeit mit Derating 0,7. Für einen 30-A-Booster über 4 m einfache Länge ergibt das 16,0 mm² (2,6 % Spannungsfall, Sicherung 30 A), für 45 A über 4 m 25,0 mm² und für die kurze Zuleitung von der Sammelschiene zur EBL-Verteilung (40 A, 1 m) 16,0 mm² (max. 40 A).
 
 #### Muss ich das interne 230-V-Ladegerät im EBL bei LiFePO4 abschalten?
 
@@ -1277,7 +1277,7 @@ Häufige Ursachen sind eine fehlende allpolige Umschaltung (L und N) in der Netz
 Nein. Wenn das interne Trennrelais parallel zum Ladebooster schließt, überbrückt es die Stromregelung des Boosters — es entsteht eine unkontrollierte Rückkopplung und im schlimmsten Fall ein zu hoher Strom über die dünneren Bestandsleitungen. Das Trennrelais muss nach Herstellervorgabe deaktiviert oder auf Booster-Betrieb umgestellt werden.
 
 ### Modellannahmen
-- Gerechnet wird mit 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
+- Gerechnet wird mit 12 V Nennspannung, Kupfer (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.
 - Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.
 - Der geführte EBL-Umrüstungs-Assistent im Planer unterstützt sechs Werks-EBL-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) inklusive Trennrelais- und Shunt-Prüfungen (TOPO-007/TOPO-008); physische Stecker-Pinbelegungen und interne Brücken folgen weiterhin dem Herstellerhandbuch.
 
@@ -1339,21 +1339,21 @@ Wer das Fahrzeug monatelang ohne Solar- oder Landstrom abstellt, sollte prüfen,
 
 Obwohl ein Standby-Charger nur 2 bis 5 A führt, gilt im 12-V-Bordnetz das mechanische Norm-Minimum von 1,5 mm². Gerechnet wird im Modell mit DIN VDE 0298-4 (Derating 0,7) und einer Planungsgrenze von 3 % Spannungsfall über Hin- und Rückleitung.
 
-Bei 2 A über 4 m einfacher Länge fordert das Modell 1,5 mm² (1,5 % Spannungsfall, Kriterium Norm-Minimum). Erst bei längeren Leitungen und höheren Strömen übernimmt der Spannungsfall: Bei 3 A über 6 m springt die Empfehlung auf 2,5 mm², bei 5 A über 6 m auf 4,0 mm².
+Bei 2 A über 4 m einfacher Länge fordert das Modell 1,5 mm² (1,9 % Spannungsfall, Kriterium Norm-Minimum). Erst bei längeren Leitungen und höheren Strömen übernimmt der Spannungsfall: Bei 3 A über 6 m springt die Empfehlung auf 2,5 mm², bei 5 A über 6 m auf 4,0 mm².
 
 *Bemessung der Standby-Charger-Leitung bei 12 V, einfache Länge (Bordbatterie → Starterbatterie), gerechnet mit dem Modell dieser Auslieferung*
 
 | Ladestrom | Länge (einfach) | Querschnitt | Spannungsfall | Sicherung | Bestimmt durch |
 | --- | --- | --- | --- | --- | --- |
-| 2 A | 2 m | 1,5 mm² | 0,8 % | 5 A | Norm-Minimum |
-| 2 A | 4 m | 1,5 mm² | 1,5 % | 5 A | Norm-Minimum |
-| 2 A | 6 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
-| 3 A | 2 m | 1,5 mm² | 1,1 % | 5 A | Norm-Minimum |
-| 3 A | 4 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
-| 3 A | 6 m | 2,5 mm² | 2,1 % | 5 A | Spannungsfall |
-| 5 A | 2 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
-| 5 A | 4 m | 2,5 mm² | 2,3 % | 5 A | Spannungsfall |
-| 5 A | 6 m | 4,0 mm² | 2,2 % | 5 A | Spannungsfall |
+| 2 A | 2 m | 1,5 mm² | 0,9 % | 5 A | Norm-Minimum |
+| 2 A | 4 m | 1,5 mm² | 1,9 % | 5 A | Norm-Minimum |
+| 2 A | 6 m | 1,5 mm² | 2,8 % | 5 A | Norm-Minimum |
+| 3 A | 2 m | 1,5 mm² | 1,4 % | 5 A | Norm-Minimum |
+| 3 A | 4 m | 1,5 mm² | 2,8 % | 5 A | Norm-Minimum |
+| 3 A | 6 m | 2,5 mm² | 2,5 % | 5 A | Spannungsfall |
+| 5 A | 2 m | 1,5 mm² | 2,3 % | 5 A | Norm-Minimum |
+| 5 A | 4 m | 2,5 mm² | 2,8 % | 5 A | Spannungsfall |
+| 5 A | 6 m | 4,0 mm² | 2,6 % | 5 A | Spannungsfall |
 
 Hinweis zur Tabelle: Gerechnet für 12 V mit doppelter Leitungslänge (Hin- und Rückweg), Derating 0,7 und 3 % Spannungsfall-Grenze. Größte zulässige Sicherung im Modell: 1,5 mm² bis 10 A, 2,5 mm² bis 16 A, 4,0 mm² bis 20 A. Beide Batterieenden innerhalb von 20 cm absichern.
 
@@ -1472,7 +1472,7 @@ Entscheidend ist die Bauhöhe: Mit nachgerüsteter Drehkonsole (z. B. Sportscraf
 
 Die vier gängigen Radstände des Ducato unterscheiden sich nicht nur beim Möbelbau, sondern direkt beim Kupferquerschnitt: Je weiter Technikschrank, Dachdurchführung und Heckverbraucher von der Fahrerkabine entfernt liegen, desto schneller bestimmt der Spannungsfall statt der Strombelastbarkeit den nötigen Querschnitt.
 
-Die folgenden beiden Tabellen stammen unmittelbar aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers. Für einen Ducato L2H2 (3,12 m Innenlänge) rechnet das Modell beispielsweise mit 3,3 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das ergibt bei 30 A einen Querschnitt von 10,0 mm² und bei 50 A bereits 25,0 mm². Im L3H2 (3,7 m) fordert ein 50-A-Booster 25,0 mm².
+Die folgenden beiden Tabellen stammen unmittelbar aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers. Für einen Ducato L2H2 (3,12 m Innenlänge) rechnet das Modell beispielsweise mit 3,3 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das ergibt bei 30 A einen Querschnitt von 16,0 mm² und bei 50 A bereits 25,0 mm². Im L3H2 (3,7 m) fordert ein 50-A-Booster 25,0 mm².
 
 *Innen- und nutzbare Dachmaße Fiat Ducato / Boxer / Jumper (Fahrzeugvorlagen)*
 
@@ -1500,8 +1500,8 @@ Alle Längen sind einfache Strecken in Metern; das Berechnungsmodell berücksich
 
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
-| L1H1 | 3,0 m | 3,3 m | 2,3 m | 2,7 m | 10,0 / 25,0 mm² |
-| L2H2 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 10,0 / 25,0 mm² |
+| L1H1 | 3,0 m | 3,3 m | 2,3 m | 2,7 m | 16,0 / 25,0 mm² |
+| L2H2 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 16,0 / 25,0 mm² |
 | L3H2 | 3,7 m | 4,1 m | 2,8 m | 3,3 m | 16,0 / 25,0 mm² |
 | L4H2 | 4,0 m | 4,4 m | 3,0 m | 3,6 m | 16,0 / 25,0 mm² |
 
@@ -1556,7 +1556,7 @@ Im unteren Bereich der Beifahrer-B-Säule sitzt hinter der Verkleidung der Aufba
 
 #### Welcher Kabelquerschnitt passt für einen 30-A- oder 50-A-Ladebooster im Ducato?
 
-Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Modell für die Haupttrasse mit 3,3 m einfacher Länge — das ergibt 10,0 mm² bei 30 A und 25,0 mm² bei 50 A. Sitzt der Booster direkt in der Sitzkonsole neben der Starterbatterie (ca. 2 m), genügen rechnerisch kleinere Querschnitte gemäß der Tabelle im Ladebooster-Leitfaden.
+Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Modell für die Haupttrasse mit 3,3 m einfacher Länge — das ergibt 16,0 mm² bei 30 A und 25,0 mm² bei 50 A. Sitzt der Booster direkt in der Sitzkonsole neben der Starterbatterie (ca. 2 m), genügen rechnerisch kleinere Querschnitte gemäß der Tabelle im Ladebooster-Leitfaden.
 
 ### Modellannahmen
 - Die Leitungslängen in der Tabelle sind Planungs-Schätzwerte aus Innenlänge und Innenbreite für einen Technikschrank im Aufbau; kürzere Wege unter der Sitzkonsole sind direkt nachzumessen.
@@ -1611,7 +1611,7 @@ Entscheidend für den Alltag mit Kompressor-Kühlbox, Standheizung und USB-Dosen
 
 Der kurze Radstand (2,57 m Innenlänge) und der lange Radstand (2,97 m Innenlänge) des VW T6/T6.1 unterscheiden sich um genau 40 cm im Laderaum — das wirkt sich sowohl auf die nutzbare Dachfläche für Solarmodule als auch auf die Leitungslängen zu Heckverbrauchern, Dachdurchführung und Ladebooster aus.
 
-Die folgenden Werte werden direkt aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers abgeleitet. Für die Haupttrasse Starterbatterie → Ladebooster rechnet das Modell mit 2,8 m im KR (10,0 mm² bei 30 A) und 3,1 m im LR (10,0 mm² bei 30 A).
+Die folgenden Werte werden direkt aus den Fahrzeugvorlagen und dem Leitungslängen-Modell des 12V-Planers abgeleitet. Für die Haupttrasse Starterbatterie → Ladebooster rechnet das Modell mit 2,8 m im KR (10,0 mm² bei 30 A) und 3,1 m im LR (16,0 mm² bei 30 A).
 
 *Innen- und nutzbare Dachmaße VW T6 / T6.1 Normaldach (Fahrzeugvorlagen)*
 
@@ -1634,7 +1634,7 @@ Alle Angaben sind einfache Strecken in Metern bei 12 V Systemspannung. Das Model
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
 | KR (Kurzer Radstand) | 2,8 m | 3,1 m | 2,1 m | 2,5 m | 10,0 / 25,0 mm² |
-| LR (Langer Radstand) | 3,1 m | 3,4 m | 2,3 m | 2,8 m | 10,0 / 25,0 mm² |
+| LR (Langer Radstand) | 3,1 m | 3,4 m | 2,3 m | 2,8 m | 16,0 / 25,0 mm² |
 
 Hinweis zur Tabelle: Sitzt der Ladebooster unmittelbar in der Fahrersitzkiste neben der Zweitbatterie, bleibt die Strecke Starterbatterie (Motorraum) → Fahrersitz meist bei 2,5 bis 3,0 m — exakt im Bereich der Tabelle.
 
@@ -1743,7 +1743,7 @@ Für eine kleine Aufbaubatterie (z. B. 100 Ah im kompakten DIN-Gehäuse) oder de
 
 Vom kompakten L1 bis zum extralangen L4 verdoppelt sich die Laderaumlänge im Sprinter beinahe — entsprechend stark steigen die einfachen Leitungslängen zwischen Starterbatterie im Fahrerfußraum, Ladebooster im Technikschrank, Solarmodulen auf dem Dach und Verbrauchern im Heck.
 
-Die folgenden beiden Tabellen stammen direkt aus den Sprinter-Fahrzeugvorlagen (906/907) und dem Leitungslängen-Modell des 12V-Planers. Im Sprinter L2 (Standard) (3,37 m Innenlänge) rechnet das Modell mit 3,4 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das erfordert bei 30 A einen Querschnitt von 10,0 mm² und bei 50 A bereits 25,0 mm². Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm².
+Die folgenden beiden Tabellen stammen direkt aus den Sprinter-Fahrzeugvorlagen (906/907) und dem Leitungslängen-Modell des 12V-Planers. Im Sprinter L2 (Standard) (3,37 m Innenlänge) rechnet das Modell mit 3,4 m einfacher Strecke zwischen Starterbatterie und Ladebooster — das erfordert bei 30 A einen Querschnitt von 16,0 mm² und bei 50 A bereits 25,0 mm². Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm².
 
 *Innen- und nutzbare Dachmaße Mercedes-Benz Sprinter 906/907 (Fahrzeugvorlagen)*
 
@@ -1767,10 +1767,10 @@ Alle Längen sind einfache Strecken in Metern; das Berechnungsmodell berücksich
 
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
-| L1 (Compact) | 2,9 m | 3,1 m | 2,2 m | 2,6 m | 10,0 / 25,0 mm² |
-| L2 (Standard) | 3,4 m | 3,8 m | 2,6 m | 3,1 m | 10,0 / 25,0 mm² |
+| L1 (Compact) | 2,9 m | 3,1 m | 2,2 m | 2,6 m | 16,0 / 25,0 mm² |
+| L2 (Standard) | 3,4 m | 3,8 m | 2,6 m | 3,1 m | 16,0 / 25,0 mm² |
 | L3 (Long) | 4,2 m | 4,6 m | 3,1 m | 3,8 m | 16,0 / 25,0 mm² |
-| L4 (Extra Long) | 4,5 m | 5,0 m | 3,3 m | 4,1 m | 16,0 / 25,0 mm² |
+| L4 (Extra Long) | 4,5 m | 5,0 m | 3,3 m | 4,1 m | 16,0 / 35,0 mm² |
 
 Hinweis zur Tabelle: Gerechnet für die modellierte Haupttrasse (Technikschrank im Aufbau). Sitzt der Ladebooster direkt im Beifahrer-Sitzkasten, verkürzt sich die Strecke Starter → Booster auf etwa 1,8 bis 2,5 m — dafür zählt immer die tatsächlich gemessene einfache Länge.
 
@@ -1815,7 +1815,7 @@ Nein. Die EK1-Klemmleiste im Fahrersitzkasten liefert ein ideales D+-Steuersigna
 
 #### Welcher Kabelquerschnitt passt für einen Ladebooster im Mercedes Sprinter L2 oder L3?
 
-Im Sprinter L2 (Standard) rechnet das Leitungsmodell für die Haupttrasse in den Aufbau mit 3,4 m einfacher Länge — das ergibt 10,0 mm² bei 30 A und 25,0 mm² bei 50 A. Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm². Bei Montage des Boosters direkt im Sitzkasten zählt die tatsächlich gemessene, kürzere Strecke.
+Im Sprinter L2 (Standard) rechnet das Leitungsmodell für die Haupttrasse in den Aufbau mit 3,4 m einfacher Länge — das ergibt 16,0 mm² bei 30 A und 25,0 mm² bei 50 A. Im L3 (Long) (4,2 m) fordert ein 50-A-Booster 25,0 mm². Bei Montage des Boosters direkt im Sitzkasten zählt die tatsächlich gemessene, kürzere Strecke.
 
 #### Worauf muss ich beim Sprinter VS30 (907) wegen des SAM-Steuergeräts achten?
 
@@ -1890,7 +1890,7 @@ Hinweis zur Tabelle: Die Werte gelten ausschließlich für die hinterlegten Ford
 
 ### Ford Transit: Planungs-Leitungslängen und Booster-Querschnitt
 
-Aus den Transit-Innenmaßen berechnet das Leitungsmodell des 12V-Planers die typischen einfachen Strecken bei einem Technikschrank im Aufbau. Im Transit L2H2 (3,1 m Starter → Booster) ergibt das bei 30 A 10,0 mm² und bei 50 A 25,0 mm²; im L3H3 (3,3 m) fordert ein 50-A-Booster 25,0 mm².
+Aus den Transit-Innenmaßen berechnet das Leitungsmodell des 12V-Planers die typischen einfachen Strecken bei einem Technikschrank im Aufbau. Im Transit L2H2 (3,1 m Starter → Booster) ergibt das bei 30 A 16,0 mm² und bei 50 A 25,0 mm²; im L3H3 (3,3 m) fordert ein 50-A-Booster 25,0 mm².
 
 Alle Angaben sind einfache Strecken in Metern; intern verdoppelt das Modell für Hin- und Rückleitung bei 12 V, 3 % zulässigem Spannungsfall und Derating 0,7 nach DIN VDE 0298-4.
 
@@ -1898,8 +1898,8 @@ Alle Angaben sind einfache Strecken in Metern; intern verdoppelt das Modell für
 
 | Variante | Starter → Booster | Solar → MPPT | Landstrom → Lader | Verbraucher-Abzweig | Booster-Kabel (30 A / 50 A) |
 | --- | --- | --- | --- | --- | --- |
-| L2H2 | 3,1 m | 3,4 m | 2,4 m | 2,8 m | 10,0 / 25,0 mm² |
-| L3H3 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 10,0 / 25,0 mm² |
+| L2H2 | 3,1 m | 3,4 m | 2,4 m | 2,8 m | 16,0 / 25,0 mm² |
+| L3H3 | 3,3 m | 3,6 m | 2,5 m | 3,0 m | 16,0 / 25,0 mm² |
 
 Hinweis zur Tabelle: Gilt nur für Ford Transit L2H2 und L3H3. Bei Montage des Boosters direkt unter dem Beifahrersitz zählt die tatsächlich gemessene einfache Leitungslänge.
 

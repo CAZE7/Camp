@@ -13,7 +13,7 @@
 
 import { maxCurrentForPlanLimit, voltageDropFor } from '@/lib/cableSizing';
 import { VDE_SIZES, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '@/lib/materials';
 
 import type { SeoPageContent } from '../types';
 
@@ -71,7 +71,7 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.8,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'rechner',
@@ -122,7 +122,7 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
       ],
       callout: {
         tone: 'info',
-        text: `Der Rechner gibt den reinen Leitungswiderstand an: ΔU = (I · 2 · L) / (κ · A) mit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²). Widerstände von Sicherungen, Schaltern und Steckverbindern kommen hinzu.`,
+        text: `Der Rechner gibt den reinen Leitungswiderstand an: ΔU = (I · 2 · L) / (κ · A) mit κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C. Widerstände von Sicherungen, Schaltern und Steckverbindern kommen hinzu.`,
       },
     },
     {
@@ -193,7 +193,7 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',
-      detail: `κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.`,
+      detail: `κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C, Modellwert im 12V-Planer.`,
     },
     {
       label: 'Spannungsfall-Modell',
@@ -212,7 +212,7 @@ export const SPANNUNGSABFALL_12V_CONTENT: SeoPageContent = {
     '1 / 3 / 4 % sind Modellgrenzen für die Planung, keine Normwerte für 12-V-Bordnetze.',
   ],
   limits: [
-    'Keine Temperaturkorrektur: Bei betriebswarmer Leitung liegt der Verlust rund 20 % höher.',
+    'Gerechnet wird konservativ bei 70 °C Leitertemperatur (PVC-Grenzleitertemperatur); im kalten Zustand liegt der Verlust rund 17 % niedriger.',
     'Keine Aussage über Kurzschlussstrom oder Selektivität — dafür ist die Sicherungsauswahl zuständig.',
   ],
 };

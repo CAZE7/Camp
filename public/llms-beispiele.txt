@@ -2,7 +2,7 @@
 
 > Themenspezifisches LLMs-Paket (llms-beispiele.txt): Fertige, hydrierte Schaltplan-Beispiele (12 V, 24 V und 48 V) mit Bauteil- und Leitungslisten für Kastenwagen, Wohnmobile, Minicamper, 230-V-Landstrom, Victron-Systeme und Notstrom-Konzepte. Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH, 12 V, 24 V und 48 V), ohne Konto, lokal im Browser.
 
-Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
 Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · Vollständige Gesamtausgabe: [llms-full.txt](https://12v-planer.de/llms-full.txt) · RSS-Feed: [rss.xml](https://12v-planer.de/rss.xml)
 Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt) · [Camper-Elektrik Grundlagen (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt) · [Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt) · [Schaltplan-Beispiele (llms-beispiele.txt)](https://12v-planer.de/llms-beispiele.txt) · [Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt)
@@ -179,7 +179,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 512 Wh, also Watt mal Stu
 
 - Hauptsicherung direkt am Pol: Die 25-A-Sicherung (Datenblatt, 10 kA) sitzt 0,2 m hinter dem Pluspol. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Für Caravans ist die Anwendbarkeit nicht nachgewiesen.
 - Selektivität: 25 A vorn und höchstens 10 A in den Abgängen ergibt ein Verhältnis von 2,5. Der Planer prüft mindestens 1,6 als Daumenregel für gleichartige Sicherungen; das ist kein Normzitat und keine Garantie, welche Sicherung zuerst öffnet.
-- Die Sicherung schützt die Leitung, nicht das Gerät: Wenn du einen Verbraucher tauschst oder die Leitung verlängerst, rechnet der Planer Querschnitt und Spannungsabfall neu (κ = 58 m/(Ω·mm²)). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch.
+- Die Sicherung schützt die Leitung, nicht das Gerät: Wenn du einen Verbraucher tauschst oder die Leitung verlängerst, rechnet der Planer Querschnitt und Spannungsabfall neu (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch.
 - Keine Ladequelle in der Vorlage: Die Batterie wird hier extern geladen. Wenn du in der Fahrt laden willst, ergänze im Planer einen Ladebooster, wie im Beispiel [Autarker Kastenwagen](https://12v-planer.de/beispiele/autarker-kastenwagen/).
 
 ### Häufige Fragen
@@ -286,7 +286,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des
 - Jede Ladequelle beidseitig absichern: Der Ladebooster ist auf der Starterseite mit 40 A MRBF (25 mm²) und auf der Bordbatterieseite mit 40 A MIDI (16 mm²) abgesichert. Die Leitung kann von beiden Batterien aus gespeist werden.
 - Wechselrichter als eigener Abgang: Er hängt mit 25 mm² und 60 A MRBF direkt an der Sammelschiene, nicht am Sicherungskasten. Der Sicherungskasten ist nur mit 40 A angebunden.
 - Solar-Leerlaufspannung prüfen: Ein Modul mit Voc 22,5 V liegt weit unter der 75-V-Grenze des MPPT. Wenn du Module in Reihe schaltest, steigt die Leerlaufspannung, bei Kälte zusätzlich. Der Planer prüft das gegen die Reglergrenze.
-- Spannungsabfall: Der Planer rechnet mit κ = 58 m/(Ω·mm²). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.
+- Spannungsabfall: Der Planer rechnet mit κ ≈ 47,76 m/(Ω·mm²) (70 °C Betriebstemperatur). Mehr als 3 % gelten als Verstoß, mehr als 4 % als kritisch. Lange Leitungen, etwa die 5 m vom Starter zum Booster, brauchen deshalb einen größeren Querschnitt.
 - 230 V nur vom Fachbetrieb: Die Steckdose hinter dem Wechselrichter ist in der Vorlage über einen FI/LS (B10, Typ B) geschützt. Aufbau und Erstprüfung der 230-V-Seite gehören in die Hände einer Elektrofachkraft. Mehr dazu unter [230 V im Camper](https://12v-planer.de/camper-elektrik/230v/).
 
 ### Häufige Fragen
@@ -389,7 +389,7 @@ Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf d
 ### Worauf du bei diesem Aufbau achten solltest
 
 - Hauptstrang bleibt unter 100 A: Der Planer setzt auf der Batterie-Plusleitung die Entladung aus Wechselrichter (58,8 A) und DC-Lasten (11,7 A) an, zusammen 70,5 A. Das passt zu 70 mm² und 100 A Class T. Der Booster-Eingang von 22,2 A liegt auf der Leitung von der Starterbatterie, nicht zusätzlich auf diesem Strang. Einen größeren Wechselrichter darfst du nicht ohne neue Hauptsicherung einsetzen; der Planer meldet das.
-- Standheizung braucht stabile Spannung: 4 mm² auf 4 m mit 15 A ATO. Zu viel Spannungsabfall in der Glühphase kann die Heizung abschalten. Der Planer meldet mehr als 3 % als Verstoß und mehr als 4 % als kritisch (κ = 58 m/(Ω·mm²)).
+- Standheizung braucht stabile Spannung: 4 mm² auf 4 m mit 15 A ATO. Zu viel Spannungsabfall in der Glühphase kann die Heizung abschalten. Der Planer meldet mehr als 3 % als Verstoß und mehr als 4 % als kritisch (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C).
 - Solar und Regler zusammen prüfen: Ein Arbeitspunkt von 31 V und eine Voc von 37 V stehen gegen 75 V maximale PV-Spannung. Wenn du weitere Module in Reihe ergänzt, prüft der Planer die Kälte-Leerlaufspannung gegen diese Grenze.
 - 230 V und Landstrom sind Sache der Elektrofachkraft: In der Vorlage sind beide 230-V-Leitungen über FI/LS mit Typ B geschützt (B16 Landstrom, B10 Verbraucher). Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen. Mehr dazu unter [230 V im Camper](https://12v-planer.de/camper-elektrik/230v/).
 

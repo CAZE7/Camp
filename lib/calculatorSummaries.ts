@@ -20,7 +20,7 @@ import {
   LADEBOOSTER_CV_PHASE_FACTOR,
   LADEBOOSTER_DEFAULTS,
 } from './ladeboosterSizing';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from './materials';
 import type { CalculatorId } from './seo/types';
 import { DEFAULT_MPPT_EFFICIENCY, DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
 import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
@@ -59,7 +59,7 @@ function buildKabelquerschnittSummary(): CalculatorSummary {
     title: 'Kabelquerschnitt-Rechner (12 V / 24 V / 48 V)',
     subtitle:
       'Referenzbeispiel mit Standardannahmen nach DIN VDE 0298-4 (Derating 0,7) und 3 % Spannungsfall.',
-    formula: `A = (2 · L · I) / (κ · ΔU)  mit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²), ΔU ≤ ${VOLTAGE_DROP_PCT_PLAN_LIMIT} %`,
+    formula: `A = (2 · L · I) / (κ · ΔU)  mit κ ≈ ${formatDe(COPPER_CONDUCTIVITY_70C_MS_PER_MM2, 2)} m/(Ω·mm²) (${COPPER_OPERATING_TEMPERATURE_C} °C), ΔU ≤ ${VOLTAGE_DROP_PCT_PLAN_LIMIT} %`,
     formulaNote:
       'Der Faktor 2 berücksichtigt Hin- und Rückleitung; die Empfehlung wählt die strengere Grenze aus Spannungsfall und Strombelastbarkeit.',
     defaultInputs: [
@@ -92,7 +92,7 @@ function buildSpannungsabfallSummary(): CalculatorSummary {
     id: 'spannungsabfall',
     title: 'Spannungsabfall-Rechner (12 V / 24 V / 48 V)',
     subtitle: 'Referenzrechnung für eine bestehende Kupferleitung (Hin- und Rückweg über Faktor 2).',
-    formula: `ΔU = (2 · L · I) / (κ · A)  mit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²)`,
+    formula: `ΔU = (2 · L · I) / (κ · A)  mit κ ≈ ${formatDe(COPPER_CONDUCTIVITY_70C_MS_PER_MM2, 2)} m/(Ω·mm²) (${COPPER_OPERATING_TEMPERATURE_C} °C)`,
     formulaNote: `Planungsgrenze im 12-V-Bordnetz: ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % (${formatDe((systemVoltageV * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100, 2)} V).`,
     defaultInputs: [
       { label: 'Betriebsstrom I', value: `${formatDe(currentA, 0)} A` },

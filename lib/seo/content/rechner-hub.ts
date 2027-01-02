@@ -94,7 +94,7 @@ const RECHNER_HUB_SECTIONS: readonly ContentSection[] = [
     id: 'methodik',
     heading: 'Woher die Zahlen kommen',
     body: [
-      'Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.',
+      'Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.',
     ],
     links: [
       { href: '/ueber-12v-planer/', label: 'Über 12V-Planer: Methodik, Quellen und Grenzen' },

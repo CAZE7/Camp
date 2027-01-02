@@ -283,16 +283,16 @@ describe('CableEdge', () => {
     });
 
     // Modell: I = 540 W / 18 V (Vmp) = 30 A Ladestrom auf e1-2
-    // calculatedA = (30 * (5 * 2)) / (58 * 0.36) = 300 / 20.88 = 14.36
-    // VDE_SIZES = [... 10.0, 16.0, 25.0, ...], first size >= 14.36 is 16.0
-    // cs = 16.0 => FUSE_MAP[16] = 40 (Belastbarkeit 16 mm² = 64 A,
-    // Design 64 × 0.7 = 44.8 → größte Sicherung ≤ 44.8 ist 40 A)
+    // calculatedA = (30 * (5 * 2)) / (47.7583 * 0.36) ≈ 17.45 mm² (70 °C)
+    // VDE_SIZES = [... 16.0, 25.0, ...], first size >= 17.45 is 25.0
+    // cs = 25.0 => FUSE_MAP[25] = 63 (Belastbarkeit 25 mm² = 90 A,
+    // Design 90 × 0.7 = 63 → größte Sicherung ≤ 63 ist 63 A)
 
     const { getByText } = renderEdge(<CableEdge {...defaultProps} selected={true} />);
 
     // dito: sichtbares Label statt `<title>`-Tooltip
-    expect(getByText(/16 mm² · 5,0 m/)).toBeInTheDocument();
-    expect(getByText('Max: 40A')).toBeInTheDocument();
+    expect(getByText(/25 mm² · 5,0 m/)).toBeInTheDocument();
+    expect(getByText('Max: 63A')).toBeInTheDocument();
   });
 
   it('uses fallback logic to calculate total watts from all consumers when no source/target match', () => {
@@ -380,8 +380,8 @@ describe('CableEdge', () => {
 
   it('dimensioniert AC-Kanten nach der 230-V-Last statt pauschal 1,5 mm² (Bug 3)', () => {
     // Landstrom speist eine 2300-W-Steckdose über 50 m Kabel.
-    // I = 2300 W / 230 V = 10 A → dropArea = 10 * 100 / (58 * 4,6) = 3,75 mm²
-    // → Normquerschnitt 4,0 mm² (vorher immer 1,5 mm²).
+    // I = 2300 W / 230 V = 10 A → dropArea = 10 * 100 / (47,76 * 4,6) ≈ 4,55 mm² (70 °C)
+    // → Normquerschnitt 6,0 mm² (vorher immer 1,5 mm²).
     const planNodes: Node[] = [
       { id: '1', type: 'shorePower', position: { x: 0, y: 0 }, data: {} },
       { id: '2', type: 'consumer230v', position: { x: 100, y: 0 }, data: { watts: 2300 } },
@@ -410,7 +410,7 @@ describe('CableEdge', () => {
     const { getByText } = renderEdge(
       <CableEdge {...defaultProps} selected={true} data={{ length: 50, edgeDomain: 'AC_230V' }} />
     );
-    expect(getByText(/4 mm² · 50,0 m/)).toBeInTheDocument();
+    expect(getByText(/6 mm² · 50,0 m/)).toBeInTheDocument();
   });
 
   it('rendert Fehler-Kanten als EINEN animierten Dash-Pfad mit Label-Chip (Bug 4)', () => {
