@@ -185,16 +185,22 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // analyseAcProtectionChains prüft nun auch angeschlossene `ac_in`-Zuleitungen
     // an AC-Ausgangswandlern (`e-shore-inv` → `inverter-1:ac_in`, durch RCBO geschützt;
     // evaluatedEntities in RCD-001/RCD-003 steigt, Verdikt, Abdeckung und Befunde unverändert).
+    // RCD-006-rcd-selectivity bezieht nun integrierte Quellen-FIs (`hasRcd: true`) ein:
+    // Im eingefrorenen `complex`-Plan speisen sowohl `shore-1` (`hasRcd: true`) auf
+    // `e-shore-inv` (30-mA-RCBO) als auch `inverter-1` (`hasRcd: true`) auf den
+    // nachgelagerten 30-mA-RCBO-Abgang → 2 VIOLATION-Events (`failed` 2 → 3,
+    // `notApplicable` 9 → 8).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '02dceade6f28d2f3',
-    decisionRatio: 0.9032258064516129,
-    coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
+    certificateHash: '3bfd52c79b895f62',
+    decisionRatio: 0.90625,
+    coverage: { passed: 26, failed: 3, unprovable: 3, notApplicable: 8 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 4,
       'AMP-004-breaking-capacity|VIOLATION': 3,
       'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
+      'RCD-006-rcd-selectivity|VIOLATION': 2,
     },
   },
 };

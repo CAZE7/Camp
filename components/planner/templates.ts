@@ -201,7 +201,7 @@ export const TEMPLATE_ALLROUNDER = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 440 },
-      data: { label: '500W Inverter', watts: 500, continuousPower: 500, idleWatts: 6, hasRcd: true },
+      data: { label: '500W Inverter', watts: 500, continuousPower: 500, idleWatts: 6, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -447,7 +447,7 @@ export const TEMPLATE_AUTARK = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '600W Inverter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: true },
+      data: { label: '600W Inverter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -617,7 +617,7 @@ export const TEMPLATE_AUTARK = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -812,7 +812,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '1200W Inverter', watts: 1200, continuousPower: 1200, idleWatts: 15, hasRcd: true },
+      data: { label: '1200W Inverter', watts: 1200, continuousPower: 1200, idleWatts: 15, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -1028,7 +1028,7 @@ export const TEMPLATE_AUTARK_24V = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -1141,7 +1141,7 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 480 },
-      data: { label: '2000W Inverter', watts: 2000, continuousPower: 2000, idleWatts: 20, hasRcd: true },
+      data: { label: '2000W Inverter', watts: 2000, continuousPower: 2000, idleWatts: 20, hasRcd: false },
     },
     {
       id: 'cons-fridge',
@@ -1363,7 +1363,7 @@ export const TEMPLATE_AUTARK_48V = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -1436,7 +1436,7 @@ export const TEMPLATE_NVS_230V = {
       id: 'inverter-1',
       type: 'inverter',
       position: { x: 680, y: 380 },
-      data: { label: '600W Wechselrichter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: true },
+      data: { label: '600W Wechselrichter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: false },
     },
     {
       id: 'ats-1',
@@ -1778,7 +1778,7 @@ export const TEMPLATE_EBL_RETROFIT = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
@@ -2029,7 +2029,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         crossSection: 2.5,
         fuseSize: 16,
         edgeDomain: 'AC_230V',
-        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
     },
     {
