@@ -1874,6 +1874,7 @@ const AUTO_WIRE_CATEGORY: Readonly<Record<AutoWireConflict['kind'], ValidationWa
   'load-exceeds-limit': 'safety',
   'voltage-mismatch': 'safety',
   'fused-busbar-slot-overflow': 'topology',
+  'missing-ac-rcd': 'safety',
 };
 
 /**
@@ -1899,4 +1900,5 @@ const AUTO_WIRE_TITLE: Readonly<Record<AutoWireConflict['kind'], string>> = {
   'load-exceeds-limit': 'Last übersteigt die zulässige Belastbarkeit',
   'voltage-mismatch': 'Bauteil passt nicht zur Spannungsebene',
   'fused-busbar-slot-overflow': 'Sicherungsverteiler-Plätze erschöpft',
+  'missing-ac-rcd': 'Fehlender 30-mA-FI-Schutz auf 230-V-Leitung',
 };

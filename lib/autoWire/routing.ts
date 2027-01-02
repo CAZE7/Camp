@@ -337,22 +337,22 @@ export function addAcEdge(
   targetHandle: string,
   length: Meters,
   crossSection: Mm2
-): void {
+): CableEdge | undefined {
   const key = `${sourceId}|${targetId}|${sourceHandle}|${targetHandle}`;
-  if (existingConnections.has(key)) return;
+  if (existingConnections.has(key)) return undefined;
   existingConnections.add(key);
-  newEdges.push(
-    createCableEdge({
-      id: nextAutoEdgeId(edgeIdRef, 'e-auto-ac-'),
-      source: sourceId,
-      target: targetId,
-      sourceHandle,
-      targetHandle,
-      // AUDIT D2: s. addDcEdge — Flag statt String-Präfix.
-      // `lengthIsAssumption`: s. addDcEdge.
-      data: { length, lengthIsAssumption: true, crossSection, edgeDomain: 'AC_230V', autoWired: true },
-    })
-  );
+  const edge: CableEdge = createCableEdge({
+    id: nextAutoEdgeId(edgeIdRef, 'e-auto-ac-'),
+    source: sourceId,
+    target: targetId,
+    sourceHandle,
+    targetHandle,
+    // AUDIT D2: s. addDcEdge — Flag statt String-Präfix.
+    // `lengthIsAssumption`: s. addDcEdge.
+    data: { length, lengthIsAssumption: true, crossSection, edgeDomain: 'AC_230V', autoWired: true },
+  });
+  newEdges.push(edge);
+  return edge;
 }
 
 export type Rails = { plus: Node; minus: Node };

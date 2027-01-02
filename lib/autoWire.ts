@@ -289,6 +289,87 @@ function stampUserEdgeDomains(userEdges: readonly CableEdge[], nodeMap: Map<stri
   }
 }
 
+const isRcdProtectedAcEdge = (edge: CableEdge): boolean => {
+  const kind = safeText(edge.data?.acProtection?.kind).toLowerCase();
+  return kind === 'rcd' || kind === 'rcbo';
+};
+
+const isTransferSwitchUpstreamRcdProtected = (
+  transferSwitch: Node,
+  userEdges: readonly CableEdge[],
+  nodeMap: ReadonlyMap<string, Node>
+): boolean => {
+  if (transferSwitch.type !== 'transferSwitch') return false;
+  const incoming = userEdges.filter(
+    (edge) =>
+      (edge.target === transferSwitch.id &&
+        (edge.targetHandle === 'ac_shore_in' || edge.targetHandle === 'ac_inv_in')) ||
+      (edge.source === transferSwitch.id &&
+        (edge.sourceHandle === 'ac_shore_in' || edge.sourceHandle === 'ac_inv_in'))
+  );
+  if (incoming.length === 0) return false;
+  return incoming.every((edge) => {
+    if (isRcdProtectedAcEdge(edge)) return true;
+    const upstreamId = edge.target === transferSwitch.id ? edge.source : edge.target;
+    return nodeMap.get(upstreamId)?.data?.hasRcd === true;
+  });
+};
+
+interface ReportMissingAcRcdParams {
+  source: Node;
+  consumer: Node;
+  createdEdge: CableEdge | undefined;
+  userEdges: readonly CableEdge[];
+  nodeMap: ReadonlyMap<string, Node>;
+  conflicts: ConflictCollector;
+}
+
+/**
+ * Meldet fehlenden 30-mA-FI/LS-Schutz, wenn ein 230-V-Verbraucher an eine
+ * AC-Quelle ohne integrierten FI (`hasRcd: true`) und ohne bereits vorhandene
+ * Nutzer-Kante mit RCD/RCBO-Metadaten verdrahtet wird.
+ *
+ * Bewusst als Warnung (`warning`), damit der Vorschlag übernommen und im
+ * Anschluss im Leitungs-Inspektor ein externer 30-mA-FI/LS nachgetragen werden
+ * kann — `sizeAcEdges` erfindet gemäß AUDIT ELE-004 keine Datenblätter.
+ */
+function reportMissingAcRcdIfNeeded({
+  source,
+  consumer,
+  createdEdge,
+  userEdges,
+  nodeMap,
+  conflicts,
+}: ReportMissingAcRcdParams): void {
+  if (source.data?.hasRcd === true) return;
+  if (isTransferSwitchUpstreamRcdProtected(source, userEdges, nodeMap)) return;
+
+  const matchingUserEdges = userEdges
+    .filter(
+      (edge) =>
+        (edge.source === source.id && edge.target === consumer.id) ||
+        (edge.source === consumer.id && edge.target === source.id)
+    )
+    .sort((a, b) => compareIds(a.id, b.id));
+  if (matchingUserEdges.some(isRcdProtectedAcEdge)) return;
+
+  const affectedEdgeId = createdEdge?.id ?? matchingUserEdges[0]?.id;
+  const sourceLabel = safeText(source.data?.label) || source.id;
+  const consumerLabel = safeText(consumer.data?.label) || consumer.id;
+
+  conflicts.add({
+    kind: 'missing-ac-rcd',
+    severity: 'warning',
+    ruleId: 'AUTO-AC-RCD-001',
+    message: `Die 230-V-Leitung von „${sourceLabel}“ zu „${consumerLabel}“ hat keinen deklarierten 30-mA-FI-Schutz. Die automatische Verkabelung setzt keinen FI/LS pauschal voraus; bitte im Inspektor einen externen 30-mA-FI/LS an der Leitung eintragen oder einen integrierten FI an der Quelle bestätigen.`,
+    edgeIds: affectedEdgeId ? [affectedEdgeId] : [],
+    nodeIds: [source.id, consumer.id].sort(compareIds),
+  });
+  conflicts.ask(
+    `Ist auf der 230-V-Leitung von „${sourceLabel}“ zu „${consumerLabel}“ ein externer 30-mA-FI/LS verbaut (oder besitzt „${sourceLabel}“ einen integrierten 30-mA-FI)? Bitte nach dem Übernehmen im Inspektor eintragen.`
+  );
+}
+
 interface WireTransferSwitchInputsParams {
   transferSwitches: readonly Node[];
   shorePowers: readonly Node[];
@@ -909,7 +990,7 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
   for (const consumer of consumers230v) {
     const source = resolvePsAcSource(consumer);
     if (!source) continue;
-    addAcEdge(
+    const createdEdge = addAcEdge(
       newEdges,
       edgeIdRef,
       existingConnections,
@@ -920,6 +1001,14 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
       meters(2),
       mm2(1.5)
     );
+    reportMissingAcRcdIfNeeded({
+      source,
+      consumer,
+      createdEdge,
+      userEdges,
+      nodeMap,
+      conflicts,
+    });
   }
 
   // Eigenständige Netzvorrangschaltung (ATS): Landstrom → `ac_shore_in` und
@@ -1884,7 +1973,7 @@ export function performAutoWiring(
   for (const consumer of consumers230v) {
     const source = acSourceFor(consumer, true);
     if (!source) continue;
-    addAcEdge(
+    const createdEdge = addAcEdge(
       newEdges,
       edgeIdRef,
       existingConnections,
@@ -1895,6 +1984,14 @@ export function performAutoWiring(
       meters(2),
       mm2(1.5)
     );
+    reportMissingAcRcdIfNeeded({
+      source,
+      consumer,
+      createdEdge,
+      userEdges,
+      nodeMap,
+      conflicts,
+    });
   }
 
   // Eigenständige Netzvorrangschaltung (ATS): Landstrom → `ac_shore_in` und
