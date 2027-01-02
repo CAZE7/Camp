@@ -835,7 +835,8 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     });
     expect(classT20.events[0]!.message).toContain('20 A');
     expect(classT20.events[0]!.message).toContain('100–400 A');
-    expect(classT20.events[0]!.autoFixRemedy).toContain('fuseType');
+    expect(classT20.events[0]!.autoFixRemedy).toContain('Sicherungsbauform');
+    expect(classT20.events[0]!.autoFixRemedy).not.toMatch(/fuseType|fuseBreakingCapacity|fuseMaxVoltageV/);
 
     const ato80 = checkBreakingCapacity(contextOf(lowIkPlan('ato', 80)));
     expect(ato80.status).toBe('FAIL');
@@ -849,7 +850,8 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     });
     expect(ato80.events[0]!.message).toContain('80 A');
     expect(ato80.events[0]!.message).toContain('1–40 A');
-    expect(ato80.events[0]!.autoFixRemedy).toContain('fuseBreakingCapacity');
+    expect(ato80.events[0]!.autoFixRemedy).toContain('Abschaltvermögen');
+    expect(ato80.events[0]!.autoFixRemedy).not.toMatch(/fuseType|fuseBreakingCapacity|fuseMaxVoltageV/);
   });
 
   it('akzeptiert alle Standard-Bauformen innerhalb ihres Katalogbereichs sowie Spezial-Sicherungen ohne fuseType mit Datenblattwerten', () => {
@@ -997,8 +999,9 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
       expect(amp004Events[0]?.calculatedValue).toBeCloseTo(76.395, 3);
       expect(amp004Events[0]?.message).toContain('76.39 V');
       expect(amp004Events[0]?.message).toContain('32 V DC');
-      expect(amp004Events[0]?.autoFixRemedy).toContain('fuseMaxVoltageV');
-      expect(amp004Events[0]?.autoFixRemedy).toContain('fuseBreakingCapacity');
+      expect(amp004Events[0]?.autoFixRemedy).toContain('max. Sicherungsspannung');
+      expect(amp004Events[0]?.autoFixRemedy).toContain('Abschaltvermögen');
+      expect(amp004Events[0]?.autoFixRemedy).not.toMatch(/fuseType|fuseMaxVoltageV|fuseBreakingCapacity/);
     });
 
     it('meldet AMP-004 VIOLATION bei 3S-String (76,39 V Kalt-Voc) mit 58-V-20-A-MRBF-Sicherung statt PASS', () => {

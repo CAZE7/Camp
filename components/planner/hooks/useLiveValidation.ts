@@ -764,7 +764,7 @@ export function useLiveValidation(
         expectedValue: 'plus→minus (Serie) oder plus→plus / minus→minus (Parallel)',
         unit: '',
         source:
-          'Regel M: fehlende Handle-IDs ⇒ Topologie unklar; für die Kalt-Voc-Prüfung konservativ als Serie gerechnet',
+          'Fehlende Polaritäts-Anschlüsse ⇒ Verschaltung unklar; für die Kalt-Voc-Prüfung konservativ als Reihenschaltung gerechnet',
         message: `Hinweis: Eine Verbindung zwischen zwei Solarmodulen trägt keine eindeutigen Polaritäts-Anschlüsse (plus/minus). Serie (Ns) und Parallel (Mp) können nicht sicher unterschieden werden; für die Kalt-Voc-Prüfung wird konservativ eine Reihenschaltung angenommen. Verbindung über die Plus-/Minus-Anschlüsse neu ziehen.`,
       });
     }
@@ -797,7 +797,8 @@ export function useLiveValidation(
           measuredValue: 'max. PV-Eingangsspannung fehlt',
           expectedValue: 'max. PV-Eingangsspannung laut Datenblatt',
           unit: '',
-          source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Voc(T_min) gegen maxPvVoltage',
+          source:
+            'Fehlende Eingabe ⇒ ungeprüft; Modell prüft Kalt-Leerlaufspannung Voc(T_min) gegen max. PV-Eingangsspannung',
           message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} ist die maximale PV-Eingangsspannung nicht eingetragen. Die Kalt-Voc-Prüfung (Strings können bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C über die Leerlaufspannung hinausgehen) ist damit unbewertet. Wert im Inspektor eintragen — erst dann prüft das Modell das Eingangsfenster.`,
         });
       } else if (mpptArray && hasConnectedStrings) {
@@ -875,7 +876,8 @@ export function useLiveValidation(
           measuredValue: 'max. PV-Kurzschlussstrom fehlt',
           expectedValue: 'max. PV-Kurzschlussstrom Isc laut Datenblatt',
           unit: '',
-          source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Σ Isc paralleler Strings gegen maxPvIsc',
+          source:
+            'Fehlende Eingabe ⇒ ungeprüft; Modell prüft Σ Isc paralleler Strings gegen max. PV-Kurzschlussstrom',
           message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} „${nodeLabel(
             mppt,
             deviceFallback
@@ -895,7 +897,7 @@ export function useLiveValidation(
           measuredValue: `Isc gesamt ≈ ${mpptArray.combinedIsc.toFixed(1)} A (${mpptArray.notation})`,
           expectedValue: `max. ${maxPvIsc} A`,
           unit: 'A',
-          source: 'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ maxPvIsc',
+          source: 'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ max. PV-Kurzschlussstrom',
           message: `Kritisch: Die parallelen Solar-Strings (${mpptArray.notation}) liefern zusammen ≈ ${mpptArray.combinedIsc.toFixed(
             1
           )} A Kurzschlussstrom — ${isPowerstation ? 'die Powerstation' : 'der Laderegler'} „${nodeLabel(
@@ -1338,7 +1340,7 @@ export function useLiveValidation(
           measuredValue: `Anlaufspitze ≈ ${Math.round(sizing.peakSurgeWatts)} W`,
           expectedValue: 'Spitzenleistung (W) laut Datenblatt eintragen',
           unit: '',
-          source: 'Regel M: fehlende Datenblatt-Spitzenleistung ⇒ ungeprüft statt still angenommen',
+          source: 'Fehlende Datenblatt-Spitzenleistung ⇒ ungeprüft statt still angenommen',
           remedy: `Spitzenleistung (W) im ${inspectorName} eintragen, damit der Anlaufstrom geprüft werden kann.`,
           message: `Hinweis: ${isPowerstation ? 'An der Powerstation' : 'Am Wechselrichter'} „${nodeLabel(
             inverter,
@@ -1447,7 +1449,7 @@ export function useLiveValidation(
             expectedValue: '≥ 1 Aufbaubatterie am Ladepfad',
             unit: '',
             source:
-              'Regel E2: Pfadprüfung Lader → Verteilung → Aufbaubatterie (Regel M: fehlendes Ziel ist UNKNOWN, nicht OK)',
+              'Pfadprüfung Lader → Verteilung → Aufbaubatterie (fehlendes Ziel gilt als ungeprüft, nicht als bestanden)',
             message: `Hinweis: Im Plan ist keine Aufbaubatterie vorhanden — der Ladebooster kann nichts laden. Eine Batterie mit Rolle „Aufbau" anlegen; die Starterseite zählt nicht.`,
           });
           continue;
@@ -1465,8 +1467,7 @@ export function useLiveValidation(
             measuredValue: '0 erreichbare Aufbaubatterien',
             expectedValue: '≥ 1 erreichbare Aufbaubatterie',
             unit: '',
-            source:
-              'Regel E2: Pfadprüfung Lader → Verteilung → Aufbaubatterie (Regel M: keine stille Annahme „angeschlossen")',
+            source: 'Pfadprüfung Lader → Verteilung → Aufbaubatterie (keine stille Annahme „angeschlossen“)',
             message: `Hinweis: Der Ladebooster hat Ein- und Ausgang, aber vom Ausgang führt kein Pfad zu einer Aufbaubatterie — geladen wird nur die Starterseite. Verbindung zur Verteilung/Sammelschiene prüfen, an der die Aufbaubatterie hängt.`,
           });
         }
