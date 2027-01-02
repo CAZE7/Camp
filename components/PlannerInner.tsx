@@ -889,6 +889,15 @@ function PlannerShell() {
   }, []);
 
   useEffect(() => {
+    let pendingFocusFrame: number | null = null;
+    let cancelled = false;
+    const cancelPendingFocus = () => {
+      if (pendingFocusFrame !== null) {
+        window.cancelAnimationFrame(pendingFocusFrame);
+        pendingFocusFrame = null;
+      }
+    };
+
     const openEdgeEndpoints = (event: Event) => {
       const detail = (event as CustomEvent<{ edgeId?: unknown }>).detail;
       const requestedEdgeId =
@@ -901,17 +910,33 @@ function PlannerShell() {
         nonce: (prev?.nonce ?? 0) + 1,
       }));
       usePlannerStore.getState().setInspectorOpen(true);
-      window.requestAnimationFrame(() => {
+
+      cancelPendingFocus();
+      const maxFocusAttempts = 120;
+      let attempts = 0;
+      const tryFocusEndpoint = () => {
+        pendingFocusFrame = null;
+        if (cancelled || !usePlannerStore.getState().isInspectorOpen) return;
         const select =
           document.getElementById('edge-target-endpoint') ?? document.getElementById('edge-source-endpoint');
         if (select instanceof HTMLElement) {
           select.focus();
           select.scrollIntoView({ block: 'nearest' });
+          return;
         }
-      });
+        attempts += 1;
+        if (attempts < maxFocusAttempts) {
+          pendingFocusFrame = window.requestAnimationFrame(tryFocusEndpoint);
+        }
+      };
+      pendingFocusFrame = window.requestAnimationFrame(tryFocusEndpoint);
     };
     window.addEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
-    return () => window.removeEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+    return () => {
+      cancelled = true;
+      cancelPendingFocus();
+      window.removeEventListener('planner-open-edge-endpoints', openEdgeEndpoints);
+    };
   }, []);
 
   /**
