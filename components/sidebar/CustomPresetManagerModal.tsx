@@ -30,6 +30,7 @@ import {
 import { BATTERY_CHEMISTRIES, getNumericFieldBounds, type NumericFieldBounds } from '../../lib/nodeSchema';
 import { FUSE_TYPE_LABELS, FUSE_TYPES, isFuseType } from '../../lib/shortCircuit';
 import type { NodeDataPatch } from '../nodes/types';
+import { AcProtectionFieldset } from './AcProtectionFieldset';
 import { useCustomPresets } from './useCustomPresets';
 
 const TYPE_LABELS: Record<CustomPresetNodeType, string> = {
@@ -1053,67 +1054,75 @@ function CustomPresetManagerModalContent({
               )}
 
               {form.type === 'inverter' && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <NumberField
-                    id="cpm-inv-cont"
-                    label="Dauerleistung (W)"
-                    value={numValue(form.data, 'continuousPower')}
-                    bounds={getNumericFieldBounds('inverter', 'continuousPower')}
-                    error={fieldErrors.continuousPower}
-                    onChange={(v) => updateDataField('continuousPower', v)}
-                  />
-                  <NumberField
-                    id="cpm-inv-nominalVoltage"
-                    label="Nennspannung (V)"
-                    value={numValue(form.data, 'nominalVoltage')}
-                    bounds={getNumericFieldBounds('inverter', 'nominalVoltage')}
-                    error={fieldErrors.nominalVoltage}
-                    onChange={(v) => updateDataField('nominalVoltage', v)}
-                  />
-                  <NumberField
-                    id="cpm-inv-surge"
-                    label="Spitzenleistung (W)"
-                    value={numValue(form.data, 'surgePower')}
-                    bounds={getNumericFieldBounds('inverter', 'surgePower')}
-                    error={fieldErrors.surgePower}
-                    onChange={(v) => updateDataField('surgePower', v)}
-                  />
-                  <NumberField
-                    id="cpm-inv-idle"
-                    label="Leerlaufverbrauch (W)"
-                    value={numValue(form.data, 'idleWatts')}
-                    bounds={getNumericFieldBounds('inverter', 'idleWatts')}
-                    error={fieldErrors.idleWatts}
-                    onChange={(v) => updateDataField('idleWatts', v)}
-                  />
-                  <NumberField
-                    id="cpm-inv-eff"
-                    label="Wirkungsgrad (%)"
-                    value={numValue(form.data, 'efficiency')}
-                    bounds={getNumericFieldBounds('inverter', 'efficiency')}
-                    error={fieldErrors.efficiency}
-                    onChange={(v) => updateDataField('efficiency', v)}
-                  />
-                  <NumberField
-                    id="cpm-inv-chg"
-                    label="Integrierter Lader (A)"
-                    value={numValue(form.data, 'chargerAmps')}
-                    bounds={getNumericFieldBounds('inverter', 'chargerAmps')}
-                    error={fieldErrors.chargerAmps}
-                    onChange={(v) => updateDataField('chargerAmps', v)}
-                  />
-                  <NumberField
-                    id="cpm-inv-ats"
-                    label="Transferschalter (A)"
-                    value={numValue(form.data, 'transferSwitchAmps')}
-                    bounds={getNumericFieldBounds('inverter', 'transferSwitchAmps')}
-                    error={fieldErrors.transferSwitchAmps}
-                    onChange={(v) =>
-                      updateDataFields({
-                        transferSwitchAmps: v,
-                        hasTransferSwitch: v !== undefined && v > 0,
-                      })
-                    }
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <NumberField
+                      id="cpm-inv-cont"
+                      label="Dauerleistung (W)"
+                      value={numValue(form.data, 'continuousPower')}
+                      bounds={getNumericFieldBounds('inverter', 'continuousPower')}
+                      error={fieldErrors.continuousPower}
+                      onChange={(v) => updateDataField('continuousPower', v)}
+                    />
+                    <NumberField
+                      id="cpm-inv-nominalVoltage"
+                      label="Nennspannung (V)"
+                      value={numValue(form.data, 'nominalVoltage')}
+                      bounds={getNumericFieldBounds('inverter', 'nominalVoltage')}
+                      error={fieldErrors.nominalVoltage}
+                      onChange={(v) => updateDataField('nominalVoltage', v)}
+                    />
+                    <NumberField
+                      id="cpm-inv-surge"
+                      label="Spitzenleistung (W)"
+                      value={numValue(form.data, 'surgePower')}
+                      bounds={getNumericFieldBounds('inverter', 'surgePower')}
+                      error={fieldErrors.surgePower}
+                      onChange={(v) => updateDataField('surgePower', v)}
+                    />
+                    <NumberField
+                      id="cpm-inv-idle"
+                      label="Leerlaufverbrauch (W)"
+                      value={numValue(form.data, 'idleWatts')}
+                      bounds={getNumericFieldBounds('inverter', 'idleWatts')}
+                      error={fieldErrors.idleWatts}
+                      onChange={(v) => updateDataField('idleWatts', v)}
+                    />
+                    <NumberField
+                      id="cpm-inv-eff"
+                      label="Wirkungsgrad (%)"
+                      value={numValue(form.data, 'efficiency')}
+                      bounds={getNumericFieldBounds('inverter', 'efficiency')}
+                      error={fieldErrors.efficiency}
+                      onChange={(v) => updateDataField('efficiency', v)}
+                    />
+                    <NumberField
+                      id="cpm-inv-chg"
+                      label="Integrierter Lader (A)"
+                      value={numValue(form.data, 'chargerAmps')}
+                      bounds={getNumericFieldBounds('inverter', 'chargerAmps')}
+                      error={fieldErrors.chargerAmps}
+                      onChange={(v) => updateDataField('chargerAmps', v)}
+                    />
+                    <NumberField
+                      id="cpm-inv-ats"
+                      label="Transferschalter (A)"
+                      value={numValue(form.data, 'transferSwitchAmps')}
+                      bounds={getNumericFieldBounds('inverter', 'transferSwitchAmps')}
+                      error={fieldErrors.transferSwitchAmps}
+                      onChange={(v) =>
+                        updateDataFields({
+                          transferSwitchAmps: v,
+                          hasTransferSwitch: v !== undefined && v > 0,
+                        })
+                      }
+                    />
+                  </div>
+                  <AcProtectionFieldset
+                    sourceType="inverter"
+                    idPrefix="cpm-inv"
+                    data={form.data}
+                    onUpdateFields={updateDataFields}
                   />
                 </div>
               )}
@@ -1343,41 +1352,40 @@ function CustomPresetManagerModalContent({
               )}
 
               {form.type === 'shorePower' && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <NumberField
-                    id="cpm-shore-rating"
-                    label="Nennstrom (A)"
-                    value={numValue(form.data, 'rating')}
-                    bounds={getNumericFieldBounds('shorePower', 'rating')}
-                    error={fieldErrors.rating}
-                    onChange={(v) => updateDataField('rating', v)}
-                  />
-                  <div className="flex flex-col">
-                    <label htmlFor="cpm-shore-system" className="insp-field__label">
-                      Netzform
-                    </label>
-                    <select
-                      id="cpm-shore-system"
-                      value={strValue(form.data, 'systemForm') || 'TN-S'}
-                      onChange={(e) => updateDataField('systemForm', e.target.value)}
-                      className="insp-field__input min-h-9 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                    >
-                      {(['TN-S', 'TN-C', 'TT', 'IT'] as const).map((formValue) => (
-                        <option key={formValue} value={formValue}>
-                          {formValue}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={form.data.hasRcd !== false}
-                      onChange={(e) => updateDataField('hasRcd', e.target.checked)}
-                      className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <NumberField
+                      id="cpm-shore-rating"
+                      label="Nennstrom (A)"
+                      value={numValue(form.data, 'rating')}
+                      bounds={getNumericFieldBounds('shorePower', 'rating')}
+                      error={fieldErrors.rating}
+                      onChange={(v) => updateDataField('rating', v)}
                     />
-                    <span>Mit FI/LS (RCD)</span>
-                  </label>
+                    <div className="flex flex-col">
+                      <label htmlFor="cpm-shore-system" className="insp-field__label">
+                        Netzform
+                      </label>
+                      <select
+                        id="cpm-shore-system"
+                        value={strValue(form.data, 'systemForm') || 'TN-S'}
+                        onChange={(e) => updateDataField('systemForm', e.target.value)}
+                        className="insp-field__input min-h-9 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {(['TN-S', 'TN-C', 'TT', 'IT'] as const).map((formValue) => (
+                          <option key={formValue} value={formValue}>
+                            {formValue}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <AcProtectionFieldset
+                    sourceType="shorePower"
+                    idPrefix="cpm-shore"
+                    data={form.data}
+                    onUpdateFields={updateDataFields}
+                  />
                 </div>
               )}
 
@@ -1481,30 +1489,6 @@ function CustomPresetManagerModalContent({
                       error={fieldErrors.maxDcOutAmps}
                       onChange={(v) => updateDataField('maxDcOutAmps', v)}
                     />
-                    <div className="flex flex-col">
-                      <label
-                        htmlFor="cpm-ps-neutralEarthBond"
-                        className="mb-1 text-xs font-medium text-foreground"
-                      >
-                        Netzform / N-PE
-                      </label>
-                      <select
-                        id="cpm-ps-neutralEarthBond"
-                        value={strValue(form.data, 'neutralEarthBond')}
-                        onChange={(e) =>
-                          updateDataField(
-                            'neutralEarthBond',
-                            e.target.value === '' ? undefined : e.target.value
-                          )
-                        }
-                        className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      >
-                        <option value="">Unbekannt / nicht angegeben</option>
-                        <option value="never">IT-Netz (isoliert)</option>
-                        <option value="dynamic">Umschaltrelais (TN-Insel)</option>
-                        <option value="always">Feste N-PE-Brücke (TN)</option>
-                      </select>
-                    </div>
                     <NumberField
                       id="cpm-ps-transferSwitchAmps"
                       label="Transferschalter (A)"
@@ -1548,51 +1532,13 @@ function CustomPresetManagerModalContent({
                       />
                       <span>Integrierter AC-Bypass / USV</span>
                     </label>
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(form.data.hasRcd)}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          updateDataFields({
-                            hasRcd: checked,
-                            rcdType: checked ? strValue(form.data, 'rcdType') || 'A' : undefined,
-                          });
-                        }}
-                        className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      />
-                      <span>Integrierter FI-Schutzschalter (RCD)</span>
-                    </label>
                   </div>
-                  {Boolean(form.data.hasRcd) && (
-                    <div className="grid grid-cols-1 gap-3 rounded border border-border bg-card p-3 sm:grid-cols-2">
-                      <div className="flex flex-col">
-                        <label htmlFor="cpm-ps-rcdType" className="mb-1 text-xs font-medium text-foreground">
-                          FI-Typ
-                        </label>
-                        <select
-                          id="cpm-ps-rcdType"
-                          value={strValue(form.data, 'rcdType') || 'A'}
-                          onChange={(e) => updateDataField('rcdType', e.target.value)}
-                          className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          <option value="A">Typ A</option>
-                          <option value="F">Typ F</option>
-                          <option value="B">Typ B</option>
-                          <option value="AC">Typ AC</option>
-                        </select>
-                      </div>
-                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground sm:mt-5">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(form.data.rcdProofNoSmoothDc)}
-                          onChange={(e) => updateDataField('rcdProofNoSmoothDc', e.target.checked)}
-                          className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        />
-                        <span>Herstellernachweis: keine glatten Gleichfehlerströme</span>
-                      </label>
-                    </div>
-                  )}
+                  <AcProtectionFieldset
+                    sourceType="powerstation"
+                    idPrefix="cpm-ps"
+                    data={form.data}
+                    onUpdateFields={updateDataFields}
+                  />
                 </div>
               )}
 
