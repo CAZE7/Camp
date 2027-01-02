@@ -396,6 +396,65 @@ describe('buildBom — Batterie-Hauptschalter und Dauerplus-Zweige', () => {
     expect((bom.fuses ?? []).some((f) => f.ratingA === 10)).toBe(true);
     expect(bom.counts.inlineFuseHolder).toBe(1);
   });
+
+  it('listet blue-sea-st-blade-12 mit einem 15-A-ATO-Abgang als Sicherungskasten statt 100-A-ATO-Einzelsicherung', () => {
+    const fuseBlock: Node = {
+      id: 'fb1',
+      type: 'fuse',
+      position: { x: 200, y: 0 },
+      data: {
+        presetId: 'blue-sea-st-blade-12',
+        label: 'Blue Sea ST Blade 12-fach Sicherungskasten',
+        manufacturer: 'Blue Sea Systems',
+        model: 'ST Blade Fuse Block 12 Circuits (5026)',
+        rating: 100,
+        fuseType: 'ato',
+      },
+    };
+    const bom = buildBom(
+      {
+        nodes: [battery, fuseBlock, consumer],
+        edges: [
+          {
+            id: 'e-bat-fb',
+            source: 'b1',
+            target: 'fb1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 16,
+              length: 1.5,
+            },
+          } as Edge<CableEdgeData>,
+          {
+            id: 'e-fb-consumer',
+            source: 'fb1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 2.5,
+              length: 2,
+              fuseSize: 15,
+              fuseType: 'ato',
+            },
+          } as Edge<CableEdgeData>,
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect(bom.counts.fuse).toBe(1);
+    expect(bom.counts.inlineFuseHolder).toBeUndefined();
+    expect((bom.fuses ?? []).some((f) => f.fuseType === 'ato' && f.ratingA === 100)).toBe(false);
+    expect(bom.fuses ?? []).toEqual([expect.objectContaining({ fuseType: 'ato', ratingA: 15, count: 1 })]);
+  });
 });
 
 describe('bomToForumMarkdown', () => {
