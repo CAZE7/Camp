@@ -8,6 +8,8 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
+import { rcdBadgeToneClass } from './rcdBadgeStyle';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 
 const ShorePowerNode = function ({
   id,
@@ -18,13 +20,11 @@ const ShorePowerNode = function ({
   const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
-  const hasRcd = data.hasRcd === true;
-  const rcdStatus = hasRcd ? 'ok' : 'missing';
-  const rcdLabel = hasRcd
-    ? data.rcdType
-      ? `RCD (30mA): Typ ${data.rcdType}`
-      : 'RCD (30mA): Ja'
-    : 'RCD (30mA): Nein';
+  const rcdBadge = evaluateNodeRcdBadgeStatus({
+    hasRcd: data.hasRcd,
+    rcdType: data.rcdType,
+    sourceKind: 'shore',
+  });
   const rating =
     typeof data.rating === 'number' && Number.isFinite(data.rating) && data.rating > 0 ? data.rating : null;
 
@@ -61,14 +61,10 @@ const ShorePowerNode = function ({
         {data.systemForm && <div>Netzform: {data.systemForm}</div>}
         <div
           data-testid="shore-rcd-badge"
-          data-rcd-status={rcdStatus}
-          className={
-            hasRcd
-              ? 'mt-0.5 inline-flex w-fit items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-success'
-              : 'mt-0.5 inline-flex w-fit items-center rounded border border-warn-critical-border bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-warn-critical'
-          }
+          data-rcd-status={rcdBadge.status}
+          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
         >
-          {rcdLabel}
+          {rcdBadge.label}
         </div>
       </div>
       <ElectricTerminal

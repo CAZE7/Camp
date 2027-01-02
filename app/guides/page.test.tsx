@@ -76,4 +76,17 @@ describe('Guides-Übersicht', () => {
     expect(downloadLink).toHaveAttribute('href', `/pins/${pin.filename}`);
     expect(downloadLink).toHaveAttribute('download', pin.filename);
   });
+
+  it('rendert den Abschluss-Hinweis als helles redaktionelles Callout statt bg-surface-inverted', () => {
+    render(<GuidesOverview />);
+
+    const heading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Den Fahrplan in einen Schaltplan übersetzen.',
+    });
+    const section = heading.closest('section');
+    expect(section).not.toBeNull();
+    expect(section).toHaveClass('border', 'border-rule', 'bg-bone', 'text-ink');
+    expect(section).not.toHaveClass('bg-surface-inverted');
+  });
 });

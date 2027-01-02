@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { getComponentSpec } from '../../registry';
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 import { useAutoFixReview } from '../hooks/useAutoFixReview';
 import { usePlannerFindingCounts } from '../hooks/usePlannerValidation';
@@ -158,6 +159,27 @@ function ampacityValues(warning: ValidationWarning): {
   };
 }
 
+function nodeDisplayLabel(node: { type?: string; data?: unknown } | undefined, fallbackId: string): string {
+  const data = node?.data as { label?: unknown } | undefined;
+  if (typeof data?.label === 'string' && data.label.trim() !== '') return data.label.trim();
+  if (typeof node?.type === 'string' && node.type !== '') {
+    return getComponentSpec(node.type)?.label ?? node.type;
+  }
+  return toPlainGerman(fallbackId);
+}
+
+function formatAffectedEdgeLabel(
+  edgeId: string,
+  nodes: ReadonlyArray<{ id: string; type?: string; data?: unknown }>,
+  edges: ReadonlyArray<{ id: string; source: string; target: string }>
+): string {
+  const edge = edges.find((entry) => entry.id === edgeId);
+  if (!edge) return toPlainGerman(edgeId);
+  const sourceNode = nodes.find((entry) => entry.id === edge.source);
+  const targetNode = nodes.find((entry) => entry.id === edge.target);
+  return `${nodeDisplayLabel(sourceNode, edge.source)} → ${nodeDisplayLabel(targetNode, edge.target)}`;
+}
+
 /**
  * Ein Befund: Titel, Problem, (kompakte) Werte, Folge, Abhilfe und die
  * aufklappbare „Warum?\"-Sektion (contributors + Iz-Faktoren + Annahmen).
@@ -183,8 +205,21 @@ function FindingCard({
   const style = TYPE_STYLES[warning.type];
   const values = ampacityValues(warning);
   const details = warning.details;
+  const plainSource = warning.source ? toPlainGerman(warning.source) : '';
+  const affectedEdgeLabels =
+    whyOpen && rootCause && rootCause.affectedEdges.length > 1
+      ? (() => {
+          const state = usePlannerStore.getState();
+          const activeNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
+          const activeEdges = state.viewMode === 'water' ? state.waterEdges : state.edges;
+          return rootCause.affectedEdges.map((edgeId) => ({
+            edgeId,
+            label: formatAffectedEdgeLabel(edgeId, activeNodes, activeEdges),
+          }));
+        })()
+      : null;
   const hasWhy =
-    Boolean(warning.source) ||
+    Boolean(plainSource) ||
     (details?.contributors?.length ?? 0) > 0 ||
     details?.izBreakdown !== undefined ||
     (details?.assumptions?.length ?? 0) > 0 ||
@@ -260,7 +295,7 @@ function FindingCard({
               </button>
               {whyOpen && (
                 <div className="mt-2 rounded border border-border bg-card/60 p-2 font-mono text-xs leading-relaxed text-ink-soft">
-                  {warning.source && <p>Grundlage: {warning.source}</p>}
+                  {plainSource && <p>Grundlage: {plainSource}</p>}
                   {details?.calculationMethod && (
                     <p>
                       Methode: <strong>{details.calculationMethod}</strong>
@@ -295,12 +330,12 @@ function FindingCard({
                       FI vorhanden, aber nicht auf diesem Pfad: {details.rcdsElsewhere.join(', ')}
                     </p>
                   )}
-                  {rootCause && rootCause.affectedEdges.length > 1 && (
+                  {affectedEdgeLabels && (
                     <div className="mt-1 font-sans">
                       <p className="font-semibold">Betroffene Leitungen:</p>
                       <ul className="mt-0.5 flex flex-col font-mono">
-                        {rootCause.affectedEdges.map((edgeId) => (
-                          <li key={edgeId}>{edgeId}</li>
+                        {affectedEdgeLabels.map(({ edgeId, label }) => (
+                          <li key={edgeId}>{label}</li>
                         ))}
                       </ul>
                     </div>

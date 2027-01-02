@@ -1194,7 +1194,14 @@ export function applyFuseTypes(
     let ik: number | null;
     if (isSolar) {
       solarTopology ??= solarArrayTopologyOf(nodes, allEdges);
-      const pvContext = resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology);
+      const pvContext = resolveSolarEdgeFuseContext(
+        edge,
+        sourceNode,
+        targetNode,
+        solarTopology,
+        nodes,
+        allEdges
+      );
       if (pvContext.status !== 'resolved') {
         if (isAutoEdge) clearAutoEdgeFuseMetadata(data);
         continue; // Fehlende/unberechenbare Kalt-Voc oder Isc → ehrlich nichts erfinden

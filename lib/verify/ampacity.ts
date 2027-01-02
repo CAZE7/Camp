@@ -1419,9 +1419,9 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           : `Kabel ${label}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`;
         const autoFixRemedy = isSolarCable
           ? evalVoltageV > 58 && device.ratedCurrentA < 100
-            ? `Für PV-Stränge über 58 V bei Strömen unter 100 A eine PV-geeignete Sicherung einsetzen: Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${formatDeFixed(evalVoltageV, 2)} V und \`fuseBreakingCapacity\`) eintragen.`
-            : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. MRBF bis 58 V oder Class T bis 160 V ab 100 A) oder Bauform („fuseType“) leeren und explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${formatDeFixed(evalVoltageV, 2)} V und \`fuseBreakingCapacity\`) eintragen.`
-          : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${formatDeFixed(evalVoltageV, 1)} V und \`fuseBreakingCapacity\`) eintragen.`;
+            ? `Für PV-Stränge über 58 V bei Strömen unter 100 A eine PV-geeignete Sicherung einsetzen: Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
+            : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. MRBF bis 58 V oder Class T bis 160 V ab 100 A) oder Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
+          : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 1)} V und Abschaltvermögen) eintragen.`;
         events.push(
           auditEvent({
             ruleId,
@@ -1453,7 +1453,7 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             allowedLimit: boundA,
             unit: 'A',
             message: `Kabel ${label}: ${describeDevice(device)} liegt mit ${device.ratedCurrentA} A außerhalb des Katalog-Nennstrombereichs der Bauform (${spec.minCurrentA}–${spec.maxCurrentA} A) — das Tabellen-Abschaltvermögen ist für diesen Nennstrom nicht belegt.`,
-            autoFixRemedy: `Passende Sicherungsbauform für ${device.ratedCurrentA} A wählen (Katalogbereich ${spec.minCurrentA}–${spec.maxCurrentA} A) oder „fuseType“ leeren und explizite Datenblattwerte (\`fuseBreakingCapacity\` und ggf. \`fuseMaxVoltageV\`) eintragen.`,
+            autoFixRemedy: `Passende Sicherungsbauform für ${device.ratedCurrentA} A wählen (Katalogbereich ${spec.minCurrentA}–${spec.maxCurrentA} A) oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und ggf. max. Sicherungsspannung) eintragen.`,
           })
         );
         continue;
@@ -1470,11 +1470,11 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             allowedLimit: null,
             unit: 'A',
             message: isSolarCable
-              ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder PV-Datenblattwert (\`fuseBreakingCapacity\`) eintragen (Strang-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A).`
-              : `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder Datenblattwert eintragen.`,
+              ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder PV-Datenblattwert (Abschaltvermögen) eintragen (Strang-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A).`
+              : `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder Datenblattwert eintragen.`,
             autoFixRemedy: isSolarCable
-              ? 'Passende Bauform wählen oder „fuseType“ leeren und explizite Datenblattwerte (`fuseBreakingCapacity` und `fuseMaxVoltageV`) einer PV-Sicherung eintragen.'
-              : 'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder `fuseBreakingCapacity` aus dem Datenblatt eintragen.',
+              ? 'Passende Bauform wählen oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und max. Sicherungsspannung) einer PV-Sicherung eintragen.'
+              : 'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder Abschaltvermögen aus dem Datenblatt eintragen.',
           })
         );
         continue;
@@ -1623,7 +1623,7 @@ export function checkSelectivity(context: PassContext): CheckResult {
           allowedLimit: SELECTIVITY_RATIO_HEURISTIC,
           message: `Kabel ${label}: Selektivität nicht entscheidbar (${pair}) — das Verhältnis 1,6:1 ist für gleichartige Sicherungen ab 16 A belegt; für kleinere Nennströme fehlen Herstellerdaten.`,
           autoFixRemedy:
-            'Herstellerangaben bzw. I²t-Werte beider Geräte eintragen (`preArcingI2tA2s` / `clearingI2tA2s`) oder die Schutzkaskade so ändern, dass das vorgelagerte Organ ≥ 16 A hat.',
+            'Herstellerangaben bzw. I²t-Werte beider Geräte eintragen (Schmelzintegral / Ausschaltintegral) oder die Schutzkaskade so ändern, dass das vorgelagerte Organ ≥ 16 A hat.',
         })
       );
       continue;
@@ -1748,7 +1748,7 @@ export function checkConduitFill(context: PassContext): CheckResult {
           kind: 'UNVERIFIABLE',
           message: `Leerrohr ${label}: keine Kabelzuordnung — welcher Füllgrad gilt, ist nicht bestimmbar.`,
           autoFixRemedy:
-            'Der Leerrohr-Karte die durchgeführten Kabel zuordnen (`assignedEdges`), damit der Füllgrad gerechnet werden kann.',
+            'Der Leerrohr-Karte die durchgeführten Kabel zuordnen (zugeordnete Leitungen), damit der Füllgrad gerechnet werden kann.',
         })
       );
       continue;
@@ -2016,12 +2016,8 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
     );
     if (connected.length === 0) continue;
 
-    // Nachgelagerter geschalteter Betriebsstrom: ausgehende Leitungen am Schalter;
-    // falls nur eingehende Leitungen vorliegen, diese heranziehen.
-    const outgoing = connected.filter((cable) => cable.from.nodeId === sw.id);
-    const relevant = outgoing.length > 0 ? outgoing : connected;
-
-    if (relevant.some((cable) => cable.currentA === null)) {
+    const summary = poleCurrentSummary(connected, sw.id);
+    if (summary.hasUnknown) {
       events.push(
         auditEvent({
           ruleId,
@@ -2034,7 +2030,7 @@ export function checkMainSwitchAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    const switchedCurrentA = relevant.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    const switchedCurrentA = summary.currentA;
     if (switchedCurrentA > ratingA + EPSILON_A) {
       events.push(
         auditEvent({

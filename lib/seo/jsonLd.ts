@@ -24,7 +24,7 @@
  *     Maschinenfassung etwas anderes als die Seite.
  */
 
-import { ORGANIZATION_SAME_AS, SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
+import { ORGANIZATION_SAME_AS, SITE_AUTHOR_PROFILE_PATH, SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
 import { SITE_LEGAL, isPlaceholderText, type SiteLegal } from '@/lib/siteLegal';
 
 import { normalizeContentRevision } from './contentRevision';
@@ -161,7 +161,7 @@ export function personNode(input?: { legal?: SiteLegal; basePath?: string }): Js
     '@type': 'Person',
     '@id': siteNodeId('author', basePath),
     name: legal.providerName,
-    url: siteUrl('/ueber-12v-planer/#autor', basePath),
+    url: siteUrl(SITE_AUTHOR_PROFILE_PATH, basePath),
     jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
     description:
       'Selbstausbauer und Betreiber von 12v-planer.de; nach dem gemeinsamen Ausbau eines VW T6 mit seinem Vater baut er aktuell einen Mercedes Sprinter aus – mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
