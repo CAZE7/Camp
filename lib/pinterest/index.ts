@@ -44,14 +44,7 @@ export {
   type SerializePublishBatchCsvOptions,
 } from './batchGenerator';
 export { DEFAULT_ANALYTICS_METRIC_TYPES, PINTEREST_API_V5_BASE_URL, PinterestV5Client } from './client';
-export {
-  DACH_BOARDS,
-  DACH_BOARD_SLUGS,
-  getDachBoardBySlug,
-  resolveDachBoardForRoute,
-  type DachBoardDefinition,
-  type DachBoardSlug,
-} from './dachCatalog';
+export { DACH_BOARDS, DACH_BOARD_SLUGS, getDachBoardBySlug, resolveDachBoardForRoute } from './dachCatalog';
 export {
   buildUtmDestinationUrl,
   resolvePinTarget,
