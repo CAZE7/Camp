@@ -711,33 +711,54 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     const nodes = page.locator(NODE_SELECTOR);
     await expect.poll(() => nodes.count()).toBeGreaterThan(2);
 
-    // Pick a node whose center is directly hit-testable inside the visible canvas surface.
-    const targetNodeId = await page.evaluate((selector) => {
-      const surface = document.querySelector('[data-testid="planner-canvas-surface"]');
-      if (!surface) return null;
-      const sRect = surface.getBoundingClientRect();
-      for (const el of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
-        const r = el.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-        if (cx <= sRect.left + 8 || cx >= sRect.right - 8 || cy <= sRect.top + 8 || cy >= sRect.bottom - 8) {
-          continue;
-        }
-        const hit = document.elementFromPoint(cx, cy);
-        if (hit && el.contains(hit)) {
-          return el.getAttribute('data-id');
-        }
-      }
-      return null;
-    }, NODE_SELECTOR);
-    expect(targetNodeId).toBeTruthy();
-    const targetNode = page.locator(`.react-flow__node[data-id="${targetNodeId}"]`);
-
-    // Select a node to open the tablet 320px inspector slide-over.
-    await targetNode.click();
-
+    // Pick a hit-testable node closest to the center of the visible canvas surface
+    // and retry via toPass so an ongoing initial fitView animation cannot move a
+    // left-edge node (e.g. solar-1) underneath the sidebar between pick and click.
     const inspector = page.locator('#inspector-panel');
-    await expect(inspector).toBeVisible();
+    const selectedNode: { id: string | null } = { id: null };
+    await expect(async () => {
+      const candidateId = await page.evaluate((selector) => {
+        const surface = document.querySelector('[data-testid="planner-canvas-surface"]');
+        if (!surface) return null;
+        const sRect = surface.getBoundingClientRect();
+        const surfaceCenterX = (sRect.left + sRect.right) / 2;
+        const surfaceCenterY = (sRect.top + sRect.bottom) / 2;
+        let bestId: string | null = null;
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+          const r = el.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          if (
+            cx <= sRect.left + 8 ||
+            cx >= sRect.right - 8 ||
+            cy <= sRect.top + 8 ||
+            cy >= sRect.bottom - 8
+          ) {
+            continue;
+          }
+          const hit = document.elementFromPoint(cx, cy);
+          if (hit && el.contains(hit)) {
+            const id = el.getAttribute('data-id');
+            if (!id) continue;
+            const dist = Math.hypot(cx - surfaceCenterX, cy - surfaceCenterY);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestId = id;
+            }
+          }
+        }
+        return bestId;
+      }, NODE_SELECTOR);
+      expect(candidateId).toBeTruthy();
+
+      // Select the node to open the tablet 320px inspector slide-over.
+      await page.locator(`.react-flow__node[data-id="${candidateId}"]`).click({ timeout: 5_000 });
+      await expect(inspector).toBeVisible({ timeout: 5_000 });
+      selectedNode.id = candidateId;
+    }).toPass({ timeout: 30_000 });
+    const targetNodeId = selectedNode.id;
+    expect(targetNodeId).toBeTruthy();
     await expect(inspector).toHaveAttribute('role', 'dialog');
     await expect(inspector).toHaveAttribute('aria-modal', 'true');
     await expect(inspector).toHaveAttribute('tabindex', '-1');
