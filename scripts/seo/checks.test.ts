@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import { pageByPath } from '../../lib/seo/inventory';
 import { findNonTrailingSlashSiteUrls, resolveRichText } from '../../lib/seo/llms';
+import { NORM_CATALOG } from '../../lib/seo/normCatalog';
 import { buildPinterestSaveUrl, type PinCard } from '../../lib/seo/pinCards';
 import {
   calculatorBundlesLoaded,
@@ -1173,7 +1174,7 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-inlanguage-ungueltig');
   });
 
-  it('lässt kuratierte Norm-Verlagsadressen nur auf TechArticle.citation zu', () => {
+  it('lässt kuratierte Norm-Verlagsadressen nur als exakte NORM_CATALOG-URLs auf TechArticle.citation zu', () => {
     const validCitation = graph([
       {
         '@type': 'TechArticle',
@@ -1189,7 +1190,7 @@ describe('checkStructuredData', () => {
           {
             '@type': 'CreativeWork',
             name: 'DIN VDE 0298-4',
-            url: 'https://www.vde-verlag.de/normen/0200308/din-vde-0298-4-vde-0298-4-2023-06.html',
+            url: NORM_CATALOG['din-vde-0298-4'].url,
             publisher: { '@type': 'Organization', name: 'VDE Verlag' },
           },
         ],
@@ -1198,6 +1199,33 @@ describe('checkStructuredData', () => {
     expect(
       checkStructuredData('f', validCitation, { origin: ORIGIN, basePath: BASE }).map((f) => f.rule)
     ).not.toContain('json-ld-adresse');
+
+    const uncatalogedPathOnKnownOrigin = graph([
+      {
+        '@type': 'TechArticle',
+        '@id': `${ORIGIN}${BASE}/artikel/#article`,
+        url: `${ORIGIN}${BASE}/artikel/`,
+        headline: 'Artikel-H1',
+        description: 'Artikel-Beschreibung.',
+        inLanguage: 'de-DE',
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/artikel/#webpage` },
+        citation: [
+          {
+            '@type': 'CreativeWork',
+            name: 'DIN VDE 0298-4',
+            url: 'https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4',
+            publisher: { '@type': 'Organization', name: 'VDE Verlag' },
+          },
+        ],
+      },
+    ]);
+    expect(
+      checkStructuredData('f', uncatalogedPathOnKnownOrigin, { origin: ORIGIN, basePath: BASE }).map(
+        (f) => f.rule
+      )
+    ).toContain('json-ld-adresse');
 
     const unknownCitationOrigin = graph([
       {

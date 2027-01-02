@@ -745,10 +745,10 @@ Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an An
 - Keine Garantie auf Übertragbarkeit auf andere Fahrzeugtypen.
 
 ### Quellen
-- **DIN EN 1648-1/-2:** Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans — Grundlage für die 12-V-Anlage. — [DIN EN 1648-1/-2 (DIN Media)](https://www.dinmedia.de/de/suche?search=DIN+EN+1648)
+- **DIN EN 1648-1/-2:** Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans — Grundlage für die 12-V-Anlage. — [DIN EN 1648-1/-2 (DIN Media)](https://www.dinmedia.de/de/erweiterte-suche?query=DIN+EN+1648)
 - **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans keine nachgewiesene Pflichtangabe. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans/Motorcaravans — für den 230-V-Teil der Dokumentation. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
-- **DIN ISO 6722 & VDE 0295:** Fahrzeugleitungen und Kupferlitzen — für die Kabelauswahl und Beschriftung. — [DIN ISO 6722 (DIN Media)](https://www.dinmedia.de/de/suche?search=DIN+ISO+6722) · [VDE 0295 (DIN EN 60228) (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+EN+60228+VDE+0295)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans/Motorcaravans — für den 230-V-Teil der Dokumentation. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
+- **DIN ISO 6722 & VDE 0295:** Fahrzeugleitungen und Kupferlitzen — für die Kabelauswahl und Beschriftung. — [DIN ISO 6722 (DIN Media)](https://www.dinmedia.de/de/erweiterte-suche?query=DIN+ISO+6722) · [VDE 0295 (DIN EN 60228) (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+EN+60228+VDE+0295&tab=norms)
 
 ### Weiterführende Seiten
 - [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Rechner für Leitungsquerschnitt und Spannungsfall.
@@ -856,7 +856,7 @@ Ja, für Gebläse, Pumpe und Zündglühen — 2-kW-Geräte typisch 10–29 W, 4-
 ### Quellen
 - **Heizlast-Modell:** Heizlast aus Oberfläche, U-Wert und Temperaturdifferenz — umgesetzt im Heizlast-Rechner `/tools/heizung/`.
 - **Dämmwerte:** λ-Werte und U-Werte je Material sind Herstellerangaben oder Normwerte — als solche gekennzeichnet.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Elektroheizung und Landstrom. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Elektroheizung und Landstrom. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-721&tab=norms)
 
 ### Weiterführende Seiten
 - [Heizlast-Rechner öffnen](https://12v-planer.de/tools/heizung/)
