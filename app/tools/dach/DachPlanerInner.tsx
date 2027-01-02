@@ -47,9 +47,6 @@ import {
   ChevronDown,
 } from 'lucide-react';
 
-// Outfit wird lokal über @fontsource-variable/outfit gebündelt.
-const outfit = { className: 'font-outfit' };
-
 const COMPACT_VIEWPORT_QUERY = '(max-width: 1023px)';
 
 const DACH_FIT_VIEW_OPTIONS: FitViewOptions = {
@@ -722,14 +719,7 @@ function DachPlanerCanvas() {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="kicker text-copper">Werkzeug</p>
-            <h1
-              className={cn(
-                'mt-0.5 font-display text-xl font-semibold tracking-tight text-ink md:text-2xl',
-                outfit.className
-              )}
-            >
-              Dach-Planer
-            </h1>
+            <h1 className="h1 mt-0.5">Dach-Planer</h1>
             <p className="mt-0.5 max-w-2xl text-xs text-ink-soft sm:text-sm">
               Solarmodule und Dachfenster maßstabsgetreu in der Safe Zone planen.
             </p>

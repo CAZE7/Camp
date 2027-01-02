@@ -45,7 +45,11 @@ describe('DachPlanerClient Chunk-Fehlergrenze', () => {
 
       const alert = screen.getByRole('alert');
       expect(alert).toHaveTextContent('Der Dach-Planer konnte nicht geladen werden.');
-      expect(screen.getByRole('heading', { level: 1, name: 'Dach-Planer' })).toBeInTheDocument();
+      const heading = screen.getByRole('heading', { level: 1, name: 'Dach-Planer' });
+      expect(heading).toBeInTheDocument();
+      expect(heading).toHaveClass('h1');
+      expect(heading).not.toHaveClass('text-xl');
+      expect(heading).not.toHaveClass('md:text-2xl');
       // Statische Fachdokumentation bleibt unterhalb des Werkzeugbereichs lesbar
       expect(
         screen.getByRole('heading', { level: 2, name: /Methodik der Dachplanung: Safe Zone/i })
