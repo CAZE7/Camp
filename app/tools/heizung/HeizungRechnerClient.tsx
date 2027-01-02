@@ -11,7 +11,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/NativeSelect';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -26,14 +25,10 @@ import {
   ChevronDown,
   Info,
   Thermometer,
-  Snowflake,
-  Ruler,
-  Wind,
-  Flame,
-  Home,
   Check,
   Gauge,
 } from 'lucide-react';
+import { HeaterModulationBar, HeatLossSplitBar } from './HeizungThermalVisuals';
 import { formatNumberDe } from '@/components/nodes/formatNumber';
 import { CalculatorField, CalculatorStaleBanner } from '@/components/rechner/CalculatorBasePrimitives';
 import { calculatorFieldError, HEIZUNG_BOUNDS, parseCalculatorInput } from '@/components/rechner/inputBounds';
@@ -110,7 +105,7 @@ const DEFAULT_WINDOW_AREA = '1';
 const DEFAULT_INSULATION_COVERAGE = '85';
 const DEFAULT_QUICK_HEAT = false;
 const HEIZUNG_INPUT_CLASS =
-  'h-11 border-control-border bg-paper text-base font-semibold text-ink tabular-nums';
+  'h-11 border-control-border bg-surface-raised text-base font-semibold text-ink tabular-nums';
 
 // --- Helper: Info-Tooltip via native <details> (keine JS-Abhängigkeit, keyboard-accessible) ---
 function InfoHint({
@@ -295,20 +290,12 @@ function VehicleConfiguration({
   setSelectedVehicleId: (id: string) => void;
 }) {
   return (
-    <Card
-      className="scroll-mt-24 rounded-none border border-rule bg-bone shadow-none ring-0"
-      id="section-fahrzeug"
-    >
-      <CardHeader>
-        <CardTitle className="kicker flex items-center gap-2 text-ink-soft">
-          <Home className="h-4 w-4" aria-hidden="true" />
-          Fahrzeug-Konfiguration
-        </CardTitle>
-        <CardDescription className="text-sm text-ink-soft">
-          Wähle dein Fahrzeug — Länge, Breite und Höhe werden automatisch übernommen.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+    <section className="scroll-mt-24 py-6 first:pt-4" id="section-fahrzeug">
+      <h2 className="text-md font-semibold text-ink">Fahrzeug-Konfiguration</h2>
+      <p className="mt-1 text-sm text-ink-soft">
+        Wähle dein Fahrzeug — Länge, Breite und Höhe werden automatisch übernommen.
+      </p>
+      <div className="mt-3.5">
         <Label htmlFor="vehicle" className="sr-only">
           Fahrzeug
         </Label>
@@ -319,7 +306,7 @@ function VehicleConfiguration({
             const val = event.target.value;
             if (val) setSelectedVehicleId(val);
           }}
-          className="h-12 border-control-border bg-bone text-base font-medium"
+          className="h-12 border-control-border bg-surface-raised text-base font-medium"
         >
           {vehicleTemplates.map((v) => (
             <option key={v.id} value={v.id}>
@@ -327,8 +314,8 @@ function VehicleConfiguration({
             </option>
           ))}
         </NativeSelect>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -354,30 +341,22 @@ function HeaterSelection({
     }
   });
   return (
-    <Card
-      className="scroll-mt-24 rounded-none border border-rule bg-bone shadow-none ring-0"
-      id="section-heizgeraet"
-    >
-      <CardHeader>
-        <CardTitle className="kicker flex items-center gap-2 text-ink-soft">
-          <Flame className="h-4 w-4" aria-hidden="true" />
-          Heizgeräte-Katalog
-        </CardTitle>
-        <CardDescription className="text-sm text-ink-soft">
-          {recommendedHeaterId ? (
-            <>
-              Empfohlen für dein Setup:{' '}
-              <strong className="text-oxide">
-                {HEATER_CATALOG.find((h) => h.id === recommendedHeaterId)?.name}
-              </strong>
-              .
-            </>
-          ) : (
-            <>Wähle ein Modell — die Empfehlung erscheint, sobald deine Eingaben vollständig sind.</>
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <section className="scroll-mt-24 py-6" id="section-heizgeraet">
+      <h2 className="text-md font-semibold text-ink">Heizgeräte-Katalog</h2>
+      <p className="mt-1 text-sm text-ink-soft">
+        {recommendedHeaterId ? (
+          <>
+            Empfohlen für dein Setup:{' '}
+            <strong className="font-semibold text-oxide">
+              {HEATER_CATALOG.find((h) => h.id === recommendedHeaterId)?.name}
+            </strong>
+            .
+          </>
+        ) : (
+          <>Wähle ein Modell — die Empfehlung erscheint, sobald deine Eingaben vollständig sind.</>
+        )}
+      </p>
+      <div className="mt-3.5 space-y-3">
         <Label htmlFor="heater" className="sr-only">
           Heizgerät
         </Label>
@@ -388,7 +367,7 @@ function HeaterSelection({
             const val = event.target.value;
             if (val) setSelectedHeaterId(val);
           }}
-          className="h-12 border-control-border bg-bone text-base font-medium"
+          className="h-12 border-control-border bg-surface-raised text-base font-medium"
         >
           {HEATER_CATALOG.map((h) => {
             const recommendedSuffix = h.id === recommendedHeaterId ? ' — Empfohlen' : '';
@@ -400,9 +379,7 @@ function HeaterSelection({
           })}
         </NativeSelect>
 
-        {selected && (
-          <div className="border border-rule bg-paper p-3 text-sm text-ink-soft">{selected.description}</div>
-        )}
+        {selected && <p className="text-sm leading-relaxed text-ink-soft">{selected.description}</p>}
 
         {showApplyRecommendation && recommendedHeaterId && (
           <Button
@@ -410,14 +387,14 @@ function HeaterSelection({
             type="button"
             variant="outline"
             onClick={handleApplyRecommendation}
-            className="w-full gap-2 border-oxide/40 text-oxide hover:bg-paper"
+            className="w-full gap-2 border-oxide/40 bg-surface-raised text-oxide hover:bg-bone"
           >
             <Check className="h-4 w-4" aria-hidden="true" />
             Empfehlung übernehmen: {HEATER_CATALOG.find((h) => h.id === recommendedHeaterId)?.name}
           </Button>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -439,15 +416,13 @@ function TemperatureInputs({
   const tempInsideValue = parseCalculatorInput(tempInside) ?? HEIZUNG_BOUNDS.tempInsideC.min;
   const tempOutsideValue = parseCalculatorInput(tempOutside) ?? HEIZUNG_BOUNDS.tempOutsideC.min;
   return (
-    <div className="grid scroll-mt-24 grid-cols-1 gap-6 md:grid-cols-2" id="section-temperatur">
-      <Card className="rounded-none border border-rule bg-bone shadow-none ring-0">
+    <section className="scroll-mt-24 py-6" id="section-temperatur">
+      <h2 className="text-md font-semibold text-ink">Temperaturen</h2>
+      <div className="mt-4 grid grid-cols-1 gap-8 md:grid-cols-2">
         <fieldset className="m-0 min-w-0 border-0 p-0">
-          <legend className="kicker font-heading flex w-full items-center gap-2 px-4 text-base leading-snug font-medium text-ink-soft">
-            <Thermometer className="h-4 w-4 text-copper" aria-hidden="true" />
-            Wunsch-Temperatur
-          </legend>
-          <p className="mt-1 px-4 text-sm text-ink-soft">Gemütliche Innenraum-Temperatur.</p>
-          <CardContent className="mt-4 space-y-4">
+          <legend className="w-full text-sm font-semibold text-ink">Wunsch-Temperatur</legend>
+          <p className="mt-1 text-xs text-ink-soft">Gemütliche Innenraum-Temperatur.</p>
+          <div className="mt-3 space-y-3">
             <CalculatorField
               id="temp-inside"
               label="Innentemperatur"
@@ -468,20 +443,15 @@ function TemperatureInputs({
               onChange={(val) => setTempInside(formatNumberDe(val, 1))}
               unit="°C"
               ariaLabel="Innentemperatur"
-              className="mt-2"
+              className="mt-1"
             />
-          </CardContent>
+          </div>
         </fieldset>
-      </Card>
 
-      <Card className="rounded-none border border-rule bg-bone shadow-none ring-0">
         <fieldset className="m-0 min-w-0 border-0 p-0">
-          <legend className="kicker font-heading flex w-full items-center gap-2 px-4 text-base leading-snug font-medium text-ink-soft">
-            <Snowflake className="h-4 w-4 text-warn-info" aria-hidden="true" />
-            Außen-Temperatur
-          </legend>
-          <p className="mt-1 px-4 text-sm text-ink-soft">Extremwert für den Auslegungsfall.</p>
-          <CardContent className="mt-4 space-y-4">
+          <legend className="w-full text-sm font-semibold text-ink">Außen-Temperatur</legend>
+          <p className="mt-1 text-xs text-ink-soft">Extremwert für den Auslegungsfall.</p>
+          <div className="mt-3 space-y-3">
             <CalculatorField
               id="temp-outside"
               label="Außentemperatur"
@@ -502,12 +472,12 @@ function TemperatureInputs({
               onChange={(val) => setTempOutside(formatNumberDe(val, 1))}
               unit="°C"
               ariaLabel="Außentemperatur"
-              className="mt-2"
+              className="mt-1"
             />
-          </CardContent>
+          </div>
         </fieldset>
-      </Card>
-    </div>
+      </div>
+    </section>
   );
 }
 
@@ -519,46 +489,38 @@ function InsulationInputs({
   setInsulationThickness: (val: number) => void;
 }) {
   return (
-    <Card
-      className="scroll-mt-24 rounded-none border border-rule bg-bone shadow-none ring-0"
-      id="section-daemmung"
-    >
-      <CardHeader>
-        <CardTitle id="insulation-thickness-title" className="kicker flex items-center gap-2 text-ink-soft">
-          <Ruler className="h-4 w-4" aria-hidden="true" />
-          Isolierung (Armaflex-Stärke)
-        </CardTitle>
-        <CardDescription className="text-sm text-ink-soft">
-          Faustregel: 19 mm sind der Standard für Wand und Decke, 9 mm für den Boden.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div
-          role="group"
-          aria-labelledby="insulation-thickness-title"
-          className="flex flex-wrap gap-3 md:grid md:grid-cols-5"
-        >
-          {HEIZUNG_INSULATION_THICKNESS_OPTIONS.map((val) => {
-            const active = insulationThickness === val;
-            return (
-              <Button
-                key={val}
-                variant={active ? 'default' : 'outline'}
-                onClick={() => setInsulationThickness(val)}
-                aria-pressed={active}
-                className={cn(
-                  'flex h-14 min-w-[4.5rem] flex-1 basis-[calc(33.333%-0.5rem)] flex-col items-center justify-center gap-0.5 md:min-w-0 md:basis-auto',
-                  active && 'bg-ink text-paper hover:bg-ink/90'
-                )}
-              >
-                <span className="text-lg leading-none font-semibold tabular-nums">{val}</span>
-                <span className="caption-xs font-medium opacity-80">mm</span>
-              </Button>
-            );
-          })}
-        </div>
-      </CardContent>
-    </Card>
+    <section className="scroll-mt-24 py-6" id="section-daemmung">
+      <h2 id="insulation-thickness-title" className="text-md font-semibold text-ink">
+        Isolierung (Armaflex-Stärke)
+      </h2>
+      <p className="mt-1 text-sm text-ink-soft">
+        Faustregel: 19 mm sind der Standard für Wand und Decke, 9 mm für den Boden.
+      </p>
+      <div
+        role="group"
+        aria-labelledby="insulation-thickness-title"
+        className="mt-4 flex flex-wrap gap-3 md:grid md:grid-cols-5"
+      >
+        {HEIZUNG_INSULATION_THICKNESS_OPTIONS.map((val) => {
+          const active = insulationThickness === val;
+          return (
+            <Button
+              key={val}
+              variant={active ? 'default' : 'outline'}
+              onClick={() => setInsulationThickness(val)}
+              aria-pressed={active}
+              className={cn(
+                'flex h-14 min-w-[4.5rem] flex-1 basis-[calc(33.333%-0.5rem)] flex-col items-center justify-center gap-0.5 md:min-w-0 md:basis-auto',
+                active ? 'bg-ink text-paper hover:bg-ink/90' : 'bg-surface-raised hover:bg-bone'
+              )}
+            >
+              <span className="text-lg leading-none font-semibold tabular-nums">{val}</span>
+              <span className="caption-xs font-medium opacity-80">mm</span>
+            </Button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -601,10 +563,7 @@ function AdvancedParameters({
   const summaryQuickHeat = quickHeat ? 'Aktiv (+30 %)' : 'Aus';
 
   return (
-    <Card
-      className="scroll-mt-24 gap-0 rounded-none border border-rule bg-bone py-0 shadow-none ring-0"
-      id="section-erweitert"
-    >
+    <section className="scroll-mt-24 py-6" id="section-erweitert">
       <details
         data-testid="heizung-advanced-disclosure"
         open={open}
@@ -616,12 +575,9 @@ function AdvancedParameters({
         }}
         className="group/advanced"
       >
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 text-left transition-colors hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-1 text-left transition-colors hover:text-oxide focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
           <div className="min-w-0">
-            <span className="kicker flex items-center gap-2 text-ink-soft">
-              <Wind className="h-4 w-4" aria-hidden="true" />
-              Erweiterte Parameter
-            </span>
+            <span className="block text-md font-semibold text-ink">Erweiterte Parameter</span>
             <span className="mt-1 block text-xs text-ink-soft">
               Fensterfläche: <strong className="font-medium text-ink">{summaryWindow}</strong> ·
               Abdeckungsgrad: <strong className="font-medium text-ink">{summaryCoverage}</strong> ·
@@ -634,13 +590,13 @@ function AdvancedParameters({
           />
         </summary>
 
-        <CardContent className="space-y-8 border-t border-rule px-4 py-5">
+        <div className="mt-4 space-y-6 border-t border-rule pt-5">
           <p className="text-sm text-ink-soft">
             Feinjustierung — die Voreinstellungen liefern realistische Werte.
           </p>
 
           {/* Fensterfläche */}
-          <div className="space-y-4">
+          <div className="space-y-3">
             <CalculatorField
               id="window-area"
               label="Fensterfläche"
@@ -667,12 +623,12 @@ function AdvancedParameters({
               onChange={(val) => setWindowArea(formatNumberDe(val, 1))}
               unit=" m²"
               ariaLabel="Fensterfläche"
-              className="mt-2"
+              className="mt-1"
             />
           </div>
 
           {/* Abdeckungsgrad */}
-          <div className="space-y-4">
+          <div className="space-y-3">
             <CalculatorField
               id="insulation-coverage"
               label="Abdeckungsgrad der Dämmung"
@@ -700,7 +656,7 @@ function AdvancedParameters({
               onChange={(val) => setInsulationCoverage(formatNumberDe(val, 0))}
               unit="%"
               ariaLabel="Abdeckungsgrad der Dämmung"
-              className="mt-2"
+              className="mt-1"
             />
           </div>
 
@@ -729,9 +685,9 @@ function AdvancedParameters({
               aria-labelledby="quick-heat-label"
             />
           </div>
-        </CardContent>
+        </div>
       </details>
-    </Card>
+    </section>
   );
 }
 
@@ -753,7 +709,7 @@ function Metric({
   return (
     <div className={cn('flex min-w-0 flex-col items-start gap-1 py-2.5', className)}>
       <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1 text-copper">
-        <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">{label}</span>
+        <span className="min-w-0 text-xs leading-tight font-medium text-ink-soft">{label}</span>
         {hint}
       </div>
       <p className={cn('measure text-lg font-semibold', stale ? 'text-ink-soft' : 'text-ink')}>
@@ -772,13 +728,17 @@ function ValidationCard({
 }) {
   if (validation.status === 'critical') {
     return (
-      <div className="warn-card warn-card-critical rounded-none border-0 border-l-2" role="alert">
-        <AlertOctagon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
-        <div>
-          <p className="text-base font-semibold">Fehler: Heizung zu schwach (unterdimensioniert)</p>
-          <p className="mt-1 text-sm leading-relaxed">{validation.message}</p>
+      <div
+        data-testid="heizung-status-band"
+        className="flex items-start gap-2.5 rounded-none border-0 border-l-2 border-signal py-1 pl-3"
+        role="alert"
+      >
+        <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-signal" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-signal">Fehler: Heizung zu schwach (unterdimensioniert)</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-soft">{validation.message}</p>
           {recommendedName && (
-            <p className="mt-2 text-sm">
+            <p className="mt-1.5 text-xs text-ink">
               <strong>Lösung:</strong> Wähle {recommendedName} — deckt die berechnete Last ab.
             </p>
           )}
@@ -788,13 +748,19 @@ function ValidationCard({
   }
   if (validation.status === 'warning') {
     return (
-      <div className="warn-card warn-card-warning rounded-none border-0 border-l-2" role="alert">
-        <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
-        <div>
-          <p className="text-base font-semibold">Hinweis: Heizung überdimensioniert (häufiges Takten)</p>
-          <p className="mt-1 text-sm leading-relaxed">{validation.message}</p>
+      <div
+        data-testid="heizung-status-band"
+        className="flex items-start gap-2.5 rounded-none border-0 border-l-2 border-warn py-1 pl-3"
+        role="alert"
+      >
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warn" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-warn">
+            Hinweis: Heizung überdimensioniert (häufiges Takten)
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-soft">{validation.message}</p>
           {recommendedName && (
-            <p className="mt-2 text-sm">
+            <p className="mt-1.5 text-xs text-ink">
               <strong>Lösung:</strong> Ein kleineres Gerät wie {recommendedName} liegt näher an der
               berechneten Last.
             </p>
@@ -804,11 +770,15 @@ function ValidationCard({
     );
   }
   return (
-    <div className="warn-card warn-card-ok rounded-none border-0 border-l-2" role="status">
-      <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
-      <div>
-        <p className="text-base font-semibold">Auslegung passt</p>
-        <p className="mt-1 text-sm leading-relaxed">{validation.message}</p>
+    <div
+      data-testid="heizung-status-band"
+      className="flex items-start gap-2.5 rounded-none border-0 border-l-2 border-moss py-1 pl-3"
+      role="status"
+    >
+      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-moss" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-moss">Auslegung passt</p>
+        <p className="mt-1 text-xs leading-relaxed text-ink-soft">{validation.message}</p>
       </div>
     </div>
   );
@@ -882,6 +852,8 @@ function ResultsView({
   Q_trans,
   Q_luft,
   Q_total,
+  referenceLoadAtMinus10C,
+  selectedHeater,
   validation,
   notice,
   isStale,
@@ -895,6 +867,8 @@ function ResultsView({
   Q_trans: number;
   Q_luft: number;
   Q_total: number;
+  referenceLoadAtMinus10C: number;
+  selectedHeater: HeaterModel;
   validation: { status: string; message: string };
   /**
    * Warum es kein Ergebnis gibt — `null` heißt: gerechnet werden durfte.
@@ -916,33 +890,43 @@ function ResultsView({
   const detailsOpen = detailsOverride ?? !isDesktopLg;
 
   return (
-    <Card
-      className="scroll-mt-24 gap-0 rounded-none border border-rule bg-bone py-0 shadow-none ring-0"
+    <section
+      data-slot="card"
+      className="scroll-mt-24 border border-rule bg-bone"
       id="section-ergebnis"
+      aria-labelledby="heizung-ergebnis-titel"
     >
-      <CardHeader className="border-b border-rule bg-paper px-4 py-3">
-        <CardTitle className="kicker flex items-center gap-2 text-ink-soft">
-          <Gauge className="h-4 w-4 text-copper" aria-hidden="true" />
+      <div className="flex items-center justify-between gap-2 border-b border-rule px-5 py-3">
+        <h2 id="heizung-ergebnis-titel" className="text-sm font-semibold text-ink">
           Ergebnisse &amp; Sicherheitsanalyse
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4 px-4 py-4">
+        </h2>
+        <span className="caption-xs font-medium text-ink-soft">Max. Last</span>
+      </div>
+      <div className="space-y-4 px-5 py-4">
         {notice ? (
           <div
+            data-testid="heizung-status-band"
             className={cn(
-              'warn-card rounded-none border-0 border-l-2',
-              notice.tone === 'critical' ? 'warn-card-critical' : 'warn-card-info'
+              'flex items-start gap-2.5 rounded-none border-0 border-l-2 py-1 pl-3',
+              notice.tone === 'critical' ? 'border-signal' : 'border-rule-strong'
             )}
             role={notice.tone === 'critical' ? 'alert' : 'status'}
           >
             {notice.tone === 'critical' ? (
-              <AlertOctagon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+              <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-signal" aria-hidden="true" />
             ) : (
-              <Thermometer className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+              <Thermometer className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft" aria-hidden="true" />
             )}
-            <div>
-              <p className="text-base font-semibold">{notice.title}</p>
-              <p className="mt-1 text-sm leading-relaxed">{notice.body}</p>
+            <div className="min-w-0">
+              <p
+                className={cn(
+                  'text-sm font-semibold',
+                  notice.tone === 'critical' ? 'text-signal' : 'text-ink'
+                )}
+              >
+                {notice.title}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-ink-soft">{notice.body}</p>
             </div>
           </div>
         ) : (
@@ -974,7 +958,6 @@ function ResultsView({
                       Watt
                     </span>
                   </p>
-                  <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
                 </div>
                 <p className="caption-xs text-ink-soft">
                   Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
@@ -982,7 +965,22 @@ function ResultsView({
               </div>
             </div>
 
-            {/* Fit Status */}
+            {/* Data-driven SVG Thermal Visuals */}
+            <HeaterModulationBar
+              heater={selectedHeater}
+              designLoadW={Q_total}
+              referenceLoadAtMinus10CW={referenceLoadAtMinus10C}
+              isStale={isStale}
+            />
+
+            <HeatLossSplitBar
+              transmissionW={Q_trans}
+              ventilationW={Q_luft}
+              totalW={Q_total}
+              isStale={isStale}
+            />
+
+            {/* Flat Hairline-Accented Fit Status */}
             <div className="border-t border-rule pt-3.5">
               <ValidationCard validation={validation} recommendedName={recommendedName} />
             </div>
@@ -1070,7 +1068,7 @@ function ResultsView({
                   <div className="grid grid-cols-2 divide-x divide-rule">
                     <div className="flex min-w-0 flex-col items-start gap-1 py-2.5 pr-2.5">
                       <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
-                        <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">
+                        <span className="min-w-0 text-xs leading-tight font-medium text-ink-soft">
                           Transmission
                         </span>
                         <InfoHint title="Transmissionswärmeverlust" align="left" compact>
@@ -1089,7 +1087,7 @@ function ResultsView({
                     </div>
                     <div className="flex min-w-0 flex-col items-start gap-1 py-2.5 pl-2.5">
                       <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
-                        <span className="kicker min-w-0 leading-tight tracking-normal hyphens-auto text-ink-soft">
+                        <span className="min-w-0 text-xs leading-tight font-medium hyphens-auto text-ink-soft">
                           Lüftungsverlust
                         </span>
                         <InfoHint title="Lüftungswärmeverlust" align="right" compact>
@@ -1112,7 +1110,7 @@ function ResultsView({
 
                 {/* Sizing Reference */}
                 <div className="border-t border-rule pt-3">
-                  <p className="kicker text-ink-soft">Referenzwerte</p>
+                  <p className="text-xs font-semibold text-ink">Referenzwerte</p>
                   <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-ink-soft">
                     <li>
                       <strong className="text-ink">≤ 2.200 W:</strong> Ideal für kompakte 2-kW-Standheizungen.
@@ -1131,12 +1129,12 @@ function ResultsView({
             </details>
           </>
         )}
-      </CardContent>
+      </div>
 
-      <CardFooter className="justify-center border-t border-rule bg-paper py-2.5">
+      <div className="border-t border-rule px-5 py-2.5 text-center">
         <p className="caption-xs text-ink-soft">Thermodynamik-Berechnung nach Camper-Standard</p>
-      </CardFooter>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -1493,6 +1491,8 @@ export function HeizungRechnerClient() {
   const Q_trans = computedSnapshot ? computedSnapshot.metrics.Q_trans : 0;
   const Q_luft = computedSnapshot ? computedSnapshot.metrics.Q_luft : 0;
   const Q_total = computedSnapshot ? computedSnapshot.metrics.Q_total : 0;
+  const referenceLoadAtMinus10C = computedSnapshot ? computedSnapshot.referenceLoadAtMinus10C : 0;
+  const displayedHeater = computedSnapshot ? computedSnapshot.selectedHeater : selectedHeater;
 
   const notice = useMemo<ResultNotice | null>(() => {
     if (displayedSnapshot?.kind === 'no-heating-demand') {
@@ -1578,9 +1578,9 @@ export function HeizungRechnerClient() {
       </div>
 
       {/* Two-Column Calculator Layout */}
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] print:grid-cols-1">
-        {/* Left Input Column */}
-        <div className="min-w-0 space-y-6">
+      <div className="mt-6 grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px] print:grid-cols-1">
+        {/* Left Input Column — Open Hairline-Divided Worksheet */}
+        <div className="min-w-0">
           {/* Non-sticky inline section jump row */}
           <nav
             aria-label="Abschnitte"
@@ -1598,45 +1598,47 @@ export function HeizungRechnerClient() {
             <SectionAnchor id="section-ergebnis" label="Ergebnis" className="lg:hidden" />
           </nav>
 
-          <VehicleConfiguration
-            selectedVehicleId={selectedVehicleId}
-            setSelectedVehicleId={handleSelectVehicle}
-          />
+          <div className="divide-y divide-rule">
+            <VehicleConfiguration
+              selectedVehicleId={selectedVehicleId}
+              setSelectedVehicleId={handleSelectVehicle}
+            />
 
-          <HeaterSelection
-            selectedHeaterId={selectedHeaterId}
-            setSelectedHeaterId={handleSelectHeater}
-            recommendedHeaterId={recommendedHeater?.id ?? null}
-          />
+            <HeaterSelection
+              selectedHeaterId={selectedHeaterId}
+              setSelectedHeaterId={handleSelectHeater}
+              recommendedHeaterId={recommendedHeater?.id ?? null}
+            />
 
-          <TemperatureInputs
-            tempInside={tempInside}
-            setTempInside={handleTempInsideChange}
-            tempInsideError={tempInsideError}
-            tempOutside={tempOutside}
-            setTempOutside={handleTempOutsideChange}
-            tempOutsideError={tempOutsideError}
-          />
+            <TemperatureInputs
+              tempInside={tempInside}
+              setTempInside={handleTempInsideChange}
+              tempInsideError={tempInsideError}
+              tempOutside={tempOutside}
+              setTempOutside={handleTempOutsideChange}
+              tempOutsideError={tempOutsideError}
+            />
 
-          <InsulationInputs
-            insulationThickness={insulationThickness}
-            setInsulationThickness={handleInsulationThicknessChange}
-          />
+            <InsulationInputs
+              insulationThickness={insulationThickness}
+              setInsulationThickness={handleInsulationThicknessChange}
+            />
 
-          <AdvancedParameters
-            windowArea={windowArea}
-            setWindowArea={handleWindowAreaChange}
-            windowAreaError={windowAreaError}
-            insulationCoverage={insulationCoverage}
-            setInsulationCoverage={handleInsulationCoverageChange}
-            insulationCoverageError={insulationCoverageError}
-            quickHeat={quickHeat}
-            setQuickHeat={handleQuickHeatChange}
-            tempOutside={tempOutside}
-            tempInside={tempInside}
-            open={advancedOpen}
-            onOpenChange={setAdvancedOpenOverride}
-          />
+            <AdvancedParameters
+              windowArea={windowArea}
+              setWindowArea={handleWindowAreaChange}
+              windowAreaError={windowAreaError}
+              insulationCoverage={insulationCoverage}
+              setInsulationCoverage={handleInsulationCoverageChange}
+              insulationCoverageError={insulationCoverageError}
+              quickHeat={quickHeat}
+              setQuickHeat={handleQuickHeatChange}
+              tempOutside={tempOutside}
+              tempInside={tempInside}
+              open={advancedOpen}
+              onOpenChange={setAdvancedOpenOverride}
+            />
+          </div>
         </div>
 
         {/* Right Sticky Live Result Rail */}
@@ -1652,6 +1654,8 @@ export function HeizungRechnerClient() {
             Q_trans={Q_trans}
             Q_luft={Q_luft}
             Q_total={Q_total}
+            referenceLoadAtMinus10C={referenceLoadAtMinus10C}
+            selectedHeater={displayedHeater}
             validation={validation}
             notice={notice}
             isStale={isStale}

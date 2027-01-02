@@ -62,6 +62,10 @@ const REACT_FLOW_STYLE: React.CSSProperties = {
   backgroundColor: 'var(--canvas-bg)',
 };
 
+const REACT_FLOW_PRO_OPTIONS = {
+  hideAttribution: true,
+} as const;
+
 export function FlowCanvas() {
   const canvasWrapperRef = useRef<HTMLDivElement>(null);
   const cableRoutes = useCableRoutes();
@@ -513,6 +517,7 @@ export function FlowCanvas() {
               }}
               aria-label={`${store.viewMode === 'water' ? 'Wasserplan' : 'Elektrik-Schaltplan'} Arbeitsfläche`}
               ariaLabelConfig={FLOW_ARIA_LABEL_CONFIG}
+              proOptions={REACT_FLOW_PRO_OPTIONS}
               style={REACT_FLOW_STYLE}
               className={`planner-canvas planner-detail-${store.detailLevel} ${store.isLayoutPending ? 'planner-layout-animating' : ''}`}
             >

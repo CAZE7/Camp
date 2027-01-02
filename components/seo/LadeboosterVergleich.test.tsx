@@ -165,6 +165,53 @@ describe('LadeboosterVergleich — fertige Scan-Schicht', () => {
       expect(label).not.toContain('//');
     }
   });
+
+  it('zeigt das B2B-Prinzipschaltbild sichtbar außerhalb von <details> über der Vergleichstabelle', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const geraeteSection = container.querySelector('#vergleich-geraete');
+    expect(geraeteSection).not.toBeNull();
+
+    const schematic = geraeteSection?.querySelector('figure.lb-schematic');
+    const tableWrap = geraeteSection?.querySelector('.lb-table-wrap');
+    expect(schematic).not.toBeNull();
+    expect(tableWrap).not.toBeNull();
+    expect(schematic?.closest('details')).toBeNull();
+    expect(
+      Boolean(
+        schematic &&
+        tableWrap &&
+        schematic.compareDocumentPosition(tableWrap) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true);
+
+    const svg = schematic?.querySelector('svg');
+    expect(svg).not.toBeNull();
+    expect(schematic?.querySelectorAll('[data-lb-fuse]')).toHaveLength(2);
+    expect(svg?.textContent).toContain('Starterbatterie');
+    expect(svg?.textContent).toContain('Ladebooster');
+    expect(svg?.textContent).toContain('Bordbatterie');
+    expect(svg?.textContent).toContain('Sicherung am Pol');
+    expect(svg?.textContent).toContain('D+ / Klemme 15');
+    expect(svg?.textContent).toContain('Masse in gleichem Querschnitt');
+
+    // Kein verstecktes SVG mehr im eingeklappten Rechen-Abschnitt.
+    expect(container.querySelector('#vergleich-rechnung svg')).toBeNull();
+  });
+
+  it('verwendet für jedes SVG-<text>-Label eine Schriftgröße von mindestens 12 px', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const svgTexts = Array.from(container.querySelectorAll('svg text'));
+    expect(svgTexts.length).toBeGreaterThan(0);
+
+    for (const textEl of svgTexts) {
+      const rawSize = textEl.getAttribute('font-size');
+      const parsed = rawSize ? Number.parseFloat(rawSize) : Number.NaN;
+      expect(
+        parsed,
+        `SVG <text> "${textEl.textContent?.trim()}" hat font-size="${rawSize}"`
+      ).toBeGreaterThanOrEqual(12);
+    }
+  });
 });
 
 /** Das Stylesheet gehört nur noch auf diese Route, nicht in die globale Kopfzeile. */

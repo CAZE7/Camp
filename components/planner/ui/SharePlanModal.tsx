@@ -248,7 +248,7 @@ export function SharePlanModal() {
           {liveStatusMessage}
         </div>
         {snapshot?.projectEmpty ? (
-          <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+          <p className="rounded border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             Der Plan ist noch leer — füge zuerst Bauteile hinzu, bevor du ihn teilst.
           </p>
         ) : (
@@ -269,7 +269,7 @@ export function SharePlanModal() {
                     clearCopied('url');
                   }}
                   aria-labelledby="share-mode-label"
-                  className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
+                  className="grid grid-cols-1 gap-1.5 rounded border border-border bg-muted/40 p-1 sm:grid-cols-2"
                 >
                   <RadioCardOption
                     value="readonly"
@@ -397,7 +397,7 @@ export function SharePlanModal() {
               className="flex flex-col gap-2 border-t border-border pt-4"
               aria-labelledby="share-pinterest-label"
             >
-              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <span
                     id="share-pinterest-label"

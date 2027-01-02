@@ -159,7 +159,7 @@ export default function GuidesOverview() {
         </SiteSection>
 
         <SiteSection id="haltung" kicker="Redaktioneller Maßstab" title="Wie diese Guides geschrieben sind">
-          <div className="grid gap-x-8 gap-y-4 text-sm leading-relaxed text-ink-soft md:grid-cols-2">
+          <div className="grid gap-x-8 gap-y-4 text-sm leading-relaxed text-ink-soft md:grid-cols-3">
             {GUIDES_OVERVIEW_PRINCIPLES.map((principle) => (
               <p key={principle.heading} className="border-t border-rule pt-3">
                 <strong className="font-semibold text-ink">{principle.heading}</strong> {principle.body}

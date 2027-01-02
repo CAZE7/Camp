@@ -32,15 +32,15 @@ export interface InlineFeedbackBannerProps {
 
 const DIALOG_TONE = {
   success: {
-    border: 'border-l-success',
+    container: 'border-success/40 bg-success/10',
     icon: <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />,
   },
   error: {
-    border: 'border-l-destructive',
+    container: 'border-warn-critical-border bg-warn-critical-bg',
     icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />,
   },
   info: {
-    border: 'border-l-oxide',
+    container: 'border-oxide/40 bg-oxide/10',
     icon: <Info className="mt-0.5 h-4 w-4 shrink-0 text-oxide" aria-hidden="true" />,
   },
 } as const;
@@ -130,8 +130,8 @@ export function InlineFeedbackBanner({
           <div
             data-testid={bannerTestId}
             className={cn(
-              'flex items-start gap-2 border border-l-4 border-border bg-surface-panel px-3 py-2 text-sm text-foreground',
-              DIALOG_TONE[tone].border
+              'flex items-start gap-2 rounded border px-3 py-2 text-sm text-foreground',
+              DIALOG_TONE[tone].container
             )}
           >
             {DIALOG_TONE[tone].icon}

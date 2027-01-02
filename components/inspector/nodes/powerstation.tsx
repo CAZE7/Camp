@@ -6,7 +6,7 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import { buildSchemaRules, COMMON_RULES } from '../../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
-import { RcdTypeSelectField } from '../ProtectionControls';
+import { InspectorRcdSection } from '../ProtectionControls';
 import { solarArrayTopologyOf, SOLAR_DESIGN_MIN_TEMPERATURE_C } from '../../../lib/solar';
 import { getEdgeDomain } from '../../../lib/electrical';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
@@ -185,7 +185,7 @@ export function PowerstationInspector({
     <>
       <InspectorSection title="Live-Status" defaultOpen>
         <div
-          className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-2.5 text-xs"
+          className="flex flex-col gap-1.5 rounded border border-border bg-muted/30 p-2.5 text-xs"
           data-testid="powerstation-live-status"
         >
           <div className="flex items-center justify-between gap-2">
@@ -457,38 +457,14 @@ export function PowerstationInspector({
             onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
           />
 
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-            <input
-              type="checkbox"
-              checked={hasRcd}
-              onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-              className="rounded border-control-border text-primary focus:ring-ring"
-            />
-            <span>Integrierter FI-Schutzschalter (RCD)</span>
-          </label>
-
-          {hasRcd && (
-            <div className="mt-1 flex flex-col gap-2 rounded border border-border p-3">
-              <RcdTypeSelectField
-                controlId={`${node.id}-rcdType`}
-                label="FI-Typ des integrierten FI/LS"
-                help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
-                value={data.rcdType}
-                onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-              />
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-                <input
-                  type="checkbox"
-                  checked={data.rcdProofNoSmoothDc === true}
-                  onChange={(event) =>
-                    onUpdateNodeData?.(node.id, { rcdProofNoSmoothDc: event.target.checked })
-                  }
-                  className="rounded border-control-border text-primary focus:ring-ring"
-                />
-                <span>Herstellernachweis: keine glatten Gleichfehlerströme</span>
-              </label>
-            </div>
-          )}
+          <InspectorRcdSection
+            nodeId={node.id}
+            sourceType="powerstation"
+            hasRcd={hasRcd}
+            rcdType={data.rcdType}
+            rcdProofNoSmoothDc={data.rcdProofNoSmoothDc === true}
+            onUpdate={(patch) => onUpdateNodeData?.(node.id, patch)}
+          />
         </div>
       </InspectorSection>
 

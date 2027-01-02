@@ -7,14 +7,18 @@ import {
 import { buildSchemaRules, COMMON_RULES, type ValidationRule } from '../../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
-import { RcdTypeSelectField } from '../ProtectionControls';
+import { InspectorRcdSection } from '../ProtectionControls';
 import {
   calculateBoosterInputCurrent,
   isDcdcControlSignal,
   recommendMinimumFuseAmps,
   type DcdcControlSignal,
 } from '../../../lib/alternator';
-import { SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET, solarTempCoefficientPerKelvin } from '../../../lib/solar';
+import {
+  buildSolarElectricPatch,
+  SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
+  solarTempCoefficientPerKelvin,
+} from '../../../lib/solar';
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../../lib/acProtection';
 import {
   DEFAULT_CONVERTER_EFFICIENCY_PERCENT,
@@ -306,30 +310,13 @@ export function ShorePowerInspector({
     <div className="flex flex-col gap-2">
       <InspectorSection title="Anschluss" defaultOpen>
         <div className="flex flex-col gap-3">
-          <label className="flex items-center gap-2 text-sm text-foreground">
-            <input
-              type="checkbox"
-              checked={node.data?.hasRcd || false}
-              onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
-              className="rounded border-control-border text-primary focus:ring-ring"
-            />
-            RCD (FI-Schalter) 30mA installiert
-          </label>
-          {!node.data?.hasRcd && (
-            <div className="warn-card warn-card-critical p-2 text-xs">
-              Ein FI-Schutzschalter (max. 30mA) ist bei Landstromanschlüssen vorgeschrieben (DIN VDE
-              0100-721).
-            </div>
-          )}
-          {node.data?.hasRcd && (
-            <RcdTypeSelectField
-              controlId={`${node.id}-rcdType`}
-              label="FI-Typ (RCD)"
-              help="Fehlerstromtyp des 30-mA-RCD am Landstromanschluss (z. B. Typ A als Standard oder Typ B bei möglichen glatten Gleichfehlerströmen)."
-              value={node.data?.rcdType}
-              onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-            />
-          )}
+          <InspectorRcdSection
+            nodeId={node.id}
+            sourceType="shorePower"
+            hasRcd={node.data?.hasRcd === true}
+            rcdType={node.data?.rcdType}
+            onUpdate={(patch) => onUpdateNodeData?.(node.id, patch)}
+          />
           {/*
             ELEC-003: `rating` ist die modellierte Absicherung des
             Landstromanschlusses (CEE 16 A / 32 A …). `sizeAcEdges` liest den
@@ -565,7 +552,9 @@ export function SolarInspector({
             min="0"
             value={node.data?.watts || 0}
             rules={buildSchemaRules('solar', 'watts', 'W', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'watts', val))
+            }
           />
           <InspectorNumberField
             id={`${node.id}-voltage`}
@@ -575,7 +564,9 @@ export function SolarInspector({
             isFloat={true}
             value={node.data?.vmp ?? node.data?.voltage ?? 0}
             rules={buildSchemaRules('solar', 'vmp', 'V', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'vmp', val))
+            }
           />
           <InspectorNumberField
             id={`${node.id}-ampsSolar`}
@@ -585,7 +576,9 @@ export function SolarInspector({
             isFloat={true}
             value={node.data?.amps || 0}
             rules={buildSchemaRules('solar', 'amps', 'A', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'amps', val))
+            }
           />
           {/* ELE-007: Datenblattwerte für Isc/Voc — ohne sie schätzt/kappt der Planer
           konservativ bzw. fordert den Wert für die Voc-Fensterprüfung an. */}
