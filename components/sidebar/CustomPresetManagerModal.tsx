@@ -574,7 +574,7 @@ function CustomPresetManagerModalContent({
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               mobileView === 'list'
-                ? 'border border-control-border bg-card text-foreground shadow-2xs'
+                ? 'border border-control-border bg-card text-foreground'
                 : 'border border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -588,7 +588,7 @@ function CustomPresetManagerModalContent({
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               mobileView === 'editor'
-                ? 'border border-control-border bg-card text-foreground shadow-2xs'
+                ? 'border border-control-border bg-card text-foreground'
                 : 'border border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -674,10 +674,10 @@ function CustomPresetManagerModalContent({
                       )}
                     >
                       <span className="truncate text-xs font-semibold">{preset.label}</span>
-                      <span className="truncate text-[11px] text-muted-foreground">
+                      <span className="truncate text-xs text-muted-foreground">
                         {preset.manufacturer} · {TYPE_LABELS[preset.type]}
                       </span>
-                      <span className="truncate font-mono text-[10px] text-muted-foreground">
+                      <span className="truncate font-mono text-xs text-muted-foreground">
                         {preset.specsSummary}
                       </span>
                     </button>
@@ -703,7 +703,7 @@ function CustomPresetManagerModalContent({
               <h3 className="text-sm font-semibold text-foreground">
                 {selectedRecord ? `Modell bearbeiten: ${selectedRecord.label}` : 'Neues Modell anlegen'}
               </h3>
-              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+              <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
                 {previewSummary}
               </span>
             </div>
@@ -1175,7 +1175,7 @@ function CustomPresetManagerModalContent({
                             </select>
                           </div>
                           {slotError && (
-                            <p id={slotErrorId} className="text-[11px] font-medium text-destructive">
+                            <p id={slotErrorId} className="text-xs font-medium text-destructive">
                               {slotError}
                             </p>
                           )}
@@ -1758,7 +1758,7 @@ function NumberField({
         )}
       />
       {activeError && (
-        <p id={errorId} className="mt-1 text-[11px] font-medium text-destructive">
+        <p id={errorId} className="mt-1 text-xs font-medium text-destructive">
           {activeError}
         </p>
       )}

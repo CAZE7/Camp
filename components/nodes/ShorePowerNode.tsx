@@ -62,7 +62,7 @@ const ShorePowerNode = function ({
         <div
           data-testid="shore-rcd-badge"
           data-rcd-status={rcdBadge.status}
-          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
+          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-xs font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
         >
           {rcdBadge.label}
         </div>

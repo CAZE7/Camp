@@ -108,7 +108,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       {isCombi && (
         <div
           data-testid="inverter-combi-badge"
-          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-[11px] font-semibold text-foreground"
+          className="mb-2 rounded border border-border bg-secondary px-1.5 py-0.5 text-center text-xs font-semibold text-foreground"
         >
           Kombi
           {chargerAmps > 0 ? ` · ${formatNumberDe(chargerAmps)} A Lader` : ''}
@@ -133,7 +133,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         <div
           data-testid="inverter-rcd-badge"
           data-rcd-status={rcdBadge.status}
-          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
+          className={`mt-0.5 inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-xs font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
         >
           {rcdBadge.label}
         </div>

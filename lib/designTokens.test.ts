@@ -2182,28 +2182,71 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
     expect(offenders, `Radius > 4px in app/ladebooster-vergleich.css:\n${offenders.join('\n')}`).toEqual([]);
   });
 
-  it('components/planner/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML-Elementen', () => {
-    // Explizite SVG-Ausnahme: Diagramm-Beschriftungen in SVG-<text>/<tspan>-Elementen
-    // (z. B. `LiveEblSchematicPreview` in `components/planner/EblRetrofitWizard.tsx`)
-    // arbeiten in SVG-viewBox-Koordinaten statt CSS-Pixeln und bleiben ausgenommen.
-    const SVG_TEXT_TAGS = new Set(['text', 'tspan']);
-    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
-    const offenders: string[] = [];
-
+  const walkGuardedComponentFiles = (): string[] => {
+    // Explizite Ausnahme: Interne Blueprint-Doku unter `components/design-system/`
+    // zeigt Referenz-Spezifikationen außerhalb der produktiven Planer-Oberfläche.
+    const EXEMPT_DIR_PREFIXES = ['components/design-system/'];
     const walkFiles = (dir: string): string[] => {
       const out: string[] = [];
       for (const entry of readdirSync(dir)) {
-        const full = join(dir, entry);
+        const full = join(dir, entry).replace(/\\/g, '/');
         if (statSync(full).isDirectory()) {
-          if (entry !== 'node_modules') out.push(...walkFiles(full));
+          if (entry === 'node_modules') continue;
+          if (EXEMPT_DIR_PREFIXES.some((prefix) => `${full}/`.startsWith(prefix))) continue;
+          out.push(...walkFiles(full));
         } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
-          out.push(full.replace(/\\/g, '/'));
+          out.push(full);
         }
       }
       return out;
     };
+    return walkFiles('components');
+  };
 
-    for (const file of walkFiles('components/planner')) {
+  const collectStringNodes = (root: ts.Node): ts.Node[] => {
+    const out: ts.Node[] = [];
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        out.push(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(root);
+    return out;
+  };
+
+  it('components/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML-Elementen', () => {
+    // Explizite Ausnahmen:
+    // 1. SVG-<text>/<tspan>-Elemente (z. B. `LiveEblSchematicPreview` in
+    //    `components/planner/EblRetrofitWizard.tsx`) arbeiten in SVG-viewBox-Koordinaten.
+    // 2. Interne Blueprint-Doku unter `components/design-system/` (s. `walkGuardedComponentFiles`).
+    // 3. Kompakte 12-Monats-Balkendiagramm-Achsenbeschriftungen (`100 %` und Monatsinitialen)
+    //    innerhalb `data-testid="solar-monthly-coverage"` in `components/rechner/SolaranlageRechner.tsx`.
+    const SVG_TEXT_TAGS = new Set(['text', 'tspan']);
+    const SOLAR_CHART_FILE = 'components/rechner/SolaranlageRechner.tsx';
+    const SOLAR_CHART_TEST_ID = 'solar-monthly-coverage';
+    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
+    const offenders: string[] = [];
+
+    const hasTestId = (el: ts.JsxOpeningLikeElement, sf: ts.SourceFile, expected: string): boolean => {
+      for (const prop of el.attributes.properties) {
+        if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'data-testid' || !prop.initializer) {
+          continue;
+        }
+        if (ts.isStringLiteral(prop.initializer) && prop.initializer.text === expected) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (const file of walkGuardedComponentFiles()) {
       const src = readFileSync(resolve(process.cwd(), file), 'utf8');
       const sf = ts.createSourceFile(
         file,
@@ -2213,35 +2256,77 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
         file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
       );
 
-      const visit = (node: ts.Node) => {
-        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const visit = (node: ts.Node, insideExemptSolarChart: boolean) => {
+        const nextExempt =
+          insideExemptSolarChart ||
+          (file === SOLAR_CHART_FILE &&
+            ts.isJsxElement(node) &&
+            hasTestId(node.openingElement, sf, SOLAR_CHART_TEST_ID));
+
+        if (!nextExempt && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
           const tagName = node.tagName.getText(sf);
           if (!SVG_TEXT_TAGS.has(tagName)) {
             for (const prop of node.attributes.properties) {
-              if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
-                continue;
-              }
-              const text = prop.initializer.getText(sf);
-              for (const match of text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
-                const value = Number.parseFloat(match[1] ?? '');
-                const unit = match[2];
-                const px = unit === 'rem' ? value * 16 : value;
-                if (Number.isFinite(px) && px < 12) {
-                  const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
-                  offenders.push(`${file}:${line + 1} <${tagName}> nutzt ${match[0]} (${px}px < 12px)`);
+              const targetExpr =
+                ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer
+                  ? prop.initializer
+                  : ts.isJsxSpreadAttribute(prop)
+                    ? prop.expression
+                    : null;
+              if (!targetExpr) continue;
+
+              for (const strNode of collectStringNodes(targetExpr)) {
+                const text = strNode.getText(sf);
+                for (const match of text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
+                  const value = Number.parseFloat(match[1] ?? '');
+                  const unit = match[2];
+                  const px = unit === 'rem' ? value * 16 : value;
+                  if (Number.isFinite(px) && px < 12) {
+                    const { line } = sf.getLineAndCharacterOfPosition(strNode.getStart(sf));
+                    offenders.push(`${file}:${line + 1} <${tagName}> nutzt ${match[0]} (${px}px < 12px)`);
+                  }
                 }
               }
             }
           }
         }
-        ts.forEachChild(node, visit);
+        ts.forEachChild(node, (child) => visit(child, nextExempt));
       };
-      visit(sf);
+      visit(sf, false);
     }
 
     expect(
       offenders,
-      `HTML-Elemente mit Schriftgröße < 12px in components/planner/:\n${offenders.join('\n')}`
+      `HTML-Elemente mit Schriftgröße < 12px in components/:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('components/ verwendet kein ungetokentes shadow-2xs', () => {
+    const SHADOW_2XS_RE = /\bshadow-2xs\b/g;
+    const offenders: string[] = [];
+
+    for (const file of walkGuardedComponentFiles()) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      for (const strNode of collectStringNodes(sf)) {
+        const text = strNode.getText(sf);
+        for (const match of text.matchAll(SHADOW_2XS_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(strNode.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt ${match[0]}`);
+        }
+      }
+    }
+
+    expect(
+      offenders,
+      `Ungetokentes shadow-2xs in components/ (statt flacher Hairline-Borders):\n${offenders.join('\n')}`
     ).toEqual([]);
   });
 });
