@@ -2112,6 +2112,104 @@ describe('BatteryInspector & ChargerInspector — Lichtmaschine, Euro 6 D+ & Ein
     expect(readout.textContent).toContain('30,0');
     expect(readout.textContent).toContain('30 A');
   });
+
+  it('pflegt Ausgangsspannung (V) am dcdcCharger, validiert Bereich (0, 1000] V und schreibt undefined beim Leeren', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const dcdcNode: InspectorNode<'dcdcCharger'> = {
+      id: 'dcdc-ov',
+      type: 'dcdcCharger',
+      position: { x: 0, y: 0 },
+      data: { label: 'DC-DC Wandler', amps: 20, outputVoltageV: 12 },
+    };
+
+    render(
+      <ChargerInspector node={dcdcNode} nodes={[dcdcNode]} edges={[]} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const input = screen.getByLabelText(/Ausgangsspannung \(V\)/i) as HTMLInputElement;
+    expect(input.value).toBe('12');
+
+    // Positive Dezimalzahl akzeptiert
+    fireEvent.change(input, { target: { value: '13.8' } });
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('dcdc-ov', { outputVoltageV: 13.8 });
+
+    // Obergrenze 1000 V akzeptiert
+    fireEvent.change(input, { target: { value: '1000' } });
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('dcdc-ov', { outputVoltageV: 1000 });
+
+    const callsBeforeInvalid = onUpdateNodeData.mock.calls.length;
+
+    // 0, negativ und > 1000 werden abgewiesen
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.change(input, { target: { value: '-12' } });
+    fireEvent.change(input, { target: { value: '1001' } });
+    expect(onUpdateNodeData.mock.calls.length).toBe(callsBeforeInvalid);
+
+    // Leeren setzt auf undefined zurück (Regel M, kein stiller Fallback auf 12 V)
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('dcdc-ov', { outputVoltageV: undefined });
+  });
+
+  it('zeigt deutschen Hinweis bei batterieloser DC-DC-Insel ohne outputVoltageV und blendet dcdc-current-readout ein sobald gesetzt', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const starterNode = {
+      id: 'bat-24',
+      type: 'battery' as const,
+      position: { x: 0, y: 0 },
+      data: { role: 'house' as const, chemistry: 'LiFePO4', nominalVoltage: 24 },
+    };
+    const consumerNode = {
+      id: 'load-12',
+      type: 'consumer' as const,
+      position: { x: 300, y: 0 },
+      data: { label: 'Kühlbox', watts: 60 },
+    };
+    const converterWithoutVoltage: InspectorNode<'dcdcCharger'> = {
+      id: 'dcdc-stepdown',
+      type: 'dcdcCharger',
+      position: { x: 150, y: 0 },
+      data: { label: 'Abwärtswandler', amps: 20, efficiency: 90 },
+    };
+    const edges = [
+      { id: 'e-in', source: 'bat-24', target: 'dcdc-stepdown', data: { edgeDomain: 'DC_12V' } },
+      { id: 'e-out', source: 'dcdc-stepdown', target: 'load-12', data: { edgeDomain: 'DC_12V' } },
+    ];
+
+    const { rerender } = render(
+      <ChargerInspector
+        node={converterWithoutVoltage}
+        nodes={[starterNode, converterWithoutVoltage, consumerNode]}
+        edges={edges}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    // Ohne outputVoltageV: kein Readout, stattdessen deutscher Hinweis
+    expect(screen.queryByTestId('dcdc-current-readout')).not.toBeInTheDocument();
+    const hint = screen.getByTestId('dcdc-readout-missing-hint');
+    expect(hint.textContent).toContain('Ausgangsspannung (V)');
+    expect(hint.textContent).toContain('Batteriespannung');
+
+    // Mit gesetztem outputVoltageV = 12: Readout erscheint, Hinweis verschwindet
+    const converterWithVoltage: InspectorNode<'dcdcCharger'> = {
+      ...converterWithoutVoltage,
+      data: { ...converterWithoutVoltage.data, outputVoltageV: 12 },
+    };
+    rerender(
+      <ChargerInspector
+        node={converterWithVoltage}
+        nodes={[starterNode, converterWithVoltage, consumerNode]}
+        edges={edges}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    expect(screen.queryByTestId('dcdc-readout-missing-hint')).not.toBeInTheDocument();
+    const readout = screen.getByTestId('dcdc-current-readout');
+    expect(readout.textContent).toContain('24 V');
+    expect(readout.textContent).toContain('12 V');
+    expect(readout.textContent).toContain('20,0');
+  });
 });
 
 describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {

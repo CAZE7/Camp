@@ -290,6 +290,7 @@ describe('lib/domain/customPresets', () => {
       '30 A · 100 V PV · 12/24 V'
     );
     expect(deriveSpecsSummary('dcdcCharger', { amps: 50 })).toBe('50 A');
+    expect(deriveSpecsSummary('dcdcCharger', { amps: 30, outputVoltageV: 24 })).toBe('30 A · 24 V');
     expect(deriveSpecsSummary('acBatteryCharger', { amps: 25 })).toBe('25 A');
     expect(deriveSpecsSummary('solar', { watts: 200, vmp: 21.6 })).toBe('200 Wp · 21.6 V Vmp');
     expect(deriveSpecsSummary('inverter', { continuousPower: 1600, surgePower: 3000 })).toBe(
@@ -985,5 +986,19 @@ describe('lib/domain/customPresets', () => {
     expect(rescued.presets[0]?.id).toBe('legacy-non-custom-id');
     expect(rescued.presets[0]?.data.capacity).toBe(200);
     expect(rescued.presets[0]?.data.chemistry).toBeUndefined();
+  });
+
+  it('uses German label Ausgangsspannung (V) when validating invalid dcdcCharger.outputVoltageV', () => {
+    const result = validateCustomPresetData('dcdcCharger', { amps: 30, outputVoltageV: 0 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors).toEqual([
+        expect.objectContaining({
+          field: 'outputVoltageV',
+          label: 'Ausgangsspannung (V)',
+        }),
+      ]);
+      expect(result.summary).toContain('Ausgangsspannung (V)');
+    }
   });
 });
