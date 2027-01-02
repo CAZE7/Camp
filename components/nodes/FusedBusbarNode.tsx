@@ -73,8 +73,8 @@ const FusedBusbarNode = function ({
         </div>
       )}
 
-      <div className="mb-2 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
-        <span className="rounded-full border border-border px-2 py-0.5 font-semibold">
+      <div className="mb-2 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+        <span className="rounded-[2px] border border-border px-2 py-0.5 font-semibold">
           Plus (+) &amp; Minus (−)
         </span>
         {editingField === 'rating' ? (
@@ -94,7 +94,7 @@ const FusedBusbarNode = function ({
             {...getEditableFieldProps(
               'rating',
               railRating,
-              'measure rounded-full border border-border px-2 py-0.5 font-semibold text-foreground'
+              'measure rounded-[2px] border border-border px-2 py-0.5 font-semibold text-foreground'
             )}
             title={canEdit ? 'Doppelklick zum Bearbeiten der Sammelschienen-Belastbarkeit' : undefined}
           >
@@ -110,18 +110,18 @@ const FusedBusbarNode = function ({
             data-testid={`fused-busbar-slot-${slot.slot}`}
             className="flex min-h-[68px] flex-col justify-center rounded border border-border bg-muted/40 px-2.5 py-2 text-left"
           >
-            <div className="flex items-center justify-between gap-1.5 text-[11px] leading-tight font-semibold text-foreground">
+            <div className="flex items-center justify-between gap-1.5 text-xs leading-tight font-semibold text-foreground">
               <span className="shrink-0 font-mono">
                 {slot.rating !== null ? `F${slot.slot} · ${slot.rating} A` : `F${slot.slot} · offen`}
               </span>
               {slot.fuseType !== null && (
-                <span className="truncate rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                <span className="truncate rounded-[2px] bg-card px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">
                   {FUSE_TYPE_LABELS[slot.fuseType]}
                 </span>
               )}
             </div>
             <div
-              className="mt-0.5 truncate text-[11px] text-muted-foreground"
+              className="mt-0.5 truncate text-xs text-muted-foreground"
               title={slot.label || `Abgang ${slot.slot}`}
             >
               {slot.label || `Abgang ${slot.slot}`}

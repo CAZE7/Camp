@@ -15,6 +15,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/NativeSelect';
+import { useUnmountFocusHandoff } from '@/components/ui/useUnmountFocusHandoff';
 import { cn } from '@/lib/utils';
 import { readSavedVehicleTemplateId, writeSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 import { evaluateRoofSolarTarget, type RoofSolarPlacementPlan } from '@/lib/roofSolarTarget';
@@ -477,6 +478,23 @@ function DachPlanerCanvas() {
   }, [deleteFocusSeq, isCompactViewport]);
 
   const isMobileSheetOpen = isCompactViewport && activeMobileSheet !== null;
+  const showOnboardingBanner = onboardingOpen && placementCount === 0;
+  const { triggerRef: dismissOnboardingButtonRef, wrapAction: wrapDismissOnboardingAction } =
+    useUnmountFocusHandoff<HTMLButtonElement>({
+      visible: showOnboardingBanner,
+      resolveReturnFocus: () => {
+        if (typeof document !== 'undefined') {
+          const vehicleSelect = document.getElementById('dach-vehicle-select');
+          if (vehicleSelect instanceof HTMLElement && !vehicleSelect.hasAttribute('disabled')) {
+            return vehicleSelect;
+          }
+        }
+        return desktopSidebarRef.current;
+      },
+    });
+  const handleDismissOnboarding = wrapDismissOnboardingAction(() => {
+    setOnboardingOpen(false);
+  });
 
   usePhoneSheetFocus({
     open: isMobileSheetOpen,
@@ -796,7 +814,7 @@ function DachPlanerCanvas() {
       )}
 
       {/* Onboarding */}
-      {onboardingOpen && placementCount === 0 && (
+      {showOnboardingBanner && (
         <div className="border-b border-rule bg-warn-info-bg px-4 py-3 lg:px-5">
           <div className="mx-auto flex max-w-6xl items-start justify-between gap-3">
             <div className="flex items-start gap-3 text-sm text-warn-info">
@@ -817,8 +835,9 @@ function DachPlanerCanvas() {
               </div>
             </div>
             <button
+              ref={dismissOnboardingButtonRef}
               type="button"
-              onClick={() => setOnboardingOpen(false)}
+              onClick={handleDismissOnboarding}
               className="flex h-11 w-11 shrink-0 items-center justify-center text-warn-info hover:bg-surface-raised/60 focus-visible:ring-2 focus-visible:ring-warn-info focus-visible:outline-none"
               aria-label="Anleitung schließen"
             >

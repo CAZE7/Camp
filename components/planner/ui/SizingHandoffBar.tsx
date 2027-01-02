@@ -835,7 +835,7 @@ export function SizingHandoffBar({
       className={
         isDocked
           ? 'w-full shrink-0 border-t border-rule-strong bg-surface-panel text-xs text-foreground'
-          : 'border border-rule-strong bg-surface-panel text-xs text-foreground shadow-lg'
+          : 'border border-rule-strong bg-surface-panel text-xs text-foreground shadow-[var(--cad-shadow-overlay)]'
       }
     >
       {/* Header Row */}

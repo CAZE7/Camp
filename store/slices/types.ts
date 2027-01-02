@@ -246,7 +246,7 @@ export interface PlannerState {
   setVehicleTemplateId: (vehicleTemplateId: string | null) => void;
 
   waterWarning: string | null;
-  setWaterWarning: (warning: string | null) => void;
+  setWaterWarning: (warning: string | null, autoClearMs?: number) => void;
 
   firstTappedHandle: { nodeId: string; handleId: string; handleType: string } | null;
   setFirstTappedHandle: (

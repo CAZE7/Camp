@@ -297,6 +297,10 @@ test.describe('UX-009: Kabel-Umhängen auf Canvas, Kontextmenü und Inspector', 
       await detailsButton.click();
     }
 
+    const endpointsToggle = page.getByRole('button', { name: /Anschlüsse/i });
+    await expect(endpointsToggle).toBeVisible({ timeout: 10000 });
+    await endpointsToggle.click();
+
     const targetSelect = page.getByTestId('edge-target-endpoint');
     await expect(targetSelect).toBeVisible({ timeout: 10000 });
 
