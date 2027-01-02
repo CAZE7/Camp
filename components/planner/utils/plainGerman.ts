@@ -1,3 +1,4 @@
+import { LOAD_CLASS_LABELS } from '../../../lib/verify/types';
 import { getComponentSpec } from '../../registry';
 
 /**
@@ -46,6 +47,19 @@ const SCHEMA_FIELD_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?:`interlocked`|\binterlocked\b)/g, 'Verriegelung'],
   [/(?:`hasTransferSwitch`|\bhasTransferSwitch\b)/g, 'integrierte Netzvorrangschaltung'],
   [/(?:`manufacturerIzA`|\bmanufacturerIzA\b)/g, 'Datenblatt-Strombelastbarkeit'],
+  [/(?:`fuseType`|\bfuseType\b)/g, 'Sicherungsbauform'],
+  [/(?:`fuseMaxVoltageV`|\bfuseMaxVoltageV\b)/g, 'max. Sicherungsspannung'],
+  [/(?:`fuseBreakingCapacity`|\bfuseBreakingCapacity\b)/g, 'Abschaltvermögen'],
+  [/(?:`preArcingI2tA2s`|\bpreArcingI2tA2s\b)/g, 'Schmelzintegral'],
+  [/(?:`clearingI2tA2s`|\bclearingI2tA2s\b)/g, 'Ausschaltintegral'],
+  [/(?:`assignedEdges`|\bassignedEdges\b)/g, 'zugeordnete Leitungen'],
+];
+
+const LOAD_CLASS_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bcharging\b/g, LOAD_CLASS_LABELS.charging],
+  [/\bsensitive\b/g, LOAD_CLASS_LABELS.sensitive],
+  [/\bstandard\b/g, LOAD_CLASS_LABELS.standard],
+  [/\bsafety\b/g, LOAD_CLASS_LABELS.safety],
 ];
 
 const AUTO_NODE_TYPE: Readonly<Record<string, string>> = {
@@ -112,11 +126,16 @@ export function toPlainGerman(text: string): string {
     .replace(/`i2A`/g, 'Prüfstrom laut Datenblatt')
     .replace(/\bi2A\b/g, 'Prüfstrom laut Datenblatt');
   for (const [pattern, replacement] of SCHEMA_FIELD_LABELS) result = result.replace(pattern, replacement);
+  for (const [pattern, replacement] of LOAD_CLASS_PATTERNS) result = result.replace(pattern, replacement);
   result = result
     .replace(/\(\s*Regel\s+[^)]*\)/g, '')
+    .replace(/\bRegel\s+[A-Z]\d*\s*:\s*/g, '')
     .replace(NOTE_MARKER, '')
+    .replace(/\(\s*VDE_AMPACITY\s*\)/g, '')
+    .replace(/\bVDE_AMPACITY\b/g, 'Belastbarkeitstabelle')
     .replace(/\(\s*DERATE_FACTOR(?:\s*,\s*AUDIT\s+[A-Z]{2,6}-\d{3}[A-Za-z0-9-]*)?\s*\)/g, '')
     .replace(/\bDERATE_FACTOR\b/g, '')
+    .replace(/\bUNKNOWN\b/g, 'unbekannt')
     .replace(AUDIT_MARKER, '')
     .replace(RULE_ID, '')
     .replace(AUTO_RULE_ID, '')

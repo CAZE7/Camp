@@ -2033,4 +2033,65 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
       true
     );
   });
+
+  it('VDR-001 & VDR-002: nutzt deutsche Lastklassen-Namen und Bauteilpaare statt roher Enums oder Edge-IDs', () => {
+    const cases = [
+      { loadClass: 'charging', expectedLabel: 'Ladekreis' },
+      { loadClass: 'sensitive', expectedLabel: 'Sensibel / Mess- & Funktechnik' },
+      { loadClass: 'standard', expectedLabel: 'Standard' },
+      { loadClass: 'safety', expectedLabel: 'Sicherheitsrelevant' },
+    ] as const;
+
+    for (const { loadClass, expectedLabel } of cases) {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('bat1', 'battery', {
+            label: 'Aufbaubatterie',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+          }),
+          fixtureNode('bus1', 'busbar', { label: 'Plus-Verteiler', role: 'plus', rating: 200 }),
+          fixtureNode('load1', 'consumer', {
+            label: 'Testverbraucher',
+            watts: 180,
+            hours: 2,
+            loadClass,
+          }),
+        ],
+        edges: [
+          fixtureEdge('e-raw-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+            crossSection: 1.5,
+            length: 4,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+          fixtureEdge('e-raw-bus-load', 'bus1', 'plus', 'load1', 'plus', {
+            crossSection: 1.5,
+            length: 4,
+            fuseSize: 20,
+            fuseType: 'ato',
+          }),
+        ],
+      };
+
+      const ctx = contextOf(plan);
+      const single = checkVoltageDropEdge(ctx);
+      expect(single.status).toBe('FAIL');
+      const singleEvent = single.events[0]!;
+      expect(singleEvent.message).toContain(`Lastklasse „${expectedLabel}“`);
+      expect(singleEvent.message).not.toMatch(/\b(charging|sensitive|standard|safety)\b/);
+
+      const path = checkVoltageDropPath(ctx);
+      expect(path.status).toBe('FAIL');
+      const pathEvent = path.events[0]!;
+      expect(pathEvent.message).toContain(`Lastklasse „${expectedLabel}“`);
+      expect(pathEvent.message).not.toMatch(/\b(charging|sensitive|standard|safety)\b/);
+      expect(pathEvent.autoFixRemedy).toContain('Aufbaubatterie → Plus-Verteiler');
+      expect(pathEvent.autoFixRemedy).toContain('Plus-Verteiler → Testverbraucher');
+      expect(pathEvent.autoFixRemedy).not.toContain('e-raw-bat-bus');
+      expect(pathEvent.autoFixRemedy).not.toContain('e-raw-bus-load');
+    }
+  });
 });

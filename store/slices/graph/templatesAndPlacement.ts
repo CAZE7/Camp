@@ -20,6 +20,7 @@ import { selectPlannerCapabilities } from '../../plannerCapabilities';
 import { withHistory } from '../graphInternals';
 import type { GraphSlice } from '../graphSlice';
 import type { PlannerSlice } from '../types';
+import { clearWaterWarningTimer } from '../uiSlice';
 import {
   isLayoutV2SeqCurrent,
   lockedEdgeMutations,
@@ -183,10 +184,12 @@ export const createTemplatesAndPlacementSlice: PlannerSlice<TemplatesAndPlacemen
     // dessen Ergebnis gehört zum ersetzten Plan (AP-1). Der Canvas startet den
     // neuen Lauf, sobald `isLayoutPending` zurückfällt (siehe FlowCanvas).
     nextLayoutV2Seq();
+    clearWaterWarningTimer();
     set((state) =>
       withHistory(state, {
         isLayoutPending: false,
         viewMode: 'electric',
+        waterWarning: null,
         planView: state.planView === 'circuits' ? 'detail' : state.planView,
         nodes: wired ? wired.nodes : templateNodes,
         edges: wired ? wired.edges : templateEdges,
@@ -237,10 +240,12 @@ export const createTemplatesAndPlacementSlice: PlannerSlice<TemplatesAndPlacemen
         return normalizedType === edge.type ? edge : { ...edge, type: normalizedType };
       });
       nextLayoutV2Seq();
+      clearWaterWarningTimer();
       set((state) =>
         withHistory(state, {
           isLayoutPending: false,
           viewMode: 'electric',
+          waterWarning: null,
           planView: state.planView === 'circuits' ? 'detail' : state.planView,
           nodes: planNodes,
           edges: prebuiltEdges,
@@ -259,10 +264,12 @@ export const createTemplatesAndPlacementSlice: PlannerSlice<TemplatesAndPlacemen
 
     const wired = performAutoWiring(planNodes, [], { vehicleTemplateId: nextVehicleTemplateId });
     nextLayoutV2Seq();
+    clearWaterWarningTimer();
     set((state) =>
       withHistory(state, {
         isLayoutPending: false,
         viewMode: 'electric',
+        waterWarning: null,
         planView: state.planView === 'circuits' ? 'detail' : state.planView,
         nodes: wired ? wired.nodes : planNodes,
         edges: wired ? wired.edges : [],

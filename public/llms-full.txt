@@ -247,7 +247,7 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 
 - **URL:** https://12v-planer.de/planer/
 - **Titel:** Kostenloses Programm: Camper-Schaltplan
-- **Beschreibung:** Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.
+- **Beschreibung:** Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 103 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
@@ -7093,10 +7093,10 @@ Häufige Ursache ist Unterspannung in der Glühphase. Die Heizung schaltet typis
 ## Wohnmobilzulassung für Selbstausbauer
 
 - **URL:** https://12v-planer.de/wohnmobilzulassung/
-- **Titel:** Wohnmobilzulassung 2026: Voraussetzungen und Ablauf
+- **Titel:** Wohnmobilzulassung: Voraussetzungen und Ablauf
 - **Beschreibung:** Wohnmobilzulassung für Selbstausbauer: Voraussetzungen, Ablauf, Kosten, Nachteile und die Nachweise für die 230-V-Anlage.
 - **Thema:** Wohnmobilzulassung
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Wer einen Camper selbst ausbaut und als Wohnmobil zulassen will, braucht mehr als einen TÜV-Termin. Diese Seite zeigt Voraussetzungen, Ablauf und welche Nachweise die Prüfstelle verlangen kann.
 

@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { NativeSelect } from '@/components/ui/NativeSelect';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { useUnmountFocusHandoff } from '@/components/ui/useUnmountFocusHandoff';
 import { Switch } from '@/components/ui/switch';
 import { StepperSlider } from '@/components/ui/StepperSlider';
 import { cn } from '@/lib/utils';
@@ -341,6 +342,17 @@ function HeaterSelection({
   recommendedHeaterId: string | null;
 }) {
   const selected = HEATER_CATALOG.find((h) => h.id === selectedHeaterId);
+  const showApplyRecommendation = Boolean(recommendedHeaterId && recommendedHeaterId !== selectedHeaterId);
+  const { triggerRef: applyRecommendationRef, wrapAction: wrapApplyRecommendationAction } =
+    useUnmountFocusHandoff<HTMLButtonElement>({
+      visible: showApplyRecommendation,
+      resolveReturnFocus: () => (typeof document !== 'undefined' ? document.getElementById('heater') : null),
+    });
+  const handleApplyRecommendation = wrapApplyRecommendationAction(() => {
+    if (recommendedHeaterId) {
+      setSelectedHeaterId(recommendedHeaterId);
+    }
+  });
   return (
     <Card
       className="scroll-mt-24 rounded-none border border-rule bg-bone shadow-none ring-0"
@@ -392,11 +404,12 @@ function HeaterSelection({
           <div className="border border-rule bg-paper p-3 text-sm text-ink-soft">{selected.description}</div>
         )}
 
-        {recommendedHeaterId && recommendedHeaterId !== selectedHeaterId && (
+        {showApplyRecommendation && recommendedHeaterId && (
           <Button
+            ref={applyRecommendationRef}
             type="button"
             variant="outline"
-            onClick={() => setSelectedHeaterId(recommendedHeaterId)}
+            onClick={handleApplyRecommendation}
             className="w-full gap-2 border-oxide/40 text-oxide hover:bg-paper"
           >
             <Check className="h-4 w-4" aria-hidden="true" />

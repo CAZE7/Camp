@@ -202,17 +202,70 @@ describe('PowerstationNode', () => {
       expect(falseBadge.className).toContain('text-warn-critical');
     });
 
-    it('renders success badge with Ja or Typ label when hasRcd is true', () => {
+    it('renders unverified warning badge when rcdType is omitted or unproven A/F, critical for Type AC, and ok for Type B or proven A/F', () => {
       const { rerender } = render(
         <ReactFlowProvider>
           <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true }} />
         </ReactFlowProvider>
       );
 
-      const okBadge = screen.getByTestId('powerstation-rcd-badge');
-      expect(okBadge).toHaveTextContent('RCD (30mA): Ja');
-      expect(okBadge).toHaveAttribute('data-rcd-status', 'ok');
-      expect(okBadge.className).toContain('text-success');
+      const omittedTypeBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(omittedTypeBadge).toHaveTextContent('RCD (30mA): Typ ungeklärt');
+      expect(omittedTypeBadge).toHaveAttribute('data-rcd-status', 'unverified');
+      expect(omittedTypeBadge.className).toContain('text-warn-warning');
+      expect(omittedTypeBadge.className).toContain('bg-warn-warning-bg');
+      expect(omittedTypeBadge.className).toContain('border-warn-warning-border');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode
+            id="ps-rcd"
+            data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'AC' }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const invalidBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(invalidBadge).toHaveTextContent('RCD (30mA): Typ AC (unzulässig)');
+      expect(invalidBadge).toHaveAttribute('data-rcd-status', 'invalid');
+      expect(invalidBadge.className).toContain('text-warn-critical');
+      expect(invalidBadge.className).toContain('bg-warn-critical-bg');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'A' }} />
+        </ReactFlowProvider>
+      );
+
+      const unprovenABadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(unprovenABadge).toHaveTextContent('RCD (30mA): Typ A (ungeprüft)');
+      expect(unprovenABadge).toHaveAttribute('data-rcd-status', 'unverified');
+      expect(unprovenABadge.className).toContain('text-warn-warning');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-rcd" data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'F' }} />
+        </ReactFlowProvider>
+      );
+
+      const unprovenFBadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(unprovenFBadge).toHaveTextContent('RCD (30mA): Typ F (ungeprüft)');
+      expect(unprovenFBadge).toHaveAttribute('data-rcd-status', 'unverified');
+      expect(unprovenFBadge.className).toContain('text-warn-warning');
+
+      rerender(
+        <ReactFlowProvider>
+          <PowerstationNode
+            id="ps-rcd"
+            data={{ label: 'EcoFlow DELTA 2 Max', hasRcd: true, rcdType: 'A', rcdProofNoSmoothDc: true }}
+          />
+        </ReactFlowProvider>
+      );
+
+      const provenABadge = screen.getByTestId('powerstation-rcd-badge');
+      expect(provenABadge).toHaveTextContent('RCD (30mA): Typ A');
+      expect(provenABadge).toHaveAttribute('data-rcd-status', 'ok');
+      expect(provenABadge.className).toContain('text-success');
 
       rerender(
         <ReactFlowProvider>

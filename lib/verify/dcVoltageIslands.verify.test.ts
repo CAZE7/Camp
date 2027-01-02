@@ -230,6 +230,80 @@ describe('Dual-Voltage DC-Inseln — End-to-End-Verifikation (CAMP_MODEL)', () =
     expect(report.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity')).toEqual([]);
   });
 
+  it('erkennt in AMP-004 eine 32-V-ANL-Sicherung auf der 51,2-V-Wandler-Rückleitung trotz asymmetrischer gemeinsamer Minus-Sammelschiene über Haus-Shunt', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starterbatterie',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('dcdc', 'dcdcCharger', {
+        label: 'Orion-Tr Smart 12/48',
+        amps: 10,
+        efficiency: 0.87,
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('shunt', 'shunt', { label: 'Smart Shunt', rating: 500 }),
+      makeNode('negBus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative', rating: 250 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e_st_dcdc', 'starter', 'dcdc', 'plus', 'dc_in_plus', {
+        crossSection: 16,
+        length: 1.5,
+        fuseSize: 60,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      makeEdge('e_dcdc_house', 'dcdc', 'house', 'dc_out_plus', 'plus', {
+        crossSection: 6,
+        length: 1.5,
+        fuseSize: 20,
+        fuseBreakingCapacity: 20_000,
+        fuseMaxVoltageV: 160,
+        fuseOffset: 0.1,
+      }),
+      // Asymmetrischer Minus-Pfad: Starter 1 Hop an negBus, Haus 2 Hops über Shunt (keine direkten Haus-Lasten an negBus)
+      makeEdge('e_st_neg', 'starter', 'negBus', 'minus', 'minus', { crossSection: 16, length: 0.5 }),
+      makeEdge('e_house_shunt', 'house', 'shunt', 'minus', 'minus', { crossSection: 16, length: 0.5 }),
+      makeEdge('e_shunt_neg', 'shunt', 'negBus', 'minus', 'minus', { crossSection: 16, length: 0.5 }),
+      makeEdge('e_in_m', 'dcdc', 'negBus', 'dc_in_minus', 'minus', { crossSection: 16, length: 1 }),
+      makeEdge('e_out_m', 'dcdc', 'negBus', 'dc_out_minus', 'minus', {
+        crossSection: 6,
+        length: 1,
+        fuseSize: 20,
+        fuseType: 'anl',
+        fuseOffset: 0.1,
+      }),
+    ];
+
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    const amp004Return = report.events.find(
+      (e) => e.ruleId === 'AMP-004-breaking-capacity' && e.entity.id === 'e_out_m'
+    );
+    expect(amp004Return?.kind).toBe('VIOLATION');
+    expect(amp004Return?.calculatedValue).toBe(51.2);
+    expect(amp004Return?.allowedLimit).toBe(32);
+    expect(amp004Return?.unit).toBe('V');
+
+    // 12-V-Starter-Sicherung bleibt frei von 48-V-Lichtbogenfehlern
+    expect(
+      report.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity' && e.entity.id === 'e_st_dcdc')
+    ).toEqual([]);
+  });
+
   it('meldet UNVERIFIABLE in AMP-004, VDR-001 und VDR-002 bei widersprüchlichen Batteriespannungen in einer DC-Insel', () => {
     const nodes: Node[] = [
       makeNode('b1', 'battery', {

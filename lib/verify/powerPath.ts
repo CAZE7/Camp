@@ -44,7 +44,15 @@ import {
   isShoreOnlyConsumer230v,
   resolveConsumer230vEfficiency,
 } from '../domain/converterEfficiency';
-import type { AuditEvent, CableModel, CheckResult, CircuitComponent, LoadClass, PortRef } from './types';
+import {
+  LOAD_CLASS_LABELS,
+  type AuditEvent,
+  type CableModel,
+  type CheckResult,
+  type CircuitComponent,
+  type LoadClass,
+  type PortRef,
+} from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
 function loadClassAt(graph: PassContext['graph'], nodeId: string): LoadClass {
@@ -227,7 +235,7 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
           allowedLimit: budget,
           unit: '%',
           details: { voltageDropTrace: drop.trace },
-          message: `Leitung ${label}: ΔU = ${drop.percent.toFixed(2)} % (${drop.dropV.toFixed(2)} V von ${drop.nominalV} V) überschreitet das Budget ${budget} % der Lastklasse „${loadClass}“${cable.lengthIsAssumption ? ' — die Länge ist eine Planungsannahme' : ''}.`,
+          message: `Leitung ${label}: ΔU = ${drop.percent.toFixed(2)} % (${drop.dropV.toFixed(2)} V von ${drop.nominalV} V) überschreitet das Budget ${budget} % der Lastklasse „${LOAD_CLASS_LABELS[loadClass]}“${cable.lengthIsAssumption ? ' — die Länge ist eine Planungsannahme' : ''}.`,
           autoFixRemedy: remedyForDrop(
             drop.percent,
             budget,
@@ -683,11 +691,14 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
           calculatedValue: best.totalPercent,
           allowedLimit: budget,
           unit: '%',
-          message: `${subject} ${label}${modeSuffix}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
+          message: `${subject} ${label}${modeSuffix}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${LOAD_CLASS_LABELS[loadClass]}“).`,
           autoFixRemedy: `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
             .slice()
             .sort((a, b) => b.dropPercent - a.dropPercent)
-            .map((step) => step.cable.edgeId)
+            .map(
+              (step) =>
+                `${labelOfNode(context.graph, step.cable.from.nodeId)} → ${labelOfNode(context.graph, step.cable.to.nodeId)}`
+            )
             .join(', ')}) ODER Leitungsweg verkürzen ODER Last reduzieren.`,
           // BEFUND T-2: Der Pfadwert ist die Summe der Einzelbeiträge; der
           // Rechenweg je Kante steht daneben, damit die Summe nachprüfbar ist.

@@ -92,6 +92,7 @@ describe('buttonVariants function helper', () => {
     const classes = buttonVariants();
     expect(classes).toContain('bg-primary');
     expect(classes).toContain('h-11');
+    expect(classes).toContain('gap-2');
   });
 
   it('returns specified variant and size classes', () => {

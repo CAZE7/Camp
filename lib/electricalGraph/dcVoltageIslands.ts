@@ -78,6 +78,9 @@ const ELECTRICAL_NODE_TYPES: ReadonlySet<string> = new Set([
 const VOLTAGE_UNIFORM_EPSILON = 0.01;
 const SHARED_NEGATIVE_SENTINEL = '__shared__';
 
+/** Knoten-Typen, die als gemeinsame Minus-Sammelpunkte (Sammelschiene / Masse) dienen können. */
+const SHARED_NEGATIVE_COLLECTOR_TYPES: ReadonlySet<string> = new Set(['busbar', 'fusedBusbar', 'ground']);
+
 /** Ergebnisstatus der Spannungsauflösung einer DC-Insel. */
 export type DcIslandReason = 'resolved' | 'voltage-conflict' | 'unassigned-bank-topology' | 'no-battery';
 
@@ -462,10 +465,16 @@ export function resolveDcVoltageIslands(
   }
 
   // ── 5. Minus-Rückleitungen & reine Minus-Knoten zuordnen ───────────────
-  // Multi-Source-BFS ab allen Knoten mit eindeutiger Plus-Insel. Ein Knoten,
-  // der aus ≥2 verschiedenen Plus-Inseln erreichbar ist (gemeinsame
-  // Minus-Sammelschiene / Fahrzeugmasse), bleibt geteilt (`SHARED_NEGATIVE_SENTINEL`)
-  // und verschmilzt NIEMALS die positiven Inseln.
+  // Zwei-Pass-Erreichbarkeit über `negAdj` ab allen Knoten mit eindeutiger
+  // Plus-Insel sowie expliziten Wandler-Minus-Handles (`dc_in_minus` /
+  // `dc_out_minus`):
+  //   Pass 1 (ungeblockt, O(V + E) mit max. 2 Zuständen pro Knoten): findet
+  //     alle gemeinsamen Minus-Sammelpunkte (`busbar`, `fusedBusbar`, `ground`),
+  //     die unabhängig von der Hop-Tiefe aus ≥2 Plus-Inseln erreichbar sind.
+  //   Pass 2 (geblockt an gemeinsamen Sammelpunkten): ordnet eindeutige
+  //     Serienelemente wie einen Aufbau-Shunt ihrer einzigen Insel zu; treffen
+  //     zwei Inseln direkt an einem Nicht-Sammelpunkt aufeinander, bleibt auch
+  //     dieser geteilt (`SHARED_NEGATIVE_SENTINEL`).
   const negAdj = new Map<string, Array<{ edge: Edge<CableEdgeData>; other: string }>>();
   const addNegAdj = (nodeId: string, edge: Edge<CableEdgeData>, other: string): void => {
     const list = negAdj.get(nodeId);
@@ -477,54 +486,107 @@ export function resolveDcVoltageIslands(
     addNegAdj(edge.target, edge, edge.source);
   }
 
-  const nodeDist = new Map<string, number>();
-  const nodeIslands = new Map<string, Set<string>>();
-  const queue: string[] = [];
+  const isUnassignedIsolatingConverter = (nodeId: string): boolean => {
+    const node = nodeById.get(nodeId);
+    return Boolean(
+      node && DC_ISOLATING_CONVERTER_TYPES.has(node.type ?? '') && !islandIdByNodeId.has(nodeId)
+    );
+  };
 
+  const resolveExplicitConverterNegativeIsland = (
+    nodeId: string,
+    handle: string | null | undefined
+  ): string | undefined => {
+    const node = nodeById.get(nodeId);
+    if (!node || !DC_ISOLATING_CONVERTER_TYPES.has(node.type ?? '')) return undefined;
+    if (handle === 'dc_in_minus') return converterInputIslandId.get(nodeId);
+    if (handle === 'dc_out_minus') return converterOutputIslandId.get(nodeId);
+    return undefined;
+  };
+
+  const negativeSeeds: Array<{ nodeId: string; islandId: string }> = [];
   const seededNodes = [...islandIdByNodeId.keys()].sort(compareIds);
   for (const nodeId of seededNodes) {
-    nodeDist.set(nodeId, 0);
-    nodeIslands.set(nodeId, new Set([islandIdByNodeId.get(nodeId)!]));
-    queue.push(nodeId);
+    negativeSeeds.push({ nodeId, islandId: islandIdByNodeId.get(nodeId)! });
   }
-
-  for (let head = 0; head < queue.length; head += 1) {
-    const u = queue[head]!;
-    const dist = nodeDist.get(u)!;
-    const uSet = nodeIslands.get(u)!;
-    const propagated: readonly string[] =
-      uSet.size > 1 || uSet.has(SHARED_NEGATIVE_SENTINEL) ? [SHARED_NEGATIVE_SENTINEL] : [...uSet];
-
-    for (const { other: v } of negAdj.get(u) ?? []) {
-      const vNode = nodeById.get(v);
-      // Zweisseitige DC-Wandler (z. B. dcdcCharger) nicht über Minus als Brücke nutzen
-      if (vNode && DC_ISOLATING_CONVERTER_TYPES.has(vNode.type ?? '') && !islandIdByNodeId.has(v)) {
-        continue;
-      }
-      const existingDist = nodeDist.get(v);
-      if (existingDist === undefined) {
-        nodeDist.set(v, dist + 1);
-        nodeIslands.set(v, new Set(propagated));
-        queue.push(v);
-      } else if (existingDist === dist + 1) {
-        const vSet = nodeIslands.get(v)!;
-        for (const tag of propagated) vSet.add(tag);
-      }
+  for (const edge of negativeEdges) {
+    const srcConverterIsland = resolveExplicitConverterNegativeIsland(edge.source, edge.sourceHandle);
+    if (srcConverterIsland !== undefined && !isUnassignedIsolatingConverter(edge.target)) {
+      negativeSeeds.push({ nodeId: edge.target, islandId: srcConverterIsland });
+    }
+    const tgtConverterIsland = resolveExplicitConverterNegativeIsland(edge.target, edge.targetHandle);
+    if (tgtConverterIsland !== undefined && !isUnassignedIsolatingConverter(edge.source)) {
+      negativeSeeds.push({ nodeId: edge.source, islandId: tgtConverterIsland });
     }
   }
 
-  for (const [nodeId, tags] of nodeIslands) {
-    if (islandIdByNodeId.has(nodeId)) continue;
-    if (tags.size === 1 && !tags.has(SHARED_NEGATIVE_SENTINEL)) {
-      const onlyId = [...tags][0]!;
-      islandIdByNodeId.set(nodeId, onlyId);
-      draftById.get(onlyId)?.nodeIds.add(nodeId);
+  const runNegativeReachability = (blockedNodes?: ReadonlySet<string>): Map<string, string> => {
+    const nodeTag = new Map<string, string>();
+    const queue: string[] = [];
+
+    const applyTag = (nodeId: string, incomingTag: string): void => {
+      if (blockedNodes?.has(nodeId)) return;
+      const current = nodeTag.get(nodeId);
+      if (current === undefined) {
+        nodeTag.set(nodeId, incomingTag);
+        queue.push(nodeId);
+      } else if (current !== SHARED_NEGATIVE_SENTINEL && current !== incomingTag) {
+        nodeTag.set(nodeId, SHARED_NEGATIVE_SENTINEL);
+        queue.push(nodeId);
+      }
+    };
+
+    for (const { nodeId, islandId } of negativeSeeds) {
+      applyTag(nodeId, islandId);
+    }
+
+    for (let head = 0; head < queue.length; head += 1) {
+      const u = queue[head]!;
+      const uTag = nodeTag.get(u)!;
+      for (const { other: v } of negAdj.get(u) ?? []) {
+        // Zweiseitige DC-Wandler (z. B. dcdcCharger) nicht über Minus als Brücke nutzen
+        if (isUnassignedIsolatingConverter(v)) continue;
+        applyTag(v, uTag);
+      }
+    }
+
+    return nodeTag;
+  };
+
+  // Pass 1: Gemeinsame Minus-Sammelpunkte über alle Hop-Tiefen erkennen
+  const pass1Tags = runNegativeReachability();
+  const sharedNegativeCollectors = new Set<string>();
+  for (const [nodeId, tag] of pass1Tags) {
+    if (tag !== SHARED_NEGATIVE_SENTINEL) continue;
+    const nodeType = nodeById.get(nodeId)?.type ?? '';
+    if (SHARED_NEGATIVE_COLLECTOR_TYPES.has(nodeType)) {
+      sharedNegativeCollectors.add(nodeId);
     }
   }
+
+  // Pass 2: Erreichbarkeit ohne Traversierung durch gemeinsame Sammelpunkte
+  const pass2Tags = runNegativeReachability(sharedNegativeCollectors);
+  for (const [nodeId, tag] of pass2Tags) {
+    if (islandIdByNodeId.has(nodeId) || sharedNegativeCollectors.has(nodeId)) continue;
+    if (tag !== SHARED_NEGATIVE_SENTINEL) {
+      islandIdByNodeId.set(nodeId, tag);
+      draftById.get(tag)?.nodeIds.add(nodeId);
+    }
+  }
+
+  const resolveNegativeEndpointIsland = (
+    nodeId: string,
+    handle: string | null | undefined
+  ): string | undefined => {
+    const explicit = resolveExplicitConverterNegativeIsland(nodeId, handle);
+    if (explicit !== undefined) return explicit;
+    if (sharedNegativeCollectors.has(nodeId)) return undefined;
+    return islandIdByNodeId.get(nodeId);
+  };
 
   for (const edge of negativeEdges) {
-    const srcIsland = islandIdByNodeId.get(edge.source);
-    const tgtIsland = islandIdByNodeId.get(edge.target);
+    const srcIsland = resolveNegativeEndpointIsland(edge.source, edge.sourceHandle);
+    const tgtIsland = resolveNegativeEndpointIsland(edge.target, edge.targetHandle);
     let assigned: string | undefined;
     if (srcIsland && tgtIsland) {
       if (srcIsland === tgtIsland) assigned = srcIsland;

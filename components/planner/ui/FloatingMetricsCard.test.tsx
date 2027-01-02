@@ -313,6 +313,59 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('1,80 kWh/kWp/Tag');
   });
 
+  it('rendert das manuelle Ertragsfeld als DecimalInput, akzeptiert deutsche Kommazahlen und begrenzt auf 0–10', () => {
+    render(<FloatingMetricsCard />);
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    fireEvent.click(toggle);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
+
+    expect(manualInput).toHaveAttribute('id', 'eb-manual-yield');
+    expect(manualInput).toHaveAttribute('type', 'text');
+    expect(manualInput).toHaveAttribute('inputmode', 'decimal');
+    expect(manualInput).not.toHaveAttribute('min');
+    expect(manualInput).not.toHaveAttribute('max');
+    expect(manualInput).not.toHaveAttribute('step');
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+
+    // Deutsches Dezimalkomma wird akzeptiert
+    fireEvent.change(manualInput, { target: { value: '3,5' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('3,50 kWh/kWp/Tag · Manuell');
+
+    // Zwischeneingabe mit abschließendem Komma bleibt gültig (3)
+    fireEvent.change(manualInput, { target: { value: '3,' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('3,00 kWh/kWp/Tag · Manuell');
+
+    // Grenzwerte 0 und 10 sind gültig
+    fireEvent.change(manualInput, { target: { value: '0' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,00 kWh/kWp/Tag · Manuell');
+
+    fireEvent.change(manualInput, { target: { value: '10' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('10,00 kWh/kWp/Tag · Manuell');
+
+    // Werte oberhalb von 10, negative Werte und nicht-numerische Eingaben setzen aria-invalid und fallen auf Region/Monat zurück
+    for (const invalidValue of ['10,1', '15', '-2', 'abc']) {
+      fireEvent.change(manualInput, { target: { value: invalidValue } });
+      expect(manualInput).toHaveAttribute('aria-invalid', 'true');
+      expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
+      expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('4,20 kWh/kWp/Tag · Juni · Flachdach');
+    }
+
+    // Leeren entfernt aria-invalid und behält den Regions-Fallback
+    fireEvent.change(manualInput, { target: { value: '' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
+  });
+
   it('behält Szenario-Overrides über Unmount und Remount (z. B. mobiler Tab-Wechsel) bei', () => {
     const { unmount } = render(<FloatingMetricsCard mobile />);
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));

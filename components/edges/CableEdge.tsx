@@ -293,7 +293,7 @@ export const collectEdgeErrors = (input: {
         measuredValue: Number(I.toFixed(1)),
         expectedValue: Number(boundary.maximumModeledCurrentA.toFixed(1)),
         unit: 'A',
-        source: `Modellgrenze: Belastbarkeitstabelle endet bei ${MAX_MODELED_CROSS_SECTION_MM2} mm² (VDE_AMPACITY); für höhere Ströme ist eine Leitungsteilung/-parallelführung oder eine andere Spannungsebene zu planen.`,
+        source: `Modellgrenze: Belastbarkeitstabelle endet bei ${MAX_MODELED_CROSS_SECTION_MM2} mm²; für höhere Ströme ist eine Leitungsteilung/-parallelführung oder eine andere Spannungsebene zu planen.`,
       });
     }
   }

@@ -20,6 +20,7 @@
 
 import { JSDOM } from 'jsdom';
 
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '../../lib/ampacityFormat';
 import { MAX_STANDARD_CROSS_SECTION_MM2, SYSTEM_VOLTAGES } from '../../lib/cableSizing';
 import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
@@ -430,6 +431,7 @@ export function checkPage(
     expectedTwitterImageAlt?: string;
     expectedSocialSiteName?: string;
     expectedOgType?: 'website' | 'article';
+    expectedArticleAuthor?: string;
     expectedH1?: string;
     checkSocialMetadata?: boolean;
     forbidSocialMetadata?: boolean;
@@ -527,7 +529,7 @@ export function checkPage(
   const socialMetaTags = [...head.matchAll(/<meta\b[^>]*>/gi)].filter((match) => {
     const property = tagAttribute(match[0], 'property')?.toLocaleLowerCase('en-US') ?? '';
     const name = tagAttribute(match[0], 'name')?.toLocaleLowerCase('en-US') ?? '';
-    return property.startsWith('og:') || name.startsWith('twitter:');
+    return property.startsWith('og:') || property.startsWith('article:') || name.startsWith('twitter:');
   });
   if (options.forbidSocialMetadata && socialMetaTags.length > 0)
     add(
@@ -539,13 +541,14 @@ export function checkPage(
   if (options.checkSocialMetadata !== false && !options.forbidSocialMetadata) {
     const expectedTwitterImage = options.expectedTwitterImage ?? options.expectedSocialImage;
     const expectedTwitterImageAlt = options.expectedTwitterImageAlt ?? options.expectedSocialImageAlt;
+    const expectedOgType = options.expectedOgType ?? 'website';
     const socialSingleExpected: ReadonlyArray<readonly ['property' | 'name', string, string?]> = [
       ['property', 'og:title', options.expectedSocialTitle],
       ['property', 'og:description', options.expectedSocialDescription],
       ['property', 'og:url', options.canonical],
       ['property', 'og:site_name', options.expectedSocialSiteName],
       ['property', 'og:locale', 'de_DE'],
-      ['property', 'og:type', options.expectedOgType ?? 'website'],
+      ['property', 'og:type', expectedOgType],
       ['name', 'twitter:card', 'summary_large_image'],
       ['name', 'twitter:title', options.expectedSocialTitle],
       ['name', 'twitter:description', options.expectedSocialDescription],
@@ -558,6 +561,23 @@ export function checkPage(
         add('fehler', 'vorschaukarte', `${key}: ${values.length}× (erwartet: genau 1).`);
       else if (expected !== undefined && values[0] !== expected)
         add('fehler', key === 'og:url' ? 'og-url' : 'vorschaukarte', `${key} weicht vom erwarteten Wert ab.`);
+    }
+
+    const articleAuthors = metaContents(head, 'property', 'article:author');
+    if (expectedOgType === 'article') {
+      if (articleAuthors.length !== 1)
+        add('fehler', 'vorschaukarte', `article:author: ${articleAuthors.length}× (erwartet: genau 1).`);
+      else if (
+        options.expectedArticleAuthor !== undefined &&
+        articleAuthors[0] !== options.expectedArticleAuthor
+      )
+        add('fehler', 'vorschaukarte', 'article:author weicht vom erwarteten Wert ab.');
+    } else if (articleAuthors.length > 0) {
+      add(
+        'fehler',
+        'vorschaukarte',
+        `article:author: ${articleAuthors.length}× auf Nicht-Artikel-Seite (erwartet: 0).`
+      );
     }
 
     const expectedOgImages = options.expectedOgImages;
@@ -2513,12 +2533,21 @@ const STALE_SOLAR_MODEL_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
+ * Erkennt explizite `<N> Hardware-Presets`-Angaben und gleicht sie gegen
+ * `HARDWARE_PRESETS.length` ab. Bewusst schmal formuliert, damit andere
+ * Zahlen in Ratgebern oder Tabellen keine Fehlalarme auslösen.
+ */
+const HARDWARE_PRESET_COUNT_PATTERN = /\b(\d+)\s+Hardware-Presets\b/gi;
+
+/**
  * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
  * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`),
  * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`),
  * `CALCULATOR_DEEP_LINKS` (`lib/seo/llms.ts`),
- * `SOLAR_REGIONS` (`lib/solarIrradiance.ts`) oder der modellierten
- * Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`) widersprechen.
+ * `SOLAR_REGIONS` (`lib/solarIrradiance.ts`),
+ * `HARDWARE_PRESETS` (`components/registry/hardwarePresets.ts`) oder der
+ * modellierten Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`)
+ * widersprechen.
  */
 export function checkCapabilityParity(
   file: string,
@@ -2529,6 +2558,7 @@ export function checkCapabilityParity(
     checkStaleAmpacityCeiling?: boolean;
     checkStaleCalculators?: boolean;
     checkStaleSolarModel?: boolean;
+    checkStaleHardwarePresets?: boolean;
   } = {}
 ): Finding[] {
   const {
@@ -2537,6 +2567,7 @@ export function checkCapabilityParity(
     checkStaleAmpacityCeiling = true,
     checkStaleCalculators = true,
     checkStaleSolarModel = true,
+    checkStaleHardwarePresets = true,
   } = options;
   const findings: Finding[] = [];
 
@@ -2632,6 +2663,25 @@ export function checkCapabilityParity(
             message: `Veraltete Solar-Modell-Aussage "${snippet}" gefunden (kanonisch: 5-Regionen-Flachdachkurven, Mitteleuropa Juni 4,20 / Dezember 0,63 kWh/kWp/Tag = 15 %).`,
           });
         }
+      }
+    }
+  }
+
+  if (checkStaleHardwarePresets) {
+    const matched = new Set<string>();
+    HARDWARE_PRESET_COUNT_PATTERN.lastIndex = 0;
+    for (const hit of content.matchAll(HARDWARE_PRESET_COUNT_PATTERN)) {
+      const advertisedCount = Number.parseInt(hit[1] ?? '', 10);
+      if (advertisedCount === HARDWARE_PRESETS.length) continue;
+      const snippet = hit[0].trim();
+      if (!matched.has(snippet.toLowerCase())) {
+        matched.add(snippet.toLowerCase());
+        findings.push({
+          severity: 'fehler',
+          file,
+          rule: 'capability-hardware-presets-parity',
+          message: `Veraltete Hardware-Preset-Anzahl "${snippet}" gefunden (kanonisch: ${HARDWARE_PRESETS.length} Hardware-Presets).`,
+        });
       }
     }
   }

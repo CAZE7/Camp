@@ -96,4 +96,39 @@ describe('toPlainGerman', () => {
       /maxPvVoltage|maxPvIsc|maxDcOutAmps|fuseOffset|fuseSize|acProtection|systemForm|neutralEarthBond|hasRcd|interlocked|hasTransferSwitch/
     );
   });
+
+  it('übersetzt die sechs Sicherungs-/Leerrohr-Schema-Schlüssel, alle vier LoadClass-Werte sowie Regel-Präfixe, UNKNOWN und (VDE_AMPACITY)', () => {
+    const withSixKeys = toPlainGerman(
+      'Felder: `fuseType`, `fuseMaxVoltageV`, `fuseBreakingCapacity`, `preArcingI2tA2s`, `clearingI2tA2s`, `assignedEdges` für Class T und MRBF.'
+    );
+    expect(withSixKeys).toContain('Sicherungsbauform');
+    expect(withSixKeys).toContain('max. Sicherungsspannung');
+    expect(withSixKeys).toContain('Abschaltvermögen');
+    expect(withSixKeys).toContain('Schmelzintegral');
+    expect(withSixKeys).toContain('Ausschaltintegral');
+    expect(withSixKeys).toContain('zugeordnete Leitungen');
+    expect(withSixKeys).toContain('Class T');
+    expect(withSixKeys).toContain('MRBF');
+    expect(withSixKeys).not.toMatch(
+      /fuseType|fuseMaxVoltageV|fuseBreakingCapacity|preArcingI2tA2s|clearingI2tA2s|assignedEdges/
+    );
+
+    const withLoadClasses = toPlainGerman(
+      'Lastklasse „charging“, Lastklasse „sensitive“, Lastklasse „standard“, Lastklasse „safety“ — Standard bleibt erhalten.'
+    );
+    expect(withLoadClasses).toContain('Lastklasse „Ladekreis“');
+    expect(withLoadClasses).toContain('Lastklasse „Sensibel / Mess- & Funktechnik“');
+    expect(withLoadClasses).toContain('Lastklasse „Standard“');
+    expect(withLoadClasses).toContain('Lastklasse „Sicherheitsrelevant“');
+    expect(withLoadClasses).toContain('Standard bleibt erhalten.');
+    expect(withLoadClasses).not.toMatch(/\b(charging|sensitive|standard|safety)\b/);
+
+    const withInternalSource = toPlainGerman(
+      'Regel M: fehlende Eingabe ⇒ UNKNOWN; Regel E2: Pfadprüfung nach VDE 0100-410; Tabelle endet bei 70 mm² (VDE_AMPACITY) bei Isc = 12 A.'
+    );
+    expect(withInternalSource).toContain('VDE 0100-410');
+    expect(withInternalSource).toContain('Isc = 12 A');
+    expect(withInternalSource).toContain('unbekannt');
+    expect(withInternalSource).not.toMatch(/Regel\s+M:|Regel\s+E2:|\bUNKNOWN\b|VDE_AMPACITY/);
+  });
 });

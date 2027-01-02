@@ -146,7 +146,7 @@ export function conventionalOperatingCurrentI2(device: ProtectionDevice): Conven
     return {
       i2A: null,
       ratio: null,
-      source: 'Bauform (`fuseType`) nicht angegeben — keine Produktnorm benennbar',
+      source: 'Bauform der Sicherung nicht angegeben — keine Produktnorm benennbar',
       provenance: 'UNVERIFIED',
       remedy: DATASHEET_REMEDY,
     };

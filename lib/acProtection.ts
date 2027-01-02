@@ -624,3 +624,85 @@ export function describeAcProtection(descriptor: AcProtectionDescriptor | undefi
   const label = kind === 'rcbo' ? 'FI/LS (RCBO, 30 mA)' : 'LS-Schalter (MCB)';
   return `${label} ${ch} · ${kA} kA`;
 }
+
+/** Quellkategorie für die RCD-Statusbewertung auf AC-Bauteilkarten. */
+export type NodeRcdBadgeSourceKind = 'inverter' | 'shore';
+
+/** Bewertungsstatus der RCD-Anzeige auf AC-Quellknoten (analog zu RCD-002). */
+export type NodeRcdBadgeStatus = 'ok' | 'unverified' | 'invalid' | 'missing';
+
+/** Ergebnis der RCD-Badge-Bewertung für AC-Quellknoten. */
+export type NodeRcdBadgeEvaluation = {
+  status: NodeRcdBadgeStatus;
+  label: string;
+};
+
+type DeclaredRcdType = 'AC' | 'A' | 'F' | 'B';
+
+function normalizeDeclaredRcdType(value: unknown): DeclaredRcdType | null {
+  return value === 'AC' || value === 'A' || value === 'F' || value === 'B' ? value : null;
+}
+
+/**
+ * Bewertet den 30-mA-RCD-Status für AC-Quellknoten (Wechselrichter,
+ * Powerstation, Landstrom) konsistent zu `RCD-002-rcd-type`:
+ *
+ * - Fehlt der FI (`hasRcd !== true`), bleibt der Status `missing` (veraltete
+ *   `rcdType`- oder Nachweisfelder werden ignoriert).
+ * - Typ AC ist sowohl an Halbleiterquellen als auch am Landstrom unzulässig
+ *   (`invalid`).
+ * - An Wechselrichter/Powerstation (`inverter`) gilt nur Typ B oder Typ A/F
+ *   mit Herstellernachweis (`rcdProofNoSmoothDc === true`) als belegt (`ok`);
+ *   ungeprüfte Typ-A/F- oder fehlende/ungültige Angaben sind `unverified`.
+ * - Am Landstrom (`shore`) sind Typ A, F und B belegt (`ok`); fehlende oder
+ *   ungültige Angaben sind `unverified`.
+ */
+export function evaluateNodeRcdBadgeStatus(params: {
+  hasRcd?: unknown;
+  rcdType?: unknown;
+  rcdProofNoSmoothDc?: unknown;
+  sourceKind: NodeRcdBadgeSourceKind;
+}): NodeRcdBadgeEvaluation {
+  const { hasRcd, rcdType, rcdProofNoSmoothDc, sourceKind } = params;
+
+  if (hasRcd !== true) {
+    return {
+      status: 'missing',
+      label: sourceKind === 'shore' ? 'RCD (30mA): Nein' : 'RCD (30mA): Fehlt',
+    };
+  }
+
+  const normalizedType = normalizeDeclaredRcdType(rcdType);
+  if (normalizedType === null) {
+    return {
+      status: 'unverified',
+      label: 'RCD (30mA): Typ ungeklärt',
+    };
+  }
+
+  if (normalizedType === 'AC') {
+    return {
+      status: 'invalid',
+      label: 'RCD (30mA): Typ AC (unzulässig)',
+    };
+  }
+
+  if (normalizedType === 'B') {
+    return {
+      status: 'ok',
+      label: 'RCD (30mA): Typ B',
+    };
+  }
+
+  if (sourceKind === 'shore' || rcdProofNoSmoothDc === true) {
+    return {
+      status: 'ok',
+      label: `RCD (30mA): Typ ${normalizedType}`,
+    };
+  }
+
+  return {
+    status: 'unverified',
+    label: `RCD (30mA): Typ ${normalizedType} (ungeprüft)`,
+  };
+}
