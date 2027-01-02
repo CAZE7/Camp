@@ -4371,4 +4371,119 @@ describe('autoWire — Powerstation mit Netzvorrangschaltung (ATS)', () => {
       expect(solarEvents004, `${stringCount}S AMP-004`).toEqual([]);
     }
   });
+
+  it('meldet AUTO-AC-RCD-001 bei 230-V-Verbrauchern an AC-Quelle ohne hasRcd und ohne RCBO-Kante', () => {
+    const nodes: Node[] = [
+      n('b1', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        maxDischargeAmps: 200,
+      }),
+      n('inv1', 'inverter', { label: 'Wechselrichter 2000 W', continuousPower: 2000, hasRcd: false }),
+      n('c230', 'consumer230v', { label: 'Induktionskochfeld', watts: 1200 }),
+    ];
+
+    const out = performAutoWiring(nodes, [])!;
+    expect(out).not.toBeNull();
+
+    const acEdge = out.edges.find(
+      (ed) => ed.source === 'inv1' && ed.target === 'c230' && ed.data?.edgeDomain === 'AC_230V'
+    );
+    expect(acEdge).toBeDefined();
+    // AUDIT ELE-004: keine erfundenen AC-Schutzdatenblätter und kein stilles hasRcd=true
+    expect(acEdge?.data?.acProtection).toBeUndefined();
+    expect(out.nodes.find((nd) => nd.id === 'inv1')?.data?.hasRcd).toBe(false);
+
+    const rcdConflicts = out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001');
+    expect(rcdConflicts).toHaveLength(1);
+    expect(rcdConflicts[0]).toMatchObject({
+      kind: 'missing-ac-rcd',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-RCD-001',
+      edgeIds: [acEdge!.id],
+      nodeIds: ['c230', 'inv1'],
+    });
+    expect(out.report.questions.length).toBeGreaterThanOrEqual(1);
+
+    // Klartext-Vertrag: keine rohen Regel-IDs oder interne Feldnamen in sichtbaren Texten
+    for (const text of [rcdConflicts[0]!.message, ...out.report.questions]) {
+      expect(text).not.toMatch(/AUTO-[A-Z0-9-]+|RCD-001|hasRcd|acProtection|e-auto-|Auto-Wire/);
+    }
+  });
+
+  it('unterdrückt AUTO-AC-RCD-001 bei hasRcd=true oder vorhandener Nutzer-Kante mit RCD/RCBO', () => {
+    const baseNodes: Node[] = [
+      n('b1', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        maxDischargeAmps: 200,
+      }),
+      n('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, hasRcd: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ];
+    const withSourceRcd = performAutoWiring(baseNodes, [])!;
+    expect(withSourceRcd.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001')).toEqual([]);
+
+    const withoutSourceRcd: Node[] = [
+      n('b1', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        maxDischargeAmps: 200,
+      }),
+      n('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, hasRcd: false }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ];
+    for (const kind of ['rcbo', 'rcd'] as const) {
+      const existingProtected = e({
+        id: `e-user-${kind}`,
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: {
+          length: 2,
+          crossSection: 1.5,
+          fuseSize: 10,
+          edgeDomain: 'AC_230V',
+          acProtection: { kind, characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+        },
+      });
+      const out = performAutoWiring(withoutSourceRcd, [existingProtected])!;
+      expect(
+        out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001'),
+        kind
+      ).toEqual([]);
+    }
+  });
+
+  it('meldet AUTO-AC-RCD-001 bei mehreren 230-V-Verbrauchern deterministisch über Node-Permutationen', () => {
+    const bat = n(
+      'b1',
+      'battery',
+      { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4', maxDischargeAmps: 200 },
+      { x: 0, y: 0 }
+    );
+    const inv = n(
+      'inv1',
+      'inverter',
+      { label: 'Wechselrichter', continuousPower: 2000, hasRcd: false },
+      { x: 200, y: 0 }
+    );
+    const c1 = n('c1', 'consumer230v', { label: 'Kaffeemaschine', watts: 800 }, { x: 400, y: 0 });
+    const c2 = n('c2', 'consumer230v', { label: 'Wasserkocher', watts: 900 }, { x: 400, y: 120 });
+
+    const outA = performAutoWiring([bat, inv, c1, c2], [])!;
+    const outB = performAutoWiring([c2, inv, c1, bat], [])!;
+
+    const rcdA = outA.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001');
+    const rcdB = outB.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-RCD-001');
+    expect(rcdA).toHaveLength(2);
+    expect(rcdA).toEqual(rcdB);
+    expect(outA.report.questions).toEqual(outB.report.questions);
+    // Jeder Konflikt ist eindeutig an seine eigene AC-Kante gebunden
+    expect(new Set(rcdA.flatMap((c) => c.edgeIds)).size).toBe(2);
+  });
 });
