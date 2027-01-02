@@ -2059,11 +2059,15 @@ interface EdgeSplitInfo {
  * (`equal-equivalent-paths`) oder ausdrücklich unbekannt
  * (`full-per-path-unknown`).
  *
- * `traversedFromStart` = der Pfad wurde von der LAST (Lastfluss) bzw. von
- * der QUELLE (Ladefluss) aus aufgezeichnet; daraus folgt die physikalische
- * Stromrichtung je Netzart (Plus/Minus sind Spiegelbilder):
- *   Lastfluss (Pfad Last→Quelle):   plus/AC: Quelle→Last, minus: Last→Quelle
- *   Ladefluss (Pfad Quelle→Batterie): plus/AC: Quelle→Batterie, minus: Batterie→Quelle
+ * `pathOrder` beschreibt die Aufzählungsrichtung von `path.nodes`
+ * (`'sink-to-source'` ab Last bzw. `'source-to-sink'` ab Quelle); daraus
+ * folgt die physikalische Stromrichtung je Netzart (Plus/Minus sind
+ * Spiegelbilder):
+ *   sink-to-source (Pfad Last→Quelle):   plus/AC: Quelle→Last (umkehren), minus: Last→Quelle
+ *   source-to-sink (Pfad Quelle→Senke):  plus/AC: Quelle→Senke,            minus: Senke→Quelle (umkehren)
+ *
+ * `flowClass` bestimmt ausschließlich die Ziel-Akkumulatoren
+ * (`loadFlow`, `altLoadFlow` oder `chargeFlow`).
  */
 function applyFlow(
   net: FlowNet,
@@ -2074,6 +2078,7 @@ function applyFlow(
   componentLabel: string,
   componentRole: 'load' | 'source',
   flowClass: 'load' | 'charge' | 'alt-load',
+  pathOrder: 'sink-to-source' | 'source-to-sink',
   splitInfo: Map<string, EdgeSplitInfo>,
   dataFor: (edgeId: string) => CableConductance
 ): void {
@@ -2109,27 +2114,15 @@ function applyFlow(
       if (nodeA === undefined || nodeB === undefined) continue;
 
       // Physikalische Stromrichtung (konventionell) auf der Kante: `currentFrom`
-      // ist der Knoten, von dem der Strom herkommt.
-      let currentFrom: string;
-      if (flowClass === 'load') {
-        currentFrom = net.kind === 'minus' ? nodeA : nodeB;
-      } else {
-        currentFrom = net.kind === 'minus' ? nodeB : nodeA;
-      }
+      // ist der Knoten, von dem der Strom herkommt. Sie hängt ausschließlich an
+      // der Pfad-Aufzählungsrichtung (`pathOrder`) und der Netzart
+      // (Plus/AC vs. Minus als Spiegelbild) — nicht an `flowClass`.
+      const reversePath = (pathOrder === 'sink-to-source') !== (net.kind === 'minus');
+      const currentFrom = reversePath ? nodeB : nodeA;
       const direction = endpoint.from === currentFrom ? 'forward' : 'reverse';
 
-      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4): Die
-      // Aufzählung läuft immer vom Startknoten (Last bzw. Quelle) — die
-      // physikalische Richtung hängt an Netzart (Plus/Minus sind
-      // Spiegelbilder) und Flussklasse.
-      const physicalPath =
-        flowClass === 'load'
-          ? net.kind === 'minus'
-            ? [...path.nodes]
-            : [...path.nodes].reverse()
-          : net.kind === 'minus'
-            ? [...path.nodes].reverse()
-            : [...path.nodes];
+      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4).
+      const physicalPath = reversePath ? [...path.nodes].reverse() : [...path.nodes];
       // Der Pfad dieser Kante reicht von der Quelle BIS ZU IHR (nicht weiter):
       // „Warum fließt dieser Strom über dieses Kabel?" beantwortet die
       // Strecke, die der Strom bis hierher genommen hat — nicht ein fremder
@@ -2247,6 +2240,18 @@ function restrictToConverterSide(
     if (member.nodeType === 'powerstation' && net.kind === 'ac') {
       return { paths: [], note: null };
     }
+    // DC-DC-Wandler mit verdrahteter Zielseite (z. B. batterielose Ausgangsinsel):
+    // Keine Rückspeisung von Ausgangs-Ladestrom über die Eingangsleitung.
+    if (member.nodeType === 'dcdcCharger') {
+      const incident = net.adjacency.get(member.nodeId) ?? [];
+      const hasExpectedSideEdge = incident.some(({ edgeId }) => {
+        const ends = net.planEnds.get(edgeId);
+        return ends !== undefined && edgeMatchesConverterSide(ends, nodeId, expectedSide);
+      });
+      if (hasExpectedSideEdge) {
+        return { paths: [], note: null };
+      }
+    }
     return {
       paths: [...paths],
       note: `Ein-/Ausgangsseite des Bauteils „${member.label}“ (${nodeId}) ist aus der Verdrahtung nicht bestimmbar — gerechnet wird über alle erreichbaren Anschlüsse; Anschlussrichtung prüfen.`,
@@ -2339,7 +2344,19 @@ function runNetFlows(
     // und in den Annahmen der betroffenen Leitungen.
     const restricted = restrictToConverterSide(net, member, paths, 'sink');
     if (restricted.note !== null) notes.push(restricted.note);
-    applyFlow(net, flows, restricted.paths, demand, sinkId, member.label, 'load', 'load', splitInfo, dataFor);
+    applyFlow(
+      net,
+      flows,
+      restricted.paths,
+      demand,
+      sinkId,
+      member.label,
+      'load',
+      'load',
+      'sink-to-source',
+      splitInfo,
+      dataFor
+    );
   }
 
   // (a) Fixe Quellen. Priorität:
@@ -2426,6 +2443,7 @@ function runNetFlows(
             member.label,
             'source',
             'charge',
+            'source-to-sink',
             splitInfo,
             dataFor
           );
@@ -2455,6 +2473,7 @@ function runNetFlows(
                 member.label,
                 'source',
                 'load',
+                'source-to-sink',
                 splitInfo,
                 dataFor
               );
@@ -2472,7 +2491,8 @@ function runNetFlows(
           if (demand === null || !(demand > 0)) continue;
           const rawPaths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
           const restricted =
-            net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')
+            (net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')) ||
+            member.nodeType === 'dcdcCharger'
               ? restrictToConverterSide(net, member, rawPaths, 'source')
               : { paths: rawPaths, note: null };
           if (restricted.paths.length === 0) continue;
@@ -2516,6 +2536,7 @@ function runNetFlows(
           member.label,
           'source',
           isAltAcMode ? 'alt-load' : 'load',
+          'source-to-sink',
           splitInfo,
           dataFor
         );

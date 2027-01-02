@@ -1,7 +1,22 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { BeispieleGalleryClient, type BeispieleCardItem } from './BeispieleGalleryClient';
+import type { VorlagenThumbnail } from './vorlagenThumbnail';
+
+const sampleThumbnail: VorlagenThumbnail = {
+  width: 280,
+  height: 128,
+  nodes: [
+    { id: 'battery-1', group: 'storage', tag: 'BAT', x: 10, y: 50, w: 30, h: 13 },
+    { id: 'fusebox-1', group: 'distribution', tag: 'FUSE', x: 125, y: 50, w: 30, h: 13 },
+    { id: 'cons-1', group: 'load', tag: 'DC', x: 240, y: 50, w: 30, h: 13 },
+  ],
+  edges: [
+    { id: 'e-1', domain: 'dc', d: 'M 40 56.5 H 125' },
+    { id: 'e-2', domain: 'dc', d: 'M 155 56.5 H 240' },
+  ],
+};
 
 const sampleItems: readonly BeispieleCardItem[] = [
   {
@@ -9,13 +24,20 @@ const sampleItems: readonly BeispieleCardItem[] = [
     label: '12 V Basis-Ausbau',
     description: 'Kompaktes 12-V-System mit LiFePO4 und Ladebooster.',
     badge: '12 V · 100 Ah',
-    href: '/?template=van-12v-basis',
+    href: '/planer/?template=van-12v-basis',
     detailPath: '/beispiele/van-12v-basis/',
     specStrip: '12 V · 100 Ah LiFePO4 · 30 A Booster',
     systemVoltage: 12,
+    batterySummary: '100 Ah LiFePO4',
+    solarWatts: null,
+    inverterWatts: null,
+    dailyEnergyWh: 512,
+    componentCount: 6,
+    cableCount: 5,
     has230v: false,
     isEbl: false,
     isPowerstation: false,
+    thumbnail: sampleThumbnail,
     guideLinks: [],
   },
   {
@@ -23,13 +45,20 @@ const sampleItems: readonly BeispieleCardItem[] = [
     label: '12 V Autark mit 230 V',
     description: '12-V-System mit Wechselrichter und Landstrom.',
     badge: '12 V · 200 Ah · 230 V',
-    href: '/?template=van-12v-autark',
+    href: '/planer/?template=van-12v-autark',
     detailPath: '/beispiele/van-12v-autark/',
     specStrip: '12 V · 200 Ah LiFePO4 · 1600 VA WR',
     systemVoltage: 12,
+    batterySummary: '200 Ah LiFePO4',
+    solarWatts: 400,
+    inverterWatts: 1600,
+    dailyEnergyWh: 1010,
+    componentCount: 15,
+    cableCount: 15,
     has230v: true,
     isEbl: false,
     isPowerstation: false,
+    thumbnail: sampleThumbnail,
     guideLinks: [],
   },
   {
@@ -37,13 +66,20 @@ const sampleItems: readonly BeispieleCardItem[] = [
     label: '24 V Expeditionsmobil',
     description: '24-V-Bordnetz mit Solar und Wechselrichter.',
     badge: '24 V · 200 Ah · 230 V',
-    href: '/?template=expedition-24v',
+    href: '/planer/?template=expedition-24v',
     detailPath: '/beispiele/expedition-24v/',
     specStrip: '24 V · 200 Ah LiFePO4 · 3000 VA WR',
     systemVoltage: 24,
+    batterySummary: '200 Ah LiFePO4',
+    solarWatts: 400,
+    inverterWatts: 3000,
+    dailyEnergyWh: 1260,
+    componentCount: 16,
+    cableCount: 16,
     has230v: true,
     isEbl: false,
     isPowerstation: false,
+    thumbnail: sampleThumbnail,
     guideLinks: [],
   },
   {
@@ -55,9 +91,16 @@ const sampleItems: readonly BeispieleCardItem[] = [
     detailPath: '/beispiele/powerstation-hybrid/',
     specStrip: '2.048 Wh LiFePO4 · 400 W Solar · 2.400 W WR',
     systemVoltage: 12,
+    batterySummary: '2.048 Wh LiFePO4',
+    solarWatts: 400,
+    inverterWatts: 2400,
+    dailyEnergyWh: 810,
+    componentCount: 9,
+    cableCount: 13,
     has230v: true,
     isEbl: false,
     isPowerstation: true,
+    thumbnail: sampleThumbnail,
     guideLinks: [],
   },
 ];
@@ -159,5 +202,66 @@ describe('BeispieleGalleryClient', () => {
         'focus-visible:outline-oxide'
       );
     }
+  });
+
+  it('rendert für jede Karte eine nicht-leere Inline-SVG-Vorschau und strukturierte Kennwerte', () => {
+    render(<BeispieleGalleryClient items={sampleItems} />);
+
+    const articles = screen.getAllByRole('article');
+    expect(articles).toHaveLength(sampleItems.length);
+
+    for (const [index, article] of articles.entries()) {
+      const item = sampleItems[index]!;
+      const svg = within(article).getByRole('img', {
+        name: `Schaltplan-Vorschau ${item.label}: ${item.componentCount} Bauteile und ${item.cableCount} Leitungen`,
+      });
+      expect(svg.tagName.toLowerCase()).toBe('svg');
+      expect(svg.querySelectorAll('rect').length).toBeGreaterThan(0);
+      expect(svg.querySelectorAll('path').length).toBeGreaterThan(0);
+
+      expect(article).toHaveTextContent('Spannung');
+      expect(article).toHaveTextContent('Batterie');
+      expect(article).toHaveTextContent('Solar');
+      expect(article).toHaveTextContent('230 V / WR');
+      expect(article).toHaveTextContent('Tagesbedarf');
+      expect(article).toHaveTextContent(item.batterySummary);
+    }
+  });
+
+  it('synchronisiert die Vergleichstabelle mit den Filter-Buttons und verlinkt Details sowie Planer', () => {
+    render(<BeispieleGalleryClient items={sampleItems} />);
+
+    const table = screen.getByRole('table', { name: /Direktvergleich/i });
+    const colHeaders = table.querySelectorAll('thead th[scope="col"]');
+    expect(Array.from(colHeaders).map((el) => el.textContent?.trim())).toEqual([
+      'Vorlage',
+      'Spannung',
+      'Batterie',
+      'Solar',
+      '230 V / WR',
+      'Tagesbedarf',
+      'Planer',
+    ]);
+
+    const bodyRowsAll = table.querySelectorAll<HTMLElement>('tbody tr');
+    expect(bodyRowsAll).toHaveLength(4);
+
+    // Filter auf 24 V -> nur 1 Zeile mit Detail- und Planer-Link
+    fireEvent.click(screen.getByRole('button', { name: '24 V' }));
+    const bodyRows24v = table.querySelectorAll<HTMLElement>('tbody tr');
+    expect(bodyRows24v).toHaveLength(1);
+    const row24v = bodyRows24v[0]!;
+    expect(within(row24v).getByRole('link', { name: '24 V Expeditionsmobil' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/beispiele\/expedition-24v\/?$/)
+    );
+    expect(within(row24v).getByRole('link', { name: 'Öffnen' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/planer\/?\?template=expedition-24v$/)
+    );
+
+    // Filter ohne Treffer (48 V) -> leerer Hinweis in der Tabelle
+    fireEvent.click(screen.getByRole('button', { name: '48 V' }));
+    expect(table).toHaveTextContent('Keine Vorlage für diesen Filter.');
   });
 });

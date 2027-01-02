@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkHandoffVoltageCompatibility,
+  compareSolarHandoffSources,
   countPendingHandoffs,
   countQueuedNonSolarHandoffs,
   effectiveSolarHandoff,
@@ -445,6 +446,43 @@ describe('lib/sizingHandoff', () => {
           },
         })
       ).toEqual({ watts: 360, source: 'solar' });
+
+      // Explizite Quellenwahl (preferredSource) und Vergleich beider Quellen
+      const bothDifferent: SizingHandoffState = {
+        solar: {
+          recommendedPeakWatts: 600,
+          panelWatts: 200,
+          panelCount: 3,
+          expectedChargeCurrentA: 36,
+          winterDesign: false,
+          updatedAt: 100,
+        },
+        roofSolar: { totalWatts: 400, panelCount: 2, vehicleId: 'vw-t6-kr', updatedAt: 200 },
+      };
+      expect(compareSolarHandoffSources(bothDifferent)).toEqual({
+        roofWatts: 400,
+        calculatorWatts: 600,
+        defaultSource: 'roofSolar',
+        differs: true,
+      });
+      expect(effectiveSolarHandoff(bothDifferent, 0, 'solar')).toEqual({ watts: 600, source: 'solar' });
+      expect(effectiveSolarHandoff(bothDifferent, 0, 'roofSolar')).toEqual({
+        watts: 400,
+        source: 'roofSolar',
+        vehicleId: 'vw-t6-kr',
+      });
+      expect(
+        compareSolarHandoffSources({
+          solar: { ...bothDifferent.solar!, recommendedPeakWatts: 400 },
+          roofSolar: bothDifferent.roofSolar,
+        })
+      ).toEqual({
+        roofWatts: 400,
+        calculatorWatts: 400,
+        defaultSource: 'roofSolar',
+        differs: false,
+      });
+      expect(compareSolarHandoffSources({ solar: bothDifferent.solar })).toBeNull();
 
       // Zählt voltageDrop und cable mit
       expect(

@@ -1858,9 +1858,11 @@ export function FlowCanvas() {
 
   return (
     <>
-      <RecoverySnapshotsPanel
-        resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
-      />
+      {!readOnlyShare && (
+        <RecoverySnapshotsPanel
+          resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
+        />
+      )}
       {saveFailure && (
         <div
           role="alert"
@@ -1870,7 +1872,7 @@ export function FlowCanvas() {
         </div>
       )}
 
-      {waterWarning && (
+      {viewMode === 'water' && waterWarning && (
         <div
           role="status"
           aria-live="polite"

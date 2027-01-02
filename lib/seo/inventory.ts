@@ -216,7 +216,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     h1: 'Camper-Schaltplan kostenlos erstellen',
     title: 'Kostenloses Programm: Camper-Schaltplan',
     description:
-      'Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.',
+      'Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 103 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste.',
     searchIntent:
       'ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.',
     topicId: 'camper-elektrik',

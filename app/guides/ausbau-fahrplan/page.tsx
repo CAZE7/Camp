@@ -66,10 +66,16 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
     {step.comparison && (
       <div className="mb-8 print:break-inside-avoid">
         <h3 className="kicker mb-4 text-ink">{step.comparison.title}</h3>
-        <div className="grid grid-cols-1 gap-px border border-rule bg-rule sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={`grid grid-cols-1 gap-px border border-rule bg-rule ${
+            step.comparison.items.length === 2 ? 'sm:grid-cols-2 lg:grid-cols-2' : 'lg:grid-cols-3'
+          }`}
+        >
           {step.comparison.items.map((item, index) => (
             <div key={index} className="bg-paper p-5 print:break-inside-avoid">
-              <h4 className="mb-2 font-display text-lg tracking-[-0.02em] text-ink">{item.name}</h4>
+              <h4 className="mb-2 font-display text-base font-semibold tracking-[-0.02em] text-ink">
+                {item.name}
+              </h4>
               <p className="text-sm leading-relaxed text-ink-soft">{item.description}</p>
             </div>
           ))}
@@ -176,7 +182,7 @@ export default function AusbauFahrplanPage() {
 
         <div className="min-w-0 flex-1 md:pl-5 print:pl-0">
           <header className="border-b border-rule pb-6">
-            <p className="kicker">LEITFADEN // REIHENFOLGE</p>
+            <p className="kicker">Leitfaden Reihenfolge</p>
             <h1 className="h1 mt-4">{PAGE.h1}</h1>
             <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
               {AUSBAU_FAHRPLAN_LEAD}

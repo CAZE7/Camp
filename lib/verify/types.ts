@@ -283,6 +283,14 @@ export type LoadClass =
   /** Sicherheitsrelevante Last (Kühlung Medikamente, Warnanlage): 1 % Budget. */
   | 'safety';
 
+/** Deutsche Klartext-Bezeichnung je Lastklasse (abgestimmt mit dem Verbraucher-Inspektor). */
+export const LOAD_CLASS_LABELS: Readonly<Record<LoadClass, string>> = {
+  charging: 'Ladekreis',
+  sensitive: 'Sensibel / Mess- & Funktechnik',
+  standard: 'Standard',
+  safety: 'Sicherheitsrelevant',
+};
+
 /** Rolle einer DC-Quelle. */
 export type SourceRole = 'house-battery' | 'starter-battery' | 'shore-entry' | 'pv-array';
 

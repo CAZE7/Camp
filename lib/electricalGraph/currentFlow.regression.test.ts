@@ -2146,3 +2146,148 @@ describe('Serien-Brücken in 3S-, 4S-, Reverse-ID- und 4S2P-Batteriebänken (Uni
     }
   });
 });
+
+describe('applyFlow Pfadorientierung (pathOrder unabhängig von flowClass)', () => {
+  it('direkter Insel-AC-Plan (inverter -> consumer230v) meldet forward und source-to-sink loadPath', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('inv', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, watts: 1500 }),
+      node('load230', 'consumer230v', { label: '230V Steckdose', watts: 690 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-dc-p', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-dc-m', 'inv', 'bat', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-ac', 'inv', 'load230', 'ac_out', 'ac_in', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const acEntry = result.byEdgeId.get('e-ac');
+    expect(acEntry).toBeDefined();
+    expect(acEntry!.operatingCurrent).toBeCloseTo(3, 2);
+    expect(acEntry!.direction).toBe('forward');
+    expect(acEntry!.loadDirection).toBe('forward');
+    expect(acEntry!.loadPath).toEqual(['inv', 'load230']);
+  });
+
+  it('mehrstufiger Insel-AC-Plan (inverter -> rcbo -> consumer230v) meldet forward und source-to-sink loadPath je Segment', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('inv', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, watts: 1500 }),
+      node('rcbo', 'fuse', { label: 'FI/LS 16A', rating: 16, fuseType: 'RCBO' }),
+      node('load230', 'consumer230v', { label: '230V Steckdose', watts: 1150 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-dc-p', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-dc-m', 'inv', 'bat', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-rcbo', 'inv', 'rcbo', 'ac_out', 'in', { edgeDomain: 'AC_230V' }),
+      edge('e-rcbo-load', 'rcbo', 'load230', 'out', 'ac_in', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const seg1 = result.byEdgeId.get('e-inv-rcbo');
+    const seg2 = result.byEdgeId.get('e-rcbo-load');
+
+    expect(seg1).toBeDefined();
+    expect(seg1!.operatingCurrent).toBeCloseTo(5, 2);
+    expect(seg1!.direction).toBe('forward');
+    expect(seg1!.loadDirection).toBe('forward');
+    expect(seg1!.loadPath).toEqual(['inv', 'rcbo']);
+
+    expect(seg2).toBeDefined();
+    expect(seg2!.operatingCurrent).toBeCloseTo(5, 2);
+    expect(seg2!.direction).toBe('forward');
+    expect(seg2!.loadDirection).toBe('forward');
+    expect(seg2!.loadPath).toEqual(['inv', 'rcbo', 'load230']);
+  });
+
+  it('umgekehrt gezeichnete AC-Kante im Insel-Plan meldet reverse bei unverändertem source-to-sink loadPath', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('inv', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, watts: 1500 }),
+      node('rcbo', 'fuse', { label: 'FI/LS 16A', rating: 16, fuseType: 'RCBO' }),
+      node('load230', 'consumer230v', { label: '230V Steckdose', watts: 690 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-dc-p', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-dc-m', 'inv', 'bat', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-rcbo', 'inv', 'rcbo', 'ac_out', 'in', { edgeDomain: 'AC_230V' }),
+      // Bewusst rückwärts gezeichnet (source = load230, target = rcbo)
+      edge('e-load-rcbo-rev', 'load230', 'rcbo', 'ac_in', 'out', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const revSeg = result.byEdgeId.get('e-load-rcbo-rev');
+
+    expect(revSeg).toBeDefined();
+    expect(revSeg!.operatingCurrent).toBeCloseTo(3, 2);
+    expect(revSeg!.direction).toBe('reverse');
+    expect(revSeg!.loadDirection).toBe('reverse');
+    expect(revSeg!.loadPath).toEqual(['inv', 'rcbo', 'load230']);
+  });
+
+  it('Pflichtspeisung (a4b) im DC-Netz orientiert Plus (Quelle->Last) und Minus (Last->Quelle) physikalisch korrekt', () => {
+    // Batterie <-> Ladegerät (fixe Quelle ohne Pass-Through) <-> Last (ohne Bypass zur Batterie):
+    // Schritt (a1) lädt Batterie, Schritt (a4b) speist Last mit pathOrder='source-to-sink' und flowClass='load'.
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('chg', 'charger', { label: 'Ladegerät 30A', amps: 30 }),
+      node('load1', 'consumer', { label: 'DC-Last 10A', watts: 120 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-chg-bat-p', 'chg', 'bat', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-chg-m', 'bat', 'chg', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg-load-p', 'chg', 'load1', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-chg-m', 'load1', 'chg', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const plusLoad = result.byEdgeId.get('e-chg-load-p');
+    const minusLoad = result.byEdgeId.get('e-load-chg-m');
+
+    expect(plusLoad).toBeDefined();
+    expect(plusLoad!.operatingCurrent).toBeCloseTo(10, 2);
+    expect(plusLoad!.direction).toBe('forward');
+    expect(plusLoad!.loadDirection).toBe('forward');
+    expect(plusLoad!.loadPath).toEqual(['chg', 'load1']);
+
+    expect(minusLoad).toBeDefined();
+    expect(minusLoad!.operatingCurrent).toBeCloseTo(10, 2);
+    expect(minusLoad!.direction).toBe('forward');
+    expect(minusLoad!.loadDirection).toBe('forward');
+    expect(minusLoad!.loadPath).toEqual(['load1', 'chg']);
+  });
+
+  it('Landstrom-Bypass mit alt-load-AC-Modus behält forward und source-to-sink loadPath bei', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('shore', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      node('inv', 'inverter', { label: 'Wechselrichter', continuousPower: 1500, watts: 1500 }),
+      node('rcbo', 'fuse', { label: 'FI/LS 16A', rating: 16, fuseType: 'RCBO' }),
+      node('load230', 'consumer230v', { label: '230V Steckdose', watts: 690 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-dc-p', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-dc-m', 'inv', 'bat', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-rcbo', 'shore', 'rcbo', 'ac_out', 'in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-rcbo', 'inv', 'rcbo', 'ac_out', 'in', { edgeDomain: 'AC_230V' }),
+      edge('e-rcbo-load', 'rcbo', 'load230', 'out', 'ac_in', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const invBranch = result.byEdgeId.get('e-inv-rcbo');
+    const loadBranch = result.byEdgeId.get('e-rcbo-load');
+
+    expect(invBranch).toBeDefined();
+    expect(invBranch!.altLoadFlow).toBeCloseTo(3, 2);
+    expect(invBranch!.loadFlow).toBe(0);
+    expect(invBranch!.direction).toBe('forward');
+    expect(invBranch!.loadDirection).toBe('forward');
+    expect(invBranch!.loadPath).toEqual(['inv', 'rcbo']);
+
+    expect(loadBranch).toBeDefined();
+    expect(loadBranch!.operatingCurrent).toBeCloseTo(3, 2);
+    expect(loadBranch!.direction).toBe('forward');
+    expect(loadBranch!.loadDirection).toBe('forward');
+    expect(loadBranch!.loadPath).toEqual(['shore', 'rcbo', 'load230']);
+  });
+});

@@ -18,6 +18,7 @@ import {
   listHardwarePresetsForType,
   listPresetManufacturers,
   normalizePresetManufacturer,
+  resolveHardwarePreset,
 } from './index';
 import { createCustomPreset } from '../../lib/domain/customPresets';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
@@ -45,6 +46,10 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
     expect(HARDWARE_PRESETS.length).toBeGreaterThanOrEqual(20);
 
     for (const preset of HARDWARE_PRESETS) {
+      expect(
+        preset.id.startsWith('custom-'),
+        `${preset.id}: eingebautes Preset darf nicht mit custom- beginnen`
+      ).toBe(false);
       expect(hasComponentSpec(preset.type), `${preset.id}: unbekannter Typ ${preset.type}`).toBe(true);
       const spec = getComponentSpec(preset.type);
       expect(spec?.mode, `${preset.id}: Mode stimmt nicht mit Spec überein`).toBe(preset.mode);
@@ -1479,5 +1484,94 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
         ).toEqual(patch[managedKey]);
       }
     }
+  });
+
+  it('erkennt Typabweichungen in compareNodeToPreset (isTypeMismatch) und blockiert Cross-Type-Patches in buildHardwarePresetPatch', () => {
+    const inverterPreset = HARDWARE_PRESETS.find((preset) => preset.type === 'inverter');
+    expect(inverterPreset).toBeDefined();
+
+    const batteryWithInverterPreset = {
+      type: 'battery',
+      data: {
+        label: 'Aufbaubatterie',
+        presetId: inverterPreset!.id,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      },
+    };
+
+    const comparison = compareNodeToPreset(batteryWithInverterPreset);
+    expect(comparison.isTypeMismatch).toBe(true);
+    expect(comparison.hasPresetId).toBe(true);
+    expect(comparison.preset).toBeNull();
+    expect(comparison.mismatchedPreset?.id).toBe(inverterPreset!.id);
+    expect(comparison.isModified).toBe(false);
+    expect(comparison.changedFields).toEqual([
+      { field: 'type', presetValue: 'inverter', actualValue: 'battery' },
+    ]);
+
+    const refusedPatch = buildHardwarePresetPatch(
+      inverterPreset!,
+      batteryWithInverterPreset.data,
+      undefined,
+      undefined,
+      'battery'
+    );
+    expect(refusedPatch).toEqual({});
+    expect(refusedPatch).not.toHaveProperty('continuousPower');
+    expect(refusedPatch).not.toHaveProperty('surgePower');
+    expect(refusedPatch).not.toHaveProperty('hasTransferSwitch');
+  });
+
+  it('bevorzugt customPresets vor eingebauten Presets bei ID-Kollision in resolveHardwarePreset und compareNodeToPreset', () => {
+    const builtin = getHardwarePreset('victron-lifepo4-12-100-smart')!;
+    expect(builtin.data.capacity).toBe(100);
+
+    const shadowedCustom = {
+      id: builtin.id,
+      type: 'battery' as const,
+      mode: 'electric' as const,
+      label: 'Eigene Legacy-Batterie 280Ah',
+      manufacturer: 'Eigenbau',
+      model: 'LF280K',
+      category: 'Eigene Modelle',
+      description: 'Legacy-Custom-Preset mit kollidierender ID',
+      specsSummary: '280 Ah · LiFePO4 · 12 V',
+      supportedVoltages: [12] as const,
+      data: {
+        presetId: builtin.id,
+        manufacturer: 'Eigenbau',
+        model: 'LF280K',
+        capacity: 280,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const resolvedWithCustom = resolveHardwarePreset(builtin.id, [shadowedCustom]);
+    expect(resolvedWithCustom?.isCustom).toBe(true);
+    expect(resolvedWithCustom?.label).toBe('Eigene Legacy-Batterie 280Ah');
+    expect(resolvedWithCustom?.data.capacity).toBe(280);
+
+    // Ohne passendes Custom-Preset wird weiterhin das eingebaute Preset aufgelöst
+    const resolvedBuiltin = resolveHardwarePreset(builtin.id, []);
+    expect(resolvedBuiltin?.isCustom).toBeUndefined();
+    expect(resolvedBuiltin?.data.capacity).toBe(100);
+
+    // compareNodeToPreset vergleicht gegen das Custom-Preset statt gegen das eingebaute Datenblatt
+    const placedNode = {
+      type: 'battery',
+      data: {
+        label: shadowedCustom.label,
+        ...shadowedCustom.data,
+      },
+    };
+    const comparison = compareNodeToPreset(placedNode, [shadowedCustom]);
+    expect(comparison.preset?.isCustom).toBe(true);
+    expect(comparison.isModified).toBe(false);
+    expect(comparison.changedFields).toEqual([]);
   });
 });

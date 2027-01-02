@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
 import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
@@ -36,6 +36,8 @@ import { subscribeToBomModalOpen } from './utils/modalEvents';
 import { useCustomPresets } from '../sidebar/useCustomPresets';
 import { buildPlanExportSnapshot, type PlanExportSnapshot } from './utils/planExportSnapshot';
 import { useClipboardCopy } from './hooks/useClipboardCopy';
+import { focusFirstMenuItem, focusLastMenuItem, handleMenuKeyDown } from './ui/menuKeyboard';
+import { useDismissableLayer } from './ui/useDismissableLayer';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
@@ -92,7 +94,9 @@ export function BOMModal() {
   const [lengthNotesOpen, setLengthNotesOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportMenuPopupRef = useRef<HTMLDivElement | null>(null);
   const exportTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const exportMenuInitialFocusRef = useRef<'first' | 'last'>('first');
   const sharedValidation = useSharedPlannerValidation();
   const sharedValidationRef = useRef(sharedValidation);
   useEffect(() => {
@@ -218,53 +222,33 @@ export function BOMModal() {
     [bomData, snapshot, planFingerprint]
   );
 
+  const closeExportMenu = useCallback((restoreFocus = false) => {
+    setExportMenuOpen(false);
+    if (restoreFocus) {
+      exportTriggerRef.current?.focus();
+    }
+  }, []);
+
   useEffect(() => {
     if (!exportMenuOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
-        setExportMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setExportMenuOpen(false);
-        exportTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
+    if (exportMenuInitialFocusRef.current === 'last') {
+      focusLastMenuItem(exportMenuPopupRef.current);
+    } else {
+      focusFirstMenuItem(exportMenuPopupRef.current);
+    }
   }, [exportMenuOpen]);
 
-  const handleExportMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      setExportMenuOpen(false);
-      exportTriggerRef.current?.focus();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
-    );
-    if (items.length === 0) return;
-    event.preventDefault();
-    const currentIndex = items.findIndex((item) => item === document.activeElement);
-    if (event.key === 'Home') {
-      items[0]?.focus();
-    } else if (event.key === 'End') {
-      items[items.length - 1]?.focus();
-    } else if (event.key === 'ArrowDown') {
-      items[(currentIndex + 1 + items.length) % items.length]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      items[(currentIndex - 1 + items.length) % items.length]?.focus();
-    }
-  };
+  useDismissableLayer({
+    open: exportMenuOpen,
+    refs: [exportMenuRef],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    ignoreWhenModalOpen: false,
+    returnFocusTo: exportTriggerRef,
+    restoreFocusPolicy: 'escape-always',
+    onDismiss: () => setExportMenuOpen(false),
+  });
 
   const exportCsv = () => {
     if (!assessment?.canExportDocument) return;
@@ -421,7 +405,7 @@ export function BOMModal() {
         aria-label="Inhalt der Stückliste"
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:px-5 sm:py-3"
       >
-        <div className="rounded-lg border border-border bg-card">
+        <div className="rounded border border-border bg-card">
           <button
             type="button"
             data-testid="bom-length-notes-toggle"
@@ -454,7 +438,7 @@ export function BOMModal() {
             aria-labelledby="bom-status"
             data-testid="bom-release-status"
             data-status={assessment.status}
-            className={`min-w-0 rounded-lg border px-3.5 py-2.5 break-words ${assessment.status === 'gesperrt' ? 'warn-card warn-card-critical flex-col' : 'border-border'}`}
+            className={`min-w-0 rounded border px-3.5 py-2.5 break-words ${assessment.status === 'gesperrt' ? 'warn-card warn-card-critical flex-col' : 'border-border'}`}
           >
             <h3 id="bom-status" className="text-sm font-semibold">
               Dokumentstatus: {assessment.label}
@@ -475,7 +459,7 @@ export function BOMModal() {
           </section>
         )}
         {empty ? (
-          <div className="rounded-lg border border-border bg-accent p-6 text-center">
+          <div className="rounded border border-border bg-accent p-6 text-center">
             <p className="font-semibold">Dein Plan ist noch leer.</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Füge zuerst Komponenten hinzu; danach entsteht hier deine Einkaufsliste.
@@ -488,7 +472,7 @@ export function BOMModal() {
                 <h3 id="bom-components" className="mb-1.5 text-sm font-semibold">
                   Bauteile
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {componentItems.length > 0
                     ? componentItems.map((item) => (
                         <li key={item.key} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
@@ -525,7 +509,7 @@ export function BOMModal() {
                 <h3 id="bom-fuses" className="mb-2 font-semibold">
                   Sicherungen &amp; Schutzorgane
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {fuseEntries.map((fuse) => (
                     <li key={fuse.key} className="flex min-w-0 gap-3 p-3">
                       <span className="min-w-10 shrink-0 font-mono font-bold">{fuse.count} ×</span>
@@ -546,7 +530,7 @@ export function BOMModal() {
                 <h3 id="bom-cables" className="mb-2 font-semibold">
                   Elektrische Leitungen
                 </h3>
-                <ul className="space-y-2 rounded-lg border border-border p-3">
+                <ul className="space-y-2 rounded border border-border p-3">
                   {cableEntries.map(([crossSection, length]) => {
                     const returnMeters = dcReturnLengths[crossSection] ?? 0;
                     const totalMeters = length + returnMeters;
@@ -598,7 +582,7 @@ export function BOMModal() {
                   tabIndex={0}
                   role="region"
                   aria-label="Kabelplan und Anschlüsse"
-                  className="overflow-x-auto rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                  className="overflow-x-auto rounded border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
                 >
                   <table className="w-full border-collapse text-left text-xs">
                     <thead className="border-b border-border bg-accent/50">
@@ -650,7 +634,7 @@ export function BOMModal() {
                 <h3 id="bom-accessories" className="mb-2 font-semibold">
                   Anschluss- &amp; Installationsmaterial
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {lugEntries.map((lug) => (
                     <li
                       key={lug.key ?? `${lug.crossSection}:${lug.label}`}
@@ -685,7 +669,7 @@ export function BOMModal() {
                 <h3 id="bom-conduits" className="mb-2 font-semibold">
                   Leerrohre
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded border border-border">
                   {conduitEntries.map((entry) => (
                     <li key={entry.key} className="flex min-w-0 gap-3 p-3">
                       <span className="min-w-10 shrink-0 font-mono font-bold">{entry.count} ×</span>
@@ -708,7 +692,7 @@ export function BOMModal() {
                 <h3 id="bom-pipes" className="mb-2 font-semibold">
                   Wasserleitungen &amp; Anschlüsse
                 </h3>
-                <ul className="space-y-2 rounded-lg border border-border p-3">
+                <ul className="space-y-2 rounded border border-border p-3">
                   {waterPipeEntries.length > 0
                     ? waterPipeEntries.map((pipe) => (
                         <li key={pipe.key}>
@@ -741,7 +725,7 @@ export function BOMModal() {
                       ))}
                 </ul>
                 {waterFittingEntries.length > 0 && (
-                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+                  <ul className="mt-2 divide-y divide-border rounded border border-border">
                     {waterFittingEntries.map((fitting) => {
                       const dim =
                         fitting.innerDiameterMm !== null
@@ -909,7 +893,27 @@ export function BOMModal() {
                 aria-haspopup="menu"
                 aria-expanded={exportMenuOpen}
                 aria-controls="bom-export-menu"
-                onClick={() => setExportMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  exportMenuInitialFocusRef.current = 'first';
+                  setExportMenuOpen((prev) => !prev);
+                }}
+                onKeyDown={(event) => {
+                  if (empty) return;
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const initialFocus = event.key === 'ArrowUp' ? 'last' : 'first';
+                  if (exportMenuOpen) {
+                    if (initialFocus === 'last') {
+                      focusLastMenuItem(exportMenuPopupRef.current);
+                    } else {
+                      focusFirstMenuItem(exportMenuPopupRef.current);
+                    }
+                    return;
+                  }
+                  exportMenuInitialFocusRef.current = initialFocus;
+                  setExportMenuOpen(true);
+                }}
                 className="min-h-11 shrink-0 gap-1.5"
               >
                 Exportieren
@@ -920,20 +924,21 @@ export function BOMModal() {
               </Button>
               {exportMenuOpen && (
                 <div
+                  ref={exportMenuPopupRef}
                   id="bom-export-menu"
                   role="menu"
                   aria-label="Exportoptionen"
                   data-testid="bom-export-menu"
-                  onKeyDown={handleExportMenuKeyDown}
-                  className="absolute bottom-full left-0 z-20 mb-1.5 flex w-64 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-card p-1 shadow-lg sm:right-0 sm:left-auto"
+                  onKeyDown={(event) => handleMenuKeyDown(event, closeExportMenu)}
+                  className="absolute bottom-full left-0 z-20 mb-1.5 flex w-64 max-w-[calc(100vw-2rem)] flex-col rounded border border-border bg-card p-1 shadow-[var(--cad-shadow-overlay)] sm:right-0 sm:left-auto"
                 >
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     onClick={() => {
                       exportCsv();
-                      setExportMenuOpen(false);
-                      exportTriggerRef.current?.focus();
+                      closeExportMenu(true);
                     }}
                     disabled={empty || !assessment?.canExportDocument}
                     data-testid="bom-export-csv"
@@ -952,10 +957,10 @@ export function BOMModal() {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     onClick={() => {
                       void copyForumMarkdown();
-                      setExportMenuOpen(false);
-                      exportTriggerRef.current?.focus();
+                      closeExportMenu(true);
                     }}
                     disabled={empty || shareUrlPending}
                     data-testid="bom-copy-markdown"
@@ -974,10 +979,10 @@ export function BOMModal() {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     onClick={() => {
                       void copyBomJsonToClipboard();
-                      setExportMenuOpen(false);
-                      exportTriggerRef.current?.focus();
+                      closeExportMenu(true);
                     }}
                     disabled={empty}
                     data-testid="bom-copy-json"

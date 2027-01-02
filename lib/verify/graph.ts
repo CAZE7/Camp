@@ -774,7 +774,7 @@ export function buildConductionGraph(
 
     const solarFuseContext =
       carrier === 'solar'
-        ? resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology)
+        ? resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology, nodeList, edgeList)
         : undefined;
 
     let cableProtections: ProtectionPlacement[];

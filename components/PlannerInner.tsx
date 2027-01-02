@@ -7,6 +7,7 @@ import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
 import '@xyflow/react/dist/style.css';
 import { PlannerSidebar } from './planner/PlannerSidebar';
 import { PlannerInspector } from './planner/PlannerInspector';
+import type { EdgeEndpointsOpenRequest } from './inspector/EdgeInspector';
 import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
 import { restoreKabelplanTriggerFocus } from './planner/utils/kabelplanFocus';
@@ -686,6 +687,7 @@ function PlannerShell() {
   const inspectorPanelRef = useRef<HTMLElement>(null);
   const catalogTriggerTestIdRef = useRef<string | null>(null);
   const inspectorTriggerTestIdRef = useRef<string | null>(null);
+  const tabletInspectorTriggerRef = useRef<HTMLElement | null>(null);
   const phoneChromeRef = useRef(phoneChrome);
   const sheetOpenRef = useRef(false);
   const phoneKabelplanOpenRef = useRef(false);
@@ -849,6 +851,11 @@ function PlannerShell() {
     setInspectorOpen(false);
     setActiveTab('canvas');
   }, [setInspectorOpen]);
+  const closeTabletInspector = useCallback(() => {
+    const state = usePlannerStore.getState();
+    state.clearSelection();
+    state.setInspectorOpen(false);
+  }, []);
 
   /**
    * Handy: Katalog und Detail sind volle Ebenen über der Ansicht.
@@ -874,11 +881,25 @@ function PlannerShell() {
     usePlannerStore.getState().setInspectorOpen(true);
   };
 
+  const [edgeEndpointsOpenRequest, setEdgeEndpointsOpenRequest] = useState<EdgeEndpointsOpenRequest | null>(
+    null
+  );
+  const consumeEdgeEndpointsOpenRequest = useCallback((nonce: number) => {
+    setEdgeEndpointsOpenRequest((prev) => (prev?.nonce === nonce ? null : prev));
+  }, []);
+
   useEffect(() => {
-    const openEdgeEndpoints = () => {
+    const openEdgeEndpoints = (event: Event) => {
+      const detail = (event as CustomEvent<{ edgeId?: unknown }>).detail;
+      const requestedEdgeId =
+        typeof detail?.edgeId === 'string' && detail.edgeId.length > 0 ? detail.edgeId : null;
       inspectorTriggerTestIdRef.current = captureActiveTriggerTestId();
       setExpertOpen(false);
       setActiveTab('inspector');
+      setEdgeEndpointsOpenRequest((prev) => ({
+        edgeId: requestedEdgeId,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
       usePlannerStore.getState().setInspectorOpen(true);
       window.requestAnimationFrame(() => {
         const select =
@@ -918,6 +939,10 @@ function PlannerShell() {
     window.addEventListener('planner-open-catalog', openCatalog);
     return () => window.removeEventListener('planner-open-catalog', openCatalog);
   }, []);
+
+  if (!isInspectorOpen && edgeEndpointsOpenRequest !== null) {
+    setEdgeEndpointsOpenRequest(null);
+  }
 
   // Render-Zeit-Abgleich statt setState im Effect (react-hooks/set-state-in-effect):
   // Wenn die aktive Ansicht `canUseComponentPalette` verliert (z. B. Wechsel in
@@ -971,15 +996,46 @@ function PlannerShell() {
   const canShowKabelplan =
     Boolean(isKabelplanOpen) && viewMode === 'electric' && !focusMode && planView !== 'circuits';
   const phoneKabelplanOpen = phoneChrome && canShowKabelplan;
+  const isTabletOverlayInspector = isOverlayInspector && !phoneChrome && isInspectorOpen;
   const canvasInert =
-    phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen || phoneKabelplanOpen);
+    (phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen || phoneKabelplanOpen)) ||
+    isTabletOverlayInspector;
+  const prevTabletOverlayInspectorRef = useRef(false);
+
+  useEffect(() => {
+    if (phoneChrome || isTabletOverlayInspector) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (inspectorPanelRef.current?.contains(target)) return;
+      tabletInspectorTriggerRef.current = target;
+      inspectorTriggerTestIdRef.current = target.getAttribute('data-testid');
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [phoneChrome, isTabletOverlayInspector]);
+
   useLayoutEffect(() => {
+    const wasTabletOpen = prevTabletOverlayInspectorRef.current;
+    prevTabletOverlayInspectorRef.current = isTabletOverlayInspector;
+    if (isTabletOverlayInspector && !wasTabletOpen) {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !inspectorPanelRef.current?.contains(active)
+      ) {
+        tabletInspectorTriggerRef.current = active;
+        inspectorTriggerTestIdRef.current = active.getAttribute('data-testid');
+      }
+    }
     phoneChromeRef.current = phoneChrome;
     sheetOpenRef.current = sheetOpen;
     phoneKabelplanOpenRef.current = phoneKabelplanOpen;
     expertOpenRef.current = expertOpen;
     canvasInertRef.current = canvasInert;
-  }, [phoneChrome, sheetOpen, phoneKabelplanOpen, expertOpen, canvasInert]);
+  }, [phoneChrome, sheetOpen, phoneKabelplanOpen, expertOpen, canvasInert, isTabletOverlayInspector]);
 
   usePhoneSheetFocus({
     open: phoneChrome && effectiveActiveTab === 'sidebar',
@@ -991,11 +1047,16 @@ function PlannerShell() {
   });
 
   usePhoneSheetFocus({
-    open: phoneChrome && effectiveActiveTab === 'inspector',
+    open: phoneChrome ? effectiveActiveTab === 'inspector' : isTabletOverlayInspector,
     sheetRef: inspectorPanelRef,
     escapeCapture: false,
-    onClose: closePhoneInspector,
-    returnFocusTo: () => queryElementByTestId(inspectorTriggerTestIdRef.current),
+    onClose: phoneChrome ? closePhoneInspector : closeTabletInspector,
+    returnFocusTo: phoneChrome
+      ? () => queryElementByTestId(inspectorTriggerTestIdRef.current)
+      : () =>
+          tabletInspectorTriggerRef.current?.isConnected
+            ? tabletInspectorTriggerRef.current
+            : queryElementByTestId(inspectorTriggerTestIdRef.current),
   });
 
   const prevCanShowKabelplanRef = useRef(canShowKabelplan);
@@ -1028,6 +1089,7 @@ function PlannerShell() {
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
   const canvasPanelId = `${useId()}-canvas-panel`;
+  const inspectorHeadingId = `${useId()}-inspector-heading`;
   const [activeCanvasDomainTabId, setActiveCanvasDomainTabId] = useState<string | null>(null);
   const handleActiveCanvasDomainTabIdChange = useCallback((tabId: string | null) => {
     setActiveCanvasDomainTabId(tabId);
@@ -1263,6 +1325,8 @@ function PlannerShell() {
           ref={sidebarSlotRef}
           tabIndex={phoneChrome ? -1 : undefined}
           data-testid="planner-sidebar-slot"
+          inert={isTabletOverlayInspector ? true : undefined}
+          aria-hidden={isTabletOverlayInspector ? true : undefined}
           className={`min-h-0 w-full flex-1 md:flex md:w-fit md:flex-none ${
             effectiveActiveTab === 'sidebar'
               ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex max-md:flex-col'
@@ -1278,6 +1342,8 @@ function PlannerShell() {
             Handys zeichnen, die eine Ebene höher liegen. */}
         <div
           data-testid="planner-canvas-column"
+          inert={isTabletOverlayInspector ? true : undefined}
+          aria-hidden={isTabletOverlayInspector ? true : undefined}
           className="isolate flex min-h-0 min-w-0 flex-1 flex-col xl:min-w-[600px]"
         >
           {/* Werkzeugzone des Handy-Schaltplans: liegt IM Fluss über der
@@ -1433,19 +1499,24 @@ function PlannerShell() {
           ref={inspectorPanelRef}
           id="inspector-panel"
           data-testid="inspector-panel"
-          tabIndex={phoneChrome ? -1 : undefined}
+          role={isTabletOverlayInspector ? 'dialog' : undefined}
+          aria-modal={isTabletOverlayInspector ? true : undefined}
+          tabIndex={phoneChrome || isTabletOverlayInspector ? -1 : undefined}
           className={inspectorClass}
-          aria-label="Eigenschaften"
+          aria-labelledby={isOverlayInspector ? inspectorHeadingId : undefined}
+          aria-label={isOverlayInspector ? undefined : 'Eigenschaften'}
         >
           {/* Kopfzeile des Overlays — auf dem Handy (Blatt) und am Tablet
               (Slide-over) derselbe Weg nach draußen. Am Desktop gehört sie zur
               Spalte und entfällt (`xl:hidden`). */}
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 xl:hidden">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="panel-title">Eigenschaften</span>
+              <h2 id={inspectorHeadingId} className="panel-title">
+                Eigenschaften
+              </h2>
               {isOverlayInspector && capabilities.isReadOnly && (
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
                   data-testid="inspector-readonly-badge"
                 >
                   <Lock className="h-3 w-3" aria-hidden="true" />
@@ -1465,7 +1536,11 @@ function PlannerShell() {
               <X size={16} aria-hidden="true" />
             </button>
           </div>
-          <PlannerInspector hideHeader={isOverlayInspector} />
+          <PlannerInspector
+            hideHeader={isOverlayInspector}
+            edgeEndpointsOpenRequest={edgeEndpointsOpenRequest}
+            onConsumeEdgeEndpointsOpenRequest={consumeEdgeEndpointsOpenRequest}
+          />
         </aside>
       </div>
 

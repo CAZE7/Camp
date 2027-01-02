@@ -9,11 +9,13 @@ import { NativeSelect } from '@/components/ui/NativeSelect';
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
 import { formatHeaterVoltageLabel } from '@/lib/heaterCatalog';
 import {
+  compareSolarHandoffSources,
   effectiveSolarHandoff,
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
   schematicSolarWattsOf,
   type SizingHandoffState,
+  type SolarHandoffSourceChoice,
   type VoltageConflictPolicy,
 } from '@/lib/sizingHandoff';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '@/lib/cableSizing';
@@ -75,10 +77,18 @@ export function SizingHandoffBar({
   const [voltagePolicy, setVoltagePolicy] = useState<VoltageConflictPolicy>('keep-schematic');
   const [userPickedEdgeId, setUserPickedEdgeId] = useState<string | undefined>(undefined);
   const [powerstationTarget, setPowerstationTarget] = useState<PowerstationHandoffTarget>('powerstation');
+  const [userPickedSolarSource, setUserPickedSolarSource] = useState<SolarHandoffSourceChoice | undefined>(
+    undefined
+  );
+
+  const solarComparison = useMemo(() => compareSolarHandoffSources(handoff), [handoff]);
+  const selectedSolarSource = solarComparison?.differs
+    ? (userPickedSolarSource ?? solarComparison.defaultSource)
+    : undefined;
 
   const solarTarget = useMemo(
-    () => effectiveSolarHandoff(handoff, calculatedSolarWatts),
-    [handoff, calculatedSolarWatts]
+    () => effectiveSolarHandoff(handoff, calculatedSolarWatts, selectedSolarSource),
+    [handoff, calculatedSolarWatts, selectedSolarSource]
   );
 
   const schematicVoltageV = useMemo(
@@ -223,6 +233,11 @@ export function SizingHandoffBar({
     if (solarTarget) {
       const currentSolar = schematicSolarWattsOf(nodes);
       const sourceLabel = solarTarget.source === 'solar' ? 'Solarrechner' : 'Dach-Planer';
+      const comparisonSuffix = solarComparison?.differs
+        ? solarTarget.source === 'solar'
+          ? `(Dach-Planer: ${formatFixedDe(solarComparison.roofWatts, 0)} W)`
+          : `(Solarrechner-Ziel: ${formatFixedDe(solarComparison.calculatorWatts, 0)} Wp)`
+        : undefined;
       items.push({
         key: 'solar',
         label: `Solar (${sourceLabel})`,
@@ -230,6 +245,7 @@ export function SizingHandoffBar({
           currentSolar !== null
             ? `${formatFixedDe(currentSolar, 0)} W → ${formatFixedDe(solarTarget.watts, 0)} W`
             : `neu: ${formatFixedDe(solarTarget.watts, 0)} W`,
+        ...(comparisonSuffix ? { suffix: comparisonSuffix } : {}),
         isNew: currentSolar === null,
       });
     }
@@ -329,6 +345,7 @@ export function SizingHandoffBar({
     powerstationDisplayName,
     powerstationTarget,
     resolvedHandoff.battery,
+    solarComparison,
     solarTarget,
   ]);
 
@@ -417,6 +434,7 @@ export function SizingHandoffBar({
       ...(!voltageCompatibility.compatible ? { voltagePolicy } : {}),
       ...(willUpdateCableEdge ? { targetEdgeId: selectedTargetEdgeId } : { targetEdgeId: null }),
       ...(showPowerstationTargetToggle ? { powerstationTarget } : {}),
+      ...(solarComparison?.differs && selectedSolarSource ? { solarSource: selectedSolarSource } : {}),
     });
   });
   const handleDismissClick = wrapDismissAction(onDismiss);
@@ -526,6 +544,49 @@ export function SizingHandoffBar({
       </button>
     </div>
   ) : null;
+
+  const solarSourceControls =
+    solarComparison?.differs && selectedSolarSource ? (
+      <div
+        data-testid="sizing-handoff-solar-comparison"
+        role="group"
+        aria-label="Solarquelle für den Schaltplan wählen"
+        className={
+          isDockedDesktop
+            ? 'inline-flex flex-wrap items-center gap-1'
+            : 'mx-3.5 mt-2 flex flex-wrap items-center gap-1.5'
+        }
+      >
+        <button
+          type="button"
+          data-testid="solar-source-roof"
+          aria-pressed={selectedSolarSource === 'roofSolar'}
+          onClick={() => setUserPickedSolarSource('roofSolar')}
+          className={cn(
+            'inline-flex min-h-11 items-center rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+            selectedSolarSource === 'roofSolar'
+              ? 'border-ink bg-ink text-paper'
+              : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+          )}
+        >
+          Dach-Planer ({formatFixedDe(solarComparison.roofWatts, 0)} W)
+        </button>
+        <button
+          type="button"
+          data-testid="solar-source-calculator"
+          aria-pressed={selectedSolarSource === 'solar'}
+          onClick={() => setUserPickedSolarSource('solar')}
+          className={cn(
+            'inline-flex min-h-11 items-center rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+            selectedSolarSource === 'solar'
+              ? 'border-ink bg-ink text-paper'
+              : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+          )}
+        >
+          Solarrechner ({formatFixedDe(solarComparison.calculatorWatts, 0)} Wp)
+        </button>
+      </div>
+    ) : null;
 
   const warningsSection = (
     <>
@@ -653,6 +714,7 @@ export function SizingHandoffBar({
             </span>
             {voltageConflictControls}
             {powerstationTargetControls}
+            {solarSourceControls}
           </div>
           <button
             type="button"
@@ -773,7 +835,7 @@ export function SizingHandoffBar({
       className={
         isDocked
           ? 'w-full shrink-0 border-t border-rule-strong bg-surface-panel text-xs text-foreground'
-          : 'border border-rule-strong bg-surface-panel text-xs text-foreground shadow-lg'
+          : 'border border-rule-strong bg-surface-panel text-xs text-foreground shadow-[var(--cad-shadow-overlay)]'
       }
     >
       {/* Header Row */}
@@ -823,6 +885,9 @@ export function SizingHandoffBar({
 
       {/* Inline Powerstation Target Toggle */}
       {powerstationTargetControls}
+
+      {/* Inline Solar Source Comparison Toggle */}
+      {solarSourceControls}
 
       {/* Node Updates List */}
       {nodePreviewItems.length > 0 && (

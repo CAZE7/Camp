@@ -10,6 +10,7 @@ import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageS
 import type { Domain } from '../../lib/domain/plannerDomains';
 import type {
   SizingHandoffState,
+  SolarHandoffSourceChoice,
   UndersizedMpptFinding,
   VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
@@ -39,6 +40,8 @@ export interface ApplySizingHandoffOptions {
    * ohne getrenntes Einzelbauteil (Standard: `'powerstation'`).
    */
   powerstationTarget?: PowerstationHandoffTarget;
+  /** Optionale explizite Auswahl zwischen Dachbelegung und Solarrechner-Ziel. */
+  solarSource?: SolarHandoffSourceChoice;
 }
 
 export interface SizingHandoffFuseAdjustment {
@@ -243,7 +246,7 @@ export interface PlannerState {
   setVehicleTemplateId: (vehicleTemplateId: string | null) => void;
 
   waterWarning: string | null;
-  setWaterWarning: (warning: string | null) => void;
+  setWaterWarning: (warning: string | null, autoClearMs?: number) => void;
 
   firstTappedHandle: { nodeId: string; handleId: string; handleType: string } | null;
   setFirstTappedHandle: (

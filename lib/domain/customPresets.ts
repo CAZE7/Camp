@@ -525,31 +525,36 @@ export function updateCustomPreset(
   if (index < 0) return { list: [...existing], updated: null };
 
   const previous = existing[index]!;
+  if (draft.type !== previous.type) {
+    throw new Error(
+      'Der Komponententyp eines gespeicherten Modells kann nicht geändert werden. Bitte ein neues Modell anlegen.'
+    );
+  }
   const manufacturer = draft.manufacturer.trim();
   const model = draft.model.trim();
   if (!manufacturer) throw new Error('Hersteller darf nicht leer sein.');
   if (!model) throw new Error('Modellbezeichnung darf nicht leer sein.');
 
   const label = (draft.label?.trim() || `${manufacturer} ${model}`).trim();
-  const mode = modeForCustomPresetType(draft.type);
+  const mode = previous.mode;
   const supportedVoltages: CustomPresetVoltage[] | undefined =
     mode === 'electric'
       ? draft.supportedVoltages && draft.supportedVoltages.length > 0
         ? [...draft.supportedVoltages]
         : [12]
       : undefined;
-  const data = cleanDataRecord(draft.type, draft.data, { id, manufacturer, model });
-  const specsSummary = deriveSpecsSummary(draft.type, data, supportedVoltages);
+  const data = cleanDataRecord(previous.type, draft.data, { id, manufacturer, model });
+  const specsSummary = deriveSpecsSummary(previous.type, data, supportedVoltages);
 
   const updated: CustomHardwarePreset = {
     ...previous,
-    type: draft.type,
+    type: previous.type,
     mode,
     label,
     manufacturer,
     model,
     description:
-      draft.description?.trim() || `Eigenes Modell (${CUSTOM_PRESET_TYPE_LABELS[draft.type]}): ${label}.`,
+      draft.description?.trim() || `Eigenes Modell (${CUSTOM_PRESET_TYPE_LABELS[previous.type]}): ${label}.`,
     specsSummary,
     ...(supportedVoltages ? { supportedVoltages } : { supportedVoltages: undefined }),
     data,
@@ -692,7 +697,8 @@ export type CustomPresetImportResult =
 function validateRawPreset(
   raw: unknown,
   index: number,
-  nowIso: string
+  nowIso: string,
+  options?: { strict?: boolean }
 ): { ok: true; preset: CustomHardwarePreset } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: `Eintrag #${index + 1} ist kein gültiges Objekt.` };
@@ -740,9 +746,34 @@ function validateRawPreset(
     return { ok: false, error: `Eintrag #${index + 1} („${label}“): Feld „data“ muss ein Objekt sein.` };
   }
 
-  const rawId = typeof obj.id === 'string' && obj.id.trim() !== '' ? obj.id.trim() : '';
+  const strict = options?.strict === true;
+  const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+  if (strict && obj.id !== undefined) {
+    const suffix = rawId.startsWith('custom-') ? rawId.slice('custom-'.length).trim() : '';
+    if (!rawId.startsWith('custom-') || suffix === '') {
+      return {
+        ok: false,
+        error: `Eintrag #${index + 1} („${label}“): Ungültige Modell-ID – eigene Modelle müssen mit „custom-“ beginnen und eine Kennung enthalten.`,
+      };
+    }
+  }
   const id = rawId || `custom-${slugify(`${manufacturer}-${model}`) || `import-${index + 1}`}`;
-  const data = cleanDataRecord(obj.type, (obj.data as Record<string, unknown> | undefined) ?? {}, {
+  const rawData = (obj.data as Record<string, unknown> | undefined) ?? {};
+  const normalizedData = normalizeElectroblockNodeData(obj.type, rawData);
+  if (strict) {
+    const validation = validateCustomPresetData(obj.type, normalizedData);
+    if (!validation.ok) {
+      const details =
+        validation.errors.length === 1
+          ? `„${validation.errors[0]!.label}“: ${validation.errors[0]!.message}`
+          : `ungültige Datenblatt-Werte bei: ${validation.errors.map((err) => `„${err.label}“`).join(', ')}.`;
+      return {
+        ok: false,
+        error: `Eintrag #${index + 1} („${label}“): ${details}`,
+      };
+    }
+  }
+  const data = cleanDataRecord(obj.type, normalizedData, {
     id,
     manufacturer,
     model,
@@ -813,7 +844,7 @@ export function importCustomPresetsJson(
 
   const validated: CustomHardwarePreset[] = [];
   for (let i = 0; i < envelope.presets.length; i += 1) {
-    const res = validateRawPreset(envelope.presets[i], i, nowIso);
+    const res = validateRawPreset(envelope.presets[i], i, nowIso, { strict: true });
     if (!res.ok) return res;
     validated.push(res.preset);
   }
@@ -833,11 +864,25 @@ export function importCustomPresetsJson(
 
   const merged = [...existing];
   const byId = new Map(merged.map((p, idx) => [p.id, idx]));
+  const usedIds = new Set(byId.keys());
   for (const preset of validated) {
     const existingIdx = byId.get(preset.id);
     if (existingIdx !== undefined) {
-      merged[existingIdx] = preset;
+      const current = merged[existingIdx]!;
+      if (current.type === preset.type) {
+        merged[existingIdx] = preset;
+      } else {
+        const nextId = uniqueId(slugify(`${preset.manufacturer}-${preset.model}`), usedIds);
+        usedIds.add(nextId);
+        byId.set(nextId, merged.length);
+        merged.push({
+          ...preset,
+          id: nextId,
+          data: { ...preset.data, presetId: nextId },
+        });
+      }
     } else {
+      usedIds.add(preset.id);
       byId.set(preset.id, merged.length);
       merged.push(preset);
     }
