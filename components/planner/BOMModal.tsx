@@ -85,10 +85,16 @@ export function BOMModal() {
     error: copyError,
     fallbackText: copyFallbackText,
     copy: copyToClipboard,
+    clearCopied,
     reset: resetCopyState,
   } = useClipboardCopy<'markdown' | 'json'>();
   // AUD-004: Die Plan-Aufnahme dauert einen Moment — der Knopf zeigt das.
   const [reportBusy, setReportBusy] = useState(false);
+  const printInFlightRef = useRef(false);
+  const [exportStatusMessage, setExportStatusMessage] = useState('');
+  const announceExportStatus = useCallback((message: string) => {
+    setExportStatusMessage((prev) => (prev === message ? `${message}\u00A0` : message));
+  }, []);
   // Berichtserzeugung hat eigene Fehler: der Kopier-Fallback (JSON-Textarea)
   // wäre hier eine falsche Handlungsaufforderung.
   const [reportError, setReportError] = useState<string | null>(null);
@@ -127,6 +133,7 @@ export function BOMModal() {
         captureIdentity,
       });
       resetCopyState();
+      setExportStatusMessage('');
       setReportError(null);
       setLengthNotesOpen(false);
       setExportMenuOpen(false);
@@ -258,15 +265,18 @@ export function BOMModal() {
       documentStatus: assessment.label,
     });
     downloadTextFile(`stueckliste-${planFingerprint.slice(0, 8)}.csv`, csv, 'text/csv;charset=utf-8');
+    clearCopied();
+    announceExportStatus('Stückliste als CSV-Datei heruntergeladen.');
   };
 
   const printReport = async () => {
-    if (!snapshot || !assessment?.canExportDocument) return;
+    if (!snapshot || !assessment?.canExportDocument || printInFlightRef.current) return;
     const currentState = usePlannerStore.getState();
     if (
       (snapshot.viewMode === 'electric' && snapshot.planView === 'circuits') ||
       (currentState.viewMode === 'electric' && currentState.planView === 'circuits')
     ) {
+      setExportStatusMessage('');
       setReportError(PRINT_REPORT_CIRCUITS_MESSAGE);
       return;
     }
@@ -293,6 +303,7 @@ export function BOMModal() {
     };
 
     if (!standsGleich(currentState)) {
+      setExportStatusMessage('');
       setReportError(CHANGED_MESSAGE);
       return;
     }
@@ -301,6 +312,7 @@ export function BOMModal() {
     // wäre die Nutzeraktivierung abgelaufen und der Browser blockiert es.
     const printWindow = openPrintReportWindow();
     if (!printWindow) {
+      setExportStatusMessage('');
       setReportError(
         'Der Druckbericht konnte nicht geöffnet werden – der Browser blockiert vermutlich Pop-ups. Erlaube Pop-ups für diese Seite und versuche es erneut.'
       );
@@ -308,74 +320,87 @@ export function BOMModal() {
     }
     track('pdf_export', { report: 'druckbericht' });
 
+    printInFlightRef.current = true;
     setReportBusy(true);
     setReportError(null);
-    let planImage: PlanImageInput | undefined;
-    let planImageError: string | undefined;
-    let capturedViewMode: 'electric' | 'water' = snapshot.viewMode;
-    let captureIdentity: string | null = null;
+    clearCopied();
+    announceExportStatus('Schaltplan wird für den Druckbericht aufgenommen…');
     try {
-      const { capturePlanImage } = await import('./utils/exportPlanImage');
-      const capture = await capturePlanImage();
-      planImage = { dataUrl: capture.dataUrl, width: capture.width, height: capture.height };
-      capturedViewMode = capture.viewMode;
-      captureIdentity = capture.identity;
-    } catch (error) {
-      planImageError = `Aufnahme fehlgeschlagen${
-        error instanceof Error && error.name ? ` (${error.name})` : ''
-      }. Der Bericht enthält Stückliste und Prüfbericht, aber kein Schaltplanbild.`;
-    }
+      let planImage: PlanImageInput | undefined;
+      let planImageError: string | undefined;
+      let capturedViewMode: 'electric' | 'water' = snapshot.viewMode;
+      let captureIdentity: string | null = null;
+      try {
+        const { capturePlanImage } = await import('./utils/exportPlanImage');
+        const capture = await capturePlanImage();
+        planImage = { dataUrl: capture.dataUrl, width: capture.width, height: capture.height };
+        capturedViewMode = capture.viewMode;
+        captureIdentity = capture.identity;
+      } catch (error) {
+        planImageError = `Aufnahme fehlgeschlagen${
+          error instanceof Error && error.name ? ` (${error.name})` : ''
+        }. Der Bericht enthält Stückliste und Prüfbericht, aber kein Schaltplanbild.`;
+      }
 
-    // Entscheidend: NACH der Aufnahme erneut prüfen. Zwischen Vorprüfung und
-    // fertigem Bild liegen dynamischer Import, ein Frame und toPng — dort kann
-    // sich der Plan ändern. Zusätzlich muss die Identität, die die Aufnahme
-    // selbst gelesen hat, zum Snapshot passen.
-    const unveraendert =
-      standsGleich(usePlannerStore.getState()) &&
-      (captureIdentity === null || captureIdentity === snapshot.captureIdentity) &&
-      capturedViewMode === snapshot.viewMode;
-    if (!unveraendert) {
-      printWindow.close();
+      // Entscheidend: NACH der Aufnahme erneut prüfen. Zwischen Vorprüfung und
+      // fertigem Bild liegen dynamischer Import, ein Frame und toPng — dort kann
+      // sich der Plan ändern. Zusätzlich muss die Identität, die die Aufnahme
+      // selbst gelesen hat, zum Snapshot passen.
+      const unveraendert =
+        standsGleich(usePlannerStore.getState()) &&
+        (captureIdentity === null || captureIdentity === snapshot.captureIdentity) &&
+        capturedViewMode === snapshot.viewMode;
+      if (!unveraendert) {
+        printWindow.close();
+        setExportStatusMessage('');
+        setReportError(CHANGED_MESSAGE);
+        return;
+      }
+
+      const resolvedProjectName = activeProjectTitle?.trim() || '12V-Planer';
+      const html = buildPrintReportHtml({
+        bom: snapshot.bom,
+        summary: snapshot.summary,
+        assessment,
+        generatedAt: formatReportTimestamp(new Date()),
+        projectName: resolvedProjectName,
+        planImage,
+        planImageError,
+        planViewMode: capturedViewMode,
+        waterWarnings: capturedViewMode === 'water' ? snapshot.warnings : undefined,
+      });
+      if (!openPrintReport(html, printWindow)) {
+        printWindow.close();
+        setExportStatusMessage('');
+        setReportError(
+          'Der Druckbericht konnte nicht geöffnet werden – der Browser blockiert vermutlich Pop-ups. Erlaube Pop-ups für diese Seite und versuche es erneut.'
+        );
+        return;
+      }
+      announceExportStatus('Druckbericht im neuen Fenster geöffnet.');
+    } finally {
+      printInFlightRef.current = false;
       setReportBusy(false);
-      setReportError(CHANGED_MESSAGE);
-      return;
-    }
-
-    const resolvedProjectName = activeProjectTitle?.trim() || '12V-Planer';
-    const html = buildPrintReportHtml({
-      bom: snapshot.bom,
-      summary: snapshot.summary,
-      assessment,
-      generatedAt: formatReportTimestamp(new Date()),
-      projectName: resolvedProjectName,
-      planImage,
-      planImageError,
-      planViewMode: capturedViewMode,
-      waterWarnings: capturedViewMode === 'water' ? snapshot.warnings : undefined,
-    });
-    setReportBusy(false);
-    if (!openPrintReport(html, printWindow)) {
-      printWindow.close();
-      setReportError(
-        'Der Druckbericht konnte nicht geöffnet werden – der Browser blockiert vermutlich Pop-ups. Erlaube Pop-ups für diese Seite und versuche es erneut.'
-      );
     }
   };
 
   // Kopiert die deutsche Forum-Zusammenfassung (Markdown) in die Zwischenablage —
   // bewusst auch bei offenen kritischen Befunden freigegeben (als Entwurf markiert).
-  const copyForumMarkdown = () =>
-    copyToClipboard({
+  const copyForumMarkdown = () => {
+    setExportStatusMessage('');
+    return copyToClipboard({
       target: 'markdown',
       text: forumMarkdown,
       statusMessage: 'Forum-Zusammenfassung in die Zwischenablage kopiert.',
       errorMessage: BOM_COPY_ERROR_MESSAGE,
       onError: (error) => console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error),
     });
+  };
 
   // Sekundäre Aktion: Kopiert die Stückliste als Roh-JSON in die Zwischenablage.
-  const copyBomJsonToClipboard = () =>
-    copyToClipboard({
+  const copyBomJsonToClipboard = () => {
+    setExportStatusMessage('');
+    return copyToClipboard({
       target: 'json',
       text: `Stückliste aus dem Schaltplan:\n\n\`\`\`json\n${bomJson}\n\`\`\``,
       fallbackText: `Stückliste aus dem Schaltplan:\n${bomJson}`,
@@ -383,10 +408,12 @@ export function BOMModal() {
       errorMessage: BOM_COPY_ERROR_MESSAGE,
       onError: (error) => console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error),
     });
+  };
 
   const isWater = snapshot?.viewMode === 'water';
   const modeLabel = isWater ? 'Wasserplan' : 'Elektrikplan';
-  const showCopyStatus = copiedMode !== null && Boolean(copyStatusMessage);
+  const showCopyStatus = copiedMode !== null && Boolean(copyStatusMessage) && !exportStatusMessage;
+  const liveStatusMessage = exportStatusMessage || copyStatusMessage;
 
   return (
     <AccessibleDialog
@@ -866,7 +893,7 @@ export function BOMModal() {
           }
         >
           {showCopyStatus && <Check className="h-3.5 w-3.5 shrink-0 text-ok" aria-hidden="true" />}
-          <span className="min-w-0 break-words">{copyStatusMessage}</span>
+          <span className="min-w-0 break-words">{liveStatusMessage}</span>
         </div>
         {reportError && (
           <div
@@ -1023,13 +1050,15 @@ export function BOMModal() {
               )}
             </div>
             <Button
+              type="button"
               variant="default"
               size="sm"
               onClick={() => {
                 setExportMenuOpen(false);
                 void printReport();
               }}
-              disabled={empty || !assessment?.canExportDocument || isCircuitsView || reportBusy}
+              disabled={empty || !assessment?.canExportDocument || isCircuitsView}
+              busy={reportBusy}
               data-testid="bom-print-report"
               title={
                 empty

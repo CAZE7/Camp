@@ -336,4 +336,95 @@ describe('currentFlow — bidirektionale Kombi-Wechselrichter-Physik & ATS', () 
     expect(model.byEdgeId.get('e-bat-inv')?.operatingCurrent).toBeCloseTo(2500 / (12.8 * 0.9375) / 0.85, 1);
     expect(model.byEdgeId.get('e-inv-ats')?.operatingCurrent).toBeCloseTo(2500 / 230, 1);
   });
+
+  it('blockiert umgekehrte ac_in-Kante am Kombi-Wechselrichter (keine Landstrom-Lasten in DC-Batteriestrom)', () => {
+    const nodes: Node[] = [
+      mkNode('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, role: 'house' }),
+      mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+      mkNode('ac-bus', 'busbar', { label: 'AC-Verteiler', rating: 16 }),
+      mkNode('shore-load', 'consumer230v', { label: 'Landstrom-Heizer', watts: 2260 }),
+      mkNode('inv', 'inverter', {
+        label: 'MultiPlus 12/1000',
+        continuousPower: 1000,
+        watts: 1000,
+        efficiency: 85,
+        chargerAmps: 50,
+        chargerEfficiency: 90,
+        hasTransferSwitch: true,
+        transferSwitchAmps: 16,
+        acInputLimitAmps: 16,
+      }),
+      mkNode('island-load', 'consumer230v', { label: 'Insel-Steckdose', watts: 500 }),
+    ];
+    const baseEdges: Edge<CableEdgeData>[] = [
+      mkEdge('e-dc-plus', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      mkEdge('e-dc-minus', 'bat', 'inv', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      mkEdge('e-shore-bus', 'shore', 'ac-bus', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-bus-shore-load', 'ac-bus', 'shore-load', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-inv-out', 'inv', 'island-load', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const forwardModel = getCableCurrents(nodes, [
+      ...baseEdges,
+      mkEdge('e-ac-in', 'ac-bus', 'inv', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+    ]);
+    const reversedModel = getCableCurrents(nodes, [
+      ...baseEdges,
+      mkEdge('e-ac-in', 'inv', 'ac-bus', 'ac_in', 'plus', { edgeDomain: 'AC_230V' }),
+    ]);
+
+    // DC-Strom bleibt bei 1000 W / 12,0 V / 0,85 ≈ 98,04 A (nicht 2760 W → 270,59 A).
+    const expectedDcA = 1000 / (12.8 * 0.9375) / 0.85;
+    expect(forwardModel.byEdgeId.get('e-dc-plus')?.operatingCurrent).toBeCloseTo(expectedDcA, 1);
+    expect(reversedModel.byEdgeId.get('e-dc-plus')?.operatingCurrent).toBeCloseTo(expectedDcA, 1);
+    expect(reversedModel.byEdgeId.get('e-dc-minus')?.operatingCurrent).toBeCloseTo(expectedDcA, 1);
+  });
+
+  it('blockiert umgekehrte ac_in-Kante an einer Powerstation (Landstrom-Last bleibt isoliert)', () => {
+    const nodes: Node[] = [
+      mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+      mkNode('ac-bus', 'busbar', { label: 'AC-Verteiler', rating: 16 }),
+      mkNode('shore-load', 'consumer230v', { label: 'Landstrom-Heizer', watts: 2000 }),
+      mkNode('ps', 'powerstation', {
+        label: 'EcoFlow DELTA 2',
+        continuousPower: 1800,
+        acInputLimitAmps: 10,
+        transferSwitchAmps: 10,
+        hasTransferSwitch: true,
+      }),
+      mkNode('ps-load', 'consumer230v', { label: 'Laptop', watts: 200 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      mkEdge('e-shore-bus', 'shore', 'ac-bus', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-bus-shore-load', 'ac-bus', 'shore-load', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-ps-in-rev', 'ps', 'ac-bus', 'ac_in', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-ps-out', 'ps', 'ps-load', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    // Ausgang trägt ausschließlich die 200-W-Last, keine Rückspeisung über umgekehrtes ac_in.
+    expect(model.byEdgeId.get('e-ps-out')?.operatingCurrent).toBeCloseTo(200 / 230, 2);
+    const shoreLoadEdge = model.byEdgeId.get('e-bus-shore-load');
+    expect(shoreLoadEdge?.operatingCurrent).toBeCloseTo(2000 / 230, 2);
+    expect(shoreLoadEdge?.contributingSources.some((c) => c.componentId === 'ps')).toBe(false);
+  });
+
+  it('zählt weiterhin Lasten über eine umgekehrte ac_out-Kante am Wechselrichter', () => {
+    const nodes: Node[] = [
+      mkNode('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, role: 'house' }),
+      mkNode('inv', 'inverter', { label: 'WR', continuousPower: 1000, watts: 1000, efficiency: 85 }),
+      mkNode('island-load', 'consumer230v', { label: 'Wasserkocher', watts: 1500 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      mkEdge('e-dc-plus', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      mkEdge('e-dc-minus', 'bat', 'inv', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      // Umgekehrt gezeichnete Ausgangskante (Verbraucher:ac_in → WR:ac_out)
+      mkEdge('e-out-rev', 'island-load', 'inv', 'ac_in', 'ac_out', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    // 1500 W > 1000 W Nennleistung ⇒ DC-Strom muss die 1500-W-Insel-Last abbilden (≈ 147,06 A).
+    expect(model.byEdgeId.get('e-dc-plus')?.operatingCurrent).toBeCloseTo(1500 / (12.8 * 0.9375) / 0.85, 1);
+    expect(model.byEdgeId.get('e-out-rev')?.operatingCurrent).toBeCloseTo(1500 / 230, 2);
+  });
 });

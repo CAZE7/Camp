@@ -475,7 +475,7 @@ export function SolaranlageRechner() {
                 {/* 12-Monats-Deckungsübersicht (Jan–Dez) */}
                 <div
                   data-testid="solar-monthly-coverage-card"
-                  className={cn('rounded border border-rule/60 bg-accent/50 p-3', isStale && 'border-dashed')}
+                  className={cn('border-t border-rule pt-3', isStale && 'border-dashed')}
                 >
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className={cn('text-xs font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
@@ -542,7 +542,7 @@ export function SolaranlageRechner() {
                               style={{ height: `${heightPx}px` }}
                               className={`w-full rounded-t-[2px] transition-opacity group-hover:opacity-85 ${
                                 entry.isSelfSustaining ? 'bg-moss' : 'bg-signal'
-                              } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''}`}
+                              } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-raised' : ''}`}
                             />
                             <span
                               className={`font-mono text-xs leading-none ${
