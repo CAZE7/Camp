@@ -489,7 +489,7 @@ export function KabelplanDrawer({
           onKeyDown={handleResizeKeyDown}
           className="group flex h-6 shrink-0 cursor-ns-resize items-center justify-center border-b border-rule bg-surface-raised/60 text-ink-soft hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
         >
-          <span className="inline-flex h-3.5 items-center rounded-full px-2 transition-colors group-hover:bg-surface-panel/80">
+          <span className="inline-flex h-3.5 items-center rounded-sm px-2 transition-colors group-hover:bg-surface-panel/80">
             <GripHorizontal size={14} aria-hidden="true" />
           </span>
         </div>

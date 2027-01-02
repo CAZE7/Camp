@@ -11,11 +11,11 @@ import {
   Minimize2,
   MoreHorizontal,
   Package,
+  PlugZap,
   Redo2,
   ScanSearch,
   Search,
   Undo2,
-  Wand2,
   LayoutTemplate,
   Share2,
   ChevronDown,
@@ -427,7 +427,7 @@ function AutoWireButton({
         {busy === 'wire' ? (
           <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         ) : (
-          <Wand2 className="h-4 w-4" aria-hidden="true" />
+          <PlugZap className="h-4 w-4" aria-hidden="true" />
         )}
         <span className="tb-label tb-label--kurz">Verbinden</span>
         <span className="tb-label tb-label--mittel">Automatisch verbinden</span>

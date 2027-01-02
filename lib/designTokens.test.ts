@@ -2485,13 +2485,13 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
     expect(rawShadows, `Roher box-shadow auf .node-drag-handle:\n${rawShadows.join('\n')}`).toEqual([]);
   });
 
-  it('Planer-Overlays, Canvas-Nodes und Tooltip verwenden keine rohen Tailwind-Schatten (shadow-sm/md/lg)', () => {
+  it('Planer-Overlays, Canvas-Nodes und Tooltip verwenden keine rohen Tailwind-Schatten (shadow-2xs/xs/sm/md/lg/xl/2xl)', () => {
     // Wizard- und BOM-Modals liegen außerhalb des Planer-Overlay-Scopes.
     const OUT_OF_SCOPE_MODALS = new Set([
       'components/planner/BOMModal.tsx',
       'components/planner/OnboardingWizard.tsx',
     ]);
-    const RAW_SHADOW_RE = /\bshadow-(?:sm|md|lg)\b/g;
+    const RAW_SHADOW_RE = /\bshadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/g;
     const files = [
       ...walkTsxFiles('components/nodes'),
       ...walkTsxFiles('components/planner'),
@@ -2520,14 +2520,10 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
       'components/planner/OnboardingWizard.tsx',
       'components/planner/EblRetrofitWizard.tsx',
     ]);
-    // Explizite Allowlist für funktionale Mikro-Indikatoren, Fortschrittsbalken und Drawer-Ziehgriffe:
-    const isAllowlistedCircularClass = (file: string, text: string): boolean => {
+    // Explizite Allowlist nur für funktionale 6px/8px Mikro-Farbpunkte:
+    const isAllowlistedCircularClass = (_file: string, text: string): boolean => {
       // 6px / 8px Farbpunkte in Legenden & Statuszeilen
       if (/\b(?:h-1\.5\s+w-1\.5|h-2\s+w-2)\b/.test(text)) return true;
-      // Füllstandsbalken im Leerrohr-Knoten
-      if (file === 'components/nodes/ConduitNode.tsx' && /\bh-2\.5\b/.test(text)) return true;
-      // Ziehgriff des Kabelplan-Drawers
-      if (file === 'components/planner/ui/KabelplanDrawer.tsx' && /\bh-3\.5\b/.test(text)) return true;
       return false;
     };
 
@@ -2550,6 +2546,107 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
       offenders,
       `Dekorative rounded-full Pillen in Canvas-Nodes oder Planer-Overlays:\n${offenders.join('\n')}`
     ).toEqual([]);
+  });
+
+  it('components/planner verwendet kein Wand2-Zauberstab-Icon', () => {
+    const offenders: string[] = [];
+    for (const file of walkTsxFiles('components/planner')) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+      const visit = (node: ts.Node) => {
+        if (ts.isIdentifier(node) && node.text === 'Wand2') {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} referenziert Wand2`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `Wand2-Icon in components/planner (nutze fachliches PlugZap-Icon):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('Planer-Komponenten und components/ui/card.tsx verwenden keine ungedeckelten rounded-(xl|2xl|3xl)-Radien', () => {
+    const LARGE_RADIUS_RE = /\brounded-(?:(?:t|r|b|l|s|e|tl|tr|br|bl|ss|se|ee|es)-)?(?:xl|2xl|3xl)\b/g;
+    const files = [
+      ...walkTsxFiles('components/planner'),
+      ...walkTsxFiles('components/nodes'),
+      'components/ui/card.tsx',
+    ];
+    const offenders: string[] = [];
+
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        for (const match of text.matchAll(LARGE_RADIUS_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt ${match[0]} (> 4px --radius)`);
+        }
+      });
+    }
+
+    expect(
+      offenders,
+      `Ungedeckelte rounded-(xl|2xl|3xl)-Radien in Planer-Komponenten oder card.tsx:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('ExpertPanelDrawer.tsx nutzt kein bg-ink/text-bone auf dem Sticky-Header', () => {
+    const file = 'components/planner/ExpertPanelDrawer.tsx';
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const offenders: string[] = [];
+    let stickyHeaderCount = 0;
+
+    const visit = (node: ts.Node) => {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        for (const prop of node.attributes.properties) {
+          if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
+            continue;
+          }
+          const classStrings: string[] = [];
+          const collect = (child: ts.Node) => {
+            if (
+              ts.isStringLiteral(child) ||
+              ts.isNoSubstitutionTemplateLiteral(child) ||
+              ts.isTemplateHead(child) ||
+              ts.isTemplateMiddle(child) ||
+              ts.isTemplateTail(child)
+            ) {
+              classStrings.push(child.text);
+            }
+            ts.forEachChild(child, collect);
+          };
+          collect(prop.initializer);
+          const combined = classStrings.join(' ');
+          if (/\bsticky\b/.test(combined)) {
+            stickyHeaderCount += 1;
+            const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+            if (/\bbg-ink\b/.test(combined)) {
+              offenders.push(`${file}:${line + 1} Sticky-Header nutzt bg-ink (invertiert im Dark-Mode)`);
+            }
+            if (/\btext-bone\b/.test(combined)) {
+              offenders.push(`${file}:${line + 1} Sticky-Header nutzt text-bone (invertiert im Dark-Mode)`);
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+
+    expect(stickyHeaderCount).toBeGreaterThan(0);
+    expect(offenders, `Dark-Mode-invertierende Header-Tokens in ${file}:\n${offenders.join('\n')}`).toEqual(
+      []
+    );
   });
 });
 
