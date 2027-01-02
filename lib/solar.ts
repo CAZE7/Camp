@@ -66,6 +66,13 @@ export const SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET: Volts = volts(5);
 /** Relativer Vmp-Toleranzwert für parallele Strings am selben MPPT (5 %, mind. 1 V). */
 export const SOLAR_PARALLEL_VMP_MISMATCH_RATIO = 0.05;
 
+/**
+ * Zulässige relative Abweichung zwischen eingetragener Nennleistung (`watts`)
+ * und dem Produkt aus Arbeitsspannung und Betriebsstrom (`vmp × amps`), um
+ * normale Datenblatt-Rundungen (z. B. 175 W vs. 19,4 V × 9,03 A) zuzulassen.
+ */
+export const SOLAR_POWER_MISMATCH_TOLERANCE_RATIO = 0.1;
+
 const isSolarType = (type: string | undefined): boolean => type === 'solar' || type === 'roofSolar';
 
 const isMpptOrChargerType = (type: string | undefined): boolean =>
@@ -88,17 +95,66 @@ export function solarWattsOf(node: Node | undefined): Watts {
   return quantityOr(dataOf(node)?.watts, watts, watts(0));
 }
 
-/**
- * MPP-Betriebsspannung Vmp eines Panels:
- * Datenblatt `vmp` > Legacy `voltage` > `VDE_SOLAR_VMP_VOLTAGE` (18 V).
- */
-export function solarVmpOf(node: Node | undefined): Volts {
-  const data = dataOf(node);
+const solarVmpFromData = (data: Record<string, unknown> | undefined): Volts => {
   const vmp = quantityOr(data?.vmp, volts, volts(0));
   if (vmp > 0) return vmp;
   const voltage = quantityOr(data?.voltage, volts, volts(0));
   if (voltage > 0) return voltage;
   return VDE_SOLAR_VMP_VOLTAGE;
+};
+
+/**
+ * MPP-Betriebsspannung Vmp eines Panels:
+ * Datenblatt `vmp` > Legacy `voltage` > `VDE_SOLAR_VMP_VOLTAGE` (18 V).
+ */
+export function solarVmpOf(node: Node | undefined): Volts {
+  return solarVmpFromData(dataOf(node));
+}
+
+/** Editierbare elektrische Solarmodul-Felder, die über P = U × I gekoppelt sind. */
+export type SolarEditableElectricField = 'watts' | 'vmp' | 'amps';
+
+/** Synchronisierter Patch für Solarmodul-Daten (`watts`, `vmp`, `amps`, Legacy-`voltage`). */
+export type SolarElectricPatch = {
+  watts?: number;
+  vmp?: number;
+  voltage?: undefined;
+  amps?: number;
+};
+
+/**
+ * Erzeugt einen konsistenten Daten-Patch beim Bearbeiten von Leistung (`watts`),
+ * Arbeitsspannung (`vmp`) oder Strom (`amps`) eines Solarmoduls:
+ * - `watts` geändert → `vmp` bleibt unverändert, `amps = round(watts / vmp, 0,1 A)`
+ * - `vmp` geändert → Legacy-`voltage` wird geleert; bei explizitem `amps > 0`
+ *   wird `watts = round(vmp × amps)` auf ganze Watt nachgeführt
+ * - `amps` geändert → `watts = round(vmp × amps)` auf ganze Watt nachgeführt
+ */
+export function buildSolarElectricPatch(
+  currentData: Record<string, unknown> | undefined,
+  field: SolarEditableElectricField,
+  value: number
+): SolarElectricPatch {
+  if (!Number.isFinite(value) || value <= 0) {
+    return field === 'vmp' ? { vmp: value, voltage: undefined } : { [field]: value };
+  }
+
+  if (field === 'watts') {
+    const activeVmp = Number(solarVmpFromData(currentData));
+    const derivedAmps = Math.round((value / activeVmp) * 10) / 10;
+    return { watts: value, amps: derivedAmps };
+  }
+
+  if (field === 'vmp') {
+    const activeAmps = Number(quantityOr(currentData?.amps, amps, amps(0)));
+    if (activeAmps > 0) {
+      return { vmp: value, voltage: undefined, watts: Math.round(value * activeAmps) };
+    }
+    return { vmp: value, voltage: undefined };
+  }
+
+  const activeVmp = Number(solarVmpFromData(currentData));
+  return { amps: value, watts: Math.round(activeVmp * value) };
 }
 
 /**
@@ -142,6 +198,48 @@ export function hasImplausibleSolarIsc(node: Node | undefined): boolean {
   if (isc <= 0) return false;
   const imp = solarImpOf(node);
   return imp > 0 && isc < imp;
+}
+
+/** Detailbefund bei Widerspruch zwischen eingetragener Leistung und Vmp × Imp. */
+export interface SolarPowerMismatch {
+  declaredWatts: Watts;
+  impliedWatts: Watts;
+  vmp: Volts;
+  amps: Amps;
+  relativeDiff: number;
+}
+
+/**
+ * Prüft, ob die explizit gespeicherte Modulleistung (`watts`) um mehr als
+ * `SOLAR_POWER_MISMATCH_TOLERANCE_RATIO` vom Produkt aus Arbeitsspannung (`vmp`)
+ * und explizitem Betriebsstrom (`amps`) abweicht.
+ *
+ * Module ohne explizite `watts` oder ohne explizite `amps` (z. B. `roofSolar`)
+ * lösen keinen Befund aus, da der fehlende Wert konsistent abgeleitet wird.
+ */
+export function solarPowerMismatchOf(node: Node | undefined): SolarPowerMismatch | null {
+  const declaredWatts = solarWattsOf(node);
+  if (declaredWatts <= 0) return null;
+  const explicitAmps = quantityOr(dataOf(node)?.amps, amps, amps(0));
+  if (explicitAmps <= 0) return null;
+  const vmp = solarVmpOf(node);
+  const impliedWatts = watts(Number(vmp) * Number(explicitAmps));
+  const reference = Math.max(Number(declaredWatts), Number(impliedWatts));
+  if (reference <= 0) return null;
+  const relativeDiff = Math.abs(Number(declaredWatts) - Number(impliedWatts)) / reference;
+  if (relativeDiff <= SOLAR_POWER_MISMATCH_TOLERANCE_RATIO) return null;
+  return {
+    declaredWatts,
+    impliedWatts,
+    vmp,
+    amps: explicitAmps,
+    relativeDiff,
+  };
+}
+
+/** Boolesche Kurzform zu `solarPowerMismatchOf`. */
+export function hasSolarPowerMismatch(node: Node | undefined): boolean {
+  return solarPowerMismatchOf(node) !== null;
 }
 
 /** Thermischer Dimensionierungsstrom der Panel-Zuleitung (≥ 1,25 × Isc). */

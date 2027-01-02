@@ -562,6 +562,141 @@ describe('usePlannerStore - extended coverage', () => {
       expect(state.nodes.find((n) => n.id === 'bus')?.data.role).toBe('negative');
       expect(state.edges.map((e) => e.id)).toEqual(['e-minus', 'e-unrelated']);
     });
+
+    it('clears fused and all five dependent fuse fields atomically when switching a busbar to negative and restores them in one Undo step', () => {
+      const initialBusData = {
+        label: 'Plus-Verteiler',
+        role: 'positive' as const,
+        rating: 250,
+        fused: true,
+        fuseSlots: 4,
+        branchFuseRating: 100,
+        fuseType: 'mega' as const,
+        fuseMaxVoltageV: 58,
+        fuseBreakingCapacity: 2000,
+      };
+      usePlannerStore.setState({
+        nodes: [{ id: 'bus', type: 'busbar', position: { x: 100, y: 0 }, data: initialBusData }],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+      });
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus', { role: 'negative' });
+      });
+
+      const afterSwitch = usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data;
+      expect(afterSwitch?.role).toBe('negative');
+      expect(afterSwitch?.fused).toBeUndefined();
+      expect(afterSwitch?.fuseSlots).toBeUndefined();
+      expect(afterSwitch?.branchFuseRating).toBeUndefined();
+      expect(afterSwitch?.fuseType).toBeUndefined();
+      expect(afterSwitch?.fuseMaxVoltageV).toBeUndefined();
+      expect(afterSwitch?.fuseBreakingCapacity).toBeUndefined();
+      expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+
+      act(() => {
+        usePlannerStore.getState().undo();
+      });
+
+      const afterUndo = usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data;
+      expect(afterUndo).toEqual(initialBusData);
+    });
+
+    it('clears fused and dependent fuse fields when renaming an untyped fused busbar to a negative label', () => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bus',
+            type: 'busbar',
+            position: { x: 100, y: 0 },
+            data: {
+              label: 'Sammelschiene',
+              rating: 250,
+              fused: true,
+              fuseSlots: 6,
+              branchFuseRating: 60,
+              fuseType: 'anl',
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 2500,
+            },
+          },
+        ],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+      });
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus', { label: 'Minus-Sammelschiene' });
+      });
+
+      const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data;
+      expect(updated?.label).toBe('Minus-Sammelschiene');
+      expect(updated?.fused).toBeUndefined();
+      expect(updated?.fuseSlots).toBeUndefined();
+      expect(updated?.branchFuseRating).toBeUndefined();
+      expect(updated?.fuseType).toBeUndefined();
+      expect(updated?.fuseMaxVoltageV).toBeUndefined();
+      expect(updated?.fuseBreakingCapacity).toBeUndefined();
+    });
+
+    it('deletes all five dependent fuse fields when unchecking fused on a positive or dual busbar and ignores fused: true on a negative busbar', () => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'bus-pos',
+            type: 'busbar',
+            position: { x: 100, y: 0 },
+            data: {
+              label: 'Lynx',
+              role: 'dual',
+              rating: 1000,
+              fused: true,
+              fuseSlots: 4,
+              branchFuseRating: 100,
+              fuseType: 'mega',
+              fuseMaxVoltageV: 58,
+              fuseBreakingCapacity: 2000,
+            },
+          },
+          {
+            id: 'bus-neg',
+            type: 'busbar',
+            position: { x: 300, y: 0 },
+            data: {
+              label: 'Minus-Schiene',
+              role: 'negative',
+              rating: 250,
+            },
+          },
+        ],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+      });
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus-pos', { fused: false });
+      });
+
+      const unfused = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-pos')?.data;
+      expect(unfused?.fused).toBe(false);
+      expect(unfused?.fuseSlots).toBeUndefined();
+      expect(unfused?.branchFuseRating).toBeUndefined();
+      expect(unfused?.fuseType).toBeUndefined();
+      expect(unfused?.fuseMaxVoltageV).toBeUndefined();
+      expect(unfused?.fuseBreakingCapacity).toBeUndefined();
+
+      const pastBeforeNoop = usePlannerStore.getState().historyPast.length;
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bus-neg', { fused: true });
+      });
+      const stillUnfusedNeg = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-neg')?.data;
+      expect(stillUnfusedNeg?.fused).toBeUndefined();
+      expect(usePlannerStore.getState().historyPast).toHaveLength(pastBeforeNoop);
+    });
   });
 });
 

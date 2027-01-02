@@ -195,7 +195,7 @@ export function AutoFixReviewDialog({
                 <label
                   key={diff.edgeId}
                   data-testid={`auto-fix-edge-card-${diff.edgeId}`}
-                  className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:border-control-border"
+                  className="flex cursor-pointer items-start gap-3 rounded border border-border bg-card p-4 transition-colors hover:border-control-border"
                 >
                   <input
                     type="checkbox"
@@ -255,7 +255,7 @@ export function AutoFixReviewDialog({
             <div className="space-y-3">
               <div
                 data-testid="auto-fix-before-summary"
-                className={`flex items-start gap-2.5 rounded-lg border p-3.5 ${
+                className={`flex items-start gap-2.5 rounded border p-3.5 ${
                   initialHasCritical
                     ? 'border-warn-critical-border bg-warn-critical-bg'
                     : 'border-warn-warning-border bg-warn-warning-bg'
@@ -276,7 +276,7 @@ export function AutoFixReviewDialog({
                 role="status"
                 aria-live="polite"
                 aria-atomic="true"
-                className={`flex items-start gap-2.5 rounded-lg border p-3.5 ${
+                className={`flex items-start gap-2.5 rounded border p-3.5 ${
                   simulatedClean
                     ? 'border-border bg-card'
                     : simulatedHasCritical
@@ -315,7 +315,7 @@ export function AutoFixReviewDialog({
                   {activeSimulation.remainingManualItems.map((item, index) => (
                     <li
                       key={`${item.ruleId}-${item.entityKind}-${item.entityId}-${index}`}
-                      className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3"
+                      className="flex items-start gap-2.5 rounded border border-border bg-card p-3"
                     >
                       <ClipboardList
                         className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
