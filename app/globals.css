@@ -1044,7 +1044,6 @@
      nicht unterscheidbar, sobald zwei Karten nebeneinander stehen. */
   .node-card:hover {
     border-color: var(--rule-strong);
-    box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 14%, transparent);
   }
   /* Interaktive Link-Karten (GuideCard, ToolCard, Beispielkarten) brauchen
      als UI-Komponenten ≥ 3:1 Randkontrast (WCAG 1.4.11); statische Container
@@ -1300,7 +1299,7 @@ summary:active {
   color: var(--ink);
   font-size: 0.875rem;
   line-height: 1.45;
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-high) 15%, transparent);
+  box-shadow: var(--cad-shadow-overlay);
 }
 
 .analytics-consent a {

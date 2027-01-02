@@ -2552,3 +2552,169 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
     ).toEqual([]);
   });
 });
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Rechner-Typografie, Klemmen-Pins & globale Schatten-Wächter
+ *
+ * Ergänzt die bestehenden Planer-/Komponenten-Wächter ohne Eingriff in deren
+ * Blöcke: prüft `components/rechner/` auf ≥ 12 px (inkl. Monatsdiagramm),
+ * `.electric-terminal__pin` in `app/planer/planner.css` auf ≥ 12 px,
+ * `app/layout.tsx` auf rohe Tailwind-Schatten sowie `.node-card:hover` und
+ * `.analytics-consent` in `app/globals.css` auf rohe Drop-Shadows.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Rechner-Typografie, Klemmen-Pins & globale Schatten-Wächter', () => {
+  function parseLengthPx(raw: string): number | null {
+    const trimmed = raw.replace(/\s*!important\s*$/i, '').trim();
+    const unitMatch = trimmed.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
+    if (!unitMatch) return null;
+    const value = Number.parseFloat(unitMatch[1] ?? '');
+    if (!Number.isFinite(value)) return null;
+    return unitMatch[2] === 'rem' ? value * 16 : value;
+  }
+
+  function walkProductionTsxFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry).replace(/\\/g, '/');
+      if (statSync(full).isDirectory()) {
+        if (entry !== 'node_modules') out.push(...walkProductionTsxFiles(full));
+      } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  it('components/rechner/ verwendet keine Tailwind-Schriftgrößen unter 12 px', () => {
+    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
+    const offenders: string[] = [];
+
+    for (const file of walkProductionTsxFiles('components/rechner')) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node) ||
+          ts.isTemplateHead(node) ||
+          ts.isTemplateMiddle(node) ||
+          ts.isTemplateTail(node)
+        ) {
+          for (const match of node.text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
+            const value = Number.parseFloat(match[1] ?? '');
+            const unit = match[2];
+            const px = unit === 'rem' ? value * 16 : value;
+            if (Number.isFinite(px) && px < 12) {
+              const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+              offenders.push(`${file}:${line + 1} nutzt ${match[0]} (${px}px < 12px)`);
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `Sub-12px Tailwind-Schriftgrößen in components/rechner/:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('.electric-terminal__pin in app/planer/planner.css definiert font-size ≥ 12 px (0.75rem)', () => {
+    const fontSizes: Array<{ selector: string; raw: string; px: number | null }> = [];
+
+    plannerAst.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+      if (!selectors.includes('.electric-terminal__pin')) return;
+      rule.walkDecls('font-size', (decl) => {
+        fontSizes.push({
+          selector: rule.selector.trim(),
+          raw: decl.value.trim(),
+          px: parseLengthPx(decl.value),
+        });
+      });
+    });
+
+    expect(
+      fontSizes.length,
+      '.electric-terminal__pin font-size fehlt in app/planer/planner.css'
+    ).toBeGreaterThan(0);
+    for (const entry of fontSizes) {
+      expect(
+        entry.px,
+        `${entry.selector}: font-size ${entry.raw} muss auflösbar und ≥ 12 px sein`
+      ).not.toBeNull();
+      expect(entry.px!).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it('app/layout.tsx verwendet keine rohen Tailwind-Drop-Shadows', () => {
+    const RAW_TAILWIND_SHADOW_RE = /(?:^|[\s"'`:])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)(?=$|[\s"'`])/g;
+    const file = 'app/layout.tsx';
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const offenders: string[] = [];
+
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        for (const match of node.text.matchAll(RAW_TAILWIND_SHADOW_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rohen Tailwind-Schatten ${match[0].trim()}`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+
+    expect(offenders, `Rohe Tailwind-Schatten in app/layout.tsx:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('.node-card:hover und .analytics-consent in app/globals.css verwenden keine rohen Drop-Shadows', () => {
+    const offenders: string[] = [];
+    let foundNodeCardHover = false;
+    let foundAnalyticsConsent = false;
+
+    ast.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+
+      if (selectors.includes('.node-card:hover')) {
+        foundNodeCardHover = true;
+        rule.walkDecls('box-shadow', (decl) => {
+          if (decl.value.trim() !== 'none') {
+            offenders.push(`.node-card:hover: unerlaubtes box-shadow ${decl.value.trim()}`);
+          }
+        });
+      }
+
+      if (selectors.includes('.analytics-consent')) {
+        foundAnalyticsConsent = true;
+        rule.walkDecls('box-shadow', (decl) => {
+          const val = decl.value.trim();
+          if (val !== 'none' && val !== 'var(--cad-shadow-overlay)') {
+            offenders.push(
+              `.analytics-consent: rohes box-shadow ${val} statt var(--cad-shadow-overlay) oder flachem Rahmen`
+            );
+          }
+        });
+      }
+    });
+
+    expect(foundNodeCardHover, '.node-card:hover fehlt in app/globals.css').toBe(true);
+    expect(foundAnalyticsConsent, '.analytics-consent fehlt in app/globals.css').toBe(true);
+    expect(offenders, `Rohe Drop-Shadows in app/globals.css:\n${offenders.join('\n')}`).toEqual([]);
+  });
+});
