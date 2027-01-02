@@ -4,6 +4,7 @@ import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEd
 import { type NodeDataPatch, type PlannerFlowNode } from '../../components/nodes/types';
 import { type WaterPipeEdgeData } from '../../components/edges/WaterPipeEdge';
 import type { AutoWireReport } from '../../lib/autoWire/conflicts';
+import type { VoltageDropDomain } from '../../lib/autoWire/sizing';
 import type { PlannerError } from '../../lib/planner/plannerError';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
@@ -523,7 +524,8 @@ export interface PlannerState {
   calculatePathVoltageDrop: (
     targetNodeId: string,
     customNodes?: PlannerFlowNode[],
-    customEdges?: Edge<CableEdgeData>[]
+    customEdges?: Edge<CableEdgeData>[],
+    domain?: VoltageDropDomain
   ) => Volts;
   isLayoutPending: boolean;
   setIsLayoutPending: (pending: boolean) => void;

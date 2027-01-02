@@ -1500,7 +1500,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'blue-sea-st-blade-12',
     type: 'fuse',
     mode: 'electric',
-    label: 'Blue Sea ST Blade 12-fach',
+    label: 'Blue Sea ST Blade 12-fach Sicherungskasten',
     manufacturer: 'Blue Sea Systems',
     model: 'ST Blade Fuse Block 12 Circuits (5026)',
     category: 'Modelle: Schutz & Verteilung',

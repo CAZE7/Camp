@@ -49,6 +49,11 @@ export function FusedBusbarInspector({
     onUpdateNodeData?.(node.id, { [`slot${slot}${field}`]: value });
   };
 
+  const railRatingValue =
+    typeof node.data?.rating === 'number' && Number.isFinite(node.data.rating) && node.data.rating > 0
+      ? node.data.rating
+      : '';
+
   return (
     <div className="space-y-3">
       <p className="insp-note">
@@ -64,9 +69,12 @@ export function FusedBusbarInspector({
             isFloat
             min="1"
             max={getNumericFieldBounds('fusedBusbar', 'rating')?.max}
-            value={node.data?.rating ?? 1000}
+            allowEmpty
+            value={railRatingValue}
+            placeholder="z. B. 1000 (Datenblatt)"
             rules={buildSchemaRules('fusedBusbar', 'rating', 'A', { strictlyPositive: true })}
             onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
           />
         </div>
       </InspectorSection>

@@ -591,4 +591,160 @@ describe('Dual-Voltage DC-Inseln — End-to-End-Verifikation (CAMP_MODEL)', () =
       )
     ).toBe(true);
   });
+
+  it('meldet UNVERIFIABLE statt COMPLIANT wenn ein 24-V-DC-DC-Ladebooster an eine 12-V-Aufbaubatterie angeschlossen wird', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starterbatterie',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('dcdc', 'dcdcCharger', {
+        label: 'Victron Orion-Tr Smart 12/24-15A',
+        amps: 15,
+        efficiency: 88,
+        outputVoltageV: 24,
+      }),
+      makeNode('house', 'battery', {
+        label: '12V Aufbaubatterie',
+        role: 'house',
+        nominalVoltage: 12,
+        capacity: 100,
+        chemistry: 'AGM',
+      }),
+      makeNode('load', 'consumer', {
+        label: '12V Verbraucher',
+        watts: 60,
+        hours: 2,
+      }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('in_p', 'starter', 'dcdc', 'plus', 'plus', {
+        crossSection: 25,
+        length: 1.5,
+        fuseSize: 50,
+        fuseType: 'midi',
+        i2A: 72,
+        fuseBreakingCapacity: 20_000,
+        fuseOffset: 0.1,
+      }),
+      makeEdge('in_m', 'starter', 'dcdc', 'minus', 'minus', {
+        crossSection: 25,
+        length: 1.5,
+      }),
+      makeEdge('out_p', 'dcdc', 'house', 'plus', 'plus', {
+        crossSection: 10,
+        length: 1.5,
+        fuseSize: 30,
+        fuseType: 'midi',
+        i2A: 43,
+        fuseBreakingCapacity: 20_000,
+        fuseOffset: 1.4,
+      }),
+      makeEdge('out_m', 'dcdc', 'house', 'minus', 'minus', {
+        crossSection: 10,
+        length: 1.5,
+      }),
+      makeEdge('load_p', 'house', 'load', 'plus', 'plus', {
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 15,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      makeEdge('load_m', 'house', 'load', 'minus', 'minus', {
+        crossSection: 2.5,
+        length: 2,
+      }),
+    ];
+
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    expect(report.verdict).toBe('INCOMPLETE');
+    expect(report.verdict).not.toBe('COMPLIANT');
+    const amp004Event = report.events.find(
+      (e) => e.ruleId === 'AMP-004-breaking-capacity' && e.entity.id === 'out_p' && e.kind === 'UNVERIFIABLE'
+    );
+    expect(amp004Event).toBeDefined();
+    expect(amp004Event?.message).toContain('DC-DC-Ausgangsspannung');
+    expect(
+      report.events.some(
+        (e) =>
+          e.ruleId === 'VDR-001-voltage-drop-edge' && e.entity.id === 'load_p' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'VDR-002-voltage-drop-path' && e.entity.id === 'load' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+  });
+
+  it('verifiziert 12-V-DC-DC-Ladebooster an 12,8-V-LiFePO4-Powerstation ohne falschen Spannungskonflikt', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starterbatterie',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 90,
+        chemistry: 'AGM',
+      }),
+      makeNode('dcdc', 'dcdcCharger', {
+        label: 'Victron Orion-Tr Smart 12/12-30A',
+        amps: 30,
+        efficiency: 87,
+        outputVoltageV: 12,
+      }),
+      makeNode('ps', 'powerstation', {
+        label: 'LiFePO4 Powerstation',
+        capacityWh: 1024,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        maxDcOutAmps: 10,
+      }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('in_p', 'starter', 'dcdc', 'plus', 'plus', {
+        crossSection: 25,
+        length: 1.5,
+        fuseSize: 50,
+        fuseType: 'midi',
+        i2A: 72,
+        fuseBreakingCapacity: 20_000,
+        fuseOffset: 0.1,
+      }),
+      makeEdge('in_m', 'starter', 'dcdc', 'minus', 'minus', {
+        crossSection: 25,
+        length: 1.5,
+      }),
+      makeEdge('out_p', 'dcdc', 'ps', 'plus', 'dc_in_plus', {
+        crossSection: 16,
+        length: 1.5,
+        fuseSize: 40,
+        fuseType: 'midi',
+        i2A: 58,
+        fuseBreakingCapacity: 20_000,
+        fuseOffset: 0.1,
+      }),
+      makeEdge('out_m', 'dcdc', 'ps', 'minus', 'dc_in_minus', {
+        crossSection: 16,
+        length: 1.5,
+      }),
+    ];
+
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'CAMP_MODEL', context: 'STATIONARY' },
+    });
+
+    expect(report.events.filter((e) => e.kind === 'UNVERIFIABLE')).toEqual([]);
+    expect(report.verdict).toBe('COMPLIANT');
+  });
 });

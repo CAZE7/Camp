@@ -396,6 +396,65 @@ describe('buildBom — Batterie-Hauptschalter und Dauerplus-Zweige', () => {
     expect((bom.fuses ?? []).some((f) => f.ratingA === 10)).toBe(true);
     expect(bom.counts.inlineFuseHolder).toBe(1);
   });
+
+  it('listet blue-sea-st-blade-12 mit einem 15-A-ATO-Abgang als Sicherungskasten statt 100-A-ATO-Einzelsicherung', () => {
+    const fuseBlock: Node = {
+      id: 'fb1',
+      type: 'fuse',
+      position: { x: 200, y: 0 },
+      data: {
+        presetId: 'blue-sea-st-blade-12',
+        label: 'Blue Sea ST Blade 12-fach Sicherungskasten',
+        manufacturer: 'Blue Sea Systems',
+        model: 'ST Blade Fuse Block 12 Circuits (5026)',
+        rating: 100,
+        fuseType: 'ato',
+      },
+    };
+    const bom = buildBom(
+      {
+        nodes: [battery, fuseBlock, consumer],
+        edges: [
+          {
+            id: 'e-bat-fb',
+            source: 'b1',
+            target: 'fb1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 16,
+              length: 1.5,
+            },
+          } as Edge<CableEdgeData>,
+          {
+            id: 'e-fb-consumer',
+            source: 'fb1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: {
+              edgeDomain: 'DC_12V',
+              crossSection: 2.5,
+              length: 2,
+              fuseSize: 15,
+              fuseType: 'ato',
+            },
+          } as Edge<CableEdgeData>,
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    expect(bom.counts.fuse).toBe(1);
+    expect(bom.counts.inlineFuseHolder).toBeUndefined();
+    expect((bom.fuses ?? []).some((f) => f.fuseType === 'ato' && f.ratingA === 100)).toBe(false);
+    expect(bom.fuses ?? []).toEqual([expect.objectContaining({ fuseType: 'ato', ratingA: 15, count: 1 })]);
+  });
 });
 
 describe('bomToForumMarkdown', () => {
@@ -3666,5 +3725,89 @@ describe('bomToCsv — deutsche Dezimalkommas für alle Zeilentypen', () => {
     expect(csv).toContain(
       'Laengenhinweis;Batterie → Last;;m;;;Platzhalter (keine Länge eingetragen, keine Route);fp-nan;Entwurf'
     );
+  });
+
+  it('akkumuliert 230-V-AC-Spannungsfall im Kabelplan über shorePower → transferSwitch → consumer230v analog zu VDR-002', async () => {
+    const { sizeAcEdges } = await import('../../../lib/autoWire/sizing');
+    const { verifyPlan } = await import('../../../lib/verify/pipeline');
+    const nodes: Node[] = [
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 0 },
+        data: { label: 'Landstrom', rating: 16, hasRcd: true },
+      },
+      {
+        id: 'ts',
+        type: 'transferSwitch',
+        position: { x: 250, y: 0 },
+        data: { label: 'NVS', interlocked: true },
+      },
+      {
+        id: 'load-230',
+        type: 'consumer230v',
+        position: { x: 500, y: 0 },
+        data: { label: 'Induktion', watts: 3200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-ac-1',
+        source: 'shore',
+        target: 'ts',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_shore_in',
+        type: 'cableEdge',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 15,
+          crossSection: 2.5,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+        },
+      },
+      {
+        id: 'e-ac-2',
+        source: 'ts',
+        target: 'load-230',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        type: 'cableEdge',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 15,
+          crossSection: 2.5,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+        },
+      },
+    ];
+
+    // Vor sizeAcEdges: je Hop ~1,29 %, kumuliert ~2,59 % (> 2,0 %) → VDR-002 und Kabelplan melden beide Fehler.
+    const scheduleBefore = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const hop2Before = scheduleBefore.find((r) => r.edgeId === 'e-ac-2');
+    expect(hop2Before?.voltageDropPercent).toBeGreaterThan(2.0);
+    expect(hop2Before?.hasDropError).toBe(true);
+    expect(
+      verifyPlan({
+        nodes,
+        edges,
+        options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+      }).events.some((ev) => ev.ruleId === 'VDR-002-voltage-drop-path' && ev.kind === 'VIOLATION')
+    ).toBe(true);
+
+    // Nach sizeAcEdges: kumuliert ≤ 2,0 % → sowohl VDR-002 als auch buildCableSchedule sind fehlerfrei.
+    sizeAcEdges(edges, nodes);
+    const scheduleAfter = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const hop2After = scheduleAfter.find((r) => r.edgeId === 'e-ac-2');
+    expect(hop2After?.voltageDropPercent).toBeLessThanOrEqual(2.0);
+    expect(hop2After?.hasDropError).toBe(false);
+    expect(
+      verifyPlan({
+        nodes,
+        edges,
+        options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+      }).events.some((ev) => ev.ruleId === 'VDR-002-voltage-drop-path' && ev.kind === 'VIOLATION')
+    ).toBe(false);
   });
 });

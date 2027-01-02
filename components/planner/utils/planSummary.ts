@@ -130,14 +130,31 @@ export function countWaterBoilers(nodes: readonly Node[]): number {
   return count;
 }
 
+const DISTRIBUTOR_FUSE_PRESET_IDS: ReadonlySet<string> = new Set(['blue-sea-st-blade-12']);
+const MULTI_CIRCUIT_FUSE_PATTERN = /\b\d+-fach\b|\b\d+\s+circuits?\b/;
+
+function isDistributorFuseText(value: unknown): boolean {
+  if (typeof value !== 'string' || value.trim() === '') return false;
+  const normalized = value.toLowerCase();
+  return (
+    normalized.includes('kasten') ||
+    normalized.includes('verteiler') ||
+    normalized.includes('sicherungsblock') ||
+    MULTI_CIRCUIT_FUSE_PATTERN.test(normalized)
+  );
+}
+
 /**
- * Unterscheidet einen Sicherungsverteiler/Sicherungskasten (mehrere Abgänge
- * oder entsprechende Bezeichnung) von einer einzelnen Inline-Sicherung.
+ * Unterscheidet einen Sicherungsverteiler/Sicherungskasten (mehrere Abgänge,
+ * bekanntes Verteiler-Preset oder entsprechende Bezeichnung/Modellangabe)
+ * von einer einzelnen Inline-Sicherung.
  */
 export function isDistributorFuseNode(node: Pick<Node, 'data'>, plusOutCount: number): boolean {
   if (plusOutCount > 1) return true;
-  const label = typeof node.data?.label === 'string' ? node.data.label.toLowerCase() : '';
-  return label.includes('kasten') || label.includes('verteiler');
+  const data = node.data as Record<string, unknown> | undefined;
+  const presetId = typeof data?.presetId === 'string' ? data.presetId.trim() : '';
+  if (presetId !== '' && DISTRIBUTOR_FUSE_PRESET_IDS.has(presetId)) return true;
+  return isDistributorFuseText(data?.label) || isDistributorFuseText(data?.model);
 }
 
 export interface OccupiedBusbarSlotFuse {

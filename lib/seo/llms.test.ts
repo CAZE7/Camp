@@ -23,6 +23,7 @@ import { AC_230V_PRODUCT_SCOPE_NOTE } from '../verify/acScope';
 import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
 import { WATER_RULE_IDS } from '../water/rules';
 import { CONTENT_PAGES } from './content';
+import { AUSAUS_DOKUMENTATION_CONTENT } from './content/ausbau-dokumentation';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
 import { UEBER_12V_PLANER_CONTENT } from './content/ueber-12v-planer';
 import {
@@ -1165,5 +1166,34 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       expect(target).toContain('Wechselrichter');
       expect(target).toContain('Ladebooster');
     }
+  });
+
+  it('hält Autoren-Fahrzeugangaben in kabelquerschnitt.ts, ausbau-dokumentation.ts und llms*.txt frei von widersprüchlichen Ducato-Zuschreibungen', () => {
+    const kabelAssumptions = (KABELQUERSCHNITT_CONTENT.assumptions ?? []).join('\n');
+    expect(kabelAssumptions).toContain('VW T6');
+    expect(kabelAssumptions).not.toMatch(/ducato/i);
+
+    const ausbauText = JSON.stringify(AUSAUS_DOKUMENTATION_CONTENT);
+    expect(ausbauText).toContain('Mercedes Sprinter');
+    expect(ausbauText).not.toMatch(/ducato/i);
+
+    const elektrikBundle = generateLlmsElektrikTxt('');
+    const ausbauBundle = generateLlmsAusbauTxt('');
+    const fullHydrated = generateLlmsFullTxt('', hydrateBeispielPage);
+
+    expect(elektrikBundle).toContain('Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²)');
+    expect(elektrikBundle).not.toContain('Die Praxis-Entscheidung (Ducato, Kühlbox, 2,5 mm²)');
+
+    expect(ausbauBundle).toContain('Fahrzeug: Kastenwagen (Mercedes Sprinter)');
+    expect(ausbauBundle).toContain('für den eigenen Fahrzeugtyp (Kastenwagen, Mercedes Sprinter)');
+    expect(ausbauBundle).not.toContain('Ducato-Basis');
+
+    expect(fullHydrated).toContain('Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²)');
+    expect(fullHydrated).not.toContain('Die Praxis-Entscheidung (Ducato, Kühlbox, 2,5 mm²)');
+    expect(fullHydrated).toContain('Fahrzeug: Kastenwagen (Mercedes Sprinter)');
+    expect(fullHydrated).toContain('für den eigenen Fahrzeugtyp (Kastenwagen, Mercedes Sprinter)');
+    expect(fullHydrated).not.toContain('Fahrzeug: Kastenwagen (Ducato-Basis)');
+    expect(fullHydrated).not.toContain('für den eigenen Fahrzeugtyp (Kastenwagen, Ducato-Basis)');
+    expect(fullHydrated).not.toContain('Fahrzeug: Kastenwagen auf Ducato-Basis.');
   });
 });

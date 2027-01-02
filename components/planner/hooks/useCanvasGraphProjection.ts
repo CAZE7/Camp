@@ -234,7 +234,7 @@ export function useCanvasGraphProjection({
     return markErrorEdgesZIndex(
       rawEdges,
       modelNodes,
-      (sourceId) => state.calculatePathVoltageDrop(sourceId, modelNodes, modelEdges),
+      (sourceId, domain) => state.calculatePathVoltageDrop(sourceId, modelNodes, modelEdges, domain),
       (edgeId) => cableRoutes.get(edgeId)?.length,
       modelEdges
     );
