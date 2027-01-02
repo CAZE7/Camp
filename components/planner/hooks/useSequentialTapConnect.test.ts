@@ -57,11 +57,11 @@ describe('useSequentialTapConnect', () => {
 
     const { unmount } = renderHook(() => useSequentialTapConnect());
 
-    expect(addEventListenerSpy).toHaveBeenCalledWith('click', expect.any(Function));
+    expect(addEventListenerSpy).toHaveBeenCalledWith('click', expect.any(Function), true);
 
     unmount();
 
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('click', expect.any(Function));
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('click', expect.any(Function), true);
   });
 
   it('should reset tap state if clicking somewhere else (not a handle)', () => {
@@ -406,5 +406,38 @@ describe('useSequentialTapConnect', () => {
       sourceHandle: 'out',
       targetHandle: 'in',
     });
+  });
+
+  it('should stop click propagation on connectable handles so parent .react-flow__node is not selected', () => {
+    renderHook(() => useSequentialTapConnect());
+
+    const node = document.createElement('div');
+    node.classList.add('react-flow__node');
+    const nodeClickSpy = vi.fn();
+    node.addEventListener('click', nodeClickSpy);
+
+    const connectableHandle = document.createElement('div');
+    connectableHandle.classList.add('react-flow__handle', 'connectable', 'source');
+    connectableHandle.setAttribute('data-nodeid', 'bat-1');
+    connectableHandle.setAttribute('data-handleid', 'plus');
+
+    const nonConnectableHandle = document.createElement('div');
+    nonConnectableHandle.classList.add('react-flow__handle', 'source');
+    nonConnectableHandle.setAttribute('data-nodeid', 'conduit-1');
+    nonConnectableHandle.setAttribute('data-handleid', 'out');
+
+    node.append(connectableHandle, nonConnectableHandle);
+    document.body.appendChild(node);
+
+    connectableHandle.click();
+    expect(nodeClickSpy).not.toHaveBeenCalled();
+    expect(currentFirstTappedHandle).toEqual({
+      nodeId: 'bat-1',
+      handleId: 'plus',
+      handleType: 'source',
+    });
+
+    nonConnectableHandle.click();
+    expect(nodeClickSpy).toHaveBeenCalledTimes(1);
   });
 });

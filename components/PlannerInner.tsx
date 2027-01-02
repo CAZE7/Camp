@@ -798,6 +798,12 @@ function PlannerShell() {
           return;
         }
         if (canvasInertRef.current) return;
+        if (state.firstTappedHandle) {
+          event.preventDefault();
+          state.setFirstTappedHandle(null);
+          state.setPlannerMessage?.({ type: 'info', message: 'Verbindung abgebrochen.' });
+          return;
+        }
         // Escape hebt die Auswahl im Store und auf den kontrollierten
         // React-Flow-Elementen zentral auf und schließt den Inspector
         // (Overlay/Drawer auf Mobil/Tablet sowie zugehörige Spalte am Desktop,

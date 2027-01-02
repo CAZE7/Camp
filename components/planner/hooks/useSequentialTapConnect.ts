@@ -24,7 +24,8 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
   useEffect(() => {
     if (isReadOnly) return;
     const handleGlobalClick = (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
       const handleElement = target.closest<HTMLElement>('.react-flow__handle');
       if (handleElement) {
         if (!canEditDetailTopology) {
@@ -33,6 +34,7 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
           return;
         }
         if (!handleElement.classList.contains('connectable')) return;
+        event.stopPropagation();
         const nodeId = handleElement.getAttribute('data-nodeid');
         const handleId = handleElement.getAttribute('data-handleid');
         const handleType = handleElement.classList.contains('source') ? 'source' : 'target';
@@ -80,7 +82,7 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
       }
     };
 
-    document.addEventListener('click', handleGlobalClick);
-    return () => document.removeEventListener('click', handleGlobalClick);
+    document.addEventListener('click', handleGlobalClick, true);
+    return () => document.removeEventListener('click', handleGlobalClick, true);
   }, [canEditDetailTopology, evaluateConnection, isReadOnly, onConnect, onFeedback, setFirstTappedHandle]);
 }

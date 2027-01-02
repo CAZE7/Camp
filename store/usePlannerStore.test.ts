@@ -377,6 +377,28 @@ describe('usePlannerStore', () => {
       expect(result.current.selectedEdges).toBe(selectedEdgesAfterClear);
     });
 
+    it('clearSelection resets firstTappedHandle even when no nodes or edges are selected', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      act(() => {
+        usePlannerStore.setState({
+          selectedNodes: [],
+          selectedEdges: [],
+          firstTappedHandle: { nodeId: 'battery', handleId: 'plus', handleType: 'source' },
+        });
+      });
+
+      const nodesBefore = result.current.nodes;
+      const edgesBefore = result.current.edges;
+
+      act(() => {
+        result.current.clearSelection();
+      });
+
+      expect(result.current.firstTappedHandle).toBeNull();
+      expect(result.current.nodes).toBe(nodesBefore);
+      expect(result.current.edges).toBe(edgesBefore);
+    });
+
     it('setViewMode clears .selected flags on electric and water arrays when switching modes', () => {
       const { result } = renderHook(() => usePlannerStore());
       const n1 = { id: 'n1', type: 'battery', position: { x: 0, y: 0 }, data: {}, selected: true };

@@ -367,8 +367,10 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
       const nextWaterNodes = clearElementSelection(state.waterNodes);
       const nextWaterEdges = clearElementSelection(state.waterEdges);
       const hasSelectedMirror = state.selectedNodes.length > 0 || state.selectedEdges.length > 0;
+      const hasFirstTappedHandle = state.firstTappedHandle !== null;
       if (
         !hasSelectedMirror &&
+        !hasFirstTappedHandle &&
         nextNodes === state.nodes &&
         nextEdges === state.edges &&
         nextWaterNodes === state.waterNodes &&
@@ -379,6 +381,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
       return {
         ...(state.selectedNodes.length > 0 ? { selectedNodes: [] } : {}),
         ...(state.selectedEdges.length > 0 ? { selectedEdges: [] } : {}),
+        ...(hasFirstTappedHandle ? { firstTappedHandle: null } : {}),
         ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
         ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
         ...(nextWaterNodes !== state.waterNodes ? { waterNodes: nextWaterNodes } : {}),

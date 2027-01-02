@@ -2891,4 +2891,63 @@ describe('FlowCanvas — Kontextmenü', () => {
       window.removeEventListener(CANVAS_SEARCH_STATE_EVENT, onState);
     }
   });
+
+  it('synchronizes aria-pressed alongside tap-connect-selected on connectable handles and strips it from non-connectable handles', () => {
+    let firstTappedHandle: { nodeId: string; handleId: string; handleType: 'source' | 'target' } | null =
+      null;
+    const makeState = () =>
+      ({
+        ...defaultPlannerStoreState,
+        firstTappedHandle,
+      }) as unknown as PlannerState;
+
+    Object.assign(usePlannerStore, { getState: makeState });
+    vi.mocked(usePlannerStore).mockImplementation((selector) => selector(makeState()));
+
+    const container = document.createElement('div');
+    const handleA = document.createElement('div');
+    handleA.className = 'react-flow__handle connectable source';
+    handleA.dataset.nodeid = '1';
+    handleA.dataset.handleid = 'plus';
+
+    const handleB = document.createElement('div');
+    handleB.className = 'react-flow__handle connectable target';
+    handleB.dataset.nodeid = '2';
+    handleB.dataset.handleid = 'plus';
+
+    const nonConnectable = document.createElement('div');
+    nonConnectable.className = 'react-flow__handle source';
+    nonConnectable.dataset.nodeid = '1';
+    nonConnectable.dataset.handleid = 'anchor';
+    nonConnectable.setAttribute('aria-pressed', 'true');
+
+    container.append(handleA, handleB, nonConnectable);
+    document.body.appendChild(container);
+
+    try {
+      const { rerender } = render(<FlowCanvas />);
+
+      expect(handleA.getAttribute('aria-pressed')).toBe('false');
+      expect(handleA.classList.contains('tap-connect-selected')).toBe(false);
+      expect(handleB.getAttribute('aria-pressed')).toBe('false');
+      expect(nonConnectable.getAttribute('aria-pressed')).toBeNull();
+
+      firstTappedHandle = { nodeId: '1', handleId: 'plus', handleType: 'source' };
+      rerender(<FlowCanvas />);
+
+      expect(handleA.getAttribute('aria-pressed')).toBe('true');
+      expect(handleA.classList.contains('tap-connect-selected')).toBe(true);
+      expect(handleB.getAttribute('aria-pressed')).toBe('false');
+      expect(handleB.classList.contains('tap-connect-selected')).toBe(false);
+      expect(nonConnectable.getAttribute('aria-pressed')).toBeNull();
+
+      firstTappedHandle = null;
+      rerender(<FlowCanvas />);
+
+      expect(handleA.getAttribute('aria-pressed')).toBe('false');
+      expect(handleA.classList.contains('tap-connect-selected')).toBe(false);
+    } finally {
+      container.remove();
+    }
+  });
 });
