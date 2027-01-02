@@ -1,4 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
+import { snapToGrid as snapCoordToGrid } from '../planner/grid';
 import { ROUTING_TOKENS } from '../routing/tokens';
 import { safeText } from '../safeText'; // AUDIT T1
 import { compareLabels } from '../sortOrder';
@@ -70,7 +71,7 @@ export const FLOW_COLUMN_SPACING = NODE_BOX_WIDTH + 96;
  *  zwei Kabel mit je 12 px Freigabe haben darin Platz, siehe R-10). */
 export const FLOW_ROW_SPACING = NODE_BOX_HEIGHT + 72;
 
-export const snapToGrid = (value: number): number => Math.round(value / AUTO_WIRE_GRID) * AUTO_WIRE_GRID;
+export const snapToGrid = (value: number): number => snapCoordToGrid(value, AUTO_WIRE_GRID);
 
 export const snapPosition = (position: { x: number; y: number }): { x: number; y: number } => ({
   x: snapToGrid(position.x),

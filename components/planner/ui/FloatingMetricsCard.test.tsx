@@ -313,6 +313,59 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('1,80 kWh/kWp/Tag');
   });
 
+  it('rendert das manuelle Ertragsfeld als DecimalInput, akzeptiert deutsche Kommazahlen und begrenzt auf 0–10', () => {
+    render(<FloatingMetricsCard />);
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    fireEvent.click(toggle);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
+
+    expect(manualInput).toHaveAttribute('id', 'eb-manual-yield');
+    expect(manualInput).toHaveAttribute('type', 'text');
+    expect(manualInput).toHaveAttribute('inputmode', 'decimal');
+    expect(manualInput).not.toHaveAttribute('min');
+    expect(manualInput).not.toHaveAttribute('max');
+    expect(manualInput).not.toHaveAttribute('step');
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+
+    // Deutsches Dezimalkomma wird akzeptiert
+    fireEvent.change(manualInput, { target: { value: '3,5' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('3,50 kWh/kWp/Tag · Manuell');
+
+    // Zwischeneingabe mit abschließendem Komma bleibt gültig (3)
+    fireEvent.change(manualInput, { target: { value: '3,' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('3,00 kWh/kWp/Tag · Manuell');
+
+    // Grenzwerte 0 und 10 sind gültig
+    fireEvent.change(manualInput, { target: { value: '0' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,00 kWh/kWp/Tag · Manuell');
+
+    fireEvent.change(manualInput, { target: { value: '10' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('10,00 kWh/kWp/Tag · Manuell');
+
+    // Werte oberhalb von 10, negative Werte und nicht-numerische Eingaben setzen aria-invalid und fallen auf Region/Monat zurück
+    for (const invalidValue of ['10,1', '15', '-2', 'abc']) {
+      fireEvent.change(manualInput, { target: { value: invalidValue } });
+      expect(manualInput).toHaveAttribute('aria-invalid', 'true');
+      expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
+      expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('4,20 kWh/kWp/Tag · Juni · Flachdach');
+    }
+
+    // Leeren entfernt aria-invalid und behält den Regions-Fallback
+    fireEvent.change(manualInput, { target: { value: '' } });
+    expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
+  });
+
   it('behält Szenario-Overrides über Unmount und Remount (z. B. mobiler Tab-Wechsel) bei', () => {
     const { unmount } = render(<FloatingMetricsCard mobile />);
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
@@ -321,7 +374,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(chart.querySelector('button[data-month="12"]') as HTMLButtonElement);
     fireEvent.change(screen.getByLabelText('Reiseregion'), { target: { value: 'northern_germany' } });
     fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2.5' } });
-    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom Aus' }));
 
     unmount();
 
@@ -332,7 +385,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(toggleAfterRemount);
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,44 kWh/kWp/Tag');
     expect((screen.getByLabelText('Fahrzeit (Ladebooster)') as HTMLInputElement).value).toBe('2.5');
-    const restoredSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    const restoredSwitch = screen.getByRole('switch', { name: 'Landstrom Aktiv' });
     expect(restoredSwitch).toHaveAttribute('aria-checked', 'true');
     expect(restoredSwitch).toHaveTextContent('Aktiv');
   });
@@ -391,15 +444,29 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(deficitBadge).toHaveClass('bg-surface-panel', 'border-signal/40', 'text-signal');
     expect(deficitBadge).not.toHaveClass('bg-signal/15');
 
-    // Landstrom aktivieren: stabiler Accessible Name „Landstrom“, Zustand über aria-checked
-    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    // Landstrom aktivieren: sichtbarer Name inkl. Zustand via aria-labelledby (WCAG 2.5.3 / 4.1.2)
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
+    expect(shoreSwitch).toHaveAttribute('aria-labelledby', 'eb-shore-label eb-shore-switch-state');
+    expect(shoreSwitch).not.toHaveAttribute('aria-label');
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
     expect(shoreSwitch).toHaveTextContent('Aus');
-    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' });
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom (h/Tag)' });
     expect(shoreSlider).toBeDisabled();
+
+    // Klick auf das Landstrom-Label schaltet den Switch auch bei deaktiviertem Slider um
+    const shoreLabel = screen.getByText('Landstrom', { selector: 'label#eb-shore-label' });
+    fireEvent.click(shoreLabel);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
+    expect(shoreSlider).not.toBeDisabled();
+    fireEvent.click(shoreLabel);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: 'Landstrom Aus' })).toBe(shoreSwitch);
+
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
+    expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
     expect(shoreSwitch).toHaveTextContent('Aktiv');
     expect(shoreSlider).not.toBeDisabled();
     fireEvent.change(shoreSlider, { target: { value: '4' } });
@@ -484,13 +551,13 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
     // Landstrom aktivieren ohne Slider-Änderung → Gerätewert 3,5 h/Tag aktiv, kein Reset-Button
-    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
     fireEvent.click(shoreSwitch);
 
     expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
     expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
-    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' }) as HTMLInputElement;
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom (h/Tag)' }) as HTMLInputElement;
     expect(shoreSlider.value).toBe('3.5');
     expect(shoreSlider).toHaveAttribute('aria-valuetext', '3,5 Stunden pro Tag, Gerätewert');
 
@@ -578,7 +645,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     // Slider aria-valuetext
     const drivingSlider = screen.getByLabelText('Fahrzeit (Ladebooster)');
     expect(drivingSlider).toHaveAttribute('aria-valuetext', '0,0 Stunden pro Tag');
-    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' });
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom (h/Tag)' });
     expect(shoreSlider).toHaveAttribute('aria-valuetext', '0,0 Stunden pro Tag');
 
     // Live-Region ist beim ersten Mount leer (kein Mount-Rauschen)
@@ -660,8 +727,8 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(noB2bHint).toHaveClass('text-ink-soft');
     expect(noB2bHint).not.toHaveClass('text-muted-ink');
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom' }));
-    fireEvent.change(screen.getByRole('slider', { name: 'Landstrom' }), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom Aus' }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Landstrom (h/Tag)' }), { target: { value: '2' } });
     const noAcHint = screen.getByText('Kein AC-Ladegerät im Plan');
     expect(noAcHint).toHaveClass('text-ink-soft');
     expect(noAcHint).not.toHaveClass('text-muted-ink');
@@ -701,5 +768,55 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(useOverrideStore.getState().energyBalanceMonth).toBeNull();
     expect(screen.queryByTestId('eb-unpin-month')).not.toBeInTheDocument();
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/Juni/);
+  });
+
+  it('fängt Escape in der Capture-Phase vor einem Dokument-Bubble-Handler ab und weicht einem offenen Modal aus', () => {
+    const bubbleEscapeSpy = vi.fn();
+    const bubbleListener = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') bubbleEscapeSpy(event.defaultPrevented);
+    };
+    document.addEventListener('keydown', bubbleListener);
+
+    try {
+      render(<FloatingMetricsCard />);
+      const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+
+      fireEvent.click(toggle);
+      const region = screen.getByRole('region', { name: 'Energiebilanz' });
+      region.focus();
+
+      const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      fireEvent(region, escapeEvent);
+
+      expect(screen.queryByRole('region', { name: 'Energiebilanz' })).not.toBeInTheDocument();
+      expect(escapeEvent.defaultPrevented).toBe(true);
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(toggle);
+
+      // Bei offenem Modal lässt das Popover Escape unverändert bis zum Bubble-Handler des Modals durch.
+      fireEvent.click(toggle);
+      expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        const modalEscapeEvent = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        fireEvent(modal, modalEscapeEvent);
+
+        expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+        expect(modalEscapeEvent.defaultPrevented).toBe(false);
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+      } finally {
+        modal.remove();
+      }
+    } finally {
+      document.removeEventListener('keydown', bubbleListener);
+    }
   });
 });

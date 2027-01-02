@@ -36,6 +36,7 @@ export interface UseAutoFixReviewResult {
   openAutoFixReview: () => void;
   closeAutoFixReview: () => void;
   canOpenAutoFixReview: boolean;
+  canRunAutoFix: boolean;
   canMutatePlan: boolean;
   autoFixContext: AutoFixReviewContext | null;
   handleApplyAutoFix: (patches: readonly AutoFixEdgePatch[]) => void;
@@ -44,8 +45,16 @@ export interface UseAutoFixReviewResult {
 export function useAutoFixReview({ warnings, active }: UseAutoFixReviewOptions): UseAutoFixReviewResult {
   const [autoFixOpen, setAutoFixOpen] = useState(false);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
-  const viewMode = usePlannerStore((state) => state.viewMode);
+  const canRunAutoFix = capabilities.canRunAutoFix;
   const electricalRevision = usePlannerStore((state) => state.electricalRevision);
+
+  // AUDIT T1 (react-hooks/set-state-in-effect): Wenn die aktive Ansicht
+  // `canRunAutoFix` verliert (z. B. Wechsel in Einlinien-, Stromkreise-,
+  // Wasser- oder Schreibschutz-Ansicht), Dialog zur Render-Zeit schließen.
+  if (autoFixOpen && !canRunAutoFix) {
+    setAutoFixOpen(false);
+  }
+  const effectiveAutoFixOpen = autoFixOpen && canRunAutoFix;
 
   const hasCandidateFixableViolation = useMemo(
     () =>
@@ -63,12 +72,7 @@ export function useAutoFixReview({ warnings, active }: UseAutoFixReviewOptions):
   // Korrektur-Vorschau geschlossen sind, laufen keine zusätzlichen
   // `verifyPlan`-Durchläufe (hält die Single-Run-Invariante auf dem Canvas).
   const autoFixContext = useMemo<AutoFixReviewContext | null>(() => {
-    if (
-      (!active && !autoFixOpen) ||
-      !capabilities.canMutatePlan ||
-      viewMode === 'water' ||
-      !hasCandidateFixableViolation
-    ) {
+    if ((!active && !effectiveAutoFixOpen) || !canRunAutoFix || !hasCandidateFixableViolation) {
       return null;
     }
     const state = usePlannerStore.getState();
@@ -78,23 +82,20 @@ export function useAutoFixReview({ warnings, active }: UseAutoFixReviewOptions):
     const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
     return { plan, nodes, edges };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `electricalRevision` erfasst alle elektrischen Graph-Änderungen; verhindert Neuberechnung beim Ziehen.
-  }, [
-    active,
-    autoFixOpen,
-    capabilities.canMutatePlan,
-    viewMode,
-    hasCandidateFixableViolation,
-    electricalRevision,
-  ]);
+  }, [active, effectiveAutoFixOpen, canRunAutoFix, hasCandidateFixableViolation, electricalRevision]);
 
   const canOpenAutoFixReview =
-    capabilities.canMutatePlan && autoFixContext !== null && autoFixContext.plan.edgeDiffs.length > 0;
+    canRunAutoFix && autoFixContext !== null && autoFixContext.plan.edgeDiffs.length > 0;
 
-  const openAutoFixReview = useCallback(() => setAutoFixOpen(true), []);
+  const openAutoFixReview = useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canRunAutoFix) return;
+    setAutoFixOpen(true);
+  }, []);
   const closeAutoFixReview = useCallback(() => setAutoFixOpen(false), []);
 
   const handleApplyAutoFix = useCallback((patches: readonly AutoFixEdgePatch[]) => {
     const state = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(state).canRunAutoFix) return;
     const applied = state.applyAutoFixPlan?.(patches) ?? 0;
     if (applied > 0) {
       state.setPlannerMessage?.({
@@ -108,10 +109,11 @@ export function useAutoFixReview({ warnings, active }: UseAutoFixReviewOptions):
   }, []);
 
   return {
-    autoFixOpen,
+    autoFixOpen: effectiveAutoFixOpen,
     openAutoFixReview,
     closeAutoFixReview,
     canOpenAutoFixReview,
+    canRunAutoFix,
     canMutatePlan: capabilities.canMutatePlan,
     autoFixContext,
     handleApplyAutoFix,

@@ -1,13 +1,17 @@
 'use client';
-import React, { useContext } from 'react';
-import { Position } from '@xyflow/react';
-import { type PowerstationNodeData, type PlannerNodeProps } from './types';
+import React, { useContext, useMemo } from 'react';
+import { Position, useNodes, type Node } from '@xyflow/react';
+import { type CommonNodeData, type PowerstationNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
+import { rcdBadgeToneClass } from './rcdBadgeStyle';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 import { DEFAULT_SYSTEM_VOLTAGE } from '../../lib/vde-standards';
+import { evaluateAcConverterOverload } from '../../lib/inverterSizing';
 import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 
 function positiveNumber(value: unknown): number | null {
@@ -31,12 +35,21 @@ const PowerstationNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<PowerstationNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
+  const nodes = useNodes<Node<CommonNodeData>>();
+
+  const overloadStats = useMemo(() => evaluateAcConverterOverload({ data }, nodes), [data, nodes]);
+  const isSurgeOnlyWarning = !overloadStats.isOverloaded && overloadStats.isSurgeOverloaded;
+  const overloadCardClass = overloadStats.isOverloaded
+    ? 'node-card--error de-node-card--error bg-warn-critical-bg'
+    : isSurgeOnlyWarning
+      ? 'node-card--warning de-node-card--warning bg-warn-warning-bg'
+      : '';
 
   const capacityWh = positiveNumber(data.capacityWh);
-  const continuousPower = positiveNumber(data.continuousPower ?? data.watts);
+  const continuousPower = overloadStats.continuousPower;
   const maxPvVoltage = positiveNumber(data.maxPvVoltage);
   const maxDcOutAmps = positiveNumber(data.maxDcOutAmps);
   const nominalVoltage = positiveNumber(data.nominalVoltage) ?? Number(DEFAULT_SYSTEM_VOLTAGE);
@@ -44,28 +57,37 @@ const PowerstationNode = function ({
   const chemistry =
     typeof data.chemistry === 'string' && data.chemistry.trim() !== '' ? data.chemistry : 'LiFePO4';
   const defaultTitle = data.model || 'Powerstation';
+  const rcdBadge = evaluateNodeRcdBadgeStatus({
+    hasRcd: data.hasRcd,
+    rcdType: data.rcdType,
+    rcdProofNoSmoothDc: data.rcdProofNoSmoothDc,
+    sourceKind: 'inverter',
+  });
 
   return (
     <div
       data-selected={selected || undefined}
       data-multiport-handles="true"
-      className={`node-card de-node-card custom-drag-handle w-64 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
+      className={`node-card de-node-card custom-drag-handle w-64 p-3 ${overloadCardClass} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="powerstation" dinCode={resolvedDesignator(designators, id, data)} />
 
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Powerstation Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || defaultTitle)}
+          {...getEditableFieldProps(
+            'label',
+            data.label || defaultTitle,
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || defaultTitle}
         >
           {data.label || defaultTitle}
@@ -75,11 +97,11 @@ const PowerstationNode = function ({
       {/* Mittleres Port-Band: jede Anschlusszeile trägt ihre eigenen linken/rechten Klemmen auf 50 % Zeilenhöhe */}
       <div
         data-port-band="true"
-        className="my-2 flex flex-col gap-1 border-y border-border py-2 text-[11px] text-muted-foreground"
+        className="my-2 flex flex-col gap-1 border-y border-border py-2 text-xs text-muted-foreground"
       >
         <div
           data-port-row="pv_plus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="pv_plus">
             PV +{maxPvVoltage !== null ? ` (≤${formatNumberDe(maxPvVoltage)} V)` : ''}
@@ -112,7 +134,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="pv_minus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="pv_minus">
             PV −
@@ -144,7 +166,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="dc_in_plus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="dc_in_plus">
             DC-In +
@@ -163,7 +185,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="dc_in_minus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="dc_in_minus">
             DC-In −
@@ -182,7 +204,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="ac_in"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="ac_in">
             AC-In 230 V
@@ -216,6 +238,32 @@ const PowerstationNode = function ({
         <span>{chemistry}</span>
         {continuousPower !== null && <span>· {formatNumberDe(continuousPower)} W AC</span>}
       </div>
+
+      <div className="mt-1.5 flex justify-center">
+        <div
+          data-testid="powerstation-rcd-badge"
+          data-rcd-status={rcdBadge.status}
+          className={`inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-xs font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
+        >
+          {rcdBadge.label}
+        </div>
+      </div>
+
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null ? (
+        <div
+          className="mt-2 rounded bg-destructive p-1 text-center text-xs leading-tight font-bold text-on-signal"
+          title={`Gleichzeitig ausgewählt: ${overloadStats.selectedWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
+        >
+          Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
+        </div>
+      ) : isSurgeOnlyWarning && overloadStats.surgePower !== null ? (
+        <div
+          className="mt-2 rounded bg-warn p-1 text-center text-xs leading-tight font-bold text-on-signal"
+          title={`Anlaufspitze: ${Math.round(overloadStats.peakSurgeWatts)} W · Spitzenleistung: ${Math.round(overloadStats.surgePower)} W`}
+        >
+          Anlaufspitze zu hoch! Spitzenleistung überschritten.
+        </div>
+      ) : null}
     </div>
   );
 };

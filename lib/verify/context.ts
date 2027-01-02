@@ -13,6 +13,8 @@
  */
 
 import type { Node } from '../domain/graph';
+import { countDistinctConduitCircuits } from '../conduitAssignments';
+import { resolveDcReturnPairs, type DcReturnPairModel } from '../electricalGraph/dcReturnPairs';
 
 import type { PlanEdge } from './graph';
 import { MAX_CONDUCTOR_TEMPERATURE_C, REFERENCE_AMBIENT_C } from './physics';
@@ -22,7 +24,9 @@ import {
   type ResolvedCableConditions,
 } from '../cableConditions';
 import type { InsulationClass } from './physics';
+import type { UpstreamChain } from './pathSearch';
 import { isVerificationProfile } from './rules';
+import type { PortGraph } from './topology';
 import {
   INSTALLATION_CONTEXTS,
   type ConductionGraph,
@@ -142,28 +146,173 @@ export interface PassContext {
   graph: ConductionGraph;
   /** Annahmen und Profil des Laufs. */
   options: VerificationOptions;
+  /**
+   * Aus Leerrohr-Zuordnungen abgeleitete Stromkreisanzahl je belasteter Kante
+   * (`edgeId` → maximale Anzahl eigenständiger belasteter Stromkreise über alle
+   * Leerrohre, denen die Kante zugeordnet ist; nur Einträge mit `n ≥ 2`).
+   */
+  conduitBundlingByEdge?: Readonly<Record<string, number>>;
+  /** Vorberechneter Port-Graph des Laufs (optional, wird bei Bedarf lazy erzeugt). */
+  portGraph?: PortGraph;
+  /** Pro-Lauf-Cache für `upstreamChain`, geschlüsselt nach `cable.edgeId`. */
+  upstreamChainCache?: Map<string, UpstreamChain>;
+  /** Pro-Lauf-Cache für die DC-Rückleiter-Paarung (`resolveDcReturnPairs`). */
+  dcReturnPairs?: DcReturnPairModel;
 }
 
-/** Häufung einer Kante: kantenspezifisch, sonst die globale Annahme. */
-export function bundledCircuitsFor(context: PassContext, edgeId: string): number {
+const EMPTY_CONDUIT_BUNDLING: Readonly<Record<string, number>> = Object.freeze({});
+
+/**
+ * Leitet je belasteter Kante die maximale Anzahl eigenständiger Stromkreise
+ * aus allen Leerrohr-Knoten des Plans ab.
+ *
+ * - Nutzt `countDistinctConduitCircuits`, damit DC-Plus-/Minus-Paare als EIN
+ *   Stromkreis zählen und reine Masse-/PE-Potentialausgleichsleiter außen vor bleiben.
+ * - Schließt `NON_ELECTRICAL`- und `FLUID`-Leitungen aus.
+ * - Bei Mehrfachzuordnung einer Kante in mehrere Leerrohre gilt das Maximum.
+ * - Deterministische Sortierung von Leerrohren und Kanten-IDs.
+ */
+export function deriveConduitBundlingByEdge(
+  nodes: readonly Node[],
+  edges: readonly PlanEdge[],
+  graph: ConductionGraph
+): Readonly<Record<string, number>> {
+  const conduits = nodes.filter((node) => node.type === 'conduit').sort((a, b) => a.id.localeCompare(b.id));
+  if (conduits.length === 0) return EMPTY_CONDUIT_BUNDLING;
+
+  const edgeById = new Map<string, PlanEdge>();
+  for (const edge of edges) {
+    edgeById.set(edge.id, edge);
+  }
+
+  const maxByEdge = new Map<string, number>();
+
+  for (const conduit of conduits) {
+    const rawAssigned = (conduit.data as { assignedEdges?: unknown } | undefined)?.assignedEdges;
+    if (!Array.isArray(rawAssigned) || rawAssigned.length === 0) continue;
+
+    const assignedSorted = [
+      ...new Set(
+        rawAssigned.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+      ),
+    ].sort((a, b) => a.localeCompare(b));
+    if (assignedSorted.length === 0) continue;
+
+    const assignedPlanEdges: PlanEdge[] = [];
+    for (const edgeId of assignedSorted) {
+      const cable = graph.cableById.get(edgeId);
+      if (!cable || cable.domain === 'NON_ELECTRICAL' || cable.domain === 'FLUID') {
+        continue;
+      }
+      const planEdge = edgeById.get(edgeId);
+      if (planEdge) assignedPlanEdges.push(planEdge);
+    }
+    if (assignedPlanEdges.length === 0) continue;
+
+    const { circuitCount, loadedEdgeIds } = countDistinctConduitCircuits(assignedPlanEdges, nodes);
+    if (circuitCount < 2) continue;
+
+    for (const edgeId of loadedEdgeIds) {
+      const prev = maxByEdge.get(edgeId) ?? 0;
+      if (circuitCount > prev) {
+        maxByEdge.set(edgeId, circuitCount);
+      }
+    }
+  }
+
+  if (maxByEdge.size === 0) return EMPTY_CONDUIT_BUNDLING;
+
+  const sortedRecord: Record<string, number> = {};
+  for (const edgeId of [...maxByEdge.keys()].sort((a, b) => a.localeCompare(b))) {
+    const count = maxByEdge.get(edgeId);
+    if (count !== undefined) {
+      sortedRecord[edgeId] = count;
+    }
+  }
+  return Object.freeze(sortedRecord);
+}
+
+/** Erzeugt einen `PassContext` inklusive deterministischer Leerrohr-Häufungsmap. */
+export function createPassContext(
+  nodes: readonly Node[],
+  edges: readonly PlanEdge[],
+  graph: ConductionGraph,
+  options: VerificationOptions
+): PassContext {
+  return {
+    nodes,
+    edges,
+    graph,
+    options,
+    conduitBundlingByEdge: deriveConduitBundlingByEdge(nodes, edges, graph),
+  };
+}
+
+/**
+ * Liefert das gemeinsame DC-Rückleiter-Paarungsmodell des aktuellen
+ * `PassContext` und berechnet es bei Bedarf einmalig lazy.
+ */
+export function dcReturnPairsFor(context: PassContext): DcReturnPairModel {
+  if (!context.dcReturnPairs) {
+    context.dcReturnPairs = resolveDcReturnPairs(context.nodes, context.edges);
+  }
+  return context.dcReturnPairs;
+}
+
+function conduitBundlingFor(context: PassContext, edgeId: string): number | undefined {
+  const map =
+    context.conduitBundlingByEdge ?? deriveConduitBundlingByEdge(context.nodes, context.edges, context.graph);
+  const count = map[edgeId];
+  return typeof count === 'number' && Number.isFinite(count) && count >= 2 ? count : undefined;
+}
+
+/** Explizit konfigurierte Häufung einer Kante (ohne Leerrohr-Ableitung). */
+export function explicitBundledCircuitsFor(context: PassContext, edgeId: string): number {
   const explicit = context.options.bundlingByEdge[edgeId];
   if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit >= 1) return explicit;
   return context.options.ampacity.bundledCircuits;
 }
 
 /**
+ * Effektive Häufung einer Kante: konservatives Maximum aus expliziter
+ * Lauf-/Kantenangabe und abgeleiteter Leerrohr-Stromkreisanzahl.
+ */
+export function bundledCircuitsFor(context: PassContext, edgeId: string): number {
+  const configured = explicitBundledCircuitsFor(context, edgeId);
+  const conduit = conduitBundlingFor(context, edgeId);
+  return conduit !== undefined ? Math.max(configured, conduit) : configured;
+}
+
+/**
  * Klartext der Annahmen für den Report (`VerificationReport.limitations`).
  * Nie leer — jeder Lauf nennt seine Rechengrundlage.
  */
-export function assumptionStatements(options: VerificationOptions): string[] {
+export function assumptionStatements(
+  options: VerificationOptions,
+  conduitBundlingByEdge?: Readonly<Record<string, number>>
+): string[] {
+  const conduitEntries = conduitBundlingByEdge
+    ? Object.entries(conduitBundlingByEdge).filter(([, count]) => Number.isFinite(count) && count > 1)
+    : [];
+  const hasConduitGrouping = conduitEntries.length > 0;
   const statements = [
     `Umgebungstemperatur ${options.ampacity.ambientC} °C, Isolierstoff ${options.ampacity.insulation}, Häufung ${options.ampacity.bundledCircuits} Stromkreis(e) — Vorgabe des Laufs, nicht je Kabel gemessen.`,
     `Spannungsfall mit Leiter-Betriebstemperatur ${options.voltageDropTemperatureC} °C (konservativ gegen den kalten 20-°C-Wert der Dimensionierung).`,
     'Leitungen mit eigener Verlegebedingung (Kabel-Inspektor) werden gegen ihre eigene I_z geprüft; Datenblatt-I_z übersteuert die Tabellenrechnung. Preset-Temperaturen und f₃ = 1,0 sind Annahmen, keine Messwerte oder Normzitate (docs/KABEL-VERLEGEBEDINGUNGEN.md).',
   ];
-  if (options.ampacity.bundledCircuits > 1 || Object.keys(options.bundlingByEdge).length > 0) {
+  if (
+    options.ampacity.bundledCircuits > 1 ||
+    Object.keys(options.bundlingByEdge).length > 0 ||
+    hasConduitGrouping
+  ) {
     statements.push(
       'Häufungsfaktoren setzen gleichartige, gleichzeitig belastete Stromkreise in einer gemeinsamen Trasse voraus (VDE_GROUP_FACTORS-Transkription).'
+    );
+  }
+  if (hasConduitGrouping) {
+    const maxConduitN = Math.max(...conduitEntries.map(([, count]) => count));
+    statements.push(
+      `Leerrohr-Häufung automatisch aus den Leerrohr-Zuordnungen abgeleitet (${conduitEntries.length} Leitung(en), bis zu n = ${maxConduitN} Stromkreise; konservatives Maximum mit Lauf- und Kabelangaben, sofern kein Datenblatt-I_z vorliegt).`
     );
   }
   if (options.additionalDailyEnergyWh !== null) {
@@ -184,14 +333,10 @@ export type CableConditionResolution =
   | { kind: 'invalid'; message: string };
 
 /**
- * Liest die Verlegebedingungen EINER Kante. Ohne explizite Angabe gelten
- * unverändert die Laufannahmen (`options.ampacity`) — gespeicherte Pläne
- * behalten damit ihr bisheriges Prüfergebnis.
- *
- * Ungültige Nutzereingaben werden NICHT still übergangen: Der Aufrufer muss
- * `kind === 'invalid'` als UNVERIFIABLE melden (Regel M).
+ * Liest ausschließlich die explizit auf der Kante hinterlegten Verlegebedingungen
+ * (ohne automatische Leerrohr-Häufung). Gedacht für Quervergleiche wie AMP-006.
  */
-export function cableConditionsFor(context: PassContext, edgeId: string): CableConditionResolution {
+export function explicitCableConditionsFor(context: PassContext, edgeId: string): CableConditionResolution {
   const data = context.edges.find((edge) => edge.id === edgeId)?.data as CableConditionFields | undefined;
   if (!data) return { kind: 'none' };
   const explicit =
@@ -207,6 +352,41 @@ export function cableConditionsFor(context: PassContext, edgeId: string): CableC
     // sie soll die Laufannahme überschreiben, nicht still wieder auf sie
     // zurückfallen. Nur Kanten ohne jedes Feld nutzen `options.ampacity`.
     return { kind: 'resolved', conditions };
+  } catch (error) {
+    return { kind: 'invalid', message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Liest die effektiven Verlegebedingungen EINER Kante. Ohne explizite Angabe gelten
+ * unverändert die Laufannahmen (`options.ampacity`) — gespeicherte Pläne
+ * behalten damit ihr bisheriges Prüfergebnis.
+ *
+ * Liegt die Kante in einem Leerrohr mit ≥ 2 eigenständigen Stromkreisen und trägt
+ * kein Hersteller-Datenblatt-I_z (`manufacturerIzA`), wird die Häufung konservativ
+ * auf das Maximum aus Kanten-, Lauf- und Leerrohr-Häufung angehoben. Überschreitet
+ * das Ergebnis `VDE_GROUP_FACTORS_MAX_N` (9), wird `kind === 'invalid'` geliefert
+ * (Regel M — kein stiller Deckel).
+ */
+export function cableConditionsFor(context: PassContext, edgeId: string): CableConditionResolution {
+  const base = explicitCableConditionsFor(context, edgeId);
+  if (base.kind !== 'resolved') return base;
+  if (base.conditions.manufacturerIzA !== undefined) return base;
+
+  const conduitN = conduitBundlingFor(context, edgeId);
+  if (conduitN === undefined) return base;
+
+  const effectiveBundled = Math.max(base.conditions.bundledCircuits, bundledCircuitsFor(context, edgeId));
+  if (effectiveBundled <= base.conditions.bundledCircuits) return base;
+
+  try {
+    const merged = resolveCableConditions({
+      installationCondition: 'custom',
+      ambientC: base.conditions.ambientC,
+      bundledCircuits: effectiveBundled,
+      cableInsulation: base.conditions.insulationId,
+    });
+    return { kind: 'resolved', conditions: merged };
   } catch (error) {
     return { kind: 'invalid', message: error instanceof Error ? error.message : String(error) };
   }

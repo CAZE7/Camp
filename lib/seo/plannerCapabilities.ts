@@ -18,9 +18,13 @@ import {
   formatHardwarePresetManifestLabel,
   formatHardwarePresetStaticDescription,
 } from '../domain/hardwarePresetMetadata';
-import { formatHyphenatedVoltageList } from '../voltageFormat';
+import { SOLAR_REGIONS } from '../solarIrradiance';
+import { formatHyphenatedVoltageList, formatVoltageList } from '../voltageFormat';
 
 const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
+const DC_VOLTAGES_UND = formatVoltageList(SYSTEM_VOLTAGES, 'und');
+const SOLAR_REGION_LABELS = SOLAR_REGIONS.map((region) => region.label).join(', ');
+const SOLAR_REGION_COUNT = SOLAR_REGIONS.length;
 
 export type PlannerCapabilityId =
   | 'interactive-schematic'
@@ -44,7 +48,13 @@ export type PlannerCapabilityId =
   | 'custom-hardware-presets'
   | 'conduit-bundling'
   | 'single-line-mode'
-  | 'powerstation-modeling';
+  | 'powerstation-modeling'
+  | 'dc-voltage-islands'
+  | 'regional-solar-energy-balance'
+  | 'readonly-forum-sharing'
+  | 'project-library-recovery'
+  | 'circuit-table-view'
+  | 'guided-autofix-review';
 
 export interface PlannerCapability {
   /** Stabile Kennung für Paritäts- und Belegprüfungen. */
@@ -107,9 +117,10 @@ export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
   },
   {
     id: 'png-export-local-save',
-    manifestLabel: 'Schaltplan als PNG-Bild exportieren oder lokal im Browser speichern',
+    manifestLabel:
+      'Schaltplan als PNG-Bild exportieren, als schreibgeschützten Link teilen oder lokal im Browser speichern',
     staticDescription:
-      'Schaltplan als PNG-Bild mit Wasserzeichen exportieren, als Link (#plan=) teilen oder lokal im Browser speichern',
+      'Schaltplan als PNG-Bild mit Wasserzeichen exportieren, als schreibgeschützten Link (#plan=...&view=ro) teilen oder lokal im Browser speichern',
   },
   {
     id: 'kabelplan-drawer',
@@ -219,6 +230,51 @@ export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
     staticDescription:
       'Tragbare Powerstations (z. B. EcoFlow, Bluetti, Jackery) im Hybrid-Schaltplan mit Solar-, Alternator-Charger-, Landstrom-, 12-V-Sicherungskasten- und 230-V-Verteilung sowie automatischer AMP-012-12-V-DC-Ausgangsprüfung und IT-Netz-/NET-002-Bewertung modellieren',
     intentKeyword: 'tragbare Powerstations im Hybrid-Setup (EcoFlow, Bluetti, Jackery, AMP-012)',
+  },
+  {
+    id: 'dc-voltage-islands',
+    manifestLabel: `Getrennte DC-Spannungsinseln (${DC_VOLTAGES_UND}) über spannungstrennende Wandler wie Ladebooster auflösen`,
+    staticDescription: `Multi-Voltage-DC-Spannungsinseln (${DC_VOLTAGES_UND}) automatisch über spannungstrennende Wandler (z. B. DC-DC-Ladebooster zwischen 12-V-Starterbatterie und 24-V-/48-V-Aufbaubank) trennen und je Insel für Betriebsstrom, Spannungsfall, Sicherungsauslegung und Inspektor-Anzeige separat bewerten`,
+    intentKeyword: `getrennte DC-Spannungsinseln (${DC_VOLTAGES_UND} über Ladebooster/Wandler)`,
+  },
+  {
+    id: 'regional-solar-energy-balance',
+    manifestLabel: `Regionale Solar-Energiebilanz für ${SOLAR_REGION_COUNT} europäische Reiseregionen (${SOLAR_REGION_LABELS}) mit 12-Monats-Flachdach-Jahresverlauf`,
+    staticDescription: `Regionale Solar-Energiebilanz mit ${SOLAR_REGION_COUNT} europäischen Reiseregionen (${SOLAR_REGION_LABELS}) und 12-Monats-Flachdach-Jahresverlauf (Jan–Dez) inklusive Monatsfixierung und optionaler manueller Ertragsvorgabe direkt im Planer`,
+    intentKeyword: `regionale Solar-Energiebilanz (${SOLAR_REGION_COUNT} europäische Reiseregionen, 12-Monats-Jahresverlauf)`,
+  },
+  {
+    id: 'readonly-forum-sharing',
+    manifestLabel:
+      'Schreibgeschütztes Foren-Teilen (#plan=...&view=ro) mit kopierbarem deutschem Foren-Markdown, 1000×1500-Pinterest-Pin-Export und isolierter Ansicht ohne Überschreiben lokaler Pläne',
+    staticDescription:
+      'Schreibgeschütztes Foren-Teilen mit standardmäßigem Read-only-Link (#plan=...&view=ro), direkt kopierbarer deutscher Foren-Zusammenfassung (Markdown), 1000×1500-Pinterest-Pin-Export und isolierter Leseansicht ohne Überschreiben eigener lokaler Projekte',
+    intentKeyword:
+      'schreibgeschütztes Foren-Teilen (#plan=...&view=ro) mit Foren-Markdown und Pinterest-Pin-Export',
+  },
+  {
+    id: 'project-library-recovery',
+    manifestLabel:
+      'Lokale Multi-Projekt-Bibliothek (IndexedDB mit Fallback) und Sitzungs-Wiederherstellungssicherungen (JSON-Download & Restore) ohne Konto',
+    staticDescription:
+      'Lokale Multi-Projekt-Bibliothek ohne Konto (IndexedDB mit Fallback) zum Anlegen, Duplizieren, Umbenennen, Wechseln und Löschen mehrerer Fahrzeugpläne sowie automatische Sitzungs-Wiederherstellungssicherungen mit JSON-Download und Wiederherstellung bei Speicherfehlern oder Konflikten',
+    intentKeyword: 'lokale Multi-Projekt-Bibliothek ohne Konto mit Sitzungs-Wiederherstellungssicherungen',
+  },
+  {
+    id: 'circuit-table-view',
+    manifestLabel:
+      'Sortierbare Stromkreis-Tabellenansicht mit Sprung zur Zeichenfläche und stromkreise.csv-Export',
+    staticDescription:
+      'Sortierbare Stromkreis-Tabellenansicht (Verbraucher, Sicherung, Querschnitt, Länge, Tagesbedarf in Ah, Prüfstatus) mit direktem Sprung zur Zeichenfläche und Export als stromkreise.csv',
+    intentKeyword: 'sortierbare Stromkreis-Tabellenansicht mit stromkreise.csv-Export',
+  },
+  {
+    id: 'guided-autofix-review',
+    manifestLabel:
+      'Geführter zweispaltiger Auto-Fix-Review-Dialog mit Leitungs-Auswahl und Live-Sicherheits-Neusimulation',
+    staticDescription:
+      'Geführter zweispaltiger Auto-Fix-Review-Dialog für gekoppelte Leitungs- und Sicherungskorrekturen mit Einzelauswahl je Leitung per Checkbox und live neu simuliertem Sicherheitsurteil vor dem Anwenden',
+    intentKeyword: 'geführter Auto-Fix-Review-Dialog mit Live-Sicherheits-Neusimulation',
   },
 ] as const;
 

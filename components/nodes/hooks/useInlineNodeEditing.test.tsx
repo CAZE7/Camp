@@ -4,13 +4,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
 import { useInlineNodeEditing } from './useInlineNodeEditing';
 
-vi.mock('../../../store/usePlannerStore', () => ({
-  usePlannerStore: vi.fn((selector: (state: { updateNodeData: unknown }) => unknown) =>
-    selector({ updateNodeData: mockUpdateNodeData })
-  ),
-}));
-
 const mockUpdateNodeData = vi.fn();
+
+let mockStoreState: {
+  updateNodeData: typeof mockUpdateNodeData;
+  readOnlyShare?: boolean;
+  planView?: 'detail' | 'single-line' | 'circuits';
+  viewMode?: 'electric' | 'water';
+} = {
+  updateNodeData: mockUpdateNodeData,
+};
+
+vi.mock('../../../store/usePlannerStore', () => ({
+  usePlannerStore: vi.fn((selector: (state: typeof mockStoreState) => unknown) => selector(mockStoreState)),
+}));
 
 function renderNode(id: string) {
   const Node = () => {
@@ -46,6 +53,7 @@ describe('useInlineNodeEditing', () => {
 
   beforeEach(() => {
     mockUpdateNodeData.mockClear();
+    mockStoreState = { updateNodeData: mockUpdateNodeData };
     errorEvents = [];
     window.addEventListener('planner-input-error', collectError);
   });
@@ -327,5 +335,77 @@ describe('useInlineNodeEditing', () => {
     expect(mockUpdateNodeData).toHaveBeenCalledWith('n-blur', { capacity: 180 });
     expect(focusSpy).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(externalButton);
+  });
+
+  it('sperrt Inline-Editing und Feld-Affordanzen im Nur-Lese-Modus (readOnlyShare=true)', () => {
+    mockStoreState = { updateNodeData: mockUpdateNodeData, readOnlyShare: true };
+    const { result } = renderHook(() => useInlineNodeEditing('n-ro'));
+
+    expect(result.current.canEdit).toBe(false);
+
+    const titleProps = result.current.getEditableFieldProps('label', 'Batterie', 'mb-2 text-sm');
+    expect(titleProps.className).toBe('mb-2 text-sm');
+    expect(titleProps.className).not.toContain('cursor-text');
+    expect(titleProps.onDoubleClick).toBeUndefined();
+
+    const metricProps = result.current.getEditableFieldProps('capacity', 100);
+    expect(metricProps).toEqual({});
+
+    act(() => result.current.handleDoubleClick('capacity', 100));
+    expect(result.current.editingField).toBeNull();
+    expect(result.current.isEditing('capacity')).toBe(false);
+
+    act(() => result.current.setTempValue('ungueltig'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(0);
+  });
+
+  it('schließt einen aktiven Editor sofort beim Wechsel in den Nur-Lese-Modus ohne zu speichern', () => {
+    mockStoreState = { updateNodeData: mockUpdateNodeData, readOnlyShare: false };
+    const { result, rerender } = renderHook(() => useInlineNodeEditing('n-mid'));
+
+    act(() => result.current.handleDoubleClick('capacity', 100));
+    act(() => result.current.setTempValue('ungueltig'));
+    expect(result.current.editingField).toBe('capacity');
+    expect(result.current.isEditing('capacity')).toBe(true);
+
+    mockStoreState = { updateNodeData: mockUpdateNodeData, readOnlyShare: true };
+    rerender();
+
+    expect(result.current.canEdit).toBe(false);
+    expect(result.current.editingField).toBeNull();
+    expect(result.current.isEditing('capacity')).toBe(false);
+
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(0);
+
+    // Ein späterer Rückwechsel in den Bearbeitungsmodus öffnet den alten Editor nicht erneut.
+    mockStoreState = { updateNodeData: mockUpdateNodeData, readOnlyShare: false };
+    rerender();
+    expect(result.current.canEdit).toBe(true);
+    expect(result.current.editingField).toBeNull();
+  });
+
+  it('behält Inline-Editing und cursor-text in der Einlinien-Ansicht bei (canMutatePlan=true)', () => {
+    mockStoreState = {
+      updateNodeData: mockUpdateNodeData,
+      readOnlyShare: false,
+      planView: 'single-line',
+    };
+    const { result } = renderHook(() => useInlineNodeEditing('n-single'));
+
+    expect(result.current.canEdit).toBe(true);
+    const props = result.current.getEditableFieldProps('capacity', 120, 'text-xs');
+    expect(props.className).toContain('cursor-text');
+    expect(props.className).toContain('text-xs');
+    expect(typeof props.onDoubleClick).toBe('function');
+
+    act(() => props.onDoubleClick?.());
+    expect(result.current.editingField).toBe('capacity');
+    act(() => result.current.setTempValue('150,5'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('n-single', { capacity: 150.5 });
   });
 });

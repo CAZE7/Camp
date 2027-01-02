@@ -1,4 +1,5 @@
 import { compareIds } from '../sortOrder';
+import { DEFAULT_PLANNER_GRID_SIZE, snapToGrid } from './grid';
 
 export type AlignMode = 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom';
 
@@ -17,15 +18,14 @@ export interface SnappedPosition {
   y: number;
 }
 
-const DEFAULT_GRID_SIZE = 16;
+const DEFAULT_GRID_SIZE = DEFAULT_PLANNER_GRID_SIZE;
 
 function normalizeZero(value: number): number {
   return Object.is(value, -0) ? 0 : value;
 }
 
 export function snapCoordToGrid(value: number, gridSize = DEFAULT_GRID_SIZE): number {
-  if (!Number.isFinite(gridSize) || gridSize <= 0) return normalizeZero(value);
-  return normalizeZero(Math.round(value / gridSize) * gridSize);
+  return snapToGrid(value, gridSize);
 }
 
 function ceilCoordToGrid(value: number, gridSize = DEFAULT_GRID_SIZE): number {

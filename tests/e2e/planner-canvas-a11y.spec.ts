@@ -348,6 +348,54 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
       }
     });
   }
+  test('WCAG 2.5.8: mobile Anschlüsse auf /planer/?template=kastenwagen halten ≥ 24×24 CSS-px ohne target-size-Verstoß', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-375', 'Mobil-Zoom-Prüfung auf 375×812');
+
+    await page.goto('/planer/?template=kastenwagen');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+      timeout: 30_000,
+    });
+
+    await page.getByTestId('nav-tab-schaltplan').click();
+    const toolsToggle = page.getByTestId('phone-controls-toggle');
+    await expect(toolsToggle).toBeVisible();
+    if ((await toolsToggle.getAttribute('aria-expanded')) === 'false') {
+      await toolsToggle.click();
+    }
+    await expect(page.getByTestId('phone-controls-sheet')).toBeVisible();
+
+    const handles = page.locator('.react-flow__handle.connectable');
+    await expect(handles.first()).toBeVisible({ timeout: 15_000 });
+    const undersized = await handles.evaluateAll((els) =>
+      els
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          return {
+            id: el.getAttribute('data-id') ?? '',
+            width: Number(rect.width.toFixed(2)),
+            height: Number(rect.height.toFixed(2)),
+          };
+        })
+        .filter((item) => item.width < 23.9 || item.height < 23.9)
+    );
+    expect(undersized, `Anschlüsse unter 24×24 CSS-px: ${JSON.stringify(undersized)}`).toEqual([]);
+
+    const axeResults = await new AxeBuilder({ page }).include('.react-flow').withTags(['wcag22aa']).analyze();
+    const targetSizeViolations = axeResults.violations.filter((v) => v.id === 'target-size');
+    expect(
+      targetSizeViolations,
+      JSON.stringify(
+        targetSizeViolations.map((v) =>
+          v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+        ),
+        null,
+        2
+      )
+    ).toEqual([]);
+  });
 });
 
 test.describe('globale reduzierte Bewegung', () => {

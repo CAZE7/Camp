@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { calculateEnergyBalance } from './energyBalance';
+import type { Edge, Node } from './domain/graph';
 import { DEFAULT_MPPT_EFFICIENCY, DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
-import { getMonthlyFlatRoofYield, SOLAR_REGIONS } from './solarIrradiance';
+import { getMonthlyFlatRoofYield, SOLAR_MONTHS, SOLAR_REGIONS } from './solarIrradiance';
 import { DEFAULT_SYSTEM_VOLTAGE, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
 
 /**
  * Erwartungswerte von Hand aus den Modellgrößen nachgerechnet
- * (P = E / Ertrag · 1000 Wp · Ladezeit-Aufschlag).
+ * (P = E / (Ertrag · η_MPPT) · 1000 Wp · Ladezeit-Aufschlag).
  */
 describe('sizeSolarArray', () => {
   it('rechnet aus Tagesbedarf und regionalem Flachdach-Sommerertrag (Mitteleuropa Juni = 4,20) die Modulleistung', () => {
-    // 500 Wh bei 4,2 kWh/kWp/Tag → 119,05 Wp · 1,15 = 136,9 Wp → 2 × 100 Wp
+    // 500 Wh bei 4,2 kWh/kWp/Tag · 0,95 MPPT → 125,31 Wp · 1,15 = 144,11 Wp → 2 × 100 Wp
     const result = sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, panelWatts: 100 });
 
     expect(result.regionId).toBe('central_europe');
@@ -18,10 +20,16 @@ describe('sizeSolarArray', () => {
     expect(result.isManualYield).toBe(false);
     expect(result.effectiveYieldKwhPerKwpDay).toBe(DEFAULT_YIELD_KWH_PER_KWP_DAY);
     expect(result.effectiveYieldKwhPerKwpDay).toBe(4.2);
-    expect(result.requiredPeakWatts).toBeCloseTo((500 / 4200) * 1000 * VDE_CHARGE_DERATING_FACTOR, 6);
+    expect(result.requiredPeakWatts).toBeCloseTo(
+      (500 / (4200 * DEFAULT_MPPT_EFFICIENCY)) * 1000 * VDE_CHARGE_DERATING_FACTOR,
+      6
+    );
     expect(result.panelCount).toBe(2);
     expect(result.recommendedPeakWatts).toBe(200);
-    expect(result.coverageFactor).toBeCloseTo(((200 / 1000) * 4200) / (500 * VDE_CHARGE_DERATING_FACTOR), 6);
+    expect(result.coverageFactor).toBeCloseTo(
+      ((200 / 1000) * 4200 * DEFAULT_MPPT_EFFICIENCY) / (500 * VDE_CHARGE_DERATING_FACTOR),
+      6
+    );
     expect(result.monthlyCoverage).toHaveLength(12);
   });
 
@@ -111,7 +119,7 @@ describe('sizeSolarArray', () => {
     });
 
     expect(withDerate.effectiveYieldKwhPerKwpDay).toBeCloseTo(DEFAULT_YIELD_KWH_PER_KWP_DAY * 0.7, 6);
-    expect(withDerate.recommendedPeakWatts).toBe(200);
+    expect(withDerate.recommendedPeakWatts).toBe(300);
   });
 
   it('nennt den erwarteten batterieseitigen MPPT-Ladestrom und skaliert für 24 V und 48 V', () => {
@@ -132,28 +140,37 @@ describe('sizeSolarArray', () => {
     expect(at48.effectiveMppVoltageV).toBe(72);
     expect(at48.expectedChargeCurrentA).toBeCloseTo(at12.expectedChargeCurrentA / 4, 6);
 
-    // Referenzfall 1000 Wh/Tag @ 12 V mit manuellem 3,0 kWh/kWp/Tag → 400 Wp → 29,6875 A
-    const ref400 = sizeSolarArray({
+    // Referenzfall 1000 Wh/Tag @ 12 V mit manuellem 3,0 kWh/kWp/Tag & 95 % MPPT → 403,51 Wp → 500 Wp → 37,1094 A
+    const ref500 = sizeSolarArray({
       dailyEnergyWh: 1000,
       yieldKwhPerKwpDay: 3.0,
       systemVoltageV: 12,
       panelWatts: 100,
     });
-    expect(ref400.recommendedPeakWatts).toBe(400);
-    expect(ref400.expectedChargeCurrentA).toBeCloseTo(29.6875, 4);
+    expect(ref500.requiredPeakWatts).toBeCloseTo(
+      (1000 / (3000 * DEFAULT_MPPT_EFFICIENCY)) * 1000 * VDE_CHARGE_DERATING_FACTOR,
+      6
+    );
+    expect(ref500.recommendedPeakWatts).toBe(500);
+    expect(ref500.expectedChargeCurrentA).toBeCloseTo(
+      (500 * DEFAULT_MPPT_EFFICIENCY) / DEFAULT_SYSTEM_VOLTAGE,
+      4
+    );
   });
 
-  it('liefert für 400 Wp bei 12 V (12,8 V Nennspannung) und 95 % MPPT-Wirkungsgrad ~29,69 A statt 22,22 A (PV-Stringstrom)', () => {
+  it('berücksichtigt den MPPT-Wirkungsgrad sowohl bei Modulleistung/Ertrag als auch beim batterieseitigen Ladestrom', () => {
+    // 1000 Wh/Tag bei 3,0 kWh/kWp/Tag und 95 % MPPT → 403,51 Wp → 3 × 200 Wp = 600 Wp → 44,53 A
     const result = sizeSolarArray({
       dailyEnergyWh: 1000,
       yieldKwhPerKwpDay: 3.0,
       systemVoltageV: 12,
       panelWatts: 200,
     });
-    expect(result.recommendedPeakWatts).toBe(400);
-    expect(result.expectedChargeCurrentA).toBeCloseTo((400 * 0.95) / DEFAULT_SYSTEM_VOLTAGE, 4);
-    expect(result.expectedChargeCurrentA).toBeCloseTo(29.69, 2);
+    expect(result.recommendedPeakWatts).toBe(600);
+    expect(result.expectedChargeCurrentA).toBeCloseTo((600 * 0.95) / DEFAULT_SYSTEM_VOLTAGE, 4);
+    expect(result.expectedChargeCurrentA).toBeCloseTo(44.53, 2);
 
+    // 1000 Wh/Tag bei 3,0 kWh/kWp/Tag und 80 % MPPT → 479,17 Wp → 3 × 200 Wp = 600 Wp → 37,50 A
     const customEta = sizeSolarArray({
       dailyEnergyWh: 1000,
       yieldKwhPerKwpDay: 3.0,
@@ -161,7 +178,118 @@ describe('sizeSolarArray', () => {
       panelWatts: 200,
       mpptEfficiency: 0.8,
     });
-    expect(customEta.expectedChargeCurrentA).toBeCloseTo((400 * 0.8) / DEFAULT_SYSTEM_VOLTAGE, 4);
+    expect(customEta.requiredPeakWatts).toBeCloseTo(
+      (1000 / (3000 * 0.8)) * 1000 * VDE_CHARGE_DERATING_FACTOR,
+      6
+    );
+    expect(customEta.recommendedPeakWatts).toBe(600);
+    expect(customEta.expectedChargeCurrentA).toBeCloseTo((600 * 0.8) / DEFAULT_SYSTEM_VOLTAGE, 4);
+    expect(customEta.coverageFactor).toBeCloseTo(
+      ((600 / 1000) * 3000 * 0.8) / (1000 * VDE_CHARGE_DERATING_FACTOR),
+      6
+    );
+  });
+
+  it('skaliert requiredPeakWatts invers zu mpptEfficiency und sichert coverageFactor >= 1 im Auslegungsmonat', () => {
+    const highEta = sizeSolarArray({
+      dailyEnergyWh: 1000,
+      yieldKwhPerKwpDay: 3.0,
+      systemVoltageV: 12,
+      panelWatts: 100,
+      mpptEfficiency: 0.95,
+    });
+    const lowEta = sizeSolarArray({
+      dailyEnergyWh: 1000,
+      yieldKwhPerKwpDay: 3.0,
+      systemVoltageV: 12,
+      panelWatts: 100,
+      mpptEfficiency: 0.7,
+    });
+
+    expect(lowEta.requiredPeakWatts / highEta.requiredPeakWatts).toBeCloseTo(0.95 / 0.7, 9);
+    expect(lowEta.recommendedPeakWatts).toBe(600);
+    expect(highEta.recommendedPeakWatts).toBe(500);
+    expect(highEta.coverageFactor).toBeGreaterThanOrEqual(1);
+    expect(lowEta.coverageFactor).toBeGreaterThanOrEqual(1);
+    expect(lowEta.monthlyCoverage[lowEta.month - 1]!.coverageFactor).toBeCloseTo(lowEta.coverageFactor, 9);
+    expect(lowEta.monthlyCoverage[lowEta.month - 1]!.isSelfSustaining).toBe(true);
+  });
+
+  it('stimmt beim täglichen und monatlichen erwarteten Solarertrag exakt mit calculateEnergyBalance überein', () => {
+    const pos = { x: 0, y: 0 };
+    const emptyEdges: Edge[] = [];
+
+    for (const mpptEfficiency of [0.95, 0.8]) {
+      const sizing = sizeSolarArray({
+        dailyEnergyWh: 1000,
+        systemVoltageV: 12,
+        panelWatts: 100,
+        regionId: 'central_europe',
+        month: 6,
+        mpptEfficiency,
+      });
+
+      const nodes: Node[] = [
+        { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+        { id: 's1', type: 'solar', position: pos, data: { watts: sizing.recommendedPeakWatts, voltage: 18 } },
+        {
+          id: 'mppt',
+          type: 'mpptController',
+          position: pos,
+          data: { amps: 40, efficiency: mpptEfficiency * 100 },
+        },
+        { id: 'c1', type: 'consumer', position: pos, data: { label: 'Last', watts: 100, hours: 10 } },
+      ];
+
+      const eb = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        scenario: { regionId: 'central_europe', month: 6 },
+      });
+
+      expect(sizing.monthlyCoverage[5]!.expectedDailyYieldWh).toBeCloseTo(eb.recharge.solarWh, 6);
+      for (const m of SOLAR_MONTHS) {
+        expect(sizing.monthlyCoverage[m - 1]!.expectedDailyYieldWh).toBeCloseTo(
+          eb.monthlyAutonomy[m - 1]!.dailySolarWh,
+          6
+        );
+      }
+    }
+  });
+
+  it('schaltet isSelfSustaining über die Grenze 1 - 1e-9 sauber um', () => {
+    // Design-Monat Juni (4,2 kWh/kWp/Tag): wir wählen dailyEnergyWh so, dass
+    // für Monat 5 (Mai, 3,9 kWh/kWp/Tag) bei recommendedPeakWatts = 200 Wp
+    // mCoverageFactor knapp oberhalb bzw. knapp unterhalb von 1 - 1e-9 liegt.
+    const mayYield = getMonthlyFlatRoofYield('central_europe', 5);
+    const mpptEfficiency = 0.9;
+    const expectedMayWhAt200Wp = 0.2 * mayYield * 1000 * mpptEfficiency;
+    const exactDailyEnergyWhForMay = expectedMayWhAt200Wp / VDE_CHARGE_DERATING_FACTOR;
+
+    const justSustaining = sizeSolarArray({
+      dailyEnergyWh: exactDailyEnergyWhForMay,
+      systemVoltageV: 12,
+      panelWatts: 200,
+      regionId: 'central_europe',
+      month: 6,
+      mpptEfficiency,
+    });
+    expect(justSustaining.recommendedPeakWatts).toBe(200);
+    expect(justSustaining.monthlyCoverage[4]!.coverageFactor).toBeCloseTo(1, 9);
+    expect(justSustaining.monthlyCoverage[4]!.isSelfSustaining).toBe(true);
+
+    const justDeficit = sizeSolarArray({
+      dailyEnergyWh: exactDailyEnergyWhForMay * (1 + 1e-6),
+      systemVoltageV: 12,
+      panelWatts: 200,
+      regionId: 'central_europe',
+      month: 6,
+      mpptEfficiency,
+    });
+    expect(justDeficit.recommendedPeakWatts).toBe(200);
+    expect(justDeficit.monthlyCoverage[4]!.coverageFactor).toBeLessThan(1 - 1e-9);
+    expect(justDeficit.monthlyCoverage[4]!.isSelfSustaining).toBe(false);
   });
 
   it('liefert mindestens ein Panel', () => {
@@ -185,5 +313,11 @@ describe('sizeSolarArray', () => {
     expect(() => sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, mpptEfficiency: 1.5 })).toThrow(
       RangeError
     );
+    expect(() =>
+      sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, mpptEfficiency: Number.NaN })
+    ).toThrow(RangeError);
+    expect(() =>
+      sizeSolarArray({ dailyEnergyWh: 500, systemVoltageV: 12, mpptEfficiency: Number.POSITIVE_INFINITY })
+    ).toThrow(RangeError);
   });
 });

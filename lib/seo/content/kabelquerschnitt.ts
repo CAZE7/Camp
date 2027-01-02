@@ -120,7 +120,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'ampere-tabelle',
@@ -191,7 +191,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       ],
       callout: {
         tone: 'experience',
-        text: 'In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).',
+        text: 'In unserem ersten Ausbau (VW T6) habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).',
       },
       table: {
         caption: 'Bemessung über 5 m einfache Leitungslänge bei 12 V (Modellwerte, 3 % Spannungsfall)',
@@ -362,7 +362,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
   assumptions: [
     'Der Spannungsfall wird bei 20 °C Leitertemperatur gerechnet. Betriebswarm liegt der Widerstand höher; das ist die übliche Planungsgrundlage, kein Messwert.',
     'Das Derating 0,7 auf die Tabellenwerte ist eine dokumentierte Modellannahme für Bündelung und Umgebungstemperatur.',
-    'Die Praxis-Entscheidung (Ducato, Kühlbox, 2,5 mm²) ist eine individuelle Erfahrung, keine allgemeine Empfehlung.',
+    'Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²) ist eine individuelle Erfahrung, keine allgemeine Empfehlung.',
   ],
   limits: [
     'Leitungen im Fahrzeug werden überwiegend nach ISO 6722 (FLRY) ausgeführt. Dieser Nachweis wird nicht getrennt geführt — die verwendete Spalte liegt damit auf der konservativen Seite.',

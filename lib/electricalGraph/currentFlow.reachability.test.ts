@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import { computeCableCurrents } from './currentFlow';
+import { verifyPlan } from '../verify';
 
 type PlanNode = Node;
 type PlanEdge = Edge;
@@ -328,5 +329,234 @@ describe('BFS reachability, bypass logic, mandatorySum, and undeterminedEdge', (
     expect(model.byEdgeId.get('e-bat-bus')?.calculationMethod).toBe('no-flow');
     expect(model.byEdgeId.get('e-island-unknown')?.operatingCurrent).toBe(0);
     expect(model.byEdgeId.get('e-island-unknown')?.calculationMethod).toBe('no-flow');
+  });
+});
+
+describe('fixed-source branch (a2) per-sink pro-rata sharing', () => {
+  it('computes full 15.65 A on two independent 3600 W inverter circuits and triggers AMP-001 violations on undersized cables', () => {
+    const nodes: PlanNode[] = [
+      node('inv-1', 'inverter', { label: 'Wechselrichter 1', continuousPower: 3600, watts: 3600 }),
+      node('load-1', 'consumer230v', { label: 'Heizung 1', watts: 3600 }),
+      node('inv-2', 'inverter', { label: 'Wechselrichter 2', continuousPower: 3600, watts: 3600 }),
+      node('load-2', 'consumer230v', { label: 'Heizung 2', watts: 3600 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-ac-1', 'inv-1', 'load-1', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 1.5,
+      }),
+      edge('e-ac-2', 'inv-2', 'load-2', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 1.5,
+      }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-ac-1')?.operatingCurrent).toBeCloseTo(3600 / 230, 2);
+    expect(model.byEdgeId.get('e-ac-2')?.operatingCurrent).toBeCloseTo(3600 / 230, 2);
+
+    const report = verifyPlan({ nodes, edges });
+    const ampCheck = report.passes
+      .flatMap((pass) => pass.checks)
+      .find((c) => c.ruleId === 'AMP-001-ib-in-iz');
+    const acViolations = (ampCheck?.events ?? []).filter(
+      (event) =>
+        event.kind === 'VIOLATION' &&
+        event.severity === 'CRITICAL_SAFETY' &&
+        (event.entity.id === 'e-ac-1' || event.entity.id === 'e-ac-2')
+    );
+    expect(acViolations.map((event) => event.entity.id).sort()).toEqual(['e-ac-1', 'e-ac-2']);
+  });
+
+  it('does not dilute a 1000 W inverter when an independent 3000 W powerstation is present in the same plan', () => {
+    const nodes: PlanNode[] = [
+      node('inv-1', 'inverter', { label: 'Wechselrichter 1000W', continuousPower: 1000, watts: 1000 }),
+      node('load-inv', 'consumer230v', { label: 'Kaffeemaschine', watts: 1000 }),
+      node('ps-1', 'powerstation', { label: 'Powerstation 3000W', continuousPower: 3000 }),
+      node('load-ps', 'consumer230v', { label: 'Induktionsfeld', watts: 3000 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-inv-load', 'inv-1', 'load-inv', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 1.5,
+      }),
+      edge('e-ps-load', 'ps-1', 'load-ps', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 2.5,
+      }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-inv-load')?.operatingCurrent).toBeCloseTo(1000 / 230, 2);
+    expect(model.byEdgeId.get('e-ps-load')?.operatingCurrent).toBeCloseTo(3000 / 230, 2);
+  });
+
+  it('splits load pro-rata between two parallel inverters sharing one AC busbar', () => {
+    const nodes: PlanNode[] = [
+      node('inv-1', 'inverter', { label: 'WR 2000W', continuousPower: 2000, watts: 2000 }),
+      node('inv-2', 'inverter', { label: 'WR 4000W', continuousPower: 4000, watts: 4000 }),
+      node('ac-bus', 'busbar', { label: 'AC-Verteiler' }),
+      node('load-1', 'consumer230v', { label: 'Heizlüfter 1500W', watts: 1500 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-inv1-bus', 'inv-1', 'ac-bus', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-inv2-bus', 'inv-2', 'ac-bus', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-bus-load', 'ac-bus', 'load-1', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    // Pro-rata across shared AC busbar: 2000/(2000+4000) = 1/3 => 500 W, 4000/6000 = 2/3 => 1000 W.
+    expect(model.byEdgeId.get('e-inv1-bus')?.operatingCurrent).toBeCloseTo(500 / 230, 2);
+    expect(model.byEdgeId.get('e-inv2-bus')?.operatingCurrent).toBeCloseTo(1000 / 230, 2);
+    expect(model.byEdgeId.get('e-bus-load')?.operatingCurrent).toBeCloseTo(1500 / 230, 2);
+  });
+
+  it('caps an overloaded fixed source at its own supply and distributes output proportionally across multiple sinks', () => {
+    // Battery-less DC net so acBatteryCharger runs in branch (a2) with fixed supply = 10 A.
+    const nodes: PlanNode[] = [
+      node('chg-1', 'acBatteryCharger', { label: 'Netzteil 10A', amps: 10 }),
+      node('dc-bus', 'busbar', { label: 'DC-Verteiler' }),
+      node('load-1', 'consumer', { label: 'Last A 8A', watts: 96 }),
+      node('load-2', 'consumer', { label: 'Last B 12A', watts: 144 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-chg-bus', 'chg-1', 'dc-bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-load1', 'dc-bus', 'load-1', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-load2', 'dc-bus', 'load-2', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    // Supply = 10 A; demand = 8 A + 12 A = 20 A -> scaled by 10/20 = 0.5 => 4 A and 6 A.
+    expect(model.byEdgeId.get('e-chg-bus')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.byEdgeId.get('e-bus-load1')?.operatingCurrent).toBeCloseTo(4, 2);
+    expect(model.byEdgeId.get('e-bus-load2')?.operatingCurrent).toBeCloseTo(6, 2);
+  });
+
+  it('blocks non-solar controller ports from entering the PV graph and bridges passthrough fuses with unknown polarity', () => {
+    const nodes: PlanNode[] = [
+      node('pv-1', 'solar', { label: 'PV 200W', watts: 200, voc: 24, vmp: 20, imp: 10, isc: 10.8 }),
+      node('pv-fuse', 'fuse', { label: 'PV-Sicherung', rating: 15 }),
+      node('pv-bus', 'busbar', { label: 'PV-Bus', role: 'positive', rating: 100 }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', maxCurrent: 30 }),
+      node('ps-1', 'powerstation', { label: 'Powerstation', continuousPower: 1000 }),
+      node('dc-bus', 'busbar', { label: 'DC-Bus', role: 'positive', rating: 100 }),
+      node('note-1', 'note', { label: 'Notiz' }),
+    ];
+    const edges: PlanEdge[] = [
+      // Solar -> fuse (unknown target handle) -> busbar -> mppt solar_in
+      edge('e-pv-fuse', 'pv-1', 'pv-fuse', 'plus', 'in', { edgeDomain: 'Solar' }),
+      edge('e-fuse-bus', 'pv-fuse', 'pv-bus', 'out', 'plus', { edgeDomain: 'DC_12V' }),
+      // Mismatched polarity bridge on passthrough busbar should be ignored
+      edge('e-pv-bus-minus', 'pv-1', 'pv-bus', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-bus-mppt', 'pv-bus', 'mppt-1', 'plus', 'solar_in_plus', { edgeDomain: 'Solar' }),
+      // Blocked controller edges: MPPT DC output and Powerstation DC port mis-tagged as Solar
+      edge('e-mppt-dc-blocked', 'mppt-1', 'dc-bus', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-bus-ps-blocked', 'dc-bus', 'ps-1', 'plus', 'dc_in_plus', { edgeDomain: 'Solar' }),
+      // Non-electrical node edge must be ignored cleanly
+      edge('e-note', 'dc-bus', 'note-1', 'plus', 'in', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-pv-fuse')?.operatingCurrent).toBeGreaterThan(0);
+    expect(model.byEdgeId.get('e-fuse-bus')?.operatingCurrent).toBeGreaterThan(0);
+    expect(model.byEdgeId.get('e-mppt-dc-blocked')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-bus-ps-blocked')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-note')?.operatingCurrent ?? 0).toBe(0);
+  });
+
+  it('handles inverter AC-in charger demand, unknown AC loads, amps-only consumers, and DC voltage conflicts', () => {
+    // 1) MultiPlus (inverter with chargerAmps) connected to shorePower + known 230V load
+    const nodesKnown: PlanNode[] = [
+      node('shore', 'shorePower', { label: 'Landstrom', maxCurrent: 16 }),
+      node('inv', 'inverter', {
+        label: 'MultiPlus',
+        continuousPower: 1600,
+        chargerAmps: 50,
+        chargerEfficiency: 90,
+      }),
+      node('ac-load', 'consumer230v', { label: 'Boiler', watts: 690 }),
+      node('bat', 'battery', { label: 'Aufbau', role: 'house', capacity: 200, nominalVoltage: 12.8 }),
+      node('dc-amps', 'consumer', { label: 'Kompressor', amps: 6 }),
+      node('dc-empty', 'consumer', { label: 'Unbekannt' }),
+    ];
+    const edgesKnown: PlanEdge[] = [
+      edge('e-shore-inv', 'shore', 'inv', 'ac_out', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-ac', 'inv', 'ac-load', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-bat-inv-p', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-inv-m', 'bat', 'inv', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-amps-p', 'bat', 'dc-amps', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-empty-p', 'bat', 'dc-empty', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const modelKnown = computeCableCurrents({ nodes: nodesKnown, edges: edgesKnown });
+    // Pass-through 690W/230V = 3 A + charger (50A * 12.8V / 230V / 0.9) ≈ 3.09 A => ~6.09 A
+    expect(modelKnown.byEdgeId.get('e-shore-inv')?.operatingCurrent).toBeGreaterThan(5.5);
+    expect(modelKnown.byEdgeId.get('e-bat-amps-p')?.operatingCurrent).toBeCloseTo(6, 2);
+    expect(modelKnown.byEdgeId.get('e-bat-empty-p')?.operatingCurrent ?? 0).toBe(0);
+
+    // 2) Same MultiPlus with unknown 230V load (no watts) + DC voltage conflict (12V + 24V)
+    const nodesConflict: PlanNode[] = [
+      node('shore', 'shorePower', { label: 'Landstrom', maxCurrent: 16 }),
+      node('inv', 'inverter', { label: 'MultiPlus', continuousPower: 1600, chargerAmps: 50 }),
+      node('ac-unk', 'consumer230v', { label: 'Unbekannte Steckdose' }),
+      node('b12', 'battery', { label: '12V', role: 'house', capacity: 100, nominalVoltage: 12.8 }),
+      node('b24', 'battery', { label: '24V', role: 'house', capacity: 100, nominalVoltage: 25.6 }),
+      node('bus', 'busbar', { label: 'Bus', role: 'positive', rating: 200 }),
+      node('dc-w', 'consumer', { label: 'Kühlbox', watts: 60 }),
+    ];
+    const edgesConflict: PlanEdge[] = [
+      edge('e-shore-inv', 'shore', 'inv', 'ac_out', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-ac', 'inv', 'ac-unk', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-b12-bus', 'b12', 'bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b24-bus', 'b24', 'bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-inv', 'bus', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-dc', 'bus', 'dc-w', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const modelConflict = computeCableCurrents({ nodes: nodesConflict, edges: edgesConflict });
+    const hasConflict = [...modelConflict.dcVoltageIslands.islandById.values()].some(
+      (island) => island.status === 'voltage-conflict'
+    );
+    expect(hasConflict).toBe(true);
+    expect(modelConflict.byEdgeId.get('e-bus-dc')?.operatingCurrent ?? 0).toBe(0);
+  });
+
+  it('parses string numberField values, bridges series PV panels through fuses with mixed handles, and handles cross-domain solar/shore nodes', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: '', role: 'house', capacity: '100,5', nominalVoltage: 12.8 }),
+      node('c-str', 'consumer', { label: '  ', watts: '120,0' }),
+      node('c-neg', 'consumer', { label: 'Negativ', watts: '-10', amps: 'abc' }),
+      node('inv0', 'inverter', { label: 'WR 0W', continuousPower: 0 }),
+      node('pv1', 'solar', { label: 'PV 1', watts: 150, voc: 22, vmp: 18, imp: 8.3, isc: 9 }),
+      node('pv2', 'roofSolar', { label: 'PV 2', watts: 150, voc: 22, vmp: 18, imp: 8.3, isc: 9 }),
+      node('pv-fuse', 'fuse', { label: 'PV Fuse', rating: 20 }),
+      node('mppt', 'mpptController', { label: 'MPPT', maxCurrent: 30 }),
+      node('shore', 'shorePower', { label: 'Landstrom', maxCurrent: 16 }),
+    ];
+    const edges: PlanEdge[] = [
+      // String-parsed DC consumer + invalid negative/NaN consumer + 0W inverter
+      edge('e-bat-str', 'bat', 'c-str', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-neg', 'bat', 'c-neg', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-inv0', 'bat', 'inv0', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      // Series PV panels: pv1+ -> pv2- and pv2+ -> pv-fuse(plus) -> pv-fuse(out/unknown) -> mppt(solar_in_plus)
+      edge('e-pv-ser', 'pv1', 'pv2', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-pv2-fuse', 'pv2', 'pv-fuse', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-fuse-mppt', 'pv-fuse', 'mppt', 'out', 'solar_in_plus', { edgeDomain: 'Solar' }),
+      edge('e-pv1-mppt-m', 'pv1', 'mppt', 'minus', 'solar_in_minus', { edgeDomain: 'Solar' }),
+      // Cross-domain edges: solar in AC net, shorePower in DC net
+      edge('e-pv-ac', 'pv1', 'shore', 'ac_out', 'ac_out', { edgeDomain: 'AC_230V' }),
+      edge('e-shore-dc', 'shore', 'bat', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-bat-str')?.operatingCurrent).toBeCloseTo(120 / (12.8 * 0.9375), 1);
+    expect(model.byEdgeId.get('e-bat-neg')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-bat-inv0')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.has('e-pv2-fuse')).toBe(true);
+    expect(model.byEdgeId.has('e-fuse-mppt')).toBe(true);
   });
 });

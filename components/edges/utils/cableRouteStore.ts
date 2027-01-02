@@ -372,7 +372,8 @@ export function completeCableRouteGeneration(
   edges: RouteEdgeRef[],
   status: RouteGenerationStatus,
   routes?: Map<string, PathResult>,
-  error?: string
+  error?: string,
+  precomputedCandidateReport?: FinalValidationReport
 ): boolean {
   if (
     currentGeneration &&
@@ -384,12 +385,14 @@ export function completeCableRouteGeneration(
   // Gelöschte Kanten verschwinden auch dann, wenn ein früherer Stand erhalten bleibt.
   const ids = new Set(edges.map((edge) => edge.id));
   const previous = new Map([...current].filter(([id]) => ids.has(id)));
-  const candidateReport = routes ? computeCableRouteFinalValidation(nodes, edges, routes) : undefined;
+  const candidateReport = routes
+    ? (precomputedCandidateReport ?? computeCableRouteFinalValidation(nodes, edges, routes))
+    : undefined;
   const choice = selectRoutingPublication({
     candidate: routes,
     candidateReport,
     previous,
-    previousReport: computeCableRouteFinalValidation(nodes, edges, previous),
+    previousReport: () => computeCableRouteFinalValidation(nodes, edges, previous),
     hasPrevious: previous.size > 0,
     error,
   });
@@ -537,7 +540,7 @@ export function CableRouteSync() {
 
     if (routingDebugEnabled()) {
       const state = store.getState();
-      const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
+      const all: RoutableNode[] = [...state.nodeLookup.values()];
       const edgeRefs = state.edges as RouteEdgeRef[];
       const snapshot = createRoutingTraceSnapshot(all, edgeRefs, routingSignature);
       const change = describeRoutingStateChange(previousTraceSnapshotRef.current, snapshot);
@@ -574,7 +577,7 @@ export function CableRouteSync() {
       const startedAt = Date.now();
       const state = store.getState();
       // InternalNodes tragen die vom Router konsumierten Maße und Handle-Bounds.
-      const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
+      const all: RoutableNode[] = [...state.nodeLookup.values()];
       const { routable: nodes } = collectRoutableNodes(all);
       const edgeRefs = state.edges as RouteEdgeRef[];
       const nodeSignature = nodeLayoutSignature(nodes);
@@ -598,8 +601,8 @@ export function CableRouteSync() {
 
       // ── DIAGNOSTIC: State E (finaler Zustand nach Hopping/Label/Validation) ──
       recordFinalState(
-        nodes as unknown as Parameters<typeof recordFinalState>[0],
-        edgeRefs as unknown as Parameters<typeof recordFinalState>[1],
+        nodes,
+        edgeRefs,
         Array.from(routes.entries()).map(([edgeId, route]) => ({
           edgeId,
           source: edgeRefs.find((e) => e.id === edgeId)?.source ?? '',
@@ -642,7 +645,7 @@ export function CableRouteSync() {
     const optimize = () => {
       runnerRef.current?.cancel();
       const state = store.getState();
-      const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
+      const all: RoutableNode[] = [...state.nodeLookup.values()];
       const { routable: nodes } = collectRoutableNodes(all);
       const edgeRefs = state.edges as RouteEdgeRef[];
       if (edgeRefs.length === 0) return;
@@ -741,7 +744,9 @@ export function CableRouteSync() {
               budgetExhausted: summary.budgetExhausted,
             },
           },
-          routes
+          routes,
+          undefined,
+          candidateReport
         );
       } catch (error) {
         completeCableRouteGeneration(

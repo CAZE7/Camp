@@ -15,7 +15,7 @@ const Consumer230VNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<Consumer230VNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -36,8 +36,11 @@ const Consumer230VNode = function ({
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || '230V Verbraucher')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || '230V Verbraucher',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || '230V Verbraucher'}
         >
           {data.label || '230V Verbraucher'}
@@ -55,7 +58,7 @@ const Consumer230VNode = function ({
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('watts', data.watts || 0)}>
+          <div {...getEditableFieldProps('watts', data.watts || 0)}>
             Leistung: {formatNumberDe(data.watts ?? 0)} W
           </div>
         )}
@@ -70,7 +73,7 @@ const Consumer230VNode = function ({
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('hours', data.hours || 0)}>
+          <div {...getEditableFieldProps('hours', data.hours || 0)}>
             Nutzung: {formatNumberDe(data.hours ?? 0)} h/Tag
           </div>
         )}

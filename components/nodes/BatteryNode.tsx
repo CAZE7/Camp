@@ -44,7 +44,7 @@ function formatBankTopology(data: BatteryNodeData): string | null {
 }
 
 const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BatteryNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id, BATTERY_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
   const nominalVoltage = positiveFiniteNumber(data.nominalVoltage);
@@ -71,8 +71,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Batterie')}
+          {...getEditableFieldProps('label', data.label || 'Batterie', 'mb-2 text-center text-sm font-bold')}
           title={data.label || 'Batterie'}
         >
           {data.label || 'Batterie'}
@@ -83,7 +82,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           {nominalVoltage !== null && (
             <span
               data-testid="battery-voltage-badge"
-              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground"
             >
               {formatNumberDe(nominalVoltage)} V
             </span>
@@ -92,7 +91,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             <span
               data-testid="battery-role-badge"
               data-battery-role={batteryRole}
-              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground"
             >
               {batteryRole === 'starter' ? 'Starterbatterie' : 'Aufbaubatterie'}
             </span>
@@ -111,10 +110,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div
-            className="cursor-text"
-            onDoubleClick={() => handleDoubleClick('capacity', data.capacity || 0)}
-          >
+          <div {...getEditableFieldProps('capacity', data.capacity || 0)}>
             Kapazität: {formatNumberDe(data.capacity ?? 0)} Ah
           </div>
         )}
@@ -123,7 +119,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             <span>Chemie:</span>
             <select
               autoFocus
-              className="min-h-11 rounded border border-border bg-background px-1 text-xs"
+              className="min-h-11 rounded border border-control-border bg-background px-1 text-xs"
               value={tempValue}
               onChange={(e) => setTempValue(e.target.value)}
               onBlur={handleBlur}
@@ -138,10 +134,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           </label>
         ) : (
           <div
-            className="cursor-text"
-            onDoubleClick={() =>
-              handleDoubleClick('chemistry', normalizeBatteryChemistry(data.chemistry) ?? 'LiFePO4')
-            }
+            {...getEditableFieldProps('chemistry', normalizeBatteryChemistry(data.chemistry) ?? 'LiFePO4')}
           >
             Chemie: {data.chemistry || 'LiFePO4'}{' '}
           </div>

@@ -15,7 +15,7 @@ const SOLAR_INLINE_OPTIONS = {
 } as const;
 
 const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<SolarNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id, SOLAR_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
   const resolvedVoltage = data.vmp ?? data.voltage ?? 0;
@@ -37,8 +37,11 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Solarmodul')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Solarmodul',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Solarmodul'}
         >
           {data.label || 'Solarmodul'}
@@ -59,7 +62,7 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('vmp', resolvedVoltage)}>
+          <div {...getEditableFieldProps('vmp', resolvedVoltage)}>
             Spannung: {formatNumberDe(resolvedVoltage)} V
           </div>
         )}
@@ -74,7 +77,7 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('amps', data.amps || 0)}>
+          <div {...getEditableFieldProps('amps', data.amps || 0)}>
             Strom: {formatNumberDe(data.amps ?? 0)} A
           </div>
         )}

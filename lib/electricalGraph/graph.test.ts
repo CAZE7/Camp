@@ -370,4 +370,71 @@ describe('V2-GRAPH — elektrischer Graph (geometriefrei)', () => {
       expect(fnv1a('ab')).not.toBe(fnv1a('ba'));
     });
   });
+
+  describe('Grenzfälle & Fallbacks (Parallel-Bank, fehlende Metadaten, systemVoltageOf, Hash)', () => {
+    it('erzeugt interne Parallel-Bank-Verbindungen und behandelt fehlende Node-/Edge-Felder sicher', () => {
+      const b1 = node('b1', 'battery', {
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bankId: 'par-1',
+        bankTopology: 'parallel',
+      });
+      const b2 = node('b2', 'battery', {
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bankId: 'par-1',
+        bankTopology: 'parallel',
+      });
+      const bareNode: Node = { id: 'bare', position: { x: 0, y: 0 }, data: {} };
+      const bareEdge: Edge = { id: 'e-bare', source: 'b1', target: 'bare' };
+
+      const graph = buildElectricalGraph([b1, b2, bareNode], [bareEdge]);
+      expect(graph.connections.some((c) => c.bankLink === 'parallel-positive')).toBe(true);
+      expect(graph.connections.some((c) => c.bankLink === 'parallel-negative')).toBe(true);
+      expect(graph.nodes.find((n) => n.id === 'bare')?.label).toBe('bare');
+      expect(graph.nodes.find((n) => n.id === 'bare')?.type).toBe('');
+
+      const hash = electricalGraphHash(graph);
+      expect(hash).toHaveLength(8);
+    });
+
+    it('fällt in systemVoltageOf auf 12 V zurück und hasht Bänke mit nominalVoltage: null stabil', () => {
+      const m1 = node('m1', 'battery', {
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bankId: 'mix',
+        bankTopology: 'parallel',
+      });
+      const m2 = node('m2', 'battery', {
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 25.6,
+        bankId: 'mix',
+        bankTopology: 'parallel',
+      });
+      const mixedGraph = buildElectricalGraph([m1, m2], []);
+      expect(mixedGraph.batteryBanks[0]?.nominalVoltage).toBeNull();
+      expect(systemVoltageOf(mixedGraph)).toBe(volts(12));
+      expect(electricalGraphHash(mixedGraph)).toHaveLength(8);
+
+      const strippedOriginGraph = {
+        ...mixedGraph,
+        connections: [
+          {
+            id: 'c-null',
+            from: { nodeId: 'm1', handle: null, polarity: null },
+            to: { nodeId: 'm2', handle: null, polarity: null },
+            domain: 'DC_12V' as const,
+            intent: 'user' as const,
+            pinned: false,
+            origin: undefined,
+          },
+        ],
+      };
+      expect(electricalGraphHash(strippedOriginGraph)).toHaveLength(8);
+    });
+  });
 });

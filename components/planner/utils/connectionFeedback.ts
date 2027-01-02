@@ -11,13 +11,16 @@ export const CONNECTION_REJECTION_MESSAGES: Record<ConnectionRejectionReason, st
   'self-loop': 'Ein Bauteil kann nicht mit sich selbst verbunden werden.',
   'unknown-node': 'Verbindung nicht möglich: Eines der Bauteile wurde im Plan nicht gefunden.',
   'non-connectable-node': 'Dieses Bauteil hat im aktuellen Modus keinen passenden Anschluss.',
-  'water-direction': 'Falsche Flussrichtung: Ein Grauwassertank darf nicht in die Spüle zurückführen.',
+  'water-direction':
+    'Falsche Flussrichtung: Abwasser aus Spüle, Dusche oder Grauwassertank darf nur in einen Grauwassertank führen.',
   'ac-dc-mismatch': '12-V-Gleichstrom (DC) und 230-V-Wechselstrom (AC) dürfen nicht direkt verbunden werden.',
   'polarity-mismatch': 'Falsche Polung: Plus und Minus dürfen im Gleichstromkreis nicht vertauscht werden.',
   'solar-requires-mppt':
     'Solarmodule müssen über einen MPPT- oder Solar-Laderegler angeschlossen werden — nicht direkt an Batterie oder Verbraucher.',
   'incompatible-battery-chemistry':
     'Batterien mit unterschiedlicher Chemie (z. B. LiFePO4 und AGM) dürfen nicht parallel geschaltet werden.',
+  'incompatible-battery-voltage':
+    'Batterien mit unterschiedlicher Nennspannung (z. B. 12 V und 24 V) dürfen nicht parallel geschaltet werden.',
   'busbar-short-circuit':
     'Kurzschlussgefahr: Plus- und Minus-Sammelschiene dürfen nicht direkt verbunden werden.',
   'ac-dual-source-backfeed':

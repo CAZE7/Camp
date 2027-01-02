@@ -25,7 +25,11 @@ const POWERSTATION_HANDLE_IDS = [
   'ac_out',
 ] as const;
 
-async function assertPowerstationHandleGeometry(page: Page): Promise<void> {
+async function assertPowerstationHandleGeometry(
+  page: Page,
+  options: { checkHandleOverlap?: boolean } = {}
+): Promise<void> {
+  const { checkHandleOverlap = false } = options;
   const psNode = page.locator('.react-flow__node[data-id="ps-1"]');
   await expect(psNode).toBeVisible({ timeout: 20_000 });
 
@@ -38,6 +42,11 @@ async function assertPowerstationHandleGeometry(page: Page): Promise<void> {
       if (!bandEl) throw new Error('Port band not found');
       const bandRect = bandEl.getBoundingClientRect();
 
+      const rfEl = document.querySelector<HTMLElement>('.react-flow');
+      const zoom =
+        Number.parseFloat(rfEl ? getComputedStyle(rfEl).getPropertyValue('--planner-viewport-zoom') : '1') ||
+        1;
+
       const handles = handleIds.map((id) => {
         const handleEl = nodeEl.querySelector<HTMLElement>(`.react-flow__handle[data-handleid="${id}"]`);
         const labelEl = nodeEl.querySelector<HTMLElement>(`[data-port-label="${id}"]`);
@@ -48,12 +57,22 @@ async function assertPowerstationHandleGeometry(page: Page): Promise<void> {
         const hr = handleEl.getBoundingClientRect();
         const lr = labelEl.getBoundingClientRect();
         const pr = pinEl.getBoundingClientRect();
+        const beforeStyle = getComputedStyle(handleEl, '::before');
+        const beforeHeightScreen = (Number.parseFloat(beforeStyle.height) || 0) * zoom;
+        const offsetYScreen =
+          (Number.parseFloat(handleEl.style.getPropertyValue('--planner-hit-offset-y')) || 0) * zoom;
+        const handleCenterY = hr.top + hr.height / 2;
+        const beforeCenterY = handleCenterY + offsetYScreen;
         return {
           id,
           side: handleEl.classList.contains('react-flow__handle-left') ? 'left' : 'right',
-          handleCenterY: hr.top + hr.height / 2,
+          handleCenterY,
           labelCenterY: lr.top + lr.height / 2,
-          deltaY: Math.abs(hr.top + hr.height / 2 - (lr.top + lr.height / 2)),
+          deltaY: Math.abs(handleCenterY - (lr.top + lr.height / 2)),
+          handleTop: hr.top,
+          handleBottom: hr.bottom,
+          beforeTop: beforeCenterY - beforeHeightScreen / 2,
+          beforeBottom: beforeCenterY + beforeHeightScreen / 2,
           pinRect: { x: pr.x, y: pr.y, width: pr.width, height: pr.height },
         };
       });
@@ -74,45 +93,78 @@ async function assertPowerstationHandleGeometry(page: Page): Promise<void> {
   }
 
   for (const side of ['left', 'right'] as const) {
-    const sidePins = metrics.handles.filter((h) => h.side === side);
-    for (let i = 0; i < sidePins.length; i += 1) {
-      for (let j = i + 1; j < sidePins.length; j += 1) {
-        const a = sidePins[i]!;
-        const b = sidePins[j]!;
+    const sideHandles = metrics.handles
+      .filter((h) => h.side === side)
+      .sort((a, b) => a.handleCenterY - b.handleCenterY);
+    for (let i = 0; i < sideHandles.length; i += 1) {
+      for (let j = i + 1; j < sideHandles.length; j += 1) {
+        const a = sideHandles[i]!;
+        const b = sideHandles[j]!;
         expect(
           rectsOverlap(a.pinRect, b.pinRect),
           `Overlapping pin badges on ${side}: ${a.id} vs ${b.id}`
         ).toBe(false);
+      }
+      if (checkHandleOverlap && i > 0) {
+        const prev = sideHandles[i - 1]!;
+        const curr = sideHandles[i]!;
+        expect(
+          prev.handleBottom - curr.handleTop,
+          `Overlapping handle boxes on ${side}: ${prev.id} vs ${curr.id}`
+        ).toBeLessThanOrEqual(0.5);
+        expect(
+          prev.beforeBottom - curr.beforeTop,
+          `Overlapping ::before hit targets on ${side}: ${prev.id} vs ${curr.id}`
+        ).toBeLessThanOrEqual(0.5);
       }
     }
   }
 }
 
 test.describe('Powerstation: Handle-Geometrie, Rechner-Übergabe & Beispiele-Filter', () => {
-  test('PowerstationNode richtet alle 8 Anschlüsse im Port-Band ohne Pin-Überlappung aus', async ({
+  test('PowerstationNode richtet alle 8 Anschlüsse im Port-Band ohne Überlappung aus', async ({
     page,
   }, testInfo) => {
     test.skip(
       testInfo.project.name !== 'desktop-1440' && testInfo.project.name !== 'mobile-375',
-      'Geometrie wird auf Desktop (1440) und Mobil (375) geprüft'
+      'Geometrie wird auf Desktop (1440/1280) und Mobil (375) geprüft'
     );
 
-    await page.goto('/planer/?template=powerstation-hybrid');
-    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
-      timeout: 30_000,
-    });
+    const templates =
+      testInfo.project.name === 'desktop-1440'
+        ? (['powerstation', 'powerstation-hybrid'] as const)
+        : (['powerstation-hybrid'] as const);
 
-    // Bei Template-Fit-View-Zoom
-    await assertPowerstationHandleGeometry(page);
+    for (const template of templates) {
+      await page.goto(`/planer/?template=${template}`);
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+        timeout: 30_000,
+      });
 
-    // Auf Desktop zusätzlich bei 100-%-Zoom prüfen
-    if (testInfo.project.name === 'desktop-1440') {
-      const zoomReset = page.locator('.planner-zoom-reset');
-      if (await zoomReset.isVisible()) {
-        await zoomReset.click();
+      // Bei Template-Fit-View-Zoom (Standard-Viewport)
+      const isDesktop = testInfo.project.name === 'desktop-1440';
+      await assertPowerstationHandleGeometry(page, { checkHandleOverlap: isDesktop });
+
+      // Auf Desktop zusätzlich bei 1280x800 und 100-%-Zoom prüfen
+      if (isDesktop) {
+        const zoomReset = page.locator('.planner-zoom-reset');
+        if (await zoomReset.isVisible()) {
+          await zoomReset.click();
+        }
+        await assertPowerstationHandleGeometry(page, { checkHandleOverlap: true });
+
+        await page.evaluate(() => localStorage.clear());
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.goto(`/planer/?template=${template}`);
+        await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+          timeout: 30_000,
+        });
+        await assertPowerstationHandleGeometry(page, { checkHandleOverlap: true });
+        await page.evaluate(() => localStorage.clear());
+        await page.setViewportSize({ width: 1440, height: 900 });
       }
-      await assertPowerstationHandleGeometry(page);
     }
   });
 

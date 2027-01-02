@@ -158,7 +158,7 @@ const CAMPER_ELEKTRIK_SECTIONS: readonly ContentSection[] = [
     id: 'laden',
     heading: 'Ladung: Solar, Laderegler, Landstrom',
     body: [
-      'Eine Batterie ohne Ladung ist ein Vorrat, kein System. Die Solarinsel wird aus demselben Tagesbedarf ausgelegt wie die Batterie — im Winter mit dem Modellwert 35 % des Sommerertrags (gut geneigte Südlage; ein flaches Dach liegt bei 10–20 %), weil die Auslegung sonst nur im Juli trägt. Der Laderegler (MPPT oder PWM) bestimmt, wie viel von der Modulleistung tatsächlich in der Batterie ankommt.',
+      'Eine Batterie ohne Ladung ist ein Vorrat, kein System. Die Solarinsel wird aus demselben Tagesbedarf ausgelegt wie die Batterie — über 12-Monats-Flachdachkurven für fünf europäische Reiseregionen (Mitteleuropa: 4,20 kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag bzw. 15 % im Dezember), weil die Auslegung sonst nur im Sommer trägt. Der Laderegler (MPPT oder PWM) bestimmt, wie viel von der Modulleistung tatsächlich in der Batterie ankommt.',
     ],
     links: [
       {
@@ -276,13 +276,13 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
   title: 'Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan',
   absoluteTitle: true,
   description:
-    'Der Weg durch die Camper-Elektrik: Verbrauch ermitteln, Kabel und Sicherungen auslegen, Batterie und Solar dimensionieren — mit Rechnern und Normbezug.',
+    'Camper-Elektrik für 12V, 24V & 48V planen: 6 Elektro-Rechner, 8 Schaltplan-Vorlagen, Kabelquerschnitte (1,5–185 mm²), LiFePO4, Solar & DIN VDE 0100-721.',
   h1: 'Camper-Elektrik planen',
   lead: 'Eine Elektrik im Camper wird nicht gezeichnet, sondern gerechnet: Erst der Verbrauch, dann die Leitung, dann die Absicherung — und am Ende der Plan, aus dem die Stückliste fällt. Diese Seite ist der Wegweiser durch die einzelnen Schritte.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   itemList: itemListFromSections(CAMPER_ELEKTRIK_SECTIONS),
   sections: CAMPER_ELEKTRIK_SECTIONS,
   faq: [

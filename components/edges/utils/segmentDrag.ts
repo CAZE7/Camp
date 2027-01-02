@@ -1,7 +1,11 @@
 import { PLANNER_SNAP_GRID } from '../../planner/grid';
+import { snapToGrid as snapCoordToGrid } from '../../../lib/planner/grid';
 import { EPS, simplifyWaypoints, type Point } from '../../../lib/routing/geometry';
 
 export type SegmentOrientation = 'horizontal' | 'vertical';
+
+/** Coarse keyboard nudge step (4 × 16 px planner snap grid). */
+export const SEGMENT_NUDGE_COARSE_STEP = PLANNER_SNAP_GRID[0] * 4;
 
 export interface DraggableSegment {
   /** Index `i` in the normalized waypoint polyline (`waypoints[i] -> waypoints[i + 1]`). */
@@ -19,9 +23,7 @@ const samePoint = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) <= EPS &&
  * Snaps a flow-space coordinate to the planner grid step (default 16 px).
  */
 export function snapToGrid(value: number, step: number): number {
-  if (!Number.isFinite(value)) return 0;
-  if (!Number.isFinite(step) || step <= 0) return value;
-  return Math.round(value / step) * step;
+  return snapCoordToGrid(value, step);
 }
 
 /**
@@ -184,6 +186,65 @@ export function moveOrthogonalSegment(
 
   nextPoints.push(...suffix);
   return normalizeLockedWaypoints(nextPoints);
+}
+
+/**
+ * Nudges a single orthogonal segment perpendicular to its orientation by a signed
+ * pixel delta, snapped to `grid` (`PLANNER_SNAP_GRID`).
+ */
+export function nudgeOrthogonalSegment(
+  waypoints: readonly Point[],
+  segmentIndex: number,
+  deltaPx: number,
+  grid: readonly [number, number] = PLANNER_SNAP_GRID
+): Point[] {
+  const normalized = normalizeLockedWaypoints(waypoints);
+  if (!Number.isFinite(deltaPx) || deltaPx === 0) return normalized;
+
+  const segments = extractDraggableSegments(normalized);
+  const segment = segments.find((candidate) => candidate.index === segmentIndex);
+  if (!segment) return normalized;
+
+  const targetPoint: Point =
+    segment.orientation === 'horizontal'
+      ? { x: segment.midpoint.x, y: segment.midpoint.y + deltaPx }
+      : { x: segment.midpoint.x + deltaPx, y: segment.midpoint.y };
+
+  return moveOrthogonalSegment(normalized, segmentIndex, targetPoint, grid);
+}
+
+/**
+ * Finds the new index of a nudged segment after waypoint normalization (for example,
+ * when inserting or collapsing a port connector stub shifts segment indices).
+ */
+export function findShiftedSegmentIndex(
+  nextWaypoints: readonly Point[],
+  previousSegment: DraggableSegment,
+  deltaPx: number,
+  grid: readonly [number, number] = PLANNER_SNAP_GRID
+): number | null {
+  const nextSegments = extractDraggableSegments(nextWaypoints);
+  if (nextSegments.length === 0) return null;
+
+  const isHorizontal = previousSegment.orientation === 'horizontal';
+  const expectedPerp = isHorizontal
+    ? snapToGrid(previousSegment.midpoint.y + deltaPx, grid[1])
+    : snapToGrid(previousSegment.midpoint.x + deltaPx, grid[0]);
+  const prevParallel = isHorizontal ? previousSegment.midpoint.x : previousSegment.midpoint.y;
+
+  let best: { index: number; distance: number } | null = null;
+  for (const candidate of nextSegments) {
+    if (candidate.orientation !== previousSegment.orientation) continue;
+    const candidatePerp = isHorizontal ? candidate.midpoint.y : candidate.midpoint.x;
+    if (Math.abs(candidatePerp - expectedPerp) > EPS) continue;
+    const candidateParallel = isHorizontal ? candidate.midpoint.x : candidate.midpoint.y;
+    const distance = Math.abs(candidateParallel - prevParallel);
+    if (!best || distance < best.distance) {
+      best = { index: candidate.index, distance };
+    }
+  }
+
+  return best ? best.index : null;
 }
 
 /**

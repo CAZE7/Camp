@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
+import { buildPinterestSaveUrl, pinCardsForPath } from '@/lib/seo/pinCards';
 import HolzausbauGuide from './page';
 
 describe('HolzausbauGuide Component', () => {
@@ -45,5 +46,38 @@ describe('HolzausbauGuide Component', () => {
       /Reihenfolge: entkernen, Kabel, Luken, Verankerung, Wasser, dann Holz/i
     );
     expect(introText).toBeInTheDocument();
+  });
+
+  it('renders the Holzausbau pin card under an h3 heading without breaking the 6-h2 contract', () => {
+    const [pin] = pinCardsForPath('/guides/holzausbau/');
+    expect(pin).toBeDefined();
+    if (!pin) return;
+
+    render(<HolzausbauGuide />);
+
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
+    expect(screen.getByRole('heading', { level: 3, name: 'Merkkarte zum Speichern' })).toBeInTheDocument();
+
+    const image = screen.getByRole('img', { name: pin.alt });
+    expect(image).toHaveAttribute('src', `/pins/${pin.filename}`);
+
+    const saveLink = screen.getByRole('link', { name: `Auf Pinterest merken: ${pin.title}` });
+    expect(saveLink).toHaveAttribute('href', buildPinterestSaveUrl(pin));
+
+    const downloadLink = screen.getByRole('link', { name: `PNG herunterladen: ${pin.title}` });
+    expect(downloadLink).toHaveAttribute('href', `/pins/${pin.filename}`);
+    expect(downloadLink).toHaveAttribute('download', pin.filename);
+  });
+
+  it('renders the bottom CTA as a lighter bg-bone editorial callout without adding an h2', () => {
+    render(<HolzausbauGuide />);
+
+    const title = screen.getByText('Erst die Reihenfolge, dann der Schaltplan.');
+    expect(title.tagName.toLowerCase()).toBe('p');
+    const section = title.closest('section');
+    expect(section).not.toBeNull();
+    expect(section).toHaveClass('border', 'border-rule', 'bg-bone', 'text-ink');
+    expect(section).not.toHaveClass('bg-surface-inverted');
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
   });
 });

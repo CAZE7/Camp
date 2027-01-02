@@ -12,6 +12,8 @@
  *   npm run pinterest:generate-batch -- --csv --check
  *   npm run pinterest:generate-batch -- --csv --out docs/marketing/pinterest-dach-launch-batch.csv
  *   npm run pinterest:generate-batch -- --csv --stdout
+ *   npm run pinterest:generate-batch -- --csv --start-date 2026-05-01
+ *   npm run pinterest:generate-batch -- --csv --start-date 2026-05-01 --cadence playbook
  *
  * Performs zero Pinterest API calls and zero network writes.
  */
@@ -22,10 +24,12 @@ import { pathToFileURL } from 'node:url';
 
 import {
   buildDachPublishBatch,
+  CSV_PUBLISH_CADENCES,
   DEFAULT_DACH_BATCH_PATH,
   DEFAULT_DACH_CSV_PATH,
   serializePublishBatch,
   serializePublishBatchCsv,
+  type CsvPublishCadence,
 } from '@/lib/pinterest';
 
 export interface GenerateBatchCliIo {
@@ -39,6 +43,12 @@ interface ParsedGeneratorArgs {
   check: boolean;
   stdout: boolean;
   csv: boolean;
+  startDate?: string;
+  cadence?: CsvPublishCadence;
+}
+
+function isCsvPublishCadence(value: string): value is CsvPublishCadence {
+  return (CSV_PUBLISH_CADENCES as readonly string[]).includes(value);
 }
 
 export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs {
@@ -46,6 +56,8 @@ export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs
   let check = false;
   let stdout = false;
   let csv = false;
+  let startDate: string | undefined;
+  let cadence: CsvPublishCadence | undefined;
 
   for (let i = 2; i < argv.length; i += 1) {
     const token = argv[i];
@@ -62,22 +74,62 @@ export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs
       }
       explicitOutPath = next;
       i += 1;
+    } else if (token === '--start-date') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) {
+        throw new Error('Missing value for --start-date <YYYY-MM-DD>.');
+      }
+      startDate = next;
+      i += 1;
+    } else if (token === '--cadence') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) {
+        throw new Error(`Missing value for --cadence <${CSV_PUBLISH_CADENCES.join('|')}>.`);
+      }
+      if (!isCsvPublishCadence(next)) {
+        throw new Error(
+          `Invalid --cadence "${next}". Supported cadences: ${CSV_PUBLISH_CADENCES.join(', ')}.`
+        );
+      }
+      cadence = next;
+      i += 1;
     } else if (token?.startsWith('--')) {
       throw new Error(
-        `Unknown option "${token}". Supported options: --csv, --out <path>, --check, --stdout.`
+        'Unknown option "' +
+          token +
+          '". Supported options: --csv, --out <path>, --check, --stdout, --start-date <YYYY-MM-DD>, --cadence <playbook|daily|every-2-days>.'
       );
     }
   }
 
+  if ((startDate !== undefined || cadence !== undefined) && !csv) {
+    throw new Error('--start-date and --cadence are only supported together with --csv.');
+  }
+  if (cadence !== undefined && startDate === undefined) {
+    throw new Error('--cadence requires --start-date <YYYY-MM-DD>.');
+  }
+
   const outPath = explicitOutPath ?? (csv ? DEFAULT_DACH_CSV_PATH : DEFAULT_DACH_BATCH_PATH);
-  return { outPath, check, stdout, csv };
+  return {
+    outPath,
+    check,
+    stdout,
+    csv,
+    ...(startDate !== undefined ? { startDate } : {}),
+    ...(cadence !== undefined ? { cadence } : {}),
+  };
 }
 
 export function runGenerateBatchCli(argv: readonly string[], io: GenerateBatchCliIo): number {
   try {
-    const { outPath, check, stdout, csv } = parseGeneratorArgs(argv);
+    const { outPath, check, stdout, csv, startDate, cadence } = parseGeneratorArgs(argv);
     const batch = buildDachPublishBatch();
-    const serialized = csv ? serializePublishBatchCsv(batch) : serializePublishBatch(batch);
+    const serialized = csv
+      ? serializePublishBatchCsv(batch, {
+          ...(startDate !== undefined ? { startDate } : {}),
+          ...(cadence !== undefined ? { cadence } : {}),
+        })
+      : serializePublishBatch(batch);
     const regenCommand = csv
       ? 'npm run pinterest:generate-batch -- --csv'
       : 'npm run pinterest:generate-batch';

@@ -1,4 +1,5 @@
 import type { Edge, Node } from '../domain/graph'; // ARCH-001
+import { busbarRoleOf } from '../domain/connectionPolicy';
 import { reachableNodeIds } from '../domain/graph';
 import { isStarterBatteryLabel } from '../vde-standards';
 import { getEdgeDomain } from '../electrical';
@@ -6,6 +7,12 @@ import { type CableEdge, labelOf } from './primitives';
 
 // lib/autoWire/validation.ts — Topologie-Klassifikation: Starterbatterie, Busbars,
 // Solar-/AC-Kanten. Wird von sizing UND routing gebraucht (M6-6).
+
+export const isDcSupplyOriginType = (type: string | undefined): boolean =>
+  type === 'battery' || type === 'powerstation' || type === 'shorePower';
+
+export const isAcSupplyOriginType = (type: string | undefined): boolean =>
+  type === 'shorePower' || type === 'inverter' || type === 'powerstation';
 
 export const isVoltageDropStopType = (type: string | undefined): boolean =>
   type === 'battery' ||
@@ -17,6 +24,9 @@ export const isVoltageDropStopType = (type: string | undefined): boolean =>
   type === 'mpptController' ||
   type === 'dcdcCharger' ||
   type === 'acBatteryCharger';
+
+export const isAcVoltageDropStopType = (type: string | undefined): boolean =>
+  isAcSupplyOriginType(type) || isVoltageDropStopType(type);
 
 /**
  * AUDIT AUTO-003: Explizites role-Feld gewinnt über die Label-Heuristik —
@@ -32,10 +42,10 @@ export const isStarterBattery = (node: Node): boolean => {
 };
 
 export const looksLikePlusBusbar = (node: Node): boolean =>
-  node.data?.role === 'positive' || /plus|positiv/i.test(labelOf(node));
+  busbarRoleOf(node.data as Record<string, unknown> | undefined) === 'positive';
 
 export const looksLikeMinusBusbar = (node: Node): boolean =>
-  node.data?.role === 'negative' || /minus|negativ/i.test(labelOf(node));
+  busbarRoleOf(node.data as Record<string, unknown> | undefined) === 'negative';
 
 /**
  * Aufbaubatterie (Hausseite)? — die Umkehrung von `isStarterBattery`, mit

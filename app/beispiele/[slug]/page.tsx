@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { metadataFor } from '@/app/seoMetadata';
-import { hydrateBeispielPage } from '@/components/seo/beispielAusVorlage';
+import { beispielVorlageIdForPath, hydrateBeispielPage } from '@/components/seo/beispielAusVorlage';
+import { BeispielSchaltplanVorschau } from '@/components/seo/BeispielSchaltplanVorschau';
 import { SeoPage } from '@/components/seo/SeoPage';
 import { AUTARK_24V_CONTENT } from '@/lib/seo/content/beispiele/autark-24v';
 import { AUTARKER_KASTENWAGEN_CONTENT } from '@/lib/seo/content/beispiele/autarker-kastenwagen';
@@ -47,5 +48,13 @@ export default async function BeispielSeite({ params }: { params: Promise<{ slug
   const { slug } = await params;
   const page = SEITEN.find((item) => item.slug === slug);
   if (!page) notFound();
-  return <SeoPage page={hydrateBeispielPage(page)} />;
+  const templateId = beispielVorlageIdForPath(page.path);
+  return (
+    <SeoPage
+      page={hydrateBeispielPage(page)}
+      afterHeader={
+        templateId ? <BeispielSchaltplanVorschau templateId={templateId} title={page.h1} /> : undefined
+      }
+    />
+  );
 }

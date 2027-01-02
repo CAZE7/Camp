@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { resolvePlannerDisabledReasons, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
 import { requestFullFit } from '../../../lib/planner/viewportIntent';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
@@ -98,14 +98,18 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
   const capabilities = selectPlannerCapabilities({ readOnlyShare, viewMode, planView });
   const canEditGraphElements = capabilities.canEditGraphElements;
-  const detailPlanOnlyTooltip =
-    !canEditGraphElements && !capabilities.isReadOnly ? 'Nur im Detailplan verfügbar' : undefined;
 
   const canPaste =
     canEditGraphElements &&
     clipboardNodes.length > 0 &&
     (clipboardDomain === null || clipboardDomain === undefined || clipboardDomain === viewMode);
   const pasteDisabled = !canPaste;
+  const pasteTooltip = resolvePlannerDisabledReasons({
+    readOnlyShare,
+    viewMode,
+    planView,
+    canPaste,
+  }).paste;
   const fitViewDisabled = activeDomainNodes.length === 0;
   const clearSelectionDisabled = totalSelectedCount === 0;
 
@@ -521,22 +525,20 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {copyLabel}
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={ITEM_CLASS}
+                disabled={pasteDisabled}
+                aria-disabled={pasteDisabled ? 'true' : undefined}
+                title={pasteTooltip}
+                onClick={pasteTarget}
+              >
+                <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Einfügen
+              </button>
             </>
-          )}
-          {state.targetType === 'node' && state.targetId && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className={ITEM_CLASS}
-              disabled={pasteDisabled}
-              aria-disabled={pasteDisabled ? 'true' : undefined}
-              title={detailPlanOnlyTooltip}
-              onClick={pasteTarget}
-            >
-              <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Einfügen
-            </button>
           )}
           {canReconnectInInspector && (
             <button
@@ -582,7 +584,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         </>
       )}
 
-      {state.targetType === 'pane' && (
+      {canEditGraphElements && state.targetType === 'pane' && (
         <>
           <button
             type="button"
@@ -591,7 +593,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             className={ITEM_CLASS}
             disabled={pasteDisabled}
             aria-disabled={pasteDisabled ? 'true' : undefined}
-            title={detailPlanOnlyTooltip}
+            title={pasteTooltip}
             onClick={pasteTarget}
           >
             <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -624,9 +626,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         disabled={clearSelectionDisabled}
         aria-disabled={clearSelectionDisabled ? 'true' : undefined}
         onClick={() => {
-          const store = usePlannerStore.getState();
-          store.setSelectedNodes([]);
-          store.setSelectedEdges([]);
+          usePlannerStore.getState().clearSelection();
           closeMenu(true);
         }}
       >

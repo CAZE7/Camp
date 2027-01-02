@@ -17,7 +17,7 @@ function shownBusbarRating(rating: unknown): number | null {
 }
 
 const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BusbarNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const updateNodeInternals = useUpdateNodeInternals();
@@ -77,8 +77,11 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
         />
       ) : (
         <div
-          className="mb-1.5 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Sammelschiene')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Sammelschiene',
+            'mb-1.5 text-center text-sm font-bold'
+          )}
           title={data.label || 'Sammelschiene'}
         >
           {data.label || 'Sammelschiene'}
@@ -88,7 +91,7 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
         <span
           data-testid="busbar-role-badge"
           data-role={role}
-          className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold tracking-tight text-muted-foreground"
+          className="inline-flex items-center gap-1 rounded-[2px] border border-border px-2 py-0.5 text-xs font-semibold tracking-tight text-muted-foreground"
           style={
             role === 'positive'
               ? { borderColor: 'var(--wire-dc)', color: 'var(--wire-dc)' }
@@ -147,21 +150,21 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+          <div {...getEditableFieldProps('rating', data.rating ?? '')}>
             {shownBusbarRating(data.rating) !== null
               ? `Max Strom: ${shownBusbarRating(data.rating)} A`
               : 'Max Strom: nicht angegeben'}
           </div>
         )}
         {fuseSummary && (
-          <div data-testid="busbar-fuse-summary" className="font-mono text-[11px] text-foreground/80">
+          <div data-testid="busbar-fuse-summary" className="font-mono text-xs text-foreground/80">
             Sicherungen: {fuseSummary}
           </div>
         )}
         {role === 'dual' && (
           <div
             data-testid="busbar-dual-rails"
-            className="mt-1 flex items-center justify-between border-t border-border/60 pt-1 font-mono text-[10px] font-semibold"
+            className="mt-1 flex items-center justify-between border-t border-border/60 pt-1 font-mono text-xs font-semibold"
           >
             <span style={{ color: 'var(--wire-dc)' }}>+ DC</span>
             <span style={{ color: 'var(--wire-dc-minus)' }}>− DC</span>

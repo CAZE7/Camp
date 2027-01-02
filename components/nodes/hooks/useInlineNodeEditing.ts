@@ -1,7 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { parseDecimalString } from '../../../lib/units';
+import { cn } from '../../../lib/utils';
 import type { NodeDataPatch } from '../types';
 
 /**
@@ -45,7 +47,14 @@ export interface InlineNodeEditingOptions<K extends string = string> {
   buildPatch?: (field: K, value: string | number) => NodeDataPatch;
 }
 
+export interface EditableFieldProps {
+  className?: string;
+  onDoubleClick?: () => void;
+}
+
 export interface InlineNodeEditing<K extends string = string> {
+  /** Ob Inline-Bearbeitung aktuell erlaubt ist (`capabilities.canMutatePlan`). */
+  canEdit: boolean;
   /** Aktuell in Bearbeitung befindliches Feld oder null. */
   editingField: K | null;
   /** Rohtext des Eingabefelds. */
@@ -61,6 +70,12 @@ export interface InlineNodeEditing<K extends string = string> {
   isEditing: (field: K) => boolean;
   /** Schließt den Editor ohne zu schreiben. */
   cancelEditing: () => void;
+  /** Liefert bedingte `className` (inkl. `cursor-text`) und `onDoubleClick`-Props für ein editierbares Feld. */
+  getEditableFieldProps: (
+    field: K,
+    currentValue: string | number | undefined,
+    baseClassName?: string
+  ) => EditableFieldProps;
 }
 
 function dispatchInputError(message: string): void {
@@ -72,11 +87,26 @@ export function useInlineNodeEditing<K extends string = string>(
   options: InlineNodeEditingOptions<K> = {}
 ): InlineNodeEditing<K> {
   const updateNodeData = usePlannerStore((state) => state.updateNodeData);
+  const canEdit = usePlannerStore(selectPlannerCapabilities).canMutatePlan;
   const [editingField, setEditingField] = useState<K | null>(null);
   const [tempValue, setTempValue] = useState<string>('');
   const pendingFocusTargetRef = useRef<HTMLElement | null>(null);
 
+  // Render-Zeit-Abgleich statt setState im Effect (react-hooks/set-state-in-effect):
+  // Schließt einen aktiven Inline-Editor sofort, sobald `canMutatePlan` false wird.
+  const [syncedCanEdit, setSyncedCanEdit] = useState(canEdit);
+  if (syncedCanEdit !== canEdit) {
+    setSyncedCanEdit(canEdit);
+    if (!canEdit) {
+      setEditingField(null);
+    }
+  }
+
   useEffect(() => {
+    if (!canEdit) {
+      pendingFocusTargetRef.current = null;
+      return;
+    }
     if (editingField !== null) return;
     const target = pendingFocusTargetRef.current;
     if (!target) return;
@@ -84,22 +114,30 @@ export function useInlineNodeEditing<K extends string = string>(
     if (target.isConnected) {
       target.focus({ preventScroll: true });
     }
-  }, [editingField]);
+  }, [canEdit, editingField]);
 
   const textFields = options.textFields ?? DEFAULT_TEXT_FIELDS;
   const zeroAllowedFields = options.zeroAllowedFields ?? DEFAULT_ZERO_ALLOWED_FIELDS;
   const enumFields = options.enumFields;
   const maxValues = options.maxValues ? { ...DEFAULT_MAX_VALUES, ...options.maxValues } : DEFAULT_MAX_VALUES;
 
-  const handleDoubleClick = useCallback((field: K, currentValue: string | number | undefined) => {
-    pendingFocusTargetRef.current = null;
-    setEditingField(field);
-    setTempValue(String(currentValue ?? ''));
-  }, []);
+  const handleDoubleClick = useCallback(
+    (field: K, currentValue: string | number | undefined) => {
+      if (!canEdit) return;
+      pendingFocusTargetRef.current = null;
+      setEditingField(field);
+      setTempValue(String(currentValue ?? ''));
+    },
+    [canEdit]
+  );
 
   const cancelEditing = useCallback(() => setEditingField(null), []);
 
   const handleBlur = useCallback(() => {
+    if (!canEdit) {
+      setEditingField(null);
+      return;
+    }
     if (!editingField) return;
     const field: string = editingField;
     const isText = textFields.includes(field);
@@ -139,10 +177,11 @@ export function useInlineNodeEditing<K extends string = string>(
     // oder Moduleigene Objekte der aufrufenden Komponente); ein Re-Memoing pro
     // Render wäre Rauschen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingField, tempValue, id, updateNodeData]);
+  }, [canEdit, editingField, tempValue, id, updateNodeData]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
+      if (!canEdit) return;
       if (event.key === 'Enter' || event.key === 'Escape') {
         const nodeWrapper =
           event.currentTarget instanceof Element
@@ -156,13 +195,28 @@ export function useInlineNodeEditing<K extends string = string>(
         setEditingField(null);
       }
     },
-    [handleBlur]
+    [canEdit, handleBlur]
   );
 
-  const isEditing = useCallback((field: K) => editingField === field, [editingField]);
+  const isEditing = useCallback((field: K) => canEdit && editingField === field, [canEdit, editingField]);
+
+  const getEditableFieldProps = useCallback(
+    (field: K, currentValue: string | number | undefined, baseClassName?: string): EditableFieldProps => {
+      const className = cn(baseClassName, canEdit && 'cursor-text') || undefined;
+      if (!canEdit) {
+        return className ? { className } : {};
+      }
+      return {
+        ...(className ? { className } : {}),
+        onDoubleClick: () => handleDoubleClick(field, currentValue),
+      };
+    },
+    [canEdit, handleDoubleClick]
+  );
 
   return {
-    editingField,
+    canEdit,
+    editingField: canEdit ? editingField : null,
     tempValue,
     setTempValue,
     handleDoubleClick,
@@ -170,5 +224,6 @@ export function useInlineNodeEditing<K extends string = string>(
     handleKeyDown,
     isEditing,
     cancelEditing,
+    getEditableFieldProps,
   };
 }

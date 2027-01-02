@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, type RefObject } from 'react';
 
 const DEFAULT_VIEWPORT_MARGIN = 8;
 
@@ -100,25 +100,25 @@ export interface UseClampedPopoverPositionOptions {
   onPosition: () => void;
   /** Subscribe to capture-phase scroll events on `window` (default: false). */
   observeScroll?: boolean;
-  /** Observe `document.body` DOM mutations to reposition when chrome changes (default: false). */
-  observeMutations?: boolean;
   /** CSS selector for elements to observe with `ResizeObserver` while open. */
   resizeObserverSelector?: string;
+  /** Optional element ref to observe with `ResizeObserver` while open (e.g. popover trigger). */
+  resizeObserverTargetRef?: RefObject<HTMLElement | null>;
   /** Optional key to trigger re-positioning when menu contents or target state changes. */
   repositionKey?: string | number | boolean;
 }
 
 /**
  * Manages `useLayoutEffect` positioning for planner menus and floating panels,
- * handling `resize`, optional capture `scroll`, optional `MutationObserver`,
- * and optional `ResizeObserver` cleanup.
+ * coalescing `resize`, optional capture `scroll`, and optional `ResizeObserver`
+ * updates through `requestAnimationFrame` with cleanup.
  */
 export function useClampedPopoverPosition({
   open,
   onPosition,
   observeScroll = false,
-  observeMutations = false,
   resizeObserverSelector,
+  resizeObserverTargetRef,
   repositionKey,
 }: UseClampedPopoverPositionOptions): void {
   useLayoutEffect(() => {
@@ -126,31 +126,53 @@ export function useClampedPopoverPosition({
     void repositionKey;
     onPosition();
 
-    window.addEventListener('resize', onPosition);
-    if (observeScroll) {
-      window.addEventListener('scroll', onPosition, true);
-    }
+    let frameScheduled = false;
+    let pendingFrameId: number | null = null;
+    const schedulePosition = () => {
+      if (frameScheduled) return;
+      frameScheduled = true;
+      const frameId = window.requestAnimationFrame(() => {
+        frameScheduled = false;
+        pendingFrameId = null;
+        onPosition();
+      });
+      if (frameScheduled) {
+        pendingFrameId = frameId;
+      }
+    };
 
-    let mutationObserver: MutationObserver | null = null;
-    if (observeMutations) {
-      mutationObserver = new MutationObserver(onPosition);
-      mutationObserver.observe(document.body, { childList: true, subtree: true, attributes: true });
+    window.addEventListener('resize', schedulePosition);
+    if (observeScroll) {
+      window.addEventListener('scroll', schedulePosition, true);
     }
 
     let resizeObserver: ResizeObserver | null = null;
-    if (resizeObserverSelector && typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(onPosition);
-      const targets = document.querySelectorAll<HTMLElement>(resizeObserverSelector);
-      targets.forEach((el) => resizeObserver?.observe(el));
+    if ((resizeObserverSelector || resizeObserverTargetRef) && typeof ResizeObserver !== 'undefined') {
+      const observed = new Set<HTMLElement>();
+      if (resizeObserverTargetRef?.current) {
+        observed.add(resizeObserverTargetRef.current);
+      }
+      if (resizeObserverSelector) {
+        const targets = document.querySelectorAll<HTMLElement>(resizeObserverSelector);
+        targets.forEach((el) => observed.add(el));
+      }
+      if (observed.size > 0) {
+        resizeObserver = new ResizeObserver(schedulePosition);
+        observed.forEach((el) => resizeObserver?.observe(el));
+      }
     }
 
     return () => {
-      window.removeEventListener('resize', onPosition);
-      if (observeScroll) {
-        window.removeEventListener('scroll', onPosition, true);
+      if (pendingFrameId !== null) {
+        window.cancelAnimationFrame(pendingFrameId);
+        pendingFrameId = null;
       }
-      mutationObserver?.disconnect();
+      frameScheduled = false;
+      window.removeEventListener('resize', schedulePosition);
+      if (observeScroll) {
+        window.removeEventListener('scroll', schedulePosition, true);
+      }
       resizeObserver?.disconnect();
     };
-  }, [open, onPosition, observeScroll, observeMutations, resizeObserverSelector, repositionKey]);
+  }, [open, onPosition, observeScroll, resizeObserverSelector, resizeObserverTargetRef, repositionKey]);
 }

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
+import { PLANNER_DISABLED_COPY } from '../../../store/plannerCapabilities';
 import { CanvasContextMenu } from './CanvasContextMenu';
 
 const store = vi.hoisted(() => {
@@ -28,6 +29,10 @@ const store = vi.hoisted(() => {
     }),
     setSelectedEdges: vi.fn((next: Edge[]) => {
       state.selectedEdges = next;
+    }),
+    clearSelection: vi.fn(() => {
+      state.selectedNodes = [];
+      state.selectedEdges = [];
     }),
     setPlannerMessage: vi.fn((msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
       state.plannerMessage = msg;
@@ -78,6 +83,10 @@ describe('CanvasContextMenu', () => {
     });
     store.setSelectedEdges.mockImplementation((next: Edge[]) => {
       store.selectedEdges = next;
+    });
+    store.clearSelection.mockImplementation(() => {
+      store.selectedNodes = [];
+      store.selectedEdges = [];
     });
     store.setPlannerMessage.mockImplementation(
       (msg: { type: 'info' | 'warning' | 'error'; message: string } | null) => {
@@ -770,6 +779,7 @@ describe('CanvasContextMenu', () => {
       expect(btn).toHaveAttribute('aria-disabled', 'true');
       expect(btn).not.toHaveFocus();
     }
+    expect(pasteBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyClipboardReason);
 
     const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
@@ -778,7 +788,8 @@ describe('CanvasContextMenu', () => {
     expect(clearBtn).not.toHaveFocus();
   });
 
-  it('disables Paste when readOnlyShare is true or clipboard belongs to another domain', () => {
+  it('hides Paste and pane separator when readOnlyShare is true and explains disabled Paste for another domain', () => {
+    store.nodes = [{ id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } }];
     store.clipboardNodes = [
       { id: 'pump-1', type: 'pump', position: { x: 0, y: 0 }, data: { label: 'Pumpe' } },
     ];
@@ -792,17 +803,30 @@ describe('CanvasContextMenu', () => {
     const wrongDomainPaste = screen.getByRole('menuitem', { name: 'Einfügen' });
     expect(wrongDomainPaste).toBeDisabled();
     expect(wrongDomainPaste).toHaveAttribute('aria-disabled', 'true');
+    expect(wrongDomainPaste).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyClipboardReason);
+    expect(screen.getByRole('separator')).toBeInTheDocument();
 
     store.clipboardDomain = 'electric';
     store.readOnlyShare = true;
     rerender(<CanvasContextMenu state={{ x: 120, y: 120, targetType: 'pane' }} onClose={vi.fn()} />);
 
-    const readOnlyPaste = screen.getByRole('menuitem', { name: 'Einfügen' });
-    expect(readOnlyPaste).toBeDisabled();
-    expect(readOnlyPaste).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
+
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 120, y: 120, targetType: 'node', targetId: 'bat-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ansehen und markieren' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toBeInTheDocument();
   });
 
-  it('hides duplicate, copy, and delete and disables paste with a Detailplan hint in single-line view', () => {
+  it('hides duplicate, copy, paste, and delete on nodes and hides paste with its separator on pane in single-line view', () => {
     store.nodes = [
       { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
       { id: 'inv-1', type: 'inverter', position: { x: 300, y: 0 }, data: { label: 'WR' } },
@@ -849,12 +873,14 @@ describe('CanvasContextMenu', () => {
 
     expect(screen.queryByRole('menuitem', { name: /duplizieren/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /kopieren/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /löschen/i })).not.toBeInTheDocument();
 
-    const pasteBtn = screen.getByRole('menuitem', { name: 'Einfügen' });
-    expect(pasteBtn).toBeDisabled();
-    expect(pasteBtn).toHaveAttribute('aria-disabled', 'true');
-    expect(pasteBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    rerender(<CanvasContextMenu state={{ x: 100, y: 100, targetType: 'pane' }} onClose={vi.fn()} />);
+
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
   });
 
   it('sets tabIndex=-1 on all menuitems, supports 2D horizontal nudge arrows, and dismisses on Tab/Shift+Tab without restoring focus', () => {
@@ -943,5 +969,24 @@ describe('CanvasContextMenu', () => {
     } finally {
       outsideButton.remove();
     }
+  });
+
+  it('routes Auswahl aufheben in the pane menu through clearSelection', () => {
+    store.selectedNodes = [store.nodes[0]!];
+    const onClose = vi.fn();
+
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'pane', label: 'Arbeitsfläche' }}
+        onClose={onClose}
+      />
+    );
+
+    const clearButton = screen.getByRole('menuitem', { name: 'Auswahl aufheben' });
+    expect(clearButton).toBeEnabled();
+    fireEvent.click(clearButton);
+
+    expect(store.clearSelection).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,9 +6,11 @@ import { metadataForPage } from '@/app/seoMetadata';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
 import { pageByPath } from '@/lib/seo/inventory';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { HOLZAUSBAU_LEAD, HOLZAUSBAU_STEPS } from '@/lib/seo/staticContent/holzausbau';
 
 /**
@@ -31,6 +33,7 @@ const PAGE = pageByPath('/guides/holzausbau/');
 export default function HolzausbauGuide() {
   if (!PAGE) throw new Error('SEO-Inventar: /guides/holzausbau/ fehlt.');
   const crumbs = breadcrumbsFor(PAGE);
+  const pinCards = pinCardsForPath('/guides/holzausbau/');
   const howToSteps = HOLZAUSBAU_STEPS.map((step) => ({
     name: `${step.n} ${step.de}`,
     text: step.body,
@@ -45,7 +48,7 @@ export default function HolzausbauGuide() {
       <PageStructuredData path="/guides/holzausbau/" breadcrumbItems={crumbs} howToSteps={howToSteps} />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10">
         <header className="border-b border-rule pb-6">
-          <p className="kicker">LEITFADEN // MÖBELBAU</p>
+          <p className="kicker">Leitfaden Möbelbau</p>
           <h1 className="h1 mt-4 max-w-3xl">{PAGE.h1}</h1>
           <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
             {HOLZAUSBAU_LEAD}
@@ -55,7 +58,7 @@ export default function HolzausbauGuide() {
         <section aria-labelledby="schritte-titel">
           {/* Kein <h2>: die sechs Schritte tragen die Ebenen dieser Seite. */}
           <p id="schritte-titel" className="panel-title border-b border-rule pb-3">
-            SECHS SCHRITTE // 01—06
+            Sechs Schritte (01–06)
           </p>
           <ol className="mt-5 grid gap-3 md:grid-cols-2">
             {HOLZAUSBAU_STEPS.map((step) => (
@@ -78,14 +81,14 @@ export default function HolzausbauGuide() {
             kein Gliederungspunkt — `aria-labelledby` darf auf beides zeigen. */}
         <section
           aria-labelledby="weiter-holz-titel"
-          className="grid gap-5 rounded border border-rule bg-soot p-5 text-paper md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8"
+          className="grid gap-5 rounded border border-rule bg-bone p-5 text-ink md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8"
         >
           <div>
-            <p className="panel-title text-paper/70">WEITER // IM THEMA</p>
-            <p id="weiter-holz-titel" className="h2 mt-2 text-paper">
+            <p className="panel-title">Weiter im Thema</p>
+            <p id="weiter-holz-titel" className="h2 mt-2">
               Erst die Reihenfolge, dann der Schaltplan.
             </p>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-paper/80">
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
               Der Ausbau-Fahrplan ordnet die Gewerke; der Schaltplan rechnet die Elektrik daraus.
             </p>
           </div>
@@ -100,6 +103,8 @@ export default function HolzausbauGuide() {
             </Link>
           </div>
         </section>
+
+        <PinPreviewSection pins={pinCards} headingAs="h3" />
 
         <ContentRevisionStamp path="/guides/holzausbau/" className="border-t border-rule pt-4" />
       </div>

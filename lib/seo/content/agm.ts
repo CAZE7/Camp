@@ -23,7 +23,7 @@ export const AGM_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.7,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'entladetiefe',

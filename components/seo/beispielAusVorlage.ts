@@ -89,6 +89,7 @@ const NODE_LABEL: Record<string, string> = {
 const EDGE_LABEL: Record<string, string> = {
   'e-batt-fuse': 'Batterie + → Sicherungskasten',
   'e-batt-gnd': 'Batterie − → Massepunkt',
+  'e-gnd': 'Minus-Sammelschiene → Massepunkt',
   'e-fuse-light': 'Sicherungskasten → LED-Beleuchtung',
   'e-fuse-usb': 'Sicherungskasten → USB-Steckdosen',
   'e-fuse-cool': 'Sicherungskasten → Kühlbox',
@@ -139,6 +140,10 @@ const FUSE_TYPE_LABEL: Record<string, string> = {
   classT: 'Class T',
   ato: 'ATO',
   midi: 'MIDI',
+  mega: 'MEGA',
+  anl: 'ANL',
+  mrbf: 'MRBF',
+  gpv: 'gPV',
 };
 
 function de(value: number): string {
@@ -192,8 +197,16 @@ function bauteilWert(node: Node): string {
       return `${de(reqNum(data, 'amps', where))} A, max. ${de(reqNum(data, 'maxPvVoltage', where))} V PV-Eingang`;
     case 'dcdcCharger':
       return `${de(reqNum(data, 'amps', where))} A`;
-    case 'fuse':
-      return `${de(reqNum(data, 'rating', where))} A ${fuseTypeLabel(reqStr(data, 'fuseType', where))}`;
+    case 'fuse': {
+      const rating = de(reqNum(data, 'rating', where));
+      if (typeof data.fuseType === 'string' && data.fuseType !== '') {
+        return `${rating} A ${fuseTypeLabel(data.fuseType)}`;
+      }
+      if (typeof data.fuseBreakingCapacity === 'number' && data.fuseBreakingCapacity > 0) {
+        return `${rating} A (Datenblatt, ${de(data.fuseBreakingCapacity / 1000)} kA)`;
+      }
+      return `${rating} A ${fuseTypeLabel(reqStr(data, 'fuseType', where))}`;
+    }
     case 'inverter': {
       const rcd = data.hasRcd === true ? ', mit FI/RCD' : '';
       return `${de(reqNum(data, 'continuousPower', where))} W Dauerleistung, ${de(reqNum(data, 'idleWatts', where))} W Leerlauf${rcd}`;
@@ -263,7 +276,12 @@ function schutz(edge: Edge<CableEdgeData>): string {
     );
   }
   if (data.fuseSize === undefined) return '–';
-  if (!data.fuseType) throw new Error(`Beispieltabelle: Kante ${edge.id} hat eine Sicherung ohne Bauform`);
+  if (!data.fuseType) {
+    if (typeof data.fuseBreakingCapacity === 'number' && data.fuseBreakingCapacity > 0) {
+      return `${de(data.fuseSize)} A (Datenblatt, ${de(data.fuseBreakingCapacity / 1000)} kA)`;
+    }
+    throw new Error(`Beispieltabelle: Kante ${edge.id} hat eine Sicherung ohne Bauform`);
+  }
   return `${de(data.fuseSize)} A ${fuseTypeLabel(data.fuseType)}`;
 }
 
@@ -316,7 +334,9 @@ export function leitungsTabelle(templateId: BeispielVorlageId): ContentTable {
     const label =
       edge.id === 'e-batt-minus' && edge.source === 'battery-1'
         ? 'Bordbatterie − → Minus-Sammelschiene'
-        : EDGE_LABEL[edge.id];
+        : edge.id === 'e-gnd' && edge.source === 'ps-1'
+          ? 'Powerstation 12 V Out − → Massepunkt'
+          : EDGE_LABEL[edge.id];
     if (!label) throw new Error(`Beispieltabelle: Kante ${edge.id} ohne Beschriftung`);
     const data = edge.data;
     if (!data || data.length === undefined || data.crossSection === undefined) {
@@ -455,12 +475,17 @@ const BEISPIEL_TEMPLATE_BY_PATH: ReadonlyMap<string, BeispielVorlageId> = new Ma
   })
 );
 
+/** Löst den kanonischen Pfad einer Beispielseite in ihre Planer-Vorlagen-ID auf. */
+export function beispielVorlageIdForPath(path: string): BeispielVorlageId | undefined {
+  return BEISPIEL_TEMPLATE_BY_PATH.get(path);
+}
+
 /**
  * Hydriert eine Beispiel-Detailseite anhand ihres `page.path` über
  * `PLANNER_TEMPLATES.detailPath`. Alle anderen Seiten werden unverändert
  * zurückgegeben.
  */
 export function hydrateBeispielPage(page: SeoPageContent): SeoPageContent {
-  const templateId = BEISPIEL_TEMPLATE_BY_PATH.get(page.path);
+  const templateId = beispielVorlageIdForPath(page.path);
   return templateId ? mitVorlagenTabellen(page, templateId) : page;
 }

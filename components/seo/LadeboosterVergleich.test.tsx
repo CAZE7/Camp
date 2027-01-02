@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LadeboosterVergleich } from './LadeboosterVergleich';
@@ -10,6 +10,7 @@ function setUrlSearch(search: string): void {
 }
 
 afterEach(() => {
+  cleanup();
   setUrlSearch('');
 });
 
@@ -152,6 +153,17 @@ describe('LadeboosterVergleich — fertige Scan-Schicht', () => {
       .filter((text) => text.length >= 60);
     const doppelt = texte.filter((text, index) => texte.indexOf(text) !== index);
     expect(doppelt, doppelt.slice(0, 3).join('\n---\n')).toEqual([]);
+  });
+
+  it('rendert Einsatzfall-Kategorien im Klartext ohne „01 //“-Präfixe', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const indices = Array.from(container.querySelectorAll('.lb-verdict__index')).map((el) =>
+      (el.textContent ?? '').trim()
+    );
+    expect(indices).toEqual(['Einstieg', 'Sweet Spot', 'Mein Setup', 'Große Bänke']);
+    for (const label of indices) {
+      expect(label).not.toContain('//');
+    }
   });
 });
 

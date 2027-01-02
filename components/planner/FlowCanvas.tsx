@@ -38,8 +38,9 @@ import {
   NODE_TOUCH_MARGIN,
 } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
+import { resolvePlannerDisabledReasons, selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
+import { WATER_VERIFICATION_SCOPE_LONG } from '../../lib/water/verificationScope';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
 import { SelectionArrangeBar } from './ui/SelectionArrangeBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
@@ -69,7 +70,9 @@ import {
   resolveMinimapPalette,
 } from './utils/domainFilter';
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
-import { CanvasSearchBar } from './ui/CanvasSearchBar';
+import { CanvasSearchBar, createCanvasSearchSession } from './ui/CanvasSearchBar';
+import { CANVAS_SEARCH_STATE_EVENT } from './utils/canvasSearch';
+import { ensureBomModalOpenPending, hasPendingBomModalOpen } from './utils/modalEvents';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
@@ -85,10 +88,14 @@ import { withBackboneGroup } from './utils/backboneGroup';
 import { isPresentationOnlyNode, PRESENTATION_GROUP_TYPE } from '../edges/utils/routableNodes';
 import { withNodeInteractionState } from './utils/nodeInteractionState';
 import { withBauteilAria } from './utils/bauteilAria';
-import { withLeitungAria } from './utils/leitungAria';
+import { applyLeitungAria } from './utils/leitungAria';
 import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
-import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
+import {
+  MULTIPORT_SIDE_HANDLE_THRESHOLD,
+  resolveHandleHitTargetSpacing,
+  separateHandleHitTargets,
+} from './utils/handleHitTargets';
 import dynamic from 'next/dynamic';
 import { saveFailureNotice } from './utils/saveFailureText';
 import {
@@ -136,6 +143,27 @@ const DynamicAutoWireReviewModal = dynamic(
   () => import('./AutoWireReviewModal').then((mod) => mod.AutoWireReviewModal),
   { ssr: false, loading: () => null }
 );
+
+function BOMModalShell() {
+  const [mounted, setMounted] = useState(() => hasPendingBomModalOpen());
+
+  useEffect(() => {
+    if (mounted) return;
+    const onShowBomModal = () => {
+      ensureBomModalOpenPending();
+      setMounted(true);
+    };
+    window.addEventListener('show-bom-modal', onShowBomModal);
+    return () => window.removeEventListener('show-bom-modal', onShowBomModal);
+  }, [mounted]);
+
+  return mounted ? <DynamicBOMModal /> : null;
+}
+
+function AutoWireReviewModalShell() {
+  const hasPreview = usePlannerStore((state) => state.autoWirePreview != null);
+  return hasPreview ? <DynamicAutoWireReviewModal /> : null;
+}
 
 // Stromkreis-Tabellenansicht: lädt inkl. circuitTable.ts erst beim Wechsel auf
 // die Ansicht „Stromkreise“ (nicht im initialen Canvas-Chunk).
@@ -269,20 +297,26 @@ function updateHandleHitTargetOffsets(root: ParentNode, viewportZoom: number) {
   ungroupedHandles.forEach((handle) => {
     removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-x');
     removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-y');
+    removeStylePropertyIfPresent(handle.style, '--planner-hit-target-screen-height');
   });
 
   groups.forEach(({ side, handles }) => {
-    const offsets = separateHandleHitTargets(
-      handles.map(({ center }) => center),
-      HANDLE_HIT_TARGET_SCREEN_PX
-    );
+    const centers = handles.map(({ center }) => center);
+    const spacing = resolveHandleHitTargetSpacing(centers);
+    const offsets = separateHandleHitTargets(centers, spacing);
     const isVerticalSide = side === 'left' || side === 'right';
+    const isMultiportVerticalSide = isVerticalSide && handles.length >= MULTIPORT_SIDE_HANDLE_THRESHOLD;
     const offsetProperty = isVerticalSide ? '--planner-hit-offset-y' : '--planner-hit-offset-x';
     const orthogonalProperty = isVerticalSide ? '--planner-hit-offset-x' : '--planner-hit-offset-y';
     offsets.forEach((offset, index) => {
       const handle = handles[index]?.element;
       if (!handle) return;
       removeStylePropertyIfPresent(handle.style, orthogonalProperty);
+      if (isMultiportVerticalSide) {
+        setStylePropertyIfChanged(handle.style, '--planner-hit-target-screen-height', `${spacing}px`);
+      } else {
+        removeStylePropertyIfPresent(handle.style, '--planner-hit-target-screen-height');
+      }
       if (Math.abs(offset) < 0.5) {
         removeStylePropertyIfPresent(handle.style, offsetProperty);
         return;
@@ -820,8 +854,7 @@ export function FlowCanvas() {
     firstTappedHandle,
     selectedNodes,
     selectedEdges,
-    setSelectedNodes,
-    setSelectedEdges,
+    clearSelection,
     alignSelectedNodes,
     distributeSelectedNodes,
     highlightedNodeId,
@@ -866,8 +899,7 @@ export function FlowCanvas() {
       firstTappedHandle: state.firstTappedHandle,
       selectedNodes: state.selectedNodes,
       selectedEdges: state.selectedEdges,
-      setSelectedNodes: state.setSelectedNodes,
-      setSelectedEdges: state.setSelectedEdges,
+      clearSelection: state.clearSelection,
       alignSelectedNodes: state.alignSelectedNodes,
       distributeSelectedNodes: state.distributeSelectedNodes,
       highlightedNodeId: state.highlightedNodeId,
@@ -894,6 +926,31 @@ export function FlowCanvas() {
     }))
   );
 
+  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
+  const [singleLineProjector, setSingleLineProjector] = useState<
+    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
+  >(null);
+
+  useEffect(() => {
+    if (!isSingleLineView || singleLineProjector) return;
+    let cancelled = false;
+    void import('./utils/singleLineProjection').then((mod) => {
+      if (!cancelled) {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
+        setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSingleLineView, singleLineProjector]);
+
+  const singleLineProjection: SingleLineProjection | null = useMemo(
+    () =>
+      isSingleLineView && singleLineProjector ? singleLineProjector(nodes, edges, electricalRevision) : null,
+    [isSingleLineView, singleLineProjector, nodes, edges, electricalRevision]
+  );
+
   /**
    * „Automatisch verbinden" strukturiert den Plan nach ELK (Wunsch 2026-09-28).
    *
@@ -903,16 +960,24 @@ export function FlowCanvas() {
    * die Engine-Defaults (120 × 80) und legte Karten übereinander (gemessen mit
    * ungemessenen Knoten: I1 = 49). Deshalb fordert `autoWireSystem` nur an
    * (`autoStructurePending`); gestartet wird hier, sobald der Store für ALLE
-   * Knoten Maße kennt. Ohne diesen Riegel bliebe die Struktur aus, wenn ein
-   * Knoten nie gemessen wird (Canvas nicht gemountet) — dann passiert bewusst
-   * nichts statt eines falsch gerechneten Layouts.
+   * gerenderten Knoten Maße kennt. Im Einlinienplan werden ausgeblendete Knoten
+   * (z. B. `busbar-minus`) nicht gemountet und daher vom Mess-Riegel
+   * ausgenommen, sobald die Einlinien-Projektion geladen ist. Ohne diesen
+   * Riegel bliebe die Struktur aus, wenn ein Knoten nie gemessen wird (Canvas
+   * nicht gemountet) — dann passiert bewusst nichts statt eines falsch
+   * gerechneten Layouts.
    */
-  const allNodesMeasured = React.useMemo(
-    () =>
-      nodes.length > 0 &&
-      nodes.every((node) => measuredWidth(node) !== undefined && measuredHeight(node) !== undefined),
-    [nodes]
-  );
+  const allNodesMeasured = React.useMemo(() => {
+    if (isSingleLineView && !singleLineProjection) return false;
+    const measuredTargets =
+      singleLineProjection && singleLineProjection.hiddenNodeIds.size > 0
+        ? nodes.filter((node) => !singleLineProjection.hiddenNodeIds.has(node.id))
+        : nodes;
+    return (
+      measuredTargets.length > 0 &&
+      measuredTargets.every((node) => measuredWidth(node) !== undefined && measuredHeight(node) !== undefined)
+    );
+  }, [isSingleLineView, singleLineProjection, nodes]);
 
   React.useEffect(() => {
     // Zwei Auslöser, ein Lauf: „Automatisch verbinden“ und eine frisch
@@ -978,6 +1043,7 @@ export function FlowCanvas() {
     const placeAtCanvasCenter = (detail: AddAtCanvasCenterDetail, attempt = 0) => {
       if (cancelled) return;
       const state = usePlannerStore.getState();
+      if (!selectPlannerCapabilities(state).canUseComponentPalette) return;
       const pane = document.querySelector<HTMLElement>('.planner-canvas .react-flow__pane');
       const bounds = pane?.getBoundingClientRect();
       const type = typeof detail.type === 'string' ? detail.type : '';
@@ -1137,8 +1203,23 @@ export function FlowCanvas() {
     [setPlanView]
   );
 
-  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const disabledReasons = resolvePlannerDisabledReasons({
+    readOnlyShare,
+    viewMode,
+    planView,
+  });
+  const [searchSession] = useState(createCanvasSearchSession);
+
+  useEffect(() => {
+    return () => {
+      if (searchSession.getState().open) {
+        searchSession.patch({ open: false, restoreInputFocus: false });
+        usePlannerStore.getState().setCanvasSearchOpen?.(false);
+        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
+      }
+    };
+  }, [searchSession]);
   const [prevIsCircuitsView, setPrevIsCircuitsView] = useState(isCircuitsView);
   if (prevIsCircuitsView !== isCircuitsView) {
     setPrevIsCircuitsView(isCircuitsView);
@@ -1191,30 +1272,6 @@ export function FlowCanvas() {
       window.cancelAnimationFrame(rafId);
     };
   }, [pendingFocus, isCircuitsView, planView, nodes, waterNodes, allNodesMeasured, tryFocusTarget]);
-
-  const [singleLineProjector, setSingleLineProjector] = useState<
-    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
-  >(null);
-
-  useEffect(() => {
-    if (!isSingleLineView || singleLineProjector) return;
-    let cancelled = false;
-    void import('./utils/singleLineProjection').then((mod) => {
-      if (!cancelled) {
-        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
-        setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isSingleLineView, singleLineProjector]);
-
-  const singleLineProjection: SingleLineProjection | null = useMemo(
-    () =>
-      isSingleLineView && singleLineProjector ? singleLineProjector(nodes, edges, electricalRevision) : null,
-    [isSingleLineView, singleLineProjector, nodes, edges, electricalRevision]
-  );
 
   const rawNodes = useMemo(() => {
     if (viewMode === 'water') return waterNodes;
@@ -1324,22 +1381,47 @@ export function FlowCanvas() {
     return null;
   }, [highlightedEdgeId, highlightedNodeId, edges, waterEdges]);
 
+  const selectedEdgeId =
+    selectedEdges?.length === 1 && selectedEdges.at(0)?.id ? selectedEdges.at(0)!.id : null;
+  const selectedNodeId =
+    selectedNodes?.length === 1 && selectedNodes.at(0)?.id ? selectedNodes.at(0)!.id : null;
+  const waterTraceNodes = viewMode === 'water' ? waterNodes : null;
+  const waterTraceEdges = viewMode === 'water' ? waterEdges : null;
+
+  // Strompfad-Hervorhebung im Elektrik-Modus wie `errorMarkedEdges`/`ariaEdges`
+  // auf `electricalRevision` und `singleLineProjection` keyen, damit reine
+  // Drag-Positions-Updates (`nodes`) `traceCircuit` nicht pro Frame auslösen.
   const selectedTrace = useMemo(() => {
-    const traceNodes = viewMode === 'water' ? waterNodes : nodes;
-    const traceEdges = viewMode === 'water' ? waterEdges : edges;
-    const rawTrace =
-      selectedEdges?.length === 1 && selectedEdges.at(0)?.id
-        ? traceCircuit(traceNodes, traceEdges, { edgeId: selectedEdges.at(0)!.id })
-        : selectedNodes?.length === 1 && selectedNodes.at(0)?.id
-          ? traceCircuit(traceNodes, traceEdges, { nodeId: selectedNodes.at(0)!.id })
-          : null;
+    if (!selectedEdgeId && !selectedNodeId) return null;
+    let traceNodes: Node[];
+    let traceEdges: Edge[];
+    if (viewMode === 'water') {
+      traceNodes = waterTraceNodes ?? [];
+      traceEdges = waterTraceEdges ?? [];
+    } else {
+      void electricalRevision;
+      const state = usePlannerStore.getState();
+      traceNodes = state.nodes;
+      traceEdges = state.edges;
+    }
+    const rawTrace = selectedEdgeId
+      ? traceCircuit(traceNodes, traceEdges, { edgeId: selectedEdgeId })
+      : traceCircuit(traceNodes, traceEdges, { nodeId: selectedNodeId! });
     if (!rawTrace || !singleLineProjection) return rawTrace;
     const mappedEdgeIds = new Set<string>();
     for (const edgeId of rawTrace.edgeIds) {
       mappedEdgeIds.add(singleLineProjection.edgeIdToPrimaryId.get(edgeId) ?? edgeId);
     }
     return { ...rawTrace, edgeIds: mappedEdgeIds };
-  }, [viewMode, waterNodes, waterEdges, nodes, edges, selectedNodes, selectedEdges, singleLineProjection]);
+  }, [
+    viewMode,
+    electricalRevision,
+    singleLineProjection,
+    selectedEdgeId,
+    selectedNodeId,
+    waterTraceNodes,
+    waterTraceEdges,
+  ]);
   const focusSeedIds = selectedTrace ? null : hoverSeedIds;
 
   const hasEndpointDistanceFallbackEdge = useMemo(() => {
@@ -1365,16 +1447,52 @@ export function FlowCanvas() {
     return markErrorEdgesZIndex(
       rawEdges,
       modelNodes,
-      (sourceId) => state.calculatePathVoltageDrop(sourceId, modelNodes, modelEdges),
+      (sourceId, domain) => state.calculatePathVoltageDrop(sourceId, modelNodes, modelEdges, domain),
       (edgeId) => cableRoutes.get(edgeId)?.length,
       modelEdges
     );
   }, [viewMode, electricalRevision, singleLineProjection, rawEdges, cableRoutes, endpointGeometryNodes]);
 
+  const waterAriaNodes = viewMode === 'water' ? waterNodes : null;
+
+  // Leitungs-ARIA-Labels vor `displayedEdges` anbringen — im Elektrik-Modus
+  // wie `errorMarkedEdges` auf `electricalRevision`, `singleLineProjection`,
+  // `errorMarkedEdges`, `cableRoutes` und `endpointGeometryNodes` gekeyt, damit
+  // reine Drag-Positions-Updates bei gespeicherten oder gerouteten Längen keine
+  // Neuberechnung auslösen.
+  const ariaEdges = useMemo(() => {
+    if (viewMode === 'water') {
+      return applyLeitungAria(errorMarkedEdges, {
+        nodes: waterAriaNodes ?? [],
+        edges: errorMarkedEdges,
+        viewMode: 'water',
+      });
+    }
+    void electricalRevision;
+    void singleLineProjection;
+    const state = usePlannerStore.getState();
+    const modelNodes = endpointGeometryNodes ?? state.nodes;
+    const modelEdges = state.edges;
+    return applyLeitungAria(errorMarkedEdges, {
+      nodes: modelNodes,
+      edges: modelEdges,
+      routes: cableRoutes,
+      viewMode: 'electric',
+    });
+  }, [
+    viewMode,
+    electricalRevision,
+    singleLineProjection,
+    errorMarkedEdges,
+    cableRoutes,
+    endpointGeometryNodes,
+    waterAriaNodes,
+  ]);
+
   const { nodes: displayedNodes, edges: displayedEdges } = useMemo(() => {
     const focused = selectedTrace
-      ? applyCircuitTrace(rawNodes, errorMarkedEdges, selectedTrace)
-      : applyFocusHighlight(rawNodes, errorMarkedEdges, focusSeedIds);
+      ? applyCircuitTrace(rawNodes, ariaEdges, selectedTrace)
+      : applyFocusHighlight(rawNodes, ariaEdges, focusSeedIds);
     let outNodes = focused.nodes;
     let outEdges = focused.edges;
 
@@ -1385,12 +1503,24 @@ export function FlowCanvas() {
     }
 
     return { nodes: outNodes, edges: outEdges };
-  }, [rawNodes, errorMarkedEdges, selectedTrace, focusSeedIds, viewMode, activeDomains]);
+  }, [rawNodes, ariaEdges, selectedTrace, focusSeedIds, viewMode, activeDomains]);
 
-  const traceLabel = useMemo(
-    () => (selectedTrace ? circuitTraceLabel(rawNodes, selectedTrace, rawEdges) : null),
-    [rawNodes, rawEdges, selectedTrace]
-  );
+  const traceLabel = useMemo(() => {
+    if (!selectedTrace) return null;
+    if (viewMode === 'water') {
+      return circuitTraceLabel(waterTraceNodes ?? [], selectedTrace, waterTraceEdges ?? []);
+    }
+    void electricalRevision;
+    const state = usePlannerStore.getState();
+    if (singleLineProjection) {
+      const labelNodes =
+        singleLineProjection.hiddenNodeIds.size === 0
+          ? state.nodes
+          : state.nodes.filter((node) => !singleLineProjection.hiddenNodeIds.has(node.id));
+      return circuitTraceLabel(labelNodes, selectedTrace, singleLineProjection.edges);
+    }
+    return circuitTraceLabel(state.nodes, selectedTrace, state.edges);
+  }, [viewMode, electricalRevision, singleLineProjection, selectedTrace, waterTraceNodes, waterTraceEdges]);
 
   /**
    * Darstellungs-Gruppierung als eigener Schritt.
@@ -1459,29 +1589,14 @@ export function FlowCanvas() {
     }));
   }, [interactiveNodes, reviewActive, findingSets]);
 
-  const ariaEdges = useMemo(() => {
-    const modelNodes = viewMode === 'water' ? rawNodes : nodes;
-    const modelEdges = viewMode === 'water' ? rawEdges : edges;
-    const nodeById = new Map(modelNodes.map((node) => [node.id, node]));
-    return displayedEdges.map((edge) =>
-      withLeitungAria(edge, {
-        nodes: modelNodes,
-        nodeById,
-        edges: modelEdges,
-        route: cableRoutes.get(edge.id),
-        viewMode,
-      })
-    );
-  }, [displayedEdges, viewMode, rawNodes, nodes, rawEdges, edges, cableRoutes]);
-
   const reviewEdges = useMemo(() => {
-    if (!reviewActive) return ariaEdges;
-    return ariaEdges.map((edge) => ({
+    if (!reviewActive) return displayedEdges;
+    return displayedEdges.map((edge) => ({
       ...edge,
       className:
         `${edge.className ?? ''} ${findingSets.edgeIds.has(edge.id) ? 'planner-edge--finding' : 'planner-edge--clean'}`.trim(),
     }));
-  }, [ariaEdges, reviewActive, findingSets]);
+  }, [displayedEdges, reviewActive, findingSets]);
 
   const openContextMenu = React.useCallback(
     (
@@ -1743,7 +1858,11 @@ export function FlowCanvas() {
 
   return (
     <>
-      <RecoverySnapshotsPanel />
+      {!readOnlyShare && (
+        <RecoverySnapshotsPanel
+          resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
+        />
+      )}
       {saveFailure && (
         <div
           role="alert"
@@ -1753,7 +1872,7 @@ export function FlowCanvas() {
         </div>
       )}
 
-      {waterWarning && (
+      {viewMode === 'water' && waterWarning && (
         <div
           role="status"
           aria-live="polite"
@@ -1774,14 +1893,27 @@ export function FlowCanvas() {
               ? 'Jede Anlage startet mit der Aufbaubatterie. Danach führt dich der Planer Schritt für Schritt weiter.'
               : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'
           }
-          actionLabel={capabilities.canMutatePlan ? 'Batterie hinzufügen' : undefined}
+          actionLabel={
+            capabilities.canUseComponentPalette
+              ? 'Batterie hinzufügen'
+              : isSingleLineView && capabilities.canMutatePlan
+                ? 'Zum Detailplan'
+                : undefined
+          }
           onAction={
-            capabilities.canMutatePlan
+            capabilities.canUseComponentPalette
               ? () => {
-                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
                   addNode('battery', 'Batterie', { x: 0, y: 0 });
                   requestAutoFit();
                 }
+              : isSingleLineView && capabilities.canMutatePlan
+                ? () => handleSelectPlanView('detail')
+                : undefined
+          }
+          hint={
+            !capabilities.canUseComponentPalette && isSingleLineView && capabilities.canMutatePlan
+              ? disabledReasons.componentPalette
               : undefined
           }
         />
@@ -1794,19 +1926,18 @@ export function FlowCanvas() {
               ? 'Starte mit dem Frischwassertank'
               : 'Keine Bauteile im geteilten Wasserplan'
           }
-          // AUD-019: Der Wassermodus ist eine Zeichenfläche ohne Fachprüfung.
-          // Das muss hier stehen, nicht nur im Prüfbericht — sonst wirkt er
-          // wie der geprüfte Elektrik-Teil.
+          // Prüfumfang des Wassermodus aus zentraler Quelle, konsistent zu
+          // Hilfe-Drawer, Stückliste, Forum-Export und Druckbericht.
           description={
             capabilities.canMutatePlan
-              ? 'Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. Der Wasserplan wird nicht fachlich geprüft: Druck, Durchfluss und Schlauchquerschnitte legst du selbst aus. Die Prüfregeln des Planers gelten für die Elektrik.'
+              ? `Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. ${WATER_VERIFICATION_SCOPE_LONG}`
               : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile im Wasserplan.'
           }
-          actionLabel={capabilities.canMutatePlan ? 'Frischwassertank hinzufügen' : undefined}
+          actionLabel={capabilities.canUseComponentPalette ? 'Frischwassertank hinzufügen' : undefined}
           onAction={
-            capabilities.canMutatePlan
+            capabilities.canUseComponentPalette
               ? () => {
-                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
                   addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
                   requestAutoFit();
                 }
@@ -1826,7 +1957,7 @@ export function FlowCanvas() {
                 ) : undefined
               }
             />
-            <CanvasSearchBar />
+            <CanvasSearchBar session={searchSession} />
           </>
         ) : (
           <div
@@ -1919,8 +2050,7 @@ export function FlowCanvas() {
               onNodeDragStop={handleNodeDragStop}
               onPaneClick={() => {
                 setContextMenu(null);
-                setSelectedNodes([]);
-                setSelectedEdges([]);
+                clearSelection();
               }}
               aria-label={`${viewMode === 'water' ? 'Wasserplan' : 'Elektrik-Schaltplan'} Arbeitsfläche`}
               ariaLabelConfig={FLOW_ARIA_LABEL_CONFIG}
@@ -1987,7 +2117,7 @@ export function FlowCanvas() {
                     className={`inline-flex !h-9 !min-h-9 items-center gap-1.5 rounded border px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
                       minimapOpen
                         ? 'border-copper bg-copper/10 text-copper'
-                        : 'border-border bg-surface-raised text-foreground hover:bg-surface-hover'
+                        : 'border-control-border bg-surface-raised text-foreground hover:bg-surface-hover'
                     }`}
                   >
                     <MapIcon size={14} aria-hidden="true" />
@@ -2075,9 +2205,7 @@ export function FlowCanvas() {
                             setBackboneGrouping(!backboneGrouping);
                           }}
                           backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
-                          backboneGroupingDisabledReason={
-                            isSingleLineView ? 'Nur im Detailplan verfügbar' : undefined
-                          }
+                          backboneGroupingDisabledReason={disabledReasons.backboneGrouping}
                           detailLevel={detailLevel}
                           onSelectDetailLevel={setDetailLevel}
                         />
@@ -2117,7 +2245,7 @@ export function FlowCanvas() {
                 )}
 
                 <div className="planner-canvas-hud__search pointer-events-none flex w-full max-w-full justify-start md:w-auto">
-                  <CanvasSearchBar variant="slot" />
+                  <CanvasSearchBar variant="slot" session={searchSession} />
                 </div>
               </Panel>
 
@@ -2163,8 +2291,8 @@ export function FlowCanvas() {
 
       {contextMenu && <CanvasContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />}
 
-      <DynamicBOMModal />
-      <DynamicAutoWireReviewModal />
+      <BOMModalShell />
+      <AutoWireReviewModalShell />
     </>
   );
 }

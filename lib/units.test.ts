@@ -17,6 +17,8 @@ import {
   voltageFromPower,
   voltageFromResistance,
   conductorResistance,
+  voltageDrop,
+  crossSectionForVoltageDrop,
   voltsToMillivolts,
   millivoltsToVolts,
   dropFraction,
@@ -320,5 +322,63 @@ describe('lib/units — Laufzeitverhalten der Marken', () => {
   it('erzeugt keine Wrapper-Objekte', () => {
     expect(Object.keys(amps(1) as unknown as object)).toHaveLength(0);
     expect(amps(3) === 3).toBe(true);
+  });
+});
+
+describe('lib/units — parseDecimalString Ablehnung fehlerhafter Schreibweisen', () => {
+  it('lehnt mehrdeutige Trenner, ungültige Tausendergruppen und Nicht-Ziffern strikt ab', () => {
+    // Fall 1: Komma und Punkt gemischt
+    expect(parseDecimalString('1.234,56')).toBe(1234.56);
+    expect(parseDecimalString('1,234.56')).toBe(1234.56);
+    expect(parseDecimalString('1,2,3.4')).toBeNull(); // mehrfacher Tausendertrenner mit ungültiger Gruppenlänge
+    expect(parseDecimalString('1.2.3,4')).toBeNull(); // ungültige Tausendergruppe vor Komma
+    expect(parseDecimalString('1,234.5.6')).toBeNull(); // doppelter Dezimalpunkt -> splitOnce === null
+    expect(parseDecimalString('1.234,5,6')).toBeNull(); // doppeltes Dezimalkomma -> splitOnce === null
+    expect(parseDecimalString('1.234,5a')).toBeNull(); // nicht-numerische Nachkommastellen
+    expect(parseDecimalString('1234.567,89')).toBeNull(); // Tausender-Kopf > 3 Ziffern
+    expect(parseDecimalString('1a.234,56')).toBeNull(); // Nicht-Ziffer im Tausender-Kopf
+    expect(parseDecimalString('.5,2')).toBeNull(); // leerer Tausender-Kopf
+
+    // Fall 3: derselbe Trenner mehrfach
+    expect(parseDecimalString('1,000,000')).toBe(1000000);
+    expect(parseDecimalString('1.000.000')).toBe(1000000);
+    expect(parseDecimalString('1,2,3')).toBeNull();
+    expect(parseDecimalString('1.2.3')).toBeNull();
+    expect(parseDecimalString('1234,000,000')).toBeNull();
+    expect(parseDecimalString('.000.000')).toBeNull();
+
+    // Fall 2: genau ein Trenner (Dezimal vs. eindeutige deutsche Tausendergruppe)
+    expect(parseDecimalString('1.000')).toBe(1000);
+    expect(parseDecimalString('12.500')).toBe(12500);
+    expect(parseDecimalString('0.350')).toBe(0.35);
+    expect(parseDecimalString('2.5')).toBe(2.5);
+    expect(parseDecimalString('.5')).toBe(0.5);
+    expect(parseDecimalString(',5')).toBe(0.5);
+    expect(parseDecimalString('12,5a')).toBeNull();
+    expect(parseDecimalString('a,5')).toBeNull();
+    expect(parseDecimalString('12.')).toBeNull();
+    expect(parseDecimalString('12,')).toBeNull();
+
+    // Ohne Trenner
+    expect(parseDecimalString('42')).toBe(42);
+    expect(parseDecimalString('42x')).toBeNull();
+    // Überlauf -> Infinity -> null, sowie leere Nachkommastellen nach gemischtem Trenner
+    expect(parseDecimalString(`1${'0'.repeat(400)}`)).toBeNull();
+    expect(parseDecimalString('1.234,')).toBeNull();
+  });
+
+  it('deckt Guards in voltageDrop, crossSectionForVoltageDrop sowie maxMm2/maxWatts/minMm2 ab', () => {
+    expect(() => voltageDrop(amps(10), meters(2), mm2(2.5), 0 as never)).toThrow(RangeError);
+    expect(() => crossSectionForVoltageDrop(amps(10), meters(2), volts(0.36), 0 as never)).toThrow(
+      RangeError
+    );
+    expect(() => crossSectionForVoltageDrop(amps(10), meters(2), volts(0), 58 as never)).toThrow(RangeError);
+
+    expect(maxMm2(mm2(4), mm2(2.5))).toBe(4);
+    expect(maxMm2(mm2(2.5), mm2(4))).toBe(4);
+    expect(maxWatts(watts(100), watts(50))).toBe(100);
+    expect(maxWatts(watts(50), watts(100))).toBe(100);
+    expect(minMm2(mm2(4), mm2(2.5))).toBe(2.5);
+    expect(minMm2(mm2(2.5), mm2(4))).toBe(2.5);
   });
 });

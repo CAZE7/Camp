@@ -41,7 +41,7 @@ import {
 } from './pathUtils';
 import { nudgeOrthogonalPaths } from './nudge';
 import { routableNodes } from './routableNodes';
-import { checkRoutingInputs } from './routeInput';
+import { checkRoutingInputs, type RouteInputEdgeRef } from './routeInput';
 import {
   assignFanOut,
   portCross,
@@ -717,9 +717,9 @@ export type PortLanes = {
  * (`lib/routing/rules/portFanOut`, WP-9): Reihenfolge nach dem Quer-Versatz
  * des Gegenübers. Deterministisch; Gleichstand per Edge-ID (ADR 0010).
  */
-export function portFanOutLanes(
-  edges: RouteEdgeRef[],
-  resolve: (edge: RouteEdgeRef, kind: 'source' | 'target') => { x: number; y: number; position: Position }
+export function portFanOutLanes<TEdge extends RouteInputEdgeRef>(
+  edges: readonly TEdge[],
+  resolve: (edge: TEdge, kind: 'source' | 'target') => { x: number; y: number; position: Position }
 ): Map<string, PortLanes> {
   const lanes = new Map<string, PortLanes>();
   const groups = new Map<string, { normal: Point; requests: FanOutRequest[] }>();
@@ -830,7 +830,10 @@ function makeHandleResolver(nodes: RoutableNode[]) {
       target: { x: number; y: number; position: Position };
     }
   >();
-  return (edge: RouteEdgeRef, kind: 'source' | 'target'): { x: number; y: number; position: Position } => {
+  return (
+    edge: RouteInputEdgeRef,
+    kind: 'source' | 'target'
+  ): { x: number; y: number; position: Position } => {
     let resolved = resolvedByEdge.get(edge.id);
     if (!resolved) {
       const srcNode = nodeById.get(edge.source);
@@ -886,7 +889,7 @@ export function resolveRoutingEndpoints(
  */
 export function fanOutLanesForEdge(
   nodes: RoutableNode[],
-  edges: RouteEdgeRef[],
+  edges: readonly RouteInputEdgeRef[],
   edgeId: string
 ): PortLanes | undefined {
   // Renderer-Fallback (R8): auch hier gelten dieselben Eingaberegeln. Kanten
@@ -1491,8 +1494,8 @@ export function routeAllCables(
   });
   // ── DIAGNOSTIC: State C (Roh-Wegpunkte nach Routing, vor Postprocessing) ──
   recordPostRoutingState(
-    nodes as unknown as Parameters<typeof recordPostRoutingState>[0],
-    edges as unknown as Parameters<typeof recordPostRoutingState>[1],
+    nodes,
+    edges,
     raw.map((r) => ({
       edgeId: r.id,
       source: edgeById.get(r.id)?.source ?? '',
@@ -1630,8 +1633,8 @@ export function routeAllCables(
 
   // ── DIAGNOSTIC: State D (nach Nudge/BendMerge/Separation, vor Hopping) ──
   recordPostPostprocessingState(
-    nodes as unknown as Parameters<typeof recordPostPostprocessingState>[0],
-    edges as unknown as Parameters<typeof recordPostPostprocessingState>[1],
+    nodes,
+    edges,
     order.map((id) => ({
       edgeId: id,
       source: edgeById.get(id)?.source ?? '',

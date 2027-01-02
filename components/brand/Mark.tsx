@@ -11,7 +11,7 @@ export function Mark({ className, inverted = false }: { className?: string; inve
       )}
       aria-label="12V-Planer Startseite"
     >
-      <span className={cn('wordmark', inverted ? 'text-paper' : 'text-ink')}>12V-Planer</span>
+      <span className={cn('wordmark', inverted ? 'text-ink-on-inverted' : 'text-ink')}>12V-Planer</span>
     </Link>
   );
 }

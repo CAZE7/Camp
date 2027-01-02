@@ -124,8 +124,9 @@ export function HardwarePresetPicker({
 
   const presetMetaText = [manufacturer, model].filter(Boolean).join(' · ');
   const hasPresetId = Boolean(activePresetId?.trim());
-  const isCustomActive = Boolean(activePreset?.isCustom);
-  const isModified = presetComparison.isModified && Boolean(presetComparison.preset);
+  const isTypeMismatch = presetComparison.isTypeMismatch;
+  const isCustomActive = Boolean((activePreset ?? presetComparison.mismatchedPreset)?.isCustom);
+  const isModified = !isTypeMismatch && presetComparison.isModified && Boolean(presetComparison.preset);
   const canEdit = !readOnly && Boolean(onSelectPreset);
 
   const openPicker = () => {
@@ -243,7 +244,7 @@ export function HardwarePresetPicker({
                 <span
                   data-testid="hardware-preset-voltage-mismatch-badge"
                   aria-hidden="true"
-                  className="rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warn-warning tabular-nums"
+                  className="rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-warn-warning tabular-nums"
                 >
                   {supportedLabel}
                 </span>
@@ -253,7 +254,7 @@ export function HardwarePresetPicker({
             {preset.isCustom && (
               <span
                 data-testid={`hardware-preset-option-custom-badge-${preset.id}`}
-                className="inline-flex shrink-0 items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                className="inline-flex shrink-0 items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
               >
                 Eigenes Modell
               </span>
@@ -261,7 +262,7 @@ export function HardwarePresetPicker({
             {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
           </span>
         </span>
-        <span className="mt-0.5 block w-full font-mono text-[11px] leading-snug break-words text-muted-foreground tabular-nums">
+        <span className="mt-0.5 block w-full font-mono text-xs leading-snug break-words text-muted-foreground tabular-nums">
           {preset.specsSummary}
         </span>
       </button>
@@ -289,15 +290,23 @@ export function HardwarePresetPicker({
               {isCustomActive && (
                 <span
                   data-testid="hardware-preset-custom-badge"
-                  className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                  className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
                 >
                   Eigenes Modell
+                </span>
+              )}
+              {isTypeMismatch && (
+                <span
+                  data-testid="hardware-preset-type-mismatch-badge"
+                  className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground"
+                >
+                  Typabweichung
                 </span>
               )}
               {isModified && (
                 <span
                   data-testid="hardware-preset-adapted-badge"
-                  className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+                  className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground"
                 >
                   Angepasst
                 </span>
@@ -319,16 +328,24 @@ export function HardwarePresetPicker({
               {isCustomActive && (
                 <span
                   data-testid="hardware-preset-custom-badge"
-                  className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                  className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
                 >
                   Eigenes Modell
                 </span>
               )}
             </span>
+            {isTypeMismatch && (
+              <span
+                data-testid="hardware-preset-type-mismatch-badge"
+                className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground"
+              >
+                Typabweichung
+              </span>
+            )}
             {isModified && (
               <span
                 data-testid="hardware-preset-adapted-badge"
-                className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+                className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground"
               >
                 Angepasst
               </span>
@@ -337,7 +354,38 @@ export function HardwarePresetPicker({
         )}
       </div>
 
-      {isModified && presetComparison.preset ? (
+      {isTypeMismatch ? (
+        <div
+          data-testid="inspector-preset-type-mismatch"
+          className="mt-2 min-w-0 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+        >
+          <p className="leading-snug font-medium">
+            Modelltyp passt nicht zu diesem Bauteil
+            {presetMetaText || presetComparison.mismatchedPreset?.label ? (
+              <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
+                {presetMetaText || presetComparison.mismatchedPreset?.label}
+              </span>
+            ) : null}
+          </p>
+          <p className="mt-1 leading-snug text-muted-foreground">
+            Das verknüpfte Modell gehört zu einem anderen Komponententyp und kann hier nicht zurückgesetzt
+            werden. Bitte vom Modell lösen oder oben ein passendes Modell wählen.
+          </p>
+          {!readOnly && onDetachPreset && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                data-testid="inspector-preset-detach"
+                onClick={onDetachPreset}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Vom Modell lösen</span>
+              </button>
+            </div>
+          )}
+        </div>
+      ) : isModified && presetComparison.preset ? (
         <div
           data-testid="inspector-preset-modified"
           className="mt-2 min-w-0 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
@@ -345,13 +393,13 @@ export function HardwarePresetPicker({
           <p className="leading-snug font-medium">
             Abweichend vom Modell
             {presetMetaText ? (
-              <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+              <span className="mt-0.5 block font-mono text-xs font-normal break-words text-muted-foreground">
                 {presetMetaText}
               </span>
             ) : null}
           </p>
           {activePreset?.specsSummary && (
-            <p className="mt-0.5 font-mono text-[11px] break-words text-muted-foreground tabular-nums">
+            <p className="mt-0.5 font-mono text-xs break-words text-muted-foreground tabular-nums">
               {activePreset.specsSummary}
             </p>
           )}
@@ -365,7 +413,7 @@ export function HardwarePresetPicker({
                   type="button"
                   data-testid="inspector-preset-reset"
                   onClick={onResetPreset}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Auf Modellwerte zurücksetzen</span>
@@ -376,7 +424,7 @@ export function HardwarePresetPicker({
                   type="button"
                   data-testid="inspector-preset-detach"
                   onClick={onDetachPreset}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Vom Modell lösen</span>
@@ -394,7 +442,7 @@ export function HardwarePresetPicker({
             {activePreset?.specsSummary && (
               <p
                 data-testid="hardware-preset-specs-summary"
-                className="mt-0.5 font-mono text-[11px] break-words text-muted-foreground tabular-nums"
+                className="mt-0.5 font-mono text-xs break-words text-muted-foreground tabular-nums"
               >
                 {activePreset.specsSummary}
               </p>
@@ -405,7 +453,7 @@ export function HardwarePresetPicker({
               type="button"
               data-testid="inspector-preset-detach"
               onClick={onDetachPreset}
-              className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Vom Modell lösen</span>
@@ -444,7 +492,7 @@ export function HardwarePresetPicker({
               }}
               onKeyDown={handleSearchKeyDown}
               placeholder="Modell oder Marke suchen…"
-              className="min-h-11 w-full min-w-0 rounded border border-border bg-surface-raised py-2 pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring focus:outline-none"
+              className="min-h-11 w-full min-w-0 rounded border border-control-border bg-surface-raised py-2 pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring focus:outline-none"
             />
             {query && (
               <button
@@ -479,7 +527,7 @@ export function HardwarePresetPicker({
                   >
                     <div
                       id={`${listboxId}-group-custom`}
-                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
                     >
                       Eigene Modelle
                     </div>
@@ -495,7 +543,7 @@ export function HardwarePresetPicker({
                   >
                     <div
                       id={`${listboxId}-group-standard`}
-                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
                     >
                       {systemVoltage && !showIncompatible
                         ? `Katalog-Modelle (${systemVoltage} V)`
@@ -524,7 +572,7 @@ export function HardwarePresetPicker({
             {incompatibleCount > 0 && onToggleIncompatible && (
               <div
                 data-testid="hardware-preset-voltage-notice"
-                className="m-2 flex items-center justify-between gap-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-[11px] text-foreground"
+                className="m-2 flex items-center justify-between gap-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
               >
                 <span className="leading-snug">
                   {incompatibleCount} {incompatibleCount === 1 ? 'Modell' : 'Modelle'} anderer Spannung

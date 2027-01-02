@@ -30,7 +30,7 @@ export const PLANER_SCHRITTE: readonly { titel: string; text: string }[] = [
   },
   {
     titel: 'Verkabeln, Kabelplan pflegen und live prüfen',
-    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet für jede Leitung Querschnitt und Sicherung. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.',
+    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, trennt getrennte DC-Spannungsinseln (z. B. 12-V-Starter- und 24-V-/48-V-Aufbaubank über Ladebooster), berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet Querschnitt, Sicherung sowie die regionale 12-Monats-Solar-Energiebilanz. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.',
   },
   {
     titel: 'Stückliste, Kabelschuh-Liste und Druckpaket exportieren',
@@ -123,7 +123,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   {
     question: 'Bleibt mein Schaltplan privat, und was kostet der Planer?',
     answer:
-      'Der Planer ist kostenlos und ohne Konto nutzbar. Dein Plan wird nur lokal in deinem Browser gespeichert (localStorage) — es gibt keinen Server, auf den er hochgeladen wird. Weitergeben kannst du ihn trotzdem: als PNG-Bild mit dezentem Wasserzeichen für Foren und Facebook-Gruppen oder als Link, der den Plan komprimiert im Adress-Hash (#plan=) trägt und ihn beim Öffnen direkt wieder auf die Zeichenfläche lädt.',
+      'Der Planer ist kostenlos und ohne Konto nutzbar. Mehrere Fahrzeugpläne werden nur lokal in deinem Browser gespeichert (IndexedDB-Projektbibliothek mit Fallback auf localStorage) — es gibt keinen Server, auf den sie hochgeladen werden. Weitergeben kannst du einen Plan trotzdem: als PNG-Bild oder 1000×1500-Pinterest-Pin für Foren und Gruppen oder standardmäßig als schreibgeschützten Link im Adress-Hash (#plan=...&view=ro) samt kopierbarem Foren-Markdown, der in isolierter Ansicht öffnet und deine eigenen lokalen Projekte nicht überschreibt.',
   },
 ];
 

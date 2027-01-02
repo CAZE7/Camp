@@ -1,5 +1,3 @@
-import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
-import { bildZuSchemaKnoten, freigegebeneBilder } from '@/lib/seo/bildSitemap';
 import {
   breadcrumbNode,
   collectionItemListNode,
@@ -13,14 +11,15 @@ import {
   webPageNode,
   type BreadcrumbItem,
   type HowToStep,
+  type JsonLdNode,
   type SoftwareHelpReference,
 } from '@/lib/seo/jsonLd';
 import { pageByPath } from '@/lib/seo/inventory';
 import type { NormEntry } from '@/lib/seo/normCatalog';
+import { structuredDataImagesForPage } from '@/lib/seo/previewImages';
 import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { FaqEntry } from '@/lib/seo/types';
-import { siteUrl } from '@/lib/site';
 
 /**
  * Strukturierte WebPage-/CollectionPage-/WebApplication-/TechArticle-/HowTo-Knoten
@@ -43,6 +42,7 @@ export function PageStructuredData({
   collectionItems,
   citations,
   softwareHelp,
+  extraJsonLdNodes,
 }: {
   path: string;
   faqEntries?: readonly FaqEntry[];
@@ -51,6 +51,7 @@ export function PageStructuredData({
   collectionItems?: readonly { name: string; path: string }[];
   citations?: readonly NormEntry[];
   softwareHelp?: readonly SoftwareHelpReference[];
+  extraJsonLdNodes?: readonly JsonLdNode[];
 }) {
   const page = pageByPath(path);
   if (!page) throw new Error(`Strukturierte Daten: Route "${path}" fehlt im SEO-Inventar.`);
@@ -89,10 +90,7 @@ export function PageStructuredData({
     ...(breadcrumbId ? [breadcrumbId] : []),
   ];
 
-  const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
-  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
-  const articleImage =
-    bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
+  const { webPageImages, media: articleImage } = structuredDataImagesForPage(page);
 
   const nodes = [
     webPageNode({
@@ -100,6 +98,7 @@ export function PageStructuredData({
       name: page.h1,
       description: page.description,
       type: isCollectionPage ? 'CollectionPage' : 'WebPage',
+      images: webPageImages,
       ...(page.contentRevision ? { dateModified: page.contentRevision } : {}),
       ...(mainEntityId ? { mainEntityId } : {}),
       ...(hasPartIds.length > 0 ? { hasPartIds } : {}),
@@ -159,6 +158,7 @@ export function PageStructuredData({
       ? [collectionItemListNode({ path: page.path, name: page.h1, items: collectionItems })]
       : []),
     ...(hasBreadcrumb ? [breadcrumbNode({ path: page.path, items: breadcrumbItems })] : []),
+    ...(extraJsonLdNodes ?? []),
   ];
 
   return (

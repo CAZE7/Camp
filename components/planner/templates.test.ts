@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { verifyPlan } from '../../lib/verify';
 import { buildAcSystem } from '../../lib/electricalGraph/acSystem';
 import { classifySystemVoltage } from '../../lib/electricalGraph/powerSystem';
+import {
+  checkInvariants,
+  type InvariantId,
+  type NodeRect,
+  type RoutedEdge,
+} from '../../lib/routing/invariants';
 import { volts } from '../../lib/units';
 import { parsePlannerProject, serializePlannerProject } from '../../store/projectFile';
 import {
@@ -11,6 +17,9 @@ import {
   persistOptions,
 } from '../../store/slices/persistence';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { nodeObstacleMap } from '../edges/utils/pathfinding';
+import { routeAllCables } from '../edges/utils/routeAll';
+import { compareNodeToPreset } from '../registry/hardwarePresets';
 import {
   buildStructuredStarterPlan,
   isStarterPlan,
@@ -704,6 +713,84 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
         (ev) => ev.ruleId === 'AMP-010-busbar-ampacity' || ev.ruleId === 'AMP-011-shunt-ampacity'
       );
       expect(ampBusbarShunt, `${template.id} AMP-010/011 Befunde`).toEqual([]);
+    }
+  });
+
+  it('alle Knoten mit presetId in eingebauten Vorlagen entsprechen ihrem Hardware-Preset ohne Drift', () => {
+    let checkedPresetNodes = 0;
+    for (const [templateId, template] of Object.entries(TEMPLATES_DICT)) {
+      for (const node of template.nodes) {
+        const presetId = (node.data as { presetId?: unknown } | undefined)?.presetId;
+        if (typeof presetId !== 'string' || presetId.trim() === '') continue;
+        checkedPresetNodes += 1;
+        const comparison = compareNodeToPreset(node);
+        expect(
+          comparison.preset,
+          `${templateId}/${node.id}: unbekanntes Preset "${presetId}"`
+        ).not.toBeNull();
+        expect(
+          comparison.isModified,
+          `${templateId}/${node.id} (${presetId}) weicht vom Preset ab: ${JSON.stringify(comparison.changedFields)}`
+        ).toBe(false);
+      }
+    }
+    expect(checkedPresetNodes).toBeGreaterThan(0);
+  });
+
+  it('alle 9 kanonischen Vorlagen routen ohne Invarianten-Verstöße (I1–I7) und ohne Hindernis-Fallbacks', () => {
+    const canonicalTemplateIds = [
+      'minimalist',
+      'allrounder',
+      'autark',
+      'kastenwagen',
+      'autark-24v',
+      'autark-48v',
+      'nvs-230v',
+      'ebl-retrofit',
+      'powerstation-hybrid',
+    ] as const;
+    const invariantIds: readonly InvariantId[] = ['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7'];
+
+    for (const templateId of canonicalTemplateIds) {
+      const template = TEMPLATES_DICT[templateId];
+      expect(template, `Vorlage fehlt: ${templateId}`).toBeDefined();
+      if (!template) continue;
+
+      const routes = routeAllCables(template.nodes, template.edges);
+      const obstacleMap = nodeObstacleMap(template.nodes);
+      const rects: NodeRect[] = [...obstacleMap.entries()].map(([id, rect]) => ({ id, ...rect }));
+
+      const routed: RoutedEdge[] = [];
+      const missingEdgeIds: string[] = [];
+      const fallbackEdgeIds: string[] = [];
+
+      for (const edge of template.edges) {
+        const result = routes.get(edge.id);
+        if (!result) {
+          missingEdgeIds.push(edge.id);
+          continue;
+        }
+        if (result.fallbackHitsObstacles) {
+          fallbackEdgeIds.push(edge.id);
+        }
+        routed.push({
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+          waypoints: result.waypoints,
+        });
+      }
+
+      expect(missingEdgeIds, `${templateId}: fehlende Routen`).toEqual([]);
+      expect(fallbackEdgeIds, `${templateId}: Hindernis-Fallbacks`).toEqual([]);
+
+      const report = checkInvariants(routed, rects);
+      for (const invariantId of invariantIds) {
+        expect(
+          report[invariantId],
+          `${templateId}: ${invariantId}-Verstöße: ${report[invariantId].map((v) => `${v.edgeId} (${v.detail})`).join('; ')}`
+        ).toEqual([]);
+      }
     }
   });
 });

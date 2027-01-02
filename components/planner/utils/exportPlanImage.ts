@@ -97,7 +97,7 @@ export function buildPinterestSummaryItems(
   if (viewMode === 'water') {
     const freshTanks = realNodes.filter((n) => isPlannerNodeType(n, 'freshWaterTank'));
     if (freshTanks.length > 0) {
-      const totalL = freshTanks.reduce((sum, n) => sum + numericField(n.data, 'capacity'), 0);
+      const totalL = freshTanks.reduce((sum, n) => sum + numericField(n.data, 'capacityLiters'), 0);
       items.push({
         label: 'Frischwasser',
         value: totalL > 0 ? `${Math.round(totalL)} L` : `${freshTanks.length}× Tank`,
@@ -109,7 +109,7 @@ export function buildPinterestSummaryItems(
     }
     const grayTanks = realNodes.filter((n) => isPlannerNodeType(n, 'grayWaterTank'));
     if (grayTanks.length > 0) {
-      const totalL = grayTanks.reduce((sum, n) => sum + numericField(n.data, 'capacity'), 0);
+      const totalL = grayTanks.reduce((sum, n) => sum + numericField(n.data, 'capacityLiters'), 0);
       items.push({
         label: 'Grauwasser',
         value: totalL > 0 ? `${Math.round(totalL)} L` : `${grayTanks.length}× Tank`,
@@ -605,14 +605,8 @@ export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise
   ]);
   const state = usePlannerStore.getState();
   const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
-  const nodes: Node[] =
-    viewMode === 'water'
-      ? ((state.waterNodes ?? []) as unknown as Node[])
-      : (state.nodes as unknown as Node[]);
-  const edges: Edge[] =
-    viewMode === 'water'
-      ? ((state.waterEdges ?? []) as unknown as Edge[])
-      : ((state.edges ?? []) as unknown as Edge[]);
+  const nodes: Node[] = viewMode === 'water' ? (state.waterNodes ?? []) : state.nodes;
+  const edges: Edge[] = viewMode === 'water' ? (state.waterEdges ?? []) : (state.edges ?? []);
 
   const renderer = format === 'svg' ? htmlToImage.toSvg : htmlToImage.toPng;
   return withClearedSelection(usePlannerStore, async () => {
@@ -676,10 +670,7 @@ export async function capturePlanImage(options?: { watermark?: boolean }): Promi
   const state = usePlannerStore.getState();
   const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
   const identity = planCaptureIdentity(state);
-  const nodes: Node[] =
-    viewMode === 'water'
-      ? ((state.waterNodes ?? []) as unknown as Node[])
-      : (state.nodes as unknown as Node[]);
+  const nodes: Node[] = viewMode === 'water' ? (state.waterNodes ?? []) : state.nodes;
 
   return withClearedSelection(usePlannerStore, async () => {
     const image = await renderToDataUrl(toPng, nodes, options?.watermark ?? false);

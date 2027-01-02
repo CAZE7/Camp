@@ -18,7 +18,7 @@ function shownFuseRating(rating: unknown): number | null {
 }
 
 const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<FuseNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const fuseTypeLabel = isFuseType(data.fuseType) ? FUSE_TYPE_LABELS[data.fuseType] : null;
@@ -46,8 +46,11 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Sicherungskasten')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Sicherungskasten',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Sicherungskasten'}
         >
           {data.label || 'Sicherungskasten'}
@@ -65,7 +68,7 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+          <div {...getEditableFieldProps('rating', data.rating ?? '')}>
             {/* Kein Nennstrom eingetragen = fehlende Angabe, KEIN Wert „0 A“ (kein stiller Fallback). */}
             {shownFuseRating(data.rating) !== null
               ? `Sicherung: ${shownFuseRating(data.rating)} A`

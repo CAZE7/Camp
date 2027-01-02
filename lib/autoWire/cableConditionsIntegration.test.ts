@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { sizeDcEdges, sizeAcEdges, applyFuseSizes, markInfeasibleSizing } from './sizing';
 import { performAutoWiring } from '../autoWire';
 import { cableSizingFor } from '../cableConditions';
+import { verifyPlan } from '../verify/pipeline';
 import type { CableEdge } from './primitives';
 import type { Node } from '../domain/graph';
 import type { Volts } from '../units';
@@ -73,7 +74,11 @@ describe('AutoWire-Sizing mit Verlegebedingungen', () => {
   });
 
   it('Herstellerangabe I_z = 25 A ⇒ kein 50-A-Schutzorgan, Plan wird als nicht ausführbar markiert', () => {
-    const data = dimension({ installationCondition: 'datasheet', manufacturerIzA: 25 });
+    // Bei MAX_CROSS_SECTION (185 mm²) kann AutoWire nicht weiter hochdimensionieren,
+    // sodass `manufacturerIzA = 25 A` für diesen Querschnitt gültig bleibt und die
+    // Sicherung auf ≤ 25 A begrenzt (kleinere Querschnitte werden hochdimensioniert
+    // und verwerfen dabei ihr veraltetes Datenblatt-I_z).
+    const data = dimension({ crossSection: 185, installationCondition: 'datasheet', manufacturerIzA: 25 });
     expect(data.fuseSize).toBeLessThanOrEqual(25);
     // Der Laststrom (30 A) ist mit diesem Datenblatt nicht mehr absicherbar:
     // der Marker bleibt sichtbar, statt den Plan „geeignet" zu nennen.
@@ -198,9 +203,25 @@ describe('performAutoWiring erhält Verlegebedingungen und i2A über wiederholte
     const sizing = cableSizingFor({ installationCondition: 'engine-bay' });
 
     expect(restored.data?.installationCondition).toBe('engine-bay');
-    expect(restored.data?.i2A).toBe(240);
     expect(restored.data?.crossSection).toBeGreaterThanOrEqual(referenceCrossSection);
     expect(restored.data?.fuseSize).toBeLessThanOrEqual(sizing.maxFuse(restored.data!.crossSection!));
+    // Da die Verlegebedingung `engine-bay` den Sicherungsnennstrom verändert
+    // (160 A → 125 A), wird das veraltete `i2A` des Vorlaufs verworfen.
+    expect(restored.data?.fuseSize).not.toBe(targetEdge.data?.fuseSize);
+    expect(restored.data?.i2A).toBeUndefined();
+
+    // Bei unverändertem Sicherungsnennstrom bleibt ein gültiges `i2A` über
+    // erneute Auto-Wire-Läufe erhalten.
+    const withMatchingI2 = second.edges.map((edge) =>
+      edge.id === restored.id ? { ...edge, data: { ...edge.data, i2A: 200 } } : edge
+    );
+    const third = performAutoWiring(second.nodes, withMatchingI2)!;
+    const preserved = third.edges.find(
+      (edge) =>
+        edge.source === targetEdge.source && edge.target === targetEdge.target && edge.targetHandle === 'plus'
+    )!;
+    expect(preserved.data?.fuseSize).toBe(restored.data?.fuseSize);
+    expect(preserved.data?.i2A).toBe(200);
   });
 
   it('erhält eigene Verlegebedingungen inklusive negativer Umgebungstemperatur und Datenblatt-Iz', () => {
@@ -292,5 +313,132 @@ describe('performAutoWiring erhält Verlegebedingungen und i2A über wiederholte
       expect('manufacturerIzA' in (candidate.data ?? {})).toBe(false);
       expect('i2A' in (candidate.data ?? {})).toBe(false);
     }
+  });
+
+  it('Szenario 2: verwirft manufacturerIzA beim Verkleinern einer 120-mm²-Auto-Kante auf 2,5 mm², sodass Überlast AMP-001 und AMP-002 meldet', () => {
+    const initialNodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, bmsContinuousDischarge: 200 },
+      },
+      {
+        id: 'load',
+        type: 'inverter',
+        position: { x: 300, y: 0 },
+        data: { label: 'Wechselrichter', continuousPower: 1800, watts: 1800, hours: 1 }, // ~150 A
+      },
+    ];
+    const first = performAutoWiring(initialNodes, [])!;
+    const loadPlusEdge = first.edges.find(
+      (edge) =>
+        edge.data?.autoWired === true &&
+        edge.target === 'load' &&
+        edge.sourceHandle === 'plus' &&
+        edge.targetHandle === 'plus'
+    )!;
+    expect(loadPlusEdge).toBeDefined();
+
+    // Nutzer hatte vorher eine 120-mm²-Kante mit Datenblatt-Iz = 180 A eingetragen
+    const withDatasheetEdges: CableEdge[] = first.edges.map((edge) => {
+      if (edge.id === loadPlusEdge.id) {
+        return {
+          ...edge,
+          data: {
+            ...edge.data,
+            length: 0.5,
+            crossSection: 120,
+            installationCondition: 'datasheet',
+            manufacturerIzA: 180,
+          },
+        };
+      }
+      if (edge.source === 'load' || edge.target === 'load') {
+        return { ...edge, data: { ...edge.data, length: 0.5 } };
+      }
+      return edge;
+    });
+
+    // Last wird auf ~10 A (120 W) reduziert und AutoWire erneut ausgeführt
+    const loweredNodes: Node[] = first.nodes.map((node) =>
+      node.id === 'load' ? { ...node, data: { ...node.data, continuousPower: 120, watts: 120 } } : node
+    );
+    const second = performAutoWiring(loweredNodes, withDatasheetEdges)!;
+    const downsizedEdge = second.edges.find((edge) => edge.id === loadPlusEdge.id)!;
+
+    expect(downsizedEdge.data?.crossSection).toBe(2.5);
+    expect(downsizedEdge.data?.manufacturerIzA).toBeUndefined();
+    expect(downsizedEdge.data?.installationCondition).toBeUndefined();
+    expect('manufacturerIzA' in (downsizedEdge.data ?? {})).toBe(false);
+    expect('installationCondition' in (downsizedEdge.data ?? {})).toBe(false);
+    expect(downsizedEdge.data?.fuseSize).toBeLessThanOrEqual(15);
+
+    // Wird diese 2,5-mm²-Leitung später mit 100 A (1200 W) und 125-A-Sicherung belastet,
+    // müssen AMP-001 und AMP-002 die Überlastung melden (kein stilles Bestehen durch altes 180-A-Iz).
+    const overloadedNodes: Node[] = second.nodes.map((node) =>
+      node.id === 'load'
+        ? { ...node, type: 'consumer', data: { label: 'Großverbraucher', watts: 1200, hours: 1 } }
+        : node
+    );
+    const overloadedEdges: CableEdge[] = second.edges.map((edge) =>
+      edge.id === loadPlusEdge.id
+        ? { ...edge, data: { ...edge.data, fuseSize: 125, fuseType: 'mega', i2A: 250 } }
+        : edge
+    );
+    const report = verifyPlan({ nodes: overloadedNodes, edges: overloadedEdges });
+    const ruleIds = report.events
+      .filter((event) => event.kind === 'VIOLATION' && event.entity.id === loadPlusEdge.id)
+      .map((event) => event.ruleId);
+    expect(ruleIds).toEqual(expect.arrayContaining(['AMP-001-ib-in-iz', 'AMP-002-i2-vs-iz']));
+  });
+
+  it('erhält custom und ambientC auf Auto-Kanten, wenn sich der Querschnitt ändert und manufacturerIzA entfernt wird', () => {
+    const initialNodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, bmsContinuousDischarge: 200 },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 120, hours: 1 },
+      },
+    ];
+    const first = performAutoWiring(initialNodes, [])!;
+    const loadPlusEdge = first.edges.find(
+      (edge) =>
+        edge.data?.autoWired === true &&
+        edge.target === 'load' &&
+        edge.sourceHandle === 'plus' &&
+        edge.targetHandle === 'plus'
+    )!;
+
+    const customEdges: CableEdge[] = first.edges.map((edge) =>
+      edge.id === loadPlusEdge.id
+        ? {
+            ...edge,
+            data: {
+              ...edge.data,
+              length: 0.5,
+              crossSection: 120,
+              installationCondition: 'custom',
+              ambientC: 50,
+              manufacturerIzA: 180,
+            },
+          }
+        : edge
+    );
+
+    const second = performAutoWiring(first.nodes, customEdges)!;
+    const updatedEdge = second.edges.find((edge) => edge.id === loadPlusEdge.id)!;
+
+    expect(updatedEdge.data?.crossSection).toBeLessThan(120);
+    expect(updatedEdge.data?.manufacturerIzA).toBeUndefined();
+    expect(updatedEdge.data?.installationCondition).toBe('custom');
+    expect(updatedEdge.data?.ambientC).toBe(50);
   });
 });

@@ -66,6 +66,63 @@ export interface CreatePinPayload {
   altText?: string;
 }
 
+export type PinterestAnalyticsMetricType = 'IMPRESSION' | 'SAVE' | 'PIN_CLICK' | 'OUTBOUND_CLICK';
+
+export type PinterestAnalyticsAppType = 'ALL' | 'MOBILE' | 'TABLET' | 'WEB';
+
+export type PinterestClaimedContentFilter = 'OTHER' | 'OUR' | 'BOTH';
+
+export type PinterestContentTypeFilter = 'ALL' | 'PAID' | 'ORGANIC';
+
+export type PinterestSourceFilter = 'ALL' | 'YOUR_PINS' | 'OTHER_PINS';
+
+export interface PinterestAnalyticsQuery {
+  /** Inclusive start date in `YYYY-MM-DD` format. */
+  startDate: string;
+  /** Inclusive end date in `YYYY-MM-DD` format. */
+  endDate: string;
+  metricTypes?: readonly PinterestAnalyticsMetricType[];
+  appTypes?: PinterestAnalyticsAppType;
+}
+
+export interface PinterestAccountAnalyticsQuery extends PinterestAnalyticsQuery {
+  fromClaimedContent?: PinterestClaimedContentFilter;
+  contentType?: PinterestContentTypeFilter;
+  source?: PinterestSourceFilter;
+}
+
+export interface PinterestMetricSummary {
+  impressions: number;
+  saves: number;
+  pinClicks: number;
+  outboundClicks: number;
+  /** Ratio `saves / impressions` (e.g. `0.015` = 1.5%); `0` when `impressions <= 0`. */
+  saveRate: number;
+  /** Ratio `outboundClicks / impressions` (e.g. `0.01` = 1.0%); `0` when `impressions <= 0`. */
+  outboundCtr: number;
+}
+
+export interface PinterestDailyMetricPoint {
+  date: string;
+  dataStatus?: string;
+  metrics: PinterestMetricSummary;
+}
+
+export interface PinterestAccountAnalytics {
+  startDate: string;
+  endDate: string;
+  summary: PinterestMetricSummary;
+  dailyMetrics: readonly PinterestDailyMetricPoint[];
+}
+
+export interface PinterestPinAnalytics {
+  pinId: string;
+  startDate: string;
+  endDate: string;
+  summary: PinterestMetricSummary;
+  dailyMetrics: readonly PinterestDailyMetricPoint[];
+}
+
 /**
  * Narrow transport interface covering read/analytics lookup and guarded
  * create/update writes only. Delete operations are intentionally excluded.
@@ -76,6 +133,8 @@ export interface PinterestTransport {
   createBoard(payload: CreateBoardPayload): Promise<PinterestBoard>;
   updateBoard(boardId: string, payload: UpdateBoardPayload): Promise<PinterestBoard>;
   createPin(payload: CreatePinPayload): Promise<PinterestPin>;
+  getAccountAnalytics(query: PinterestAccountAnalyticsQuery): Promise<PinterestAccountAnalytics>;
+  getPinAnalytics(pinId: string, query: PinterestAnalyticsQuery): Promise<PinterestPinAnalytics>;
 }
 
 export interface ValidationIssue {

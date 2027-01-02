@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow,
   Background,
-  Controls,
   ReactFlowProvider,
   useReactFlow,
   type FitViewOptions,
@@ -16,12 +15,16 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/NativeSelect';
+import { useUnmountFocusHandoff } from '@/components/ui/useUnmountFocusHandoff';
 import { cn } from '@/lib/utils';
 import { readSavedVehicleTemplateId, writeSavedVehicleTemplateId } from '@/lib/onboardingPlan';
+import { evaluateRoofSolarTarget, type RoofSolarPlacementPlan } from '@/lib/roofSolarTarget';
+import { useAppStore } from '@/lib/store';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { useDachNodes } from './hooks/useDachNodes';
 import { DachHandoffCard, DachPanel, DachSelectedNodeEditor } from './components/DachPanel';
 import { useMediaQuery } from '@/components/planner/hooks/useMediaCapabilities';
+import { LocalizedFlowControls } from '@/components/planner/ui/LocalizedFlowControls';
 import { usePhoneSheetFocus } from '@/components/planner/ui/usePhoneSheetFocus';
 import RoofBackgroundNode from '@/components/nodes/RoofBackgroundNode';
 import RoofSolarNode from '@/components/nodes/RoofSolarNode';
@@ -38,6 +41,7 @@ import {
   X as XIcon,
   SlidersHorizontal,
   ArrowRight,
+  Zap,
 } from 'lucide-react';
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt.
@@ -90,6 +94,14 @@ function describeOverrun(node: Node<RoofNodeData>, roofWidthCm: number, roofHeig
   return `${label} ragt ${overruns.join(', ')}.`;
 }
 
+function isPlacedRoofNode(node: Node<RoofNodeData>): boolean {
+  return node.type === 'roofSolar' || node.type === 'roofWindow';
+}
+
+function getRoofNodeLabel(node: Node<RoofNodeData>): string {
+  return node.data?.label || (node.type === 'roofSolar' ? 'Solarpanel' : 'Dachfenster');
+}
+
 function trackDachUsed(): void {
   if (typeof window === 'undefined') return;
   track('calc_used', { calc_name: 'dach', page_path: window.location.pathname });
@@ -116,11 +128,36 @@ function DachPlanerCanvas() {
     updateSelectedNodeHeight,
     updateSelectedNodePosition,
     nudgeSelectedNode,
+    deleteSelectedNode,
     totalRoofSolarWatts,
+    hasCustomSolarLayout,
+    placeSolarTargetPanels,
     validateNodes,
     onNodeResize,
     resetToDefaults,
   } = useDachNodes(selectedVehicle, setSelectedVehicleId);
+
+  const sizingHandoff = useAppStore((state) => state.sizingHandoff);
+  const solarTarget = sizingHandoff?.solar;
+  const [statusAnnouncement, setStatusAnnouncement] = useState('');
+  const [dismissedSolarUpdatedAt, setDismissedSolarUpdatedAt] = useState<number | null>(null);
+  const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
+  const [placementFeedback, setPlacementFeedback] = useState<{
+    vehicleId: string;
+    plan: RoofSolarPlacementPlan;
+  } | null>(null);
+
+  const solarTargetProgress = useMemo(
+    () => (solarTarget ? evaluateRoofSolarTarget(solarTarget, totalRoofSolarWatts) : null),
+    [solarTarget, totalRoofSolarWatts]
+  );
+
+  const showSolarTargetBanner = Boolean(
+    solarTarget && solarTargetProgress && dismissedSolarUpdatedAt !== solarTarget.updatedAt
+  );
+
+  const activePlacementFeedback =
+    placementFeedback && placementFeedback.vehicleId === selectedVehicleId ? placementFeedback.plan : null;
 
   // Hydrate vehicle from URL (?vehicle=) or shared planner profile after mount
   // to avoid SSR/client hydration mismatches.
@@ -140,12 +177,47 @@ function DachPlanerCanvas() {
   const handleSelectVehicle = useCallback((vehicleId: string) => {
     setSelectedVehicleId(vehicleId);
     writeSavedVehicleTemplateId(vehicleId);
+    setConfirmReplaceOpen(false);
+    setPlacementFeedback(null);
     trackDachUsed();
   }, []);
 
+  const executePlaceSolarTarget = useCallback(() => {
+    if (!solarTarget) return;
+    const plan = placeSolarTargetPanels(solarTarget);
+    setConfirmReplaceOpen(false);
+    setPlacementFeedback({ vehicleId: selectedVehicleId, plan });
+    if (plan.fitsAll) {
+      setStatusAnnouncement(
+        `${plan.placedCount} ${plan.placedCount === 1 ? 'Solarmodul' : 'Solarmodule'} (${plan.placedWatts} Wp) wurden in der Safe Zone platziert.`
+      );
+    } else if (plan.placedCount === 0) {
+      setStatusAnnouncement(
+        `Auf dem gewählten Fahrzeugdach passt kein Modul (${plan.targetWatts} Wp Ziel) ohne Überlappung in die Safe Zone.`
+      );
+    } else {
+      setStatusAnnouncement(
+        `Auf dem gewählten Fahrzeugdach passen nur ${plan.placedCount} von ${plan.requestedCount} Modulen (${plan.placedWatts} Wp statt ${plan.targetWatts} Wp) ohne Überlappung in die Safe Zone.`
+      );
+    }
+    trackDachUsed();
+  }, [placeSolarTargetPanels, selectedVehicleId, solarTarget]);
+
+  const handleRequestPlaceSolarTarget = useCallback(() => {
+    if (!solarTarget) return;
+    if (hasCustomSolarLayout) {
+      setConfirmReplaceOpen(true);
+      return;
+    }
+    executePlaceSolarTarget();
+  }, [executePlaceSolarTarget, hasCustomSolarLayout, solarTarget]);
+
   const { screenToFlowPosition } = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  const desktopSidebarRef = useRef<HTMLElement>(null);
   const nextNodeSeqRef = useRef(0);
+  const pendingDeleteFocusRef = useRef<{ nextNodeId: string | null } | null>(null);
+  const [deleteFocusSeq, setDeleteFocusSeq] = useState(0);
 
   const roofWidthCm = Math.round(selectedVehicle.roofWidth * 100);
   const roofHeightCm = Math.round(selectedVehicle.roofLength * 100);
@@ -153,6 +225,17 @@ function DachPlanerCanvas() {
   const invalidNodes = useMemo(
     () => nodes.filter((n) => n.data?.isInvalid && (n.type === 'roofSolar' || n.type === 'roofWindow')),
     [nodes]
+  );
+
+  const invalidOverrunItems = useMemo(
+    () =>
+      invalidNodes
+        .map((n) => ({
+          id: n.id,
+          text: describeOverrun(n, roofWidthCm, roofHeightCm),
+        }))
+        .filter((item): item is { id: string; text: string } => Boolean(item.text)),
+    [invalidNodes, roofWidthCm, roofHeightCm]
   );
 
   const overlappingNodes = useMemo(
@@ -183,9 +266,16 @@ function DachPlanerCanvas() {
     if (placementCount > 0) setOnboardingOpen(false);
   }
 
+  const announceNodeAdded = useCallback((label: string, nextCount: number) => {
+    setStatusAnnouncement(
+      `${label} wurde auf das Dach gesetzt. ${nextCount} ${nextCount === 1 ? 'Element' : 'Elemente'} auf dem Dach.`
+    );
+  }, []);
+
   const addNode = useCallback(
     (type: 'roofSolar' | 'roofWindow') => {
       const isSolar = type === 'roofSolar';
+      const label = isSolar ? 'Solarpanel' : 'Dachfenster';
       const widthPx = isSolar ? 200 : 80;
       const heightPx = isSolar ? 120 : 80;
       // Freie Position innerhalb der Safe Zone finden — einfacher Offset pro
@@ -203,7 +293,7 @@ function DachPlanerCanvas() {
         height: heightPx,
         style: { width: widthPx, height: heightPx },
         data: {
-          label: isSolar ? 'Solarpanel' : 'Dachfenster',
+          label,
           watts: isSolar ? 200 : undefined,
           width: isSolar ? 100 : 40,
           height: isSolar ? 60 : 40,
@@ -211,12 +301,13 @@ function DachPlanerCanvas() {
         },
       };
       setNodes((nds) => validateNodes([...nds, newNode]));
+      announceNodeAdded(label, placementCount + 1);
       if (isCompactViewport) {
         setActiveMobileSheet(null);
       }
       trackDachUsed();
     },
-    [isCompactViewport, nodes, onNodeResize, setNodes, validateNodes]
+    [announceNodeAdded, isCompactViewport, nodes, onNodeResize, placementCount, setNodes, validateNodes]
   );
 
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -231,6 +322,7 @@ function DachPlanerCanvas() {
       if (type !== 'roofSolar' && type !== 'roofWindow') return;
 
       const isSolar = type === 'roofSolar';
+      const label = isSolar ? 'Solarpanel' : 'Dachfenster';
       const widthPx = isSolar ? 200 : 80;
       const heightPx = isSolar ? 120 : 80;
       const flowPosition = screenToFlowPosition({
@@ -250,7 +342,7 @@ function DachPlanerCanvas() {
         height: heightPx,
         style: { width: widthPx, height: heightPx },
         data: {
-          label: isSolar ? 'Solarpanel' : 'Dachfenster',
+          label,
           watts: isSolar ? 200 : undefined,
           width: isSolar ? 100 : 40,
           height: isSolar ? 60 : 40,
@@ -259,9 +351,10 @@ function DachPlanerCanvas() {
       };
 
       setNodes((nds) => validateNodes([...nds, newNode]));
+      announceNodeAdded(label, placementCount + 1);
       trackDachUsed();
     },
-    [onNodeResize, screenToFlowPosition, setNodes, validateNodes]
+    [announceNodeAdded, onNodeResize, placementCount, screenToFlowPosition, setNodes, validateNodes]
   );
 
   const handleResetCanvas = useCallback(
@@ -296,8 +389,115 @@ function DachPlanerCanvas() {
     setActiveMobileSheet(null);
   }, []);
 
+  const handlePostDelete = useCallback(
+    (
+      deletedNodes: Node<RoofNodeData>[],
+      remainingPlacedNodes: Node<RoofNodeData>[],
+      options?: { closeMobileEditorSheet?: boolean }
+    ) => {
+      const deletedPlacedNodes = deletedNodes.filter(isPlacedRoofNode);
+      if (deletedPlacedNodes.length === 0) return;
+
+      const remainingCount = remainingPlacedNodes.length;
+      const remainingSuffix =
+        remainingCount === 0
+          ? 'Keine Elemente mehr auf dem Dach.'
+          : `Noch ${remainingCount} ${remainingCount === 1 ? 'Element' : 'Elemente'} auf dem Dach.`;
+
+      if (deletedPlacedNodes.length === 1) {
+        const label = getRoofNodeLabel(deletedPlacedNodes[0]!);
+        setStatusAnnouncement(`${label} wurde entfernt. ${remainingSuffix}`);
+      } else {
+        setStatusAnnouncement(`${deletedPlacedNodes.length} Elemente wurden entfernt. ${remainingSuffix}`);
+      }
+
+      if (isCompactViewport && activeMobileSheet !== null) {
+        if (options?.closeMobileEditorSheet) {
+          lastOpenedMobileSheetRef.current = 'editor';
+        }
+        setActiveMobileSheet(null);
+        return;
+      }
+
+      pendingDeleteFocusRef.current = {
+        nextNodeId: remainingPlacedNodes[0]?.id ?? null,
+      };
+      setDeleteFocusSeq((seq) => seq + 1);
+    },
+    [activeMobileSheet, isCompactViewport]
+  );
+
+  const handleDeleteSelectedNode = useCallback(() => {
+    if (!selectedNode) return;
+    const remainingPlacedNodes = nodes.filter((n) => n.id !== selectedNode.id && isPlacedRoofNode(n));
+
+    deleteSelectedNode();
+    trackDachUsed();
+    handlePostDelete([selectedNode], remainingPlacedNodes, { closeMobileEditorSheet: true });
+  }, [deleteSelectedNode, handlePostDelete, nodes, selectedNode]);
+
+  const handleNodesDelete = useCallback(
+    (deletedNodes: Node<RoofNodeData>[]) => {
+      const deletedPlacedNodes = deletedNodes.filter(isPlacedRoofNode);
+      if (deletedPlacedNodes.length === 0) return;
+
+      const deletedIds = new Set(deletedPlacedNodes.map((n) => n.id));
+      const remainingPlacedNodes = nodes.filter((n) => isPlacedRoofNode(n) && !deletedIds.has(n.id));
+
+      trackDachUsed();
+      handlePostDelete(deletedPlacedNodes, remainingPlacedNodes);
+    },
+    [handlePostDelete, nodes]
+  );
+
+  useEffect(() => {
+    if (deleteFocusSeq === 0) return;
+    const pending = pendingDeleteFocusRef.current;
+    if (!pending) return;
+    pendingDeleteFocusRef.current = null;
+
+    if (pending.nextNodeId && reactFlowWrapper.current) {
+      const nodeElements = reactFlowWrapper.current.querySelectorAll<HTMLElement>('.react-flow__node');
+      const nextNodeEl = Array.from(nodeElements).find((el) => el.dataset.id === pending.nextNodeId);
+      if (nextNodeEl?.isConnected) {
+        nextNodeEl.focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    if (isCompactViewport) {
+      if (mobileDockTriggerRefs.current.components?.isConnected) {
+        mobileDockTriggerRefs.current.components.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    if (desktopSidebarRef.current?.isConnected) {
+      desktopSidebarRef.current.focus({ preventScroll: true });
+    }
+  }, [deleteFocusSeq, isCompactViewport]);
+
+  const isMobileSheetOpen = isCompactViewport && activeMobileSheet !== null;
+  const showOnboardingBanner = onboardingOpen && placementCount === 0;
+  const { triggerRef: dismissOnboardingButtonRef, wrapAction: wrapDismissOnboardingAction } =
+    useUnmountFocusHandoff<HTMLButtonElement>({
+      visible: showOnboardingBanner,
+      resolveReturnFocus: () => {
+        if (typeof document !== 'undefined') {
+          const vehicleSelect = document.getElementById('dach-vehicle-select');
+          if (vehicleSelect instanceof HTMLElement && !vehicleSelect.hasAttribute('disabled')) {
+            return vehicleSelect;
+          }
+        }
+        return desktopSidebarRef.current;
+      },
+    });
+  const handleDismissOnboarding = wrapDismissOnboardingAction(() => {
+    setOnboardingOpen(false);
+  });
+
   usePhoneSheetFocus({
-    open: isCompactViewport && activeMobileSheet !== null,
+    open: isMobileSheetOpen,
     focusKey: activeMobileSheet,
     sheetRef: mobileSheetRef,
     onClose: closeMobileSheet,
@@ -399,33 +599,29 @@ function DachPlanerCanvas() {
   const validationStatusBlock = (
     <>
       {/* Validierungsliste */}
-      {invalidNodes.length > 0 && (
-        <div className="space-y-2">
+      {invalidOverrunItems.length > 0 && (
+        <div className="space-y-2" role="alert">
           <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-critical">
             Hinweise
           </h2>
-          <ul className="space-y-2" role="alert">
-            {invalidNodes.map((n) => {
-              const text = describeOverrun(n, roofWidthCm, roofHeightCm);
-              if (!text) return null;
-              return (
-                <li key={n.id} className="warn-card warn-card-critical text-sm">
-                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>{text}</span>
-                </li>
-              );
-            })}
+          <ul className="space-y-2">
+            {invalidOverrunItems.map(({ id, text }) => (
+              <li key={id} className="warn-card warn-card-critical text-sm">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <span>{text}</span>
+              </li>
+            ))}
           </ul>
         </div>
       )}
 
       {/* Überlappungswarnung */}
       {overlappingNodes.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2" role="alert">
           <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-warning">
             Überlappung
           </h2>
-          <ul className="space-y-2" role="alert">
+          <ul className="space-y-2">
             {overlappingNodes.map((n) => (
               <li key={n.id} className="warn-card warn-card-warning text-sm">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
@@ -451,13 +647,33 @@ function DachPlanerCanvas() {
 
   return (
     <div className="flex min-h-[78vh] flex-col">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+        data-testid="dach-status-announcement"
+      >
+        {statusAnnouncement}
+      </div>
       {/* Sub-Header mit Titel + Watt-KPI (einzelner primärer CTA liegt in der Schaltplan-Übergabe) */}
       <div className="border-b border-rule bg-bone px-4 py-2.5 lg:px-5 lg:py-3">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-          <h1 className={cn('font-display text-xl font-semibold text-ink md:text-2xl', outfit.className)}>
-            Dach-Planer
-          </h1>
-          <div className="text-right">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="kicker text-copper">Werkzeug</p>
+            <h1
+              className={cn(
+                'mt-0.5 font-display text-xl font-semibold tracking-tight text-ink md:text-2xl',
+                outfit.className
+              )}
+            >
+              Dach-Planer
+            </h1>
+            <p className="mt-0.5 max-w-2xl text-xs text-ink-soft sm:text-sm">
+              Solarmodule und Dachfenster maßstabsgetreu in der Safe Zone planen.
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
             <p className="kicker text-ink-soft">Solarleistung gesamt</p>
             <p className="measure text-xl font-semibold text-ink" aria-live="polite">
               {totalRoofSolarWatts} <span className="caption-xs font-semibold text-ink-soft">W</span>
@@ -466,8 +682,139 @@ function DachPlanerCanvas() {
         </div>
       </div>
 
+      {/* Ziel-Banner vom Solarrechner */}
+      {showSolarTargetBanner && solarTarget && solarTargetProgress && (
+        <section
+          data-testid="dach-solar-target-banner"
+          aria-label="Solarziel vom Solarrechner"
+          className="border-b border-rule bg-paper px-4 py-2.5 lg:px-5"
+        >
+          <div className="mx-auto flex max-w-6xl flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="flex items-center gap-2 text-sm text-ink">
+                  <Zap className="h-4 w-4 shrink-0 text-copper" aria-hidden="true" />
+                  <span>
+                    Ziel vom Solarrechner:{' '}
+                    <strong className="font-semibold text-ink">{solarTargetProgress.targetWatts} Wp</strong>{' '}
+                    <span className="measure font-mono text-xs text-ink-soft">
+                      ({solarTargetProgress.panelCount} × {solarTargetProgress.panelWatts} Wp)
+                    </span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="h-2 w-32 overflow-hidden border border-rule bg-bone sm:w-40"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={solarTargetProgress.percent}
+                    aria-label="Fortschritt zum Solarziel"
+                  >
+                    <div
+                      className={cn(
+                        'h-full transition-[width] duration-300',
+                        solarTargetProgress.isMet ? 'bg-ok' : 'bg-copper'
+                      )}
+                      style={{ width: `${solarTargetProgress.percent}%` }}
+                    />
+                  </div>
+                  <span
+                    data-testid="dach-solar-target-progress-text"
+                    className={cn(
+                      'measure font-mono text-xs font-medium whitespace-nowrap',
+                      solarTargetProgress.isMet ? 'text-ok' : 'text-copper'
+                    )}
+                  >
+                    {solarTargetProgress.currentWatts} / {solarTargetProgress.targetWatts} Wp (
+                    {solarTargetProgress.percent} %)
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="dach-place-target-panels"
+                  onClick={handleRequestPlaceSolarTarget}
+                  className="min-h-11 bg-copper px-3 text-xs font-medium text-on-signal hover:bg-copper/90"
+                >
+                  Module aufs Dach setzen
+                </Button>
+                <button
+                  type="button"
+                  data-testid="dach-dismiss-target-banner"
+                  onClick={() => {
+                    setDismissedSolarUpdatedAt(solarTarget.updatedAt);
+                    setConfirmReplaceOpen(false);
+                  }}
+                  aria-label="Solarziel-Banner schließen"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center border border-control-border bg-surface-raised text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                >
+                  <XIcon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {confirmReplaceOpen && (
+              <div
+                data-testid="dach-replace-solar-confirm"
+                className="warn-card warn-card-warning flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Vorhandene Solarmodule durch {solarTargetProgress.panelCount} ×{' '}
+                    {solarTargetProgress.panelWatts} Wp ersetzen? Dachfenster bleiben erhalten.
+                  </span>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="dach-replace-solar-cancel"
+                    onClick={() => setConfirmReplaceOpen(false)}
+                    className="min-h-11 text-xs"
+                  >
+                    Abbrechen
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="dach-replace-solar-confirm-btn"
+                    onClick={executePlaceSolarTarget}
+                    className="min-h-11 bg-copper text-xs font-medium text-on-signal hover:bg-copper/90"
+                  >
+                    Module ersetzen
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {activePlacementFeedback && !activePlacementFeedback.fitsAll && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="dach-solar-shortfall-notice"
+                className="warn-card warn-card-warning text-xs sm:text-sm"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {activePlacementFeedback.placedCount === 0
+                    ? `Auf dem gewählten Fahrzeugdach passt kein Modul (${activePlacementFeedback.targetWatts} Wp Ziel) ohne Überlappung in die Safe Zone.`
+                    : `Auf dem gewählten Fahrzeugdach passen nur ${activePlacementFeedback.placedCount} von ${activePlacementFeedback.requestedCount} Modulen (${activePlacementFeedback.placedWatts} Wp statt ${activePlacementFeedback.targetWatts} Wp) ohne Überlappung in die Safe Zone.`}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Onboarding */}
-      {onboardingOpen && placementCount === 0 && (
+      {showOnboardingBanner && (
         <div className="border-b border-rule bg-warn-info-bg px-4 py-3 lg:px-5">
           <div className="mx-auto flex max-w-6xl items-start justify-between gap-3">
             <div className="flex items-start gap-3 text-sm text-warn-info">
@@ -488,8 +835,9 @@ function DachPlanerCanvas() {
               </div>
             </div>
             <button
+              ref={dismissOnboardingButtonRef}
               type="button"
-              onClick={() => setOnboardingOpen(false)}
+              onClick={handleDismissOnboarding}
               className="flex h-11 w-11 shrink-0 items-center justify-center text-warn-info hover:bg-surface-raised/60 focus-visible:ring-2 focus-visible:ring-warn-info focus-visible:outline-none"
               aria-label="Anleitung schließen"
             >
@@ -513,6 +861,7 @@ function DachPlanerCanvas() {
         {/* Desktop-Sidebar (lg+) */}
         {!isCompactViewport && (
           <aside
+            ref={desktopSidebarRef}
             tabIndex={0}
             aria-label="Dach-Planer Werkzeuge"
             className="w-full shrink-0 overflow-y-auto border-b border-rule bg-bone p-4 lg:w-80 lg:border-r lg:border-b-0"
@@ -539,6 +888,8 @@ function DachPlanerCanvas() {
           ref={reactFlowWrapper}
           onDrop={onDrop}
           onDragOver={onDragOver}
+          inert={isMobileSheetOpen ? true : undefined}
+          aria-hidden={isMobileSheetOpen ? true : undefined}
         >
           <ErrorBoundary
             fallback={(reset) => (
@@ -583,13 +934,14 @@ function DachPlanerCanvas() {
               nodes={benannteNodes}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
+              onNodesDelete={handleNodesDelete}
               fitView
               fitViewOptions={DACH_FIT_VIEW_OPTIONS}
               minZoom={0.2}
               maxZoom={2}
             >
               <Background />
-              <Controls fitViewOptions={DACH_FIT_VIEW_OPTIONS} />
+              {!isMobileSheetOpen && <LocalizedFlowControls fitViewOptions={DACH_FIT_VIEW_OPTIONS} />}
               {!isCompactViewport && (
                 <DachPanel
                   selectedNode={selectedNode}
@@ -598,6 +950,7 @@ function DachPlanerCanvas() {
                   updateSelectedNodeHeight={updateSelectedNodeHeight}
                   updateSelectedNodePosition={updateSelectedNodePosition}
                   nudgeSelectedNode={nudgeSelectedNode}
+                  deleteSelectedNode={handleDeleteSelectedNode}
                   totalRoofSolarWatts={totalRoofSolarWatts}
                   solarPanelCount={validSolarPanelCount}
                   vehicleId={selectedVehicleId}
@@ -612,7 +965,7 @@ function DachPlanerCanvas() {
           <>
             <div
               data-testid="dach-mobile-dock"
-              className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay flex flex-col-reverse border-t border-rule bg-bone shadow-md md:bottom-0 lg:hidden"
+              className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay flex flex-col-reverse border-t border-rule bg-bone md:bottom-0 lg:hidden"
             >
               <div className="grid grid-cols-3 gap-2 px-3 py-2">
                 <button
@@ -626,7 +979,7 @@ function DachPlanerCanvas() {
                   className={cn(
                     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
                     activeMobileSheet === 'components'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      ? 'border-surface-inverted bg-surface-inverted text-ink-on-inverted hover:bg-surface-inverted/90'
                       : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
                   )}
                 >
@@ -644,7 +997,7 @@ function DachPlanerCanvas() {
                   className={cn(
                     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
                     activeMobileSheet === 'editor'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      ? 'border-surface-inverted bg-surface-inverted text-ink-on-inverted hover:bg-surface-inverted/90'
                       : selectedNode
                         ? 'border-copper bg-surface-raised text-copper hover:bg-surface-hover'
                         : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
@@ -664,8 +1017,8 @@ function DachPlanerCanvas() {
                   className={cn(
                     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
                     activeMobileSheet === 'handoff'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
-                      : 'border-copper bg-copper text-paper hover:bg-copper/90'
+                      ? 'border-surface-inverted bg-surface-inverted text-ink-on-inverted hover:bg-surface-inverted/90'
+                      : 'border-copper bg-copper text-on-signal hover:bg-copper/90'
                   )}
                 >
                   <span>{totalRoofSolarWatts} W</span>
@@ -700,7 +1053,7 @@ function DachPlanerCanvas() {
                     <button
                       type="button"
                       onClick={closeMobileSheet}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center border border-rule bg-paper text-ink hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center border border-control-border bg-paper text-ink hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                       aria-label="Unteres Panel schließen"
                     >
                       <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -719,6 +1072,7 @@ function DachPlanerCanvas() {
                         updateSelectedNodeHeight={updateSelectedNodeHeight}
                         updateSelectedNodePosition={updateSelectedNodePosition}
                         nudgeSelectedNode={nudgeSelectedNode}
+                        deleteSelectedNode={handleDeleteSelectedNode}
                         className="w-full border-0 shadow-none"
                       />
                     ) : (

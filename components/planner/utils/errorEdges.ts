@@ -2,6 +2,7 @@ import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../edges/CableEdge';
 import { edgeDropInputs, hasVoltageDropError, type EdgeDropPassContext } from '../../edges/utils/voltageDrop';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import type { VoltageDropDomain } from '../../../lib/autoWire/sizing';
 import { solarArrayTopologyOf, type SolarArrayTopology } from '../../../lib/solar';
 import { getSystemVoltage } from '../../../lib/vde-standards';
 
@@ -39,7 +40,7 @@ export function edgeUsesEndpointDistanceFallback(
 export function markErrorEdgesZIndex(
   edges: Edge<CableEdgeData>[],
   nodes: Node[],
-  cumulativeDropVolts: (sourceId: string) => number,
+  cumulativeDropVolts: (sourceId: string, domain?: VoltageDropDomain) => number,
   routeLengthPx: (edgeId: string) => number | undefined = () => undefined,
   modelEdges: Edge<CableEdgeData>[] = edges,
   modelNodes: Node[] = nodes
@@ -65,6 +66,14 @@ export function markErrorEdgesZIndex(
 
   return edges.map((edge) => {
     if (edge.type === 'waterPipe') return edge;
+    const edgeVoltage = cableCurrents.byEdgeId.get(edge.id)?.voltage;
+    const edgeContext =
+      typeof edgeVoltage === 'number' &&
+      Number.isFinite(edgeVoltage) &&
+      edgeVoltage > 0 &&
+      edgeVoltage !== dcSystemVoltage
+        ? { ...passContext, dcSystemVoltage: edgeVoltage }
+        : passContext;
     const inputs = edgeDropInputs(
       edge,
       nodeMap.get(edge.source) ?? modelNodeMap.get(edge.source),
@@ -72,11 +81,12 @@ export function markErrorEdgesZIndex(
       modelNodes,
       modelEdges,
       routeLengthPx(edge.id),
-      passContext
+      edgeContext
     );
+    const dropDomain: VoltageDropDomain = inputs.isAC ? 'AC_230V' : 'DC_12V';
     const { hasDropError } = hasVoltageDropError({
       ...inputs,
-      cumulativeDropVolts: cumulativeDropVolts(edge.source),
+      cumulativeDropVolts: cumulativeDropVolts(edge.source, dropDomain),
     });
     return hasDropError ? { ...edge, zIndex: ERROR_EDGE_Z_INDEX } : edge;
   });

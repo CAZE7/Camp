@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import { metadataFor } from '@/app/seoMetadata';
+import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
 import { SeoPage } from '@/components/seo/SeoPage';
 import { RECHNER_LADEBOOSTER_CONTENT } from '@/lib/seo/content/rechner-ladebooster';
 
@@ -8,5 +9,12 @@ import { RECHNER_LADEBOOSTER_CONTENT } from '@/lib/seo/content/rechner-ladeboost
 export const metadata: Metadata = metadataFor(RECHNER_LADEBOOSTER_CONTENT);
 
 export default function LadeboosterRechnerPage() {
-  return <SeoPage page={RECHNER_LADEBOOSTER_CONTENT} />;
+  return (
+    <SeoPage
+      page={RECHNER_LADEBOOSTER_CONTENT}
+      calculatorSlots={{
+        ladebooster: <CalculatorRenderer calculator="ladebooster" />,
+      }}
+    />
+  );
 }

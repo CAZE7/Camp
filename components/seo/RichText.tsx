@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { InlineLink } from './InlineLink';
 
 /**
  * components/seo/RichText.tsx — Fließtext mit internen Verweisen.
@@ -51,24 +51,10 @@ export function RichText({ text }: { text: string }) {
   return (
     <>
       {richTextSegments(text).map((segment, index) =>
-        segment.kind === 'link' && segment.href.startsWith('https://') ? (
-          <a
-            key={`${segment.href}-${index}`}
-            href={segment.href}
-            rel="nofollow noopener noreferrer"
-            target="_blank"
-            className="underline underline-offset-2 hover:text-ink"
-          >
+        segment.kind === 'link' ? (
+          <InlineLink key={`${segment.href}-${index}`} href={segment.href}>
             {segment.value}
-          </a>
-        ) : segment.kind === 'link' ? (
-          <Link
-            key={`${segment.href}-${index}`}
-            href={segment.href}
-            className="underline underline-offset-2 hover:text-ink"
-          >
-            {segment.value}
-          </Link>
+          </InlineLink>
         ) : (
           <span key={`text-${index}`}>{segment.value}</span>
         )

@@ -17,7 +17,26 @@
  * Ohne passende Regel gilt der Robots-Standard „erlaubt".
  */
 
+import { DACH_BOARDS } from '../pinterest/dachCatalog';
 import { INDEXNOW_KEY_PATH } from './indexnow';
+
+const PINS_BOARD_RSS_PATHS: readonly string[] = DACH_BOARDS.map((board) => `/pins/rss/${board.slug}.xml`);
+const PINS_BOARD_RSS_PATH_SET: ReadonlySet<string> = new Set(PINS_BOARD_RSS_PATHS);
+
+/**
+ * Relevante KI-Crawler, die ausdrücklich erlaubt bleiben (mit derselben
+ * Allow-/Disallow-Struktur wie `*`, damit RSC-Nutzlast gesperrt bleibt).
+ */
+export const AI_CRAWLER_USER_AGENTS = [
+  'GPTBot',
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  'ClaudeBot',
+  'Claude-Web',
+  'PerplexityBot',
+  'Google-Extended',
+  'Applebot-Extended',
+] as const;
 
 /**
  * Länger als `/*.txt$`, damit diese Dateien die Sperre schlagen.
@@ -30,6 +49,7 @@ export const ROBOTS_ALLOW = [
   '/llms-tools.txt',
   '/llms-elektrik.txt',
   '/llms-elektrik-praxis.txt',
+  '/llms-beispiele.txt',
   '/llms-ausbau.txt',
   '/.well-known/llms.txt',
   '/robots.txt',
@@ -92,6 +112,7 @@ const RENDER_EXTENSIONS = new Set([
   '.gif',
   '.svg',
   '.ico',
+  '.webmanifest',
   '.woff',
   '.woff2',
 ]);
@@ -131,6 +152,7 @@ export function robotsExportViolations(
       path === '/sitemap.xml' ||
       path === '/rss.xml' ||
       path === '/pins/rss.xml' ||
+      PINS_BOARD_RSS_PATH_SET.has(path) ||
       path === '/robots.txt' ||
       path === INDEXNOW_KEY_PATH ||
       path === '/llms.txt' ||
@@ -138,6 +160,7 @@ export function robotsExportViolations(
       path === '/llms-tools.txt' ||
       path === '/llms-elektrik.txt' ||
       path === '/llms-elektrik-praxis.txt' ||
+      path === '/llms-beispiele.txt' ||
       path === '/llms-ausbau.txt' ||
       path === '/.well-known/llms.txt'
     ) {
@@ -170,10 +193,15 @@ export function robotsExportViolations(
   consider('/llms-tools.txt', true, 'LLMs-Themenpaket (Werkzeuge)');
   consider('/llms-elektrik.txt', true, 'LLMs-Themenpaket (Elektrik)');
   consider('/llms-elektrik-praxis.txt', true, 'LLMs-Themenpaket (Elektrik-Praxis)');
+  consider('/llms-beispiele.txt', true, 'LLMs-Themenpaket (Beispiele)');
   consider('/llms-ausbau.txt', true, 'LLMs-Themenpaket (Ausbau)');
   consider('/rss.xml', true, 'RSS-Feed');
   consider('/pins/rss.xml', true, 'Pinterest-RSS-Feed');
+  for (const boardFeedPath of PINS_BOARD_RSS_PATHS) {
+    consider(boardFeedPath, true, 'Pinterest-Board-RSS-Feed');
+  }
   consider('/data/capabilities.json', true, 'JSON-Referenzdatensatz');
+  consider('/manifest.webmanifest', true, 'Web-App-Manifest');
   consider('/_next/static/chunks/app.js', true, 'JavaScript');
   consider('/_next/static/chunks/app.css', true, 'Stylesheet');
 

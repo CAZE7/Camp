@@ -2,6 +2,7 @@ import type { Node, XYPosition } from '@xyflow/react';
 import { getNodeLayoutSize } from './layout';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import { PLANNER_SNAP_GRID } from '../grid';
+import { snapToGrid } from '../../../lib/planner/grid';
 
 export type NodeRect = { left: number; top: number; right: number; bottom: number };
 
@@ -33,8 +34,6 @@ export function collidingNodeIds(node: Node, nodes: Node[], position: XYPosition
   );
 }
 
-const snap = (value: number, grid: number): number => Math.round(value / grid) * grid;
-
 /**
  * Finds the nearest grid position whose bounding box does not overlap another
  * node. Candidates are searched in expanding square rings, ordered by distance
@@ -47,8 +46,8 @@ export function findNearestFreePosition(
   maxRings = 128
 ): XYPosition {
   const origin = {
-    x: snap(node.position.x, grid[0]),
-    y: snap(node.position.y, grid[1]),
+    x: snapToGrid(node.position.x, grid[0]),
+    y: snapToGrid(node.position.y, grid[1]),
   };
   if (collidingNodeIds(node, nodes, origin).length === 0) return origin;
 

@@ -17,6 +17,7 @@ const ALL_REASONS: readonly ConnectionRejectionReason[] = [
   'polarity-mismatch',
   'solar-requires-mppt',
   'incompatible-battery-chemistry',
+  'incompatible-battery-voltage',
   'busbar-short-circuit',
   'ac-dual-source-backfeed',
   'duplicate-edge',
@@ -34,6 +35,13 @@ describe('connectionFeedback', () => {
 
   it('nennt bei Solar-Direktverbindung den MPPT-/Laderegler', () => {
     expect(connectionRejectionMessage('solar-requires-mppt')).toMatch(/MPPT|Laderegler/);
+  });
+
+  it('nennt bei Grauwasser-Rückfluss Spüle, Dusche und Grauwassertank', () => {
+    const msg = connectionRejectionMessage('water-direction');
+    expect(msg).toContain('Spüle');
+    expect(msg).toContain('Dusche');
+    expect(msg).toContain('Grauwassertank');
   });
 
   it('formuliert eine klare Meldung für gleiche Anschlussrichtung', () => {

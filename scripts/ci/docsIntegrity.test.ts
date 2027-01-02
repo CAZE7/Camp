@@ -3,6 +3,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { buildMainRulesetPayload, REQUIRED_STATUS_CHECK_CONTEXTS } from '../maintenance/syncMainRuleset';
+import { DATA_FILE_NAMES } from '../data/datasets';
+import { LLMS_TOPIC_BUNDLES } from '../../lib/seo/llms';
+import {
+  CANONICAL_PLANNER_TEMPLATE_IDS,
+  ELECTRICAL_CALCULATOR_DEEP_LINKS,
+} from '../../lib/seo/toolDeepLinks';
 
 /**
  * Doku-Integrität: Der ADR-Index darf nicht auseinanderlaufen.
@@ -273,6 +279,90 @@ describe('docs/CI.md — Repository Ruleset & Merge Queue auf main', () => {
     expect(agents).toContain('npm run maintenance:sync-main-ruleset -- --dry-run');
     expect(agents).toContain(
       'npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts scripts/maintenance/syncMainRuleset.test.ts'
+    );
+  });
+});
+
+interface PackageJsonShape {
+  devDependencies?: Record<string, string>;
+}
+
+describe('README.md & AGENTS.md — Parität mit Live-Registries', () => {
+  const packageJson = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as PackageJsonShape;
+  const playwrightVersion = packageJson.devDependencies?.['@playwright/test']?.replace(/^[~^]/, '');
+  const totalLlmsBundles = LLMS_TOPIC_BUNDLES.length + 2;
+
+  it('README.md listet alle Build-Zeit-Datensätze aus DATA_FILE_NAMES samt aktueller Anzahl', () => {
+    for (const fileName of DATA_FILE_NAMES) {
+      expect(readme, `README.md listet Datensatz "/data/${fileName}" nicht`).toContain(`/data/${fileName}`);
+    }
+    expect(readme, `README.md nennt nicht ${DATA_FILE_NAMES.length} /data/*.json-Datensätze`).toMatch(
+      new RegExp(
+        `\\b${DATA_FILE_NAMES.length}\\s+(?:Build-Zeit-Datensätze|\`/data/\\*\\.json\`-Datensätze|statische JSON-Datensätze)`
+      )
+    );
+  });
+
+  it('README.md listet alle Starter-Vorlagen aus CANONICAL_PLANNER_TEMPLATE_IDS samt aktueller Anzahl', () => {
+    for (const templateId of CANONICAL_PLANNER_TEMPLATE_IDS) {
+      expect(readme, `README.md nennt Starter-Vorlage "${templateId}" nicht`).toContain(`\`${templateId}\``);
+    }
+    expect(readme, `README.md nennt nicht ${CANONICAL_PLANNER_TEMPLATE_IDS.length} Starter-Vorlagen`).toMatch(
+      new RegExp(`Starter-Vorlagen \\(${CANONICAL_PLANNER_TEMPLATE_IDS.length}\\)`)
+    );
+    expect(
+      readme,
+      `README.md Funktions-Tabelle nennt nicht ${CANONICAL_PLANNER_TEMPLATE_IDS.length} Starter-Vorlagen`
+    ).toMatch(new RegExp(`\\*\\*${CANONICAL_PLANNER_TEMPLATE_IDS.length} Starter-Vorlagen\\*\\*`));
+  });
+
+  it('README.md nennt die aktuelle Anzahl eigenständiger Elektro-Rechner', () => {
+    expect(
+      readme,
+      `README.md nennt nicht ${ELECTRICAL_CALCULATOR_DEEP_LINKS.length} eigenständige Elektro-Rechner`
+    ).toMatch(
+      new RegExp(`\\b${ELECTRICAL_CALCULATOR_DEEP_LINKS.length}\\s+eigenständige Elektro-Rechner\\b`)
+    );
+  });
+
+  it('README.md verwendet nicht mehr das veraltete Label „Solar-Winterfaktor“', () => {
+    expect(readme).not.toContain('Solar-Winterfaktor');
+    expect(readme).toMatch(/12-Monats-Solar-Flachdachkurven/);
+  });
+
+  it('README.md dokumentiert alle public/llms*.txt-Pakete samt Themenpaketen', () => {
+    expect(readme).toContain('llms.txt');
+    expect(readme).toContain('llms-full.txt');
+    for (const bundle of LLMS_TOPIC_BUNDLES) {
+      expect(readme, `README.md nennt Themenpaket "${bundle.fileName}" nicht`).toContain(bundle.fileName);
+    }
+    expect(readme, `README.md nennt nicht ${totalLlmsBundles} llms*.txt-Pakete`).toMatch(
+      new RegExp(`\\b${totalLlmsBundles}\\s+\`(?:public/)?llms\\*\\.txt\`-Pakete`)
+    );
+    expect(readme, `README.md nennt nicht ${LLMS_TOPIC_BUNDLES.length} Themenpakete`).toMatch(
+      new RegExp(`\\b${LLMS_TOPIC_BUNDLES.length}\\s+Themenpakete`)
+    );
+  });
+
+  it('README.md nennt die in package.json gepinnte Playwright-Version', () => {
+    expect(playwrightVersion, '@playwright/test fehlt in package.json').toBeDefined();
+    expect(readme, `README.md nennt nicht Playwright ${playwrightVersion} aus package.json`).toMatch(
+      new RegExp(
+        `\\|\\s*E2E\\s*\\|[^\\n]*Playwright[^\\n]*\\|\\s*${playwrightVersion!.replaceAll('.', '\\.')}\\s*\\|`
+      )
+    );
+  });
+
+  it('AGENTS.md nennt die exakte Anzahl aller public/llms*.txt-Pakete und Themenpakete', () => {
+    expect(agents, `AGENTS.md nennt nicht ${totalLlmsBundles} public/llms*.txt-Pakete`).toMatch(
+      new RegExp(`aller\\s+${totalLlmsBundles}\\s+\`public/llms\\*\\.txt\`-Pakete`)
+    );
+    expect(
+      agents,
+      `AGENTS.md nennt in den Pflicht-Checks nicht ${totalLlmsBundles} public/llms*.txt-Pakete`
+    ).toMatch(new RegExp(`für alle\\s+${totalLlmsBundles}\\s+\`public/llms\\*\\.txt\`-Pakete`));
+    expect(agents, `AGENTS.md nennt nicht ${LLMS_TOPIC_BUNDLES.length} Themenpakete`).toMatch(
+      new RegExp(`\\b${LLMS_TOPIC_BUNDLES.length}\\s+Themenpakete\\b`)
     );
   });
 });

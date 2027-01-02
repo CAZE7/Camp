@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearCableRoutes,
   completeCableRouteGeneration,
@@ -8,7 +8,10 @@ import {
   publishCableRouteGeneration,
 } from './cableRouteStore';
 import { routeAllCables } from './routeAll';
+import * as routeValidation from './routeValidation';
 import type { RouteGenerationStatus } from '../../../lib/routing/generation';
+import type { FinalValidationReport } from '../../../lib/routing/finalValidation';
+import { selectRoutingPublication } from '../../../lib/routing/publication';
 
 const nodes = [
   { id: 'a', data: {}, position: { x: 0, y: 0 }, width: 192, height: 120 },
@@ -23,6 +26,9 @@ const status: RouteGenerationStatus = {
   converged: true,
 };
 beforeEach(clearCableRoutes);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 function publishInitial() {
   publishCableRouteGeneration(status);
   completeCableRouteGeneration(nodes, edges, status, routeAllCables(nodes, edges));
@@ -72,6 +78,103 @@ describe('transactional routing publication', () => {
     completeCableRouteGeneration(nodes, [], status, new Map());
     expect(getCableRoute('e')).toBeUndefined();
     expect(getCableRouteFinalValidation()?.status).toBe('VALID');
+  });
+  it('validates once on valid publish with populated previous routes and twice on invalid fallback', () => {
+    publishInitial();
+    const validationSpy = vi.spyOn(routeValidation, 'computeCableRouteFinalValidation');
+    const next = { ...status, hash: 'second', generation: 2 };
+    publishCableRouteGeneration(next);
+    completeCableRouteGeneration(nodes, edges, next, routeAllCables(nodes, edges));
+    expect(validationSpy).toHaveBeenCalledTimes(1);
+    expect(getCableRouteGeneration()?.state).toBe('valid');
+
+    validationSpy.mockClear();
+    completeCableRouteGeneration(nodes, edges, next, new Map());
+    expect(validationSpy).toHaveBeenCalledTimes(2);
+    expect(getCableRouteGeneration()?.state).toBe('retained');
+  });
+  it('reuses a precomputed candidate report without re-running validation on valid publish', () => {
+    publishInitial();
+    const routes = routeAllCables(nodes, edges);
+    const precomputed = routeValidation.computeCableRouteFinalValidation(nodes, edges, routes);
+    const validationSpy = vi.spyOn(routeValidation, 'computeCableRouteFinalValidation');
+    const next = { ...status, hash: 'optimized', generation: 2 };
+    publishCableRouteGeneration(next);
+    completeCableRouteGeneration(nodes, edges, next, routes, undefined, precomputed);
+    expect(validationSpy).not.toHaveBeenCalled();
+    expect(getCableRouteFinalValidation()).toBe(precomputed);
+    expect(getCableRouteGeneration()?.state).toBe('valid');
+  });
+});
+
+describe('selectRoutingPublication lazy previousReport resolution', () => {
+  const validReport: FinalValidationReport = {
+    status: 'VALID',
+    counts: { edgeNodeCollisions: 0, edgeEdgeOverlaps: 0, clearanceViolations: 0 },
+    violations: [],
+    edgeCount: 1,
+  };
+  const invalidReport: FinalValidationReport = {
+    status: 'INVALID',
+    counts: { edgeNodeCollisions: 1, edgeEdgeOverlaps: 0, clearanceViolations: 0 },
+    violations: [],
+    edgeCount: 1,
+  };
+
+  it('skips previousReport callback when candidateReport is VALID', () => {
+    const previousReport = vi.fn(() => invalidReport);
+    const choice = selectRoutingPublication({
+      candidate: 'next',
+      candidateReport: validReport,
+      previous: 'prev',
+      previousReport,
+      hasPrevious: true,
+    });
+    expect(previousReport).not.toHaveBeenCalled();
+    expect(choice).toEqual({ routes: 'next', report: validReport, state: 'valid' });
+  });
+
+  it('skips previousReport callback when hasPrevious is false and candidateReport is defined', () => {
+    const previousReport = vi.fn(() => validReport);
+    const choice = selectRoutingPublication({
+      candidate: 'next',
+      candidateReport: invalidReport,
+      previous: 'prev',
+      previousReport,
+      hasPrevious: false,
+    });
+    expect(previousReport).not.toHaveBeenCalled();
+    expect(choice.state).toBe('invalid');
+    expect(choice.report).toBe(invalidReport);
+  });
+
+  it('invokes previousReport callback once on fallback when hasPrevious is true', () => {
+    const previousReport = vi.fn(() => validReport);
+    const choice = selectRoutingPublication({
+      candidate: 'next',
+      candidateReport: invalidReport,
+      previous: 'prev',
+      previousReport,
+      hasPrevious: true,
+    });
+    expect(previousReport).toHaveBeenCalledTimes(1);
+    expect(choice.state).toBe('retained');
+    expect(choice.report).toBe(validReport);
+  });
+
+  it('invokes previousReport callback when hasPrevious is false and candidateReport is undefined', () => {
+    const previousReport = vi.fn(() => invalidReport);
+    const choice = selectRoutingPublication({
+      candidate: undefined,
+      candidateReport: undefined,
+      previous: 'prev',
+      previousReport,
+      hasPrevious: false,
+      error: 'worker failed',
+    });
+    expect(previousReport).toHaveBeenCalledTimes(1);
+    expect(choice.state).toBe('error');
+    expect(choice.report).toBe(invalidReport);
   });
 });
 

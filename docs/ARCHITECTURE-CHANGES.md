@@ -1,5 +1,25 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-30 — Entfernung doppelter AMP-008- bis AMP-011-Fallback-Blöcke aus `useLiveValidation.ts`
+
+**Anlass:** `components/planner/hooks/useLiveValidation.ts` enthielt einen 459 Zeilen langen Fallback-Block für `AMP-008-transfer-switch-ampacity`, `AMP-009-ac-input-limit`, `AMP-010-busbar-ampacity` und `AMP-011-shunt-ampacity` hinter `hasRuleWarningForNode`-Guards. Da `lib/verify/ampacity.ts` alle vier Regeln bereits in `runPass3` ausführt und `useLiveValidation.ts` deren Befunde über `verificationWarnings(report)` einspeist, lief der Duplikat-Block bei bestandenen Knoten weiterhin mit und wich bei Schweregrad (`critical` statt `warning`), zweipoligen Sammelschienen (`role: 'dual'` — falsche Überlast durch Hin-/Rückleiter-Doppelzählung) sowie Shunt-Klemmenseiten ab (Verstoß gegen Regel M).
+
+**Verhalten:** Der doppelte `AMP-008`- bis `AMP-011`-Block inklusive seiner fünf lokalen Helfer (`nodeById`, `isAcEdge`, `isInverterAcInEdge`, `hasRuleWarningForNode`, `isDcOrSolarEdge`) und vier nur dort genutzten Importe wurde aus `useLiveValidation.ts` entfernt. Analog zu `AMP-012` konsumiert `useLiveValidation.ts` alle vier Regeln nun ausschließlich über `verificationWarnings(report ?? verificationReportFor(nodes, edges))`. `useLiveValidation.safety.test.ts` prüft diese Regeln gegen echte `useVerificationReport`-Ergebnisse statt `emptyReport()` und deckt bestandene zweipolige Sammelschienen (`role: 'dual'`) per Regressionstest ab.
+
+**Baseline-Diff:** Keine Änderungen an `lib/verify/`, `knownPlans/*`, `test/invariants/verdict-snapshot.test.ts`, AutoWire-Kanten oder Routing-Ergebnissen.
+
+## LEDGER 2026-12-28 — Polarisierter Solar-Graph (`buildSolarGraph`) für Zweileiter-PV-Kreise
+
+**Anlass:** `buildSolarGraph` in `lib/electricalGraph/currentFlow.ts` legte `PV+`- und `PV-`-Leitungen in eine unpolarisierte Knoten-Adjazenzliste zusammen. Sobald ein Solarmodul sowohl über `PV+` als auch über `PV-` mit einem MPPT-Regler verbunden war, wertete `allPathsUseEdge` den gegenpoligen Rückleiter als Parallelpfad und lieferte `false` für beide Adern — `buildSolarCableCurrent` fiel anschließend auf `0 A` zurück und unterdrückte damit `AMP-001-ib-in-iz` sowie den BOM-Spannungsfall.
+
+**Verhalten:** `buildSolarGraph` modelliert Solar-Endpunkte nun polarisiert nach `(nodeId, handlePolarity)` mit gerichteten internen Serien-Übergängen (`minus → plus` im Vorwärtslauf, `plus → minus` im Rückleiterlauf). Dadurch tragen `PV+` und `PV-` in `1s1p`-, `2s1p`-, `1s2p`- und `2s2p`-Zweileiter-Arrays den exakten String- bzw. Summen-`I_mp`, während Legacy-Einzelleiter erhalten bleiben und mehrdeutige/unpolarisierte Live-Topologien nach Regel M `null` statt `0 A` liefern.
+
+**Baseline-Diff (`knownPlans/solar.json`, `knownPlans/complex.json`):** Bewusst besser, weil die beiden Referenzpläne mit vollständiger Zweileiter-PV-Verkabelung bisher fälschlich `0 A` auf den Solarleitungen einfroren:
+
+- `knownPlans/solar.json` (200 W / 18 V): `e-auto-8` (`PV+`) und `e-auto-9` (`PV-`) korrigiert `0 A` → `11,11 A`.
+- `knownPlans/complex.json` (400 W / 31 V): `e-solar-charger` (`PV+`) und `e-auto-6` (`PV-`) korrigiert `0 A` → `12,9 A`.
+- Alle nicht-solaren Kanten, AutoWire-Querschnitte, Routing-Pfade und `test/invariants/verdict-snapshot.test.ts` bleiben unverändert.
+
 ## LEDGER 2026-12-27 — Powerstation-Regel AMP-012 in Engine (`lib/verify/`) & Erweiterte Safety-Gates
 
 **Anlass:** `AMP-012-powerstation-dc-out` lief zuvor ausschließlich im UI-Hook `components/planner/hooks/useLiveValidation.ts`, sodass die kopflose Verifikations-Engine (`verifyPlan`) überlastete Powerstation-12-V-Ausgänge nicht meldete. Zudem fehlten Referenz-, Mutations- und Invarianten-Gates für Powerstations, `lib/ladeboosterSizing.ts`, `lib/verify/autoFixPlan.ts` und `TOPO-004-ground-loop`.

@@ -6,11 +6,12 @@ import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/ty
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { PLANNER_SHORTCUTS } from '../hooks/usePlannerActions';
 import {
+  CANVAS_SEARCH_STATE_EVENT,
   CLOSE_CANVAS_SEARCH_EVENT,
   OPEN_CANVAS_SEARCH_EVENT,
   searchCanvasElements,
 } from '../utils/canvasSearch';
-import { CanvasSearchBar } from './CanvasSearchBar';
+import { CanvasSearchBar, createCanvasSearchSession } from './CanvasSearchBar';
 
 const electricNodes: PlannerFlowNode[] = [
   {
@@ -851,5 +852,136 @@ describe('CanvasSearchBar', () => {
     });
     expect(waterMatches.length).toBeGreaterThan(0);
     expect(waterMatches.every((m) => m.viewHint === undefined)).toBe(true);
+  });
+
+  it('preserves session state and input focus across remounts when a shared session is provided, and skips resetting store state on unmount', async () => {
+    const session = createCanvasSearchSession();
+    const stateEvents: boolean[] = [];
+    const onState = (event: Event) => {
+      stateEvents.push((event as CustomEvent<{ open: boolean }>).detail.open);
+    };
+    window.addEventListener(CANVAS_SEARCH_STATE_EVENT, onState);
+
+    try {
+      const { rerender } = render(
+        <>
+          <button type="button" data-testid="search-trigger">
+            Suchen
+          </button>
+          <CanvasSearchBar key="circuits" variant="floating" session={session} />
+        </>
+      );
+
+      const trigger = screen.getByTestId('search-trigger');
+      trigger.focus();
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+      });
+
+      const firstInput = await screen.findByTestId('canvas-search-input');
+      await waitFor(() => {
+        expect(firstInput).toHaveFocus();
+      });
+
+      fireEvent.change(firstInput, { target: { value: 'MPPT' } });
+      expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('1 / 3');
+
+      // Press Enter to focus the first match (marks hasFocusedCurrent = true, activeIndex = 0)
+      fireEvent.keyDown(firstInput, { key: 'Enter' });
+      expect(focusElementSpy).toHaveBeenCalledTimes(1);
+      expect(session.getState().activeIndex).toBe(0);
+      expect(session.getState().hasFocusedCurrent).toBe(true);
+
+      stateEvents.length = 0;
+
+      // Simulate FlowCanvas swapping from circuits floating bar to ReactFlow slot bar
+      rerender(
+        <>
+          <button type="button" data-testid="search-trigger">
+            Suchen
+          </button>
+          <CanvasSearchBar key="canvas" variant="slot" session={session} />
+        </>
+      );
+
+      // Unmounting the old instance must not have closed the search in store or emitted open: false
+      expect(usePlannerStore.getState().isCanvasSearchOpen).toBe(true);
+      expect(stateEvents).not.toContain(false);
+
+      const remountedInput = screen.getByTestId('canvas-search-input');
+      expect(remountedInput).toHaveValue('MPPT');
+      expect(remountedInput).toHaveFocus();
+      expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('1 / 3');
+
+      // Pressing Enter advances directly to match 2 instead of re-focusing match 1
+      fireEvent.keyDown(remountedInput, { key: 'Enter' });
+      expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('2 / 3');
+      expect(focusElementSpy).toHaveBeenCalledTimes(2);
+
+      // Escape still restores focus to the original trigger saved before the remount
+      fireEvent.keyDown(remountedInput, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      });
+      expect(trigger).toHaveFocus();
+      expect(session.getState().open).toBe(false);
+    } finally {
+      window.removeEventListener(CANVAS_SEARCH_STATE_EVENT, onState);
+    }
+  });
+
+  it('does not steal focus on remount when focus moved to an external control and clamps activeIndex when switching to water view', async () => {
+    const session = createCanvasSearchSession();
+    const { rerender } = render(
+      <>
+        <button type="button" data-testid="view-tab">
+          Stromkreise
+        </button>
+        <CanvasSearchBar key="canvas" variant="slot" session={session} />
+      </>
+    );
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const input = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
+    // Advance to the third match in electric view (activeIndex = 2)
+    fireEvent.change(input, { target: { value: 'MPPT' } });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('3 / 3');
+    expect(session.getState().activeIndex).toBe(2);
+
+    // Move focus to an external view tab before the bar remounts
+    const viewTab = screen.getByTestId('view-tab');
+    viewTab.focus();
+    expect(viewTab).toHaveFocus();
+    expect(session.getState().restoreInputFocus).toBe(false);
+
+    // Switch to water view where query has fewer matches (2 matches) and remount
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'water', contentRevision: 99 });
+    });
+    session.patch({ query: 'Pumpe' });
+    rerender(
+      <>
+        <button type="button" data-testid="view-tab">
+          Stromkreise
+        </button>
+        <CanvasSearchBar key="circuits" variant="floating" session={session} />
+      </>
+    );
+
+    // Focus must stay on the view tab instead of being stolen into the search input
+    expect(viewTab).toHaveFocus();
+    // activeIndex (was 2) must be clamped to the 2 water matches (index 1 -> "2 / 2")
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('2 / 2');
+    expect(session.getState().activeIndex).toBe(1);
   });
 });

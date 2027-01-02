@@ -4,12 +4,14 @@ import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEd
 import { type NodeDataPatch, type PlannerFlowNode } from '../../components/nodes/types';
 import { type WaterPipeEdgeData } from '../../components/edges/WaterPipeEdge';
 import type { AutoWireReport } from '../../lib/autoWire/conflicts';
+import type { VoltageDropDomain } from '../../lib/autoWire/sizing';
 import type { PlannerError } from '../../lib/planner/plannerError';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
 import type { Domain } from '../../lib/domain/plannerDomains';
 import type {
   SizingHandoffState,
+  SolarHandoffSourceChoice,
   UndersizedMpptFinding,
   VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
@@ -39,6 +41,8 @@ export interface ApplySizingHandoffOptions {
    * ohne getrenntes Einzelbauteil (Standard: `'powerstation'`).
    */
   powerstationTarget?: PowerstationHandoffTarget;
+  /** Optionale explizite Auswahl zwischen Dachbelegung und Solarrechner-Ziel. */
+  solarSource?: SolarHandoffSourceChoice;
 }
 
 export interface SizingHandoffFuseAdjustment {
@@ -243,7 +247,7 @@ export interface PlannerState {
   setVehicleTemplateId: (vehicleTemplateId: string | null) => void;
 
   waterWarning: string | null;
-  setWaterWarning: (warning: string | null) => void;
+  setWaterWarning: (warning: string | null, autoClearMs?: number) => void;
 
   firstTappedHandle: { nodeId: string; handleId: string; handleType: string } | null;
   setFirstTappedHandle: (
@@ -259,6 +263,7 @@ export interface PlannerState {
   selectedEdges: Edge[];
   setSelectedNodes: (nodes: PlannerFlowNode[]) => void;
   setSelectedEdges: (edges: Edge[]) => void;
+  clearSelection: () => void;
 
   highlightedNodeId: string | null;
   highlightedEdgeId: string | null;
@@ -519,7 +524,8 @@ export interface PlannerState {
   calculatePathVoltageDrop: (
     targetNodeId: string,
     customNodes?: PlannerFlowNode[],
-    customEdges?: Edge<CableEdgeData>[]
+    customEdges?: Edge<CableEdgeData>[],
+    domain?: VoltageDropDomain
   ) => Volts;
   isLayoutPending: boolean;
   setIsLayoutPending: (pending: boolean) => void;

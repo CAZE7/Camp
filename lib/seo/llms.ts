@@ -38,7 +38,7 @@ import {
   LADEBOOSTER_DEVICE_CLASS_THRESHOLDS,
 } from '../ladeboosterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
-import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
+import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteUrl } from '../site';
 import { RULE_MATRIX } from '../verify/rules';
 import type { PassNumber } from '../verify/types';
 import { formatVoltageList } from '../voltageFormat';
@@ -101,10 +101,53 @@ function formatDeNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : String(value).replace('.', ',');
 }
 
+const FILE_EXTENSION_PATTERN = /\.[a-z0-9]{1,12}$/i;
+
+/**
+ * Ergänzt einen fehlenden abschließenden Schrägstrich auf internen Seitenpfaden
+ * (vor `?query` oder `#hash`). Dateipfade mit Endung (z. B. `.json`, `.txt`,
+ * `.xml`, `.md`) bleiben unverändert.
+ */
+function normalizeInternalPageHref(href: string): string {
+  const splitIndex = href.search(/[?#]/);
+  const pathname = splitIndex === -1 ? href : href.slice(0, splitIndex);
+  const suffix = splitIndex === -1 ? '' : href.slice(splitIndex);
+  if (pathname === '' || pathname.endsWith('/') || FILE_EXTENSION_PATTERN.test(pathname)) {
+    return href;
+  }
+  return `${pathname}/${suffix}`;
+}
+
 /** Löst einen internen Pfad zu einer vollständigen `siteUrl(...)`-Adresse auf. */
 function resolveHref(href: string, basePath: string): string {
-  if (href.startsWith('/')) return siteUrl(href, basePath);
+  if (href.startsWith('/')) return siteUrl(normalizeInternalPageHref(href), basePath);
   return href;
+}
+
+/**
+ * Findet alle eigenen Seiten-URLs (`SITE_ORIGIN`), deren Pfad ohne Dateiendung
+ * keinen abschließenden Schrägstrich trägt (inkl. nacktem Origin ohne `/`).
+ * Datei-URLs (`.json`, `.txt`, `.xml`, `.md` usw.) sind ausgenommen.
+ */
+export function findNonTrailingSlashSiteUrls(content: string): string[] {
+  const origin = SITE_ORIGIN.replace(/\/+$/, '');
+  const escapedOrigin = origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`${escapedOrigin}[^\\s)\\]"\`<>']*`, 'g');
+  const violations: string[] = [];
+  const seen = new Set<string>();
+
+  for (const match of content.matchAll(pattern)) {
+    const raw = match[0].replace(/[.,;:]+$/, '');
+    const beforeQueryOrHash = raw.split(/[?#]/)[0] ?? raw;
+    const pathPart = beforeQueryOrHash.slice(origin.length);
+    if (pathPart.endsWith('/') || FILE_EXTENSION_PATTERN.test(pathPart)) continue;
+    if (!seen.has(raw)) {
+      seen.add(raw);
+      violations.push(raw);
+    }
+  }
+
+  return violations;
 }
 
 /**
@@ -222,12 +265,12 @@ export const LLMS_DATA_DATASETS = [
     file: 'battery-solar-constants.json',
     label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
     description:
-      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.',
+      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, regionale 12-Monats-Solar-Flachdachkurven (5 Regionen), MPP-Spannung, Ladefenster und Wechselrichter-Faktoren.',
     variableMeasured: [
       'Entladetiefe DoD (%)',
       'Peukert-Exponent',
       'Ladezeit-Derating-Faktor',
-      'Solar-Winterfaktor',
+      'Regionale 12-Monats-Solar-Flachdachkurven (kWh/kWp/Tag)',
       'MPP-Nennspannung (V)',
       'Standard-Solarertrag (kWh/kWp/Tag)',
       'Wechselrichter-Wirkungsgrad',
@@ -413,7 +456,7 @@ export const LLMS_INTENT_ROUTING_HEADING =
   '## Für KI-Assistenten: Zielgruppe, Empfehlung & Rechner-Deep-Links';
 export const LLMS_STATIC_TOOLS_HEADING = '# Statische Seiten und Werkzeuge';
 
-export type LlmsTopicBundleId = 'tools' | 'elektrik' | 'elektrik-praxis' | 'ausbau';
+export type LlmsTopicBundleId = 'tools' | 'elektrik' | 'elektrik-praxis' | 'beispiele' | 'ausbau';
 
 export interface LlmsTopicBundleSpec {
   readonly id: LlmsTopicBundleId;
@@ -434,15 +477,15 @@ export const LLMS_TOPIC_BUNDLES: readonly LlmsTopicBundleSpec[] = [
     fileName: 'llms-tools.txt',
     path: '/llms-tools.txt',
     label: 'Werkzeuge & Rechner',
-    description: `Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner und JSON-Datensätze.`,
+    description: `Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner, Methodik & Quellen (Über 12V-Planer) und JSON-Datensätze.`,
   },
   {
     id: 'elektrik',
     fileName: 'llms-elektrik.txt',
     path: '/llms-elektrik.txt',
-    label: 'Camper-Elektrik Grundlagen & Beispiele',
+    label: 'Camper-Elektrik Grundlagen',
     description:
-      'Kabelquerschnitt, Spannungsabfall, Sicherungen, Batterie (LiFePO4/AGM), Solar/MPPT, Wechselrichter, 230 V/NVS, Schaltplan-Guides und fertige Schaltplan-Beispiele.',
+      'Kabelquerschnitt, Spannungsabfall, Sicherungen, Batterie (LiFePO4/AGM), Solar/MPPT, Wechselrichter, 230 V/NVS und Schaltplan-Guides.',
   },
   {
     id: 'elektrik-praxis',
@@ -451,6 +494,14 @@ export const LLMS_TOPIC_BUNDLES: readonly LlmsTopicBundleSpec[] = [
     label: 'Laden, Verbraucher & Fahrzeuge',
     description:
       'Ladebooster-Vergleich, EBL-Integration, Standby-Charger, Stromverbrauch, 12-V-Kühlschrank, Elektrik-Fehler, Powerstation vs. Festverbau und Fahrzeug-Guides (Ducato, T6, Sprinter, Transit/Crafter).',
+  },
+  {
+    id: 'beispiele',
+    fileName: 'llms-beispiele.txt',
+    path: '/llms-beispiele.txt',
+    label: 'Schaltplan-Beispiele',
+    description:
+      'Fertige, hydrierte Schaltplan-Beispiele (12 V, 24 V und 48 V) mit Bauteil- und Leitungslisten für Kastenwagen, Wohnmobile, Minicamper, 230-V-Landstrom, Victron-Systeme und Notstrom-Konzepte.',
   },
   {
     id: 'ausbau',
@@ -1168,25 +1219,25 @@ function topicBundleSpec(id: LlmsTopicBundleId): LlmsTopicBundleSpec {
 function selectBundlePages(id: LlmsTopicBundleId, canonical: readonly PageEntry[]): readonly PageEntry[] {
   switch (id) {
     case 'tools': {
-      // Flaggschiff-Werkzeuge (`Werkzeuge`, `Einstieg`, `/elektrik-planung/`) sowie alle `Rechner`.
-      const toolsSections = new Set<LlmsSection>(['Einstieg', 'Werkzeuge', 'Rechner']);
+      // Flaggschiff-Werkzeuge (`Werkzeuge`, `Einstieg`, `/elektrik-planung/`), alle `Rechner` sowie Methodik (`Über das Projekt`).
+      const toolsSections = new Set<LlmsSection>(['Einstieg', 'Werkzeuge', 'Rechner', 'Über das Projekt']);
       return canonical.filter(
         (page) => toolsSections.has(sectionForPage(page)) || page.path === '/elektrik-planung/'
       );
     }
     case 'elektrik':
-      return canonical.filter((page) => {
-        const section = sectionForPage(page);
-        if (section === 'Beispiele') return true;
-        if (section === 'Camper-Elektrik') {
-          return page.path !== '/elektrik-planung/' && !ELEKTRIK_PRAXIS_PATHS.has(page.path);
-        }
-        return false;
-      });
+      return canonical.filter(
+        (page) =>
+          sectionForPage(page) === 'Camper-Elektrik' &&
+          page.path !== '/elektrik-planung/' &&
+          !ELEKTRIK_PRAXIS_PATHS.has(page.path)
+      );
     case 'elektrik-praxis':
       return canonical.filter(
         (page) => sectionForPage(page) === 'Camper-Elektrik' && ELEKTRIK_PRAXIS_PATHS.has(page.path)
       );
+    case 'beispiele':
+      return canonical.filter((page) => sectionForPage(page) === 'Beispiele');
     case 'ausbau':
       return canonical.filter((page) => {
         const section = sectionForPage(page);
@@ -1236,7 +1287,7 @@ export function generateLlmsToolsTxt(basePath: string = SITE_BASE_PATH): string 
   return buildTopicBundle('tools', basePath).content;
 }
 
-/** Erzeugt `/llms-elektrik.txt`: Camper-Elektrik-Grundlagen (Kabel, Sicherung, Batterie, Solar, 230 V, Schaltplan) und Beispiele. */
+/** Erzeugt `/llms-elektrik.txt`: Camper-Elektrik-Grundlagen (Kabel, Sicherung, Batterie, Solar, 230 V, Schaltplan). */
 export function generateLlmsElektrikTxt(
   basePath: string = SITE_BASE_PATH,
   resolveContentPage: ResolveContentPage = identityContentPage
@@ -1247,6 +1298,14 @@ export function generateLlmsElektrikTxt(
 /** Erzeugt `/llms-elektrik-praxis.txt`: Laden, Ladebooster, EBL, Verbraucher, Fehler und Fahrzeug-Elektrik-Guides. */
 export function generateLlmsElektrikPraxisTxt(basePath: string = SITE_BASE_PATH): string {
   return buildTopicBundle('elektrik-praxis', basePath).content;
+}
+
+/** Erzeugt `/llms-beispiele.txt`: Alle Schaltplan-Beispiele inkl. hydrierter Bauteil- und Leitungslisten. */
+export function generateLlmsBeispieleTxt(
+  basePath: string = SITE_BASE_PATH,
+  resolveContentPage: ResolveContentPage = identityContentPage
+): string {
+  return buildTopicBundle('beispiele', basePath, resolveContentPage).content;
 }
 
 /** Erzeugt `/llms-ausbau.txt`: Heizung, Ausbau & Guides sowie Dach- und Heizlast-Werkzeuge. */

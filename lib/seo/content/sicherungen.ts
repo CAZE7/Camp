@@ -68,7 +68,7 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.8,
-  contentRevision: '2026-11',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'berechnungsbeispiele',

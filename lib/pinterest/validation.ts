@@ -18,6 +18,7 @@ export const MAX_BOARD_NAME_LENGTH = 50;
 export const MAX_BOARD_DESCRIPTION_LENGTH = 500;
 export const MAX_PIN_TITLE_LENGTH = 100;
 export const MAX_PIN_DESCRIPTION_LENGTH = 800;
+export const MAX_BULK_CSV_DESCRIPTION_LENGTH = 500;
 export const MAX_PIN_ALT_TEXT_LENGTH = 500;
 
 export const CANONICAL_DESTINATION_PATHS: ReadonlySet<string> = new Set(
@@ -295,4 +296,35 @@ export function validatePinDraft(
       : {}),
     ...(imageResult.valid ? { imageUrl: imageResult.url } : {}),
   };
+}
+
+/**
+ * Validates a `PinDraft` against Pinterest Business Hub Bulk Create CSV rules,
+ * enforcing the stricter 500-character description limit (`MAX_BULK_CSV_DESCRIPTION_LENGTH`)
+ * in addition to all canonical `validatePinDraft()` checks.
+ */
+export function validateBulkCsvPinDraft(
+  draft: PinDraft,
+  index: number
+): { issues: ValidationIssue[]; canonicalDestinationUrl?: string; routePath?: string; imageUrl?: string } {
+  const base = validatePinDraft(draft, index);
+  const description = draft.description.trim();
+  const hasDescriptionLengthIssue = base.issues.some((issue) => issue.field === 'description');
+
+  if (!hasDescriptionLengthIssue && description.length > MAX_BULK_CSV_DESCRIPTION_LENGTH) {
+    return {
+      ...base,
+      issues: [
+        ...base.issues,
+        {
+          scope: 'pin',
+          index,
+          field: 'description',
+          message: `Pin description exceeds Pinterest Bulk Create CSV limit of ${MAX_BULK_CSV_DESCRIPTION_LENGTH} characters (received ${description.length}).`,
+        },
+      ],
+    };
+  }
+
+  return base;
 }

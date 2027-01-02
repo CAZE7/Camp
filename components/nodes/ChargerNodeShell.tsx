@@ -32,7 +32,7 @@ export function ChargerNodeShell<TData extends ChargerNodeData = ChargerNodeData
   footer,
   children,
 }: ChargerNodeShellProps<TData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const displayLabel = data.label || defaultLabel;
@@ -59,8 +59,7 @@ export function ChargerNodeShell<TData extends ChargerNodeData = ChargerNodeData
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', displayLabel)}
+          {...getEditableFieldProps('label', displayLabel, 'mb-2 text-center text-sm font-bold')}
           title={displayLabel}
         >
           {displayLabel}
@@ -78,7 +77,7 @@ export function ChargerNodeShell<TData extends ChargerNodeData = ChargerNodeData
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('amps', data.amps || 0)}>
+          <div {...getEditableFieldProps('amps', data.amps || 0)}>
             Ladeleistung: {formatNumberDe(data.amps ?? 0)} A
           </div>
         )}
