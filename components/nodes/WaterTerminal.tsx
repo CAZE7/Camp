@@ -2,6 +2,7 @@
 import type React from 'react';
 import { type Position } from '@xyflow/react';
 import type { HandleType } from '../../lib/domain/handleDomains';
+import { WATER_GRAY_SOURCE_TYPES, WATER_GRAY_TARGET_TYPES } from '../../lib/domain/connectionPolicy';
 import { SchematicTerminal } from './SchematicTerminal';
 
 /**
@@ -33,8 +34,17 @@ export function getWaterTerminalPinLabel(handleType: HandleType): string {
  * `useAccessibleHandles` in `FlowCanvas.tsx` direkt liest und das die sichtbare
  * Pin-Markierung für WCAG 2.5.3 einschließt.
  */
-export function getWaterTerminalAccessibleLabel(handleType: HandleType): string {
-  return handleType === 'source' ? 'OUT – Wasserausgang' : 'IN – Wassereingang';
+export function getWaterTerminalAccessibleLabel(handleType: HandleType, nodeType?: string): string {
+  if (handleType === 'source') {
+    if (typeof nodeType === 'string' && WATER_GRAY_SOURCE_TYPES.includes(nodeType)) {
+      return 'OUT – Abwasserausgang';
+    }
+    return 'OUT – Wasserausgang';
+  }
+  if (typeof nodeType === 'string' && WATER_GRAY_TARGET_TYPES.includes(nodeType)) {
+    return 'IN – Abwassereingang';
+  }
+  return 'IN – Wassereingang';
 }
 
 export interface WaterTerminalProps {
@@ -64,7 +74,7 @@ export function WaterTerminal({
 }: WaterTerminalProps) {
   const dotColor = getWaterTerminalDotColor(nodeType, type);
   const resolvedPinLabel = pinLabel ?? getWaterTerminalPinLabel(type);
-  const resolvedAccessibleLabel = accessibleLabel ?? getWaterTerminalAccessibleLabel(type);
+  const resolvedAccessibleLabel = accessibleLabel ?? getWaterTerminalAccessibleLabel(type, nodeType);
 
   return (
     <SchematicTerminal
