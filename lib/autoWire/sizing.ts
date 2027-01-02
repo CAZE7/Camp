@@ -47,11 +47,12 @@ import {
   isFuseType,
   isFuseTypeRatedForCurrent,
   isFuseTypeRatedForVoltage,
-  shortCircuitAtFuseA,
   type FuseType,
 } from '../shortCircuit'; // DOM-002
 import { resolveDcReturnPairs } from '../electricalGraph/dcReturnPairs';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
+import { createDcShortCircuitSolver } from '../electricalGraph/shortCircuitPath';
+import { compareIds } from '../sortOrder';
 import { loadClassOf } from '../verify/graph';
 import { voltageDropBudgetPercent } from '../verify/physics';
 
@@ -1148,11 +1149,35 @@ export function applyFuseTypes(
   sysVoltage: number,
   allEdges: readonly CableEdge[] = dcEdges
 ): void {
-  const batteries = nodes.filter((n) => n.type === 'battery');
   const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
+  const dcReturnPairs = resolveDcReturnPairs(nodes, allEdges);
+  const shortCircuitSolver = createDcShortCircuitSolver(nodes, allEdges, {
+    dcIslands,
+    dcReturnPairs,
+    batteryBanks: dcIslands.batteryBanks,
+    fallbackVoltageV: sysVoltage,
+  });
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   let solarTopology: ReturnType<typeof solarArrayTopologyOf> | undefined;
-  for (const edge of dcEdges) {
+
+  // Topologische Reihenfolge ab den Batteriebänken nach außen, damit Haupt-
+  // sicherungen zuerst gestempelt werden und nachgelagerte Abzweige ihren
+  // Back-up-Schutz nach IEC 60364-4-43 §434.5.1 deterministisch erkennen.
+  const orderedEdges = [...dcEdges].sort((a, b) => {
+    const islandA = dcIslands.islandIdByEdgeId.get(a.id);
+    const bankA = islandA ? dcIslands.islandById.get(islandA)?.supplyingBank?.id : undefined;
+    const islandB = dcIslands.islandIdByEdgeId.get(b.id);
+    const bankB = islandB ? dcIslands.islandById.get(islandB)?.supplyingBank?.id : undefined;
+    const rankA = shortCircuitSolver.topologicalRankOfEdge(a.id, bankA);
+    const rankB = shortCircuitSolver.topologicalRankOfEdge(b.id, bankB);
+    if (rankA.hopCount !== rankB.hopCount) return rankA.hopCount - rankB.hopCount;
+    if (Math.abs(rankA.upstreamResistanceOhm - rankB.upstreamResistanceOhm) > 1e-12) {
+      return rankA.upstreamResistanceOhm - rankB.upstreamResistanceOhm;
+    }
+    return compareIds(a.id, b.id);
+  });
+
+  for (const edge of orderedEdges) {
     const data = edge.data;
     const fuseSizeA = Number(data?.fuseSize);
     if (!data || !(fuseSizeA > 0)) continue;
@@ -1193,6 +1218,8 @@ export function applyFuseTypes(
 
     let evalVoltage: number;
     let ik: number | null;
+    let hasQualifiedUpstreamBackup = false;
+
     if (isSolar) {
       solarTopology ??= solarArrayTopologyOf(nodes, allEdges);
       const pvContext = resolveSolarEdgeFuseContext(
@@ -1222,19 +1249,25 @@ export function applyFuseTypes(
         continue; // Inselspannung / Banktopologie nicht eindeutig → ehrlich nichts erfinden
       }
       evalVoltage = island?.nominalVoltageV ?? sysVoltage;
+      const isMultiBankIsland = island?.status === 'resolved' && island.supplyingBank === null;
       const bankId = island?.supplyingBank?.id;
-      ik = shortCircuitAtFuseA(
-        batteries,
-        data.fuseOffset,
-        data.crossSection,
-        evalVoltage,
-        dcIslands.batteryBanks,
-        bankId
-      );
-      if (ik === null) {
+      const location = isMultiBankIsland
+        ? null
+        : shortCircuitSolver.ikAtEdgeLocation(edge.id, data.fuseOffset, data.crossSection, bankId);
+      if (location === null) {
         if (isAutoEdge) clearAutoEdgeFuseMetadata(data);
         continue; // Bank nicht schätzbar → ehrlich nichts erfinden
       }
+      ik = location.ikA;
+      hasQualifiedUpstreamBackup =
+        shortCircuitSolver.findQualifiedUpstreamBackup({
+          location,
+          evalVoltageV: evalVoltage,
+          ikAtDeviceA: ik,
+          selfHost: 'edge',
+          selfHostId: edge.id,
+          bankId,
+        }) !== null;
     }
 
     if (isAutoEdge) {
@@ -1248,14 +1281,16 @@ export function applyFuseTypes(
           currentBreakingCapacityA ?? undefined,
           evalVoltage
         );
-        const breakingCapacityValid = effectiveBreakingCapacityA !== null && effectiveBreakingCapacityA >= ik;
+        const breakingCapacityValid =
+          effectiveBreakingCapacityA !== null &&
+          (effectiveBreakingCapacityA >= ik || hasQualifiedUpstreamBackup);
         if (voltageValid && breakingCapacityValid) {
           continue;
         }
         clearAutoEdgeFuseMetadata(data);
       } else if (currentBreakingCapacityA !== null) {
         const voltageValid = currentMaxVoltageV === null || evalVoltage <= currentMaxVoltageV;
-        const breakingCapacityValid = currentBreakingCapacityA >= ik;
+        const breakingCapacityValid = currentBreakingCapacityA >= ik || hasQualifiedUpstreamBackup;
         if (voltageValid && breakingCapacityValid) {
           continue;
         }
@@ -1270,10 +1305,12 @@ export function applyFuseTypes(
 
     // Kandidaten nach Spannungsfestigkeit UND realem Katalog-Nennstrombereich
     // filtern, aufsteigend nach wirksamem Abschaltvermögen sortieren und die
-    // kleinste tragende Bauform stempeln. PV-Zylindersicherungen (`gpv`) stehen
-    // ausschließlich auf Solar-Kanten zur Auswahl, damit Batterie-Abzweige ihre
-    // bestehenden Bauformregeln behalten. Passt keine modellierte Bauform,
-    // bleibt `fuseType` ehrlich ungesetzt (Regel M — kein stiller Fallback).
+    // kleinste tragende Bauform stempeln. Hauptzuleitungen ohne vorgelagerten
+    // Back-up-Schutz müssen `I_cn ≥ I_k` direkt erfüllen; nachgelagerte Zweige
+    // mit qualifiziertem Back-up-Schutz (IEC 60364-4-43 §434.5.1) dürfen auf
+    // die kleinste katalogkonforme Bauform für `evalVoltage` und `fuseSizeA`
+    // ausweichen. Passt keine Bauform (z. B. < 30 A bei 48 V), bleibt `fuseType`
+    // ehrlich ungesetzt (Regel M — kein stiller Fallback).
     const candidates = isSolar ? SOLAR_FUSE_TYPE_CANDIDATES : FUSE_TYPE_CANDIDATES;
     const nominees = candidates
       .filter((t) => isFuseTypeRatedForVoltage(t, evalVoltage) && isFuseTypeRatedForCurrent(t, fuseSizeA))
@@ -1282,7 +1319,9 @@ export function applyFuseTypes(
           (breakingCapacityAOf(a, undefined, evalVoltage) ?? 0) -
           (breakingCapacityAOf(b, undefined, evalVoltage) ?? 0)
       );
-    const chosen = nominees.find((t) => (breakingCapacityAOf(t, undefined, evalVoltage) ?? 0) >= ik);
+    const chosen =
+      nominees.find((t) => (breakingCapacityAOf(t, undefined, evalVoltage) ?? 0) >= ik) ??
+      (hasQualifiedUpstreamBackup ? nominees[0] : undefined);
     if (chosen !== undefined) {
       data.fuseType = chosen;
     }

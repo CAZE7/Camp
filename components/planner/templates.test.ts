@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { verifyPlan } from '../../lib/verify';
+import { performAutoWiring } from '../../lib/autoWire';
+import { isFuseType, isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from '../../lib/shortCircuit';
 import { buildAcSystem } from '../../lib/electricalGraph/acSystem';
 import { classifySystemVoltage } from '../../lib/electricalGraph/powerSystem';
 import { volts } from '../../lib/units';
@@ -727,5 +729,116 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
       }
     }
     expect(checkedPresetNodes).toBeGreaterThan(0);
+  });
+
+  it('AutoWire stempelt katalogkonforme fuseType-Werte auf frischer 200-Ah-LiFePO4-, 24-V- und 48-V-Anlage ohne AMP-004-Verstöße', () => {
+    // 1. Frisches 12-V-200-Ah-LiFePO4-Setup ohne bestehende Kanten
+    const fresh12vNodes = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie 200Ah', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'inverter-1',
+        type: 'inverter',
+        position: { x: 400, y: 0 },
+        data: { label: 'Wechselrichter 1200W', watts: 1200 },
+      },
+      {
+        id: 'cons-fridge',
+        type: 'consumer',
+        position: { x: 400, y: 200 },
+        data: { label: 'Kühlbox', watts: 60, hours: 8 },
+      },
+      {
+        id: 'cons-light',
+        type: 'consumer',
+        position: { x: 400, y: 360 },
+        data: { label: 'LED-Licht', watts: 24, hours: 4 },
+      },
+    ];
+    const wired12v = performAutoWiring(fresh12vNodes, []);
+    expect(wired12v).not.toBeNull();
+    const dcFused12v = wired12v!.edges.filter(
+      (e) => e.data?.edgeDomain === 'DC_12V' && typeof e.data.fuseSize === 'number' && e.data.fuseSize > 0
+    );
+    expect(dcFused12v.length).toBeGreaterThan(0);
+    for (const edge of dcFused12v) {
+      expect(isFuseType(edge.data?.fuseType), `12V ${edge.id} fuseType`).toBe(true);
+      expect(isFuseTypeRatedForVoltage(edge.data?.fuseType, 12.8), `12V ${edge.id} voltage`).toBe(true);
+      expect(
+        isFuseTypeRatedForCurrent(edge.data?.fuseType, edge.data!.fuseSize as number),
+        `12V ${edge.id} current`
+      ).toBe(true);
+    }
+    const report12v = verifyPlan({
+      nodes: wired12v!.nodes,
+      edges: wired12v!.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      report12v.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.kind === 'VIOLATION')
+    ).toEqual([]);
+
+    // 2. autark-24v nach AutoWire (frisch verdrahtet aus den Vorlagen-Knoten)
+    const wired24v = performAutoWiring(TEMPLATE_AUTARK_24V.nodes, []);
+    expect(wired24v).not.toBeNull();
+    const dcFused24v = wired24v!.edges.filter(
+      (e) => e.data?.edgeDomain === 'DC_12V' && typeof e.data.fuseSize === 'number' && e.data.fuseSize > 0
+    );
+    expect(dcFused24v.length).toBeGreaterThan(0);
+    for (const edge of dcFused24v) {
+      expect(isFuseType(edge.data?.fuseType), `24V ${edge.id} fuseType`).toBe(true);
+      expect(isFuseTypeRatedForVoltage(edge.data?.fuseType, 25.6), `24V ${edge.id} voltage`).toBe(true);
+      expect(
+        isFuseTypeRatedForCurrent(edge.data?.fuseType, edge.data!.fuseSize as number),
+        `24V ${edge.id} current`
+      ).toBe(true);
+    }
+    const report24v = verifyPlan({
+      nodes: wired24v!.nodes,
+      edges: wired24v!.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      report24v.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.kind === 'VIOLATION')
+    ).toEqual([]);
+
+    // 3. autark-48v nach AutoWire: >= 30 A auf 48 V erhält mrbf/classT, < 30 A bleibt ehrlich ungesetzt (nie 32-V-Kfz)
+    const wired48v = performAutoWiring(TEMPLATE_AUTARK_48V.nodes, []);
+    expect(wired48v).not.toBeNull();
+    const dcFused48v = wired48v!.edges.filter(
+      (e) => e.data?.edgeDomain === 'DC_12V' && typeof e.data.fuseSize === 'number' && e.data.fuseSize > 0
+    );
+    expect(dcFused48v.length).toBeGreaterThan(0);
+    let stamped48vHighCurrent = 0;
+    let unset48vLowCurrent = 0;
+    for (const edge of dcFused48v) {
+      const fuseSize = edge.data!.fuseSize as number;
+      const fuseType = edge.data?.fuseType;
+      // Prüfe nur 48-V-Insel-Kanten (nicht 12-V-Starter-Eingang, falls vorhanden)
+      const isStarterSide = edge.source === 'starter-1' || edge.target === 'starter-1';
+      if (isStarterSide) continue;
+      if (fuseSize >= 30) {
+        expect(['mrbf', 'classT']).toContain(fuseType);
+        expect(isFuseTypeRatedForCurrent(fuseType, fuseSize), `48V ${edge.id} current`).toBe(true);
+        stamped48vHighCurrent += 1;
+      } else {
+        expect(fuseType, `48V <30A ${edge.id} darf keine 32-V-Bauform erhalten`).toBeUndefined();
+        unset48vLowCurrent += 1;
+      }
+    }
+    expect(stamped48vHighCurrent).toBeGreaterThan(0);
+    expect(unset48vLowCurrent).toBeGreaterThan(0);
+    const report48v = verifyPlan({
+      nodes: wired48v!.nodes,
+      edges: wired48v!.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      report48v.events.filter((ev) => ev.ruleId === 'AMP-004-breaking-capacity' && ev.kind === 'VIOLATION')
+    ).toEqual([]);
   });
 });

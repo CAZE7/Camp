@@ -123,6 +123,7 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
+          "fuseType": "ato",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true

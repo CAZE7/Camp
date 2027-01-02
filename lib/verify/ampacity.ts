@@ -39,11 +39,12 @@ import {
 import { formatDeDecimal, formatDeFixed } from '../formatDe';
 import {
   FUSE_SPECS,
+  FUSE_TYPE_LABELS,
   bankShortCircuitCurrentA,
   isFuseType,
   isFuseTypeRatedForCurrent,
-  shortCircuitAtFuseA,
 } from '../shortCircuit';
+import { createDcShortCircuitSolver } from '../electricalGraph/shortCircuitPath';
 import {
   hasAcConverterTransferSwitchScope,
   hasExplicitAcConverterField,
@@ -91,46 +92,9 @@ import {
   protectionsOnCable,
   sortedCables,
   type OvercurrentPlacement,
-  type UpstreamChain,
   type UpstreamDevice,
 } from './pathSearch';
 
-/**
- * Schutzorgane, die GENAU DIESE Leitung schützen.
- *
- * Zwei Quellen zählen:
- *   - Organe, die in der Leitung sitzen (`edge.data.fuseSize`/`fuseOffset`),
- *   - Organe, die als eigener Knoten unmittelbar vor der Leitung sitzen
- *     (Sicherungskasten) — sie sind der Leitungsabgangsschutz.
- *
- * Organe auf ANDEREN Leitungen (weiter oben im Strang) schützen jene Leitungen,
- * nicht diese: Ihre I₂-Zahl gegen die I_z dieser Leitung zu stellen, wäre eine
- * erfundene Zuordnung (jede Leitung hat ihren eigenen Schutz).
- */
-function protectingPlacements(
-  cable: CableModel,
-  chain: UpstreamChain,
-  allowUpstreamCable = false
-): OvercurrentPlacement[] {
-  const own = protectionsOnCable(cable);
-  const upstreamDevices = chain.devices
-    .filter((entry) => entry.placement.host === 'node' || (allowUpstreamCable && own.length === 0))
-    .map((entry) => entry.placement)
-    .filter((placement): placement is OvercurrentPlacement => isOvercurrentProtection(placement.device));
-  const seen = new Set<string>();
-  const out: OvercurrentPlacement[] = [];
-  for (const placement of [...own, ...upstreamDevices]) {
-    const key = `${placement.host}:${placement.hostId}:${placement.device.type}:${placement.device.ratedCurrentA}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(placement);
-  }
-  return out.sort((a, b) => {
-    const byRating = a.device.ratedCurrentA - b.device.ratedCurrentA;
-    if (byRating !== 0) return byRating;
-    return `${a.host}:${a.hostId}`.localeCompare(`${b.host}:${b.hostId}`);
-  });
-}
 import { SELECTIVITY_RATIO_HEURISTIC, selectivityByEnergy } from './physics';
 import type { AuditEvent, CableModel, CheckResult, ProtectionPlacement } from './types';
 
@@ -1287,7 +1251,168 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
   const events: AuditEvent[] = [];
   let evaluated = 0;
   const batteries: Node[] = context.nodes.filter((node) => node.type === 'battery');
+  const solver = createDcShortCircuitSolver(context.nodes, context.edges, {
+    dcReturnPairs: dcReturnPairsFor(context),
+    dcIslands: context.graph.dcVoltageIslands,
+    batteryBanks: context.graph.batteryBanks,
+    fallbackVoltageV: context.graph.systemVoltageV,
+  });
 
+  const formatBackupDevice = (backup: {
+    label: string;
+    ratedCurrentA: number;
+    fuseType: keyof typeof FUSE_TYPE_LABELS | null;
+    breakingCapacityA: number;
+  }): string => {
+    const typeText = backup.fuseType ? ` ${FUSE_TYPE_LABELS[backup.fuseType]}` : '';
+    return `${backup.label} (${backup.ratedCurrentA} A${typeText}, Abschaltvermögen ${formatDeDecimal(backup.breakingCapacityA)} A)`;
+  };
+
+  const evaluateDcOrSolarPlacement = (params: {
+    entity: { kind: 'edge' | 'node'; id: string };
+    subjectLabel: string;
+    device: OvercurrentProtectionDevice;
+    isSolar: boolean;
+    evalVoltageV: number;
+    ikAtDevice: number;
+    location: ReturnType<typeof solver.ikAtNodeLocation>;
+    selfHost: 'edge' | 'node';
+    selfHostId: string;
+    bankId?: string;
+  }): void => {
+    const {
+      entity,
+      subjectLabel,
+      device,
+      isSolar,
+      evalVoltageV,
+      ikAtDevice,
+      location,
+      selfHost,
+      selfHostId,
+      bankId,
+    } = params;
+
+    const maxVoltageV = maxVoltageVOf(device);
+    if (maxVoltageV !== null && evalVoltageV > maxVoltageV) {
+      const message = isSolar
+        ? `${subjectLabel}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 2)} V PV-Kalt-Leerlaufspannung (Modellannahme −20 °C, Standard-TK −0,35 %/K) droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr).`
+        : `${subjectLabel}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`;
+      const autoFixRemedy = isSolar
+        ? evalVoltageV > 32 &&
+          evalVoltageV <= FUSE_SPECS.gpv.maxVoltageV &&
+          device.ratedCurrentA >= FUSE_SPECS.gpv.minCurrentA &&
+          device.ratedCurrentA <= FUSE_SPECS.gpv.maxCurrentA
+          ? `Für PV-Stränge über 32 V eine PV-Zylindersicherung gPV (10×38 mm, bis 1 000 V DC, 1–30 A) wählen oder Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
+          : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. gPV 10×38 mm bis 1 000 V DC für 1–30 A, MRBF bis 58 V ab 30 A oder Class T bis 160 V ab 100 A) oder Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
+        : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 1)} V und Abschaltvermögen) eintragen.`;
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'VIOLATION',
+          calculatedValue: evalVoltageV,
+          allowedLimit: maxVoltageV,
+          unit: 'V',
+          message,
+          autoFixRemedy,
+        })
+      );
+      return;
+    }
+
+    if (
+      device.type === 'fuse' &&
+      isFuseType(device.variant) &&
+      !isFuseTypeRatedForCurrent(device.variant, device.ratedCurrentA)
+    ) {
+      const spec = FUSE_SPECS[device.variant];
+      const boundA = device.ratedCurrentA < spec.minCurrentA ? spec.minCurrentA : spec.maxCurrentA;
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'VIOLATION',
+          calculatedValue: device.ratedCurrentA,
+          allowedLimit: boundA,
+          unit: 'A',
+          message: `${subjectLabel}: ${describeDevice(device)} liegt mit ${device.ratedCurrentA} A außerhalb des Katalog-Nennstrombereichs der Bauform (${spec.minCurrentA}–${spec.maxCurrentA} A) — das Tabellen-Abschaltvermögen ist für diesen Nennstrom nicht belegt.`,
+          autoFixRemedy: `Passende Sicherungsbauform für ${device.ratedCurrentA} A wählen (Katalogbereich ${spec.minCurrentA}–${spec.maxCurrentA} A) oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und ggf. max. Sicherungsspannung) eintragen.`,
+        })
+      );
+      return;
+    }
+
+    const breaking = breakingCapacityOf(device, evalVoltageV);
+    if (breaking === null) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          calculatedValue: ikAtDevice,
+          allowedLimit: null,
+          unit: 'A',
+          message: isSolar
+            ? `${subjectLabel}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder PV-Datenblattwert (Abschaltvermögen) eintragen (Strang-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A).`
+            : `${subjectLabel}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder Datenblattwert eintragen.`,
+          autoFixRemedy: isSolar
+            ? 'Passende PV-Bauform wählen (z. B. gPV 10×38 mm, bis 1 000 V DC, 1–30 A) oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und max. Sicherungsspannung) einer PV-Sicherung eintragen.'
+            : 'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder Abschaltvermögen aus dem Datenblatt eintragen.',
+        })
+      );
+      return;
+    }
+
+    if (breaking < ikAtDevice) {
+      // IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1: Back-up-Schutz durch
+      // eine qualifizierte vorgelagerte DC-Sicherung auf demselben Versorgungspfad.
+      if (!isSolar && location !== null) {
+        const backup = solver.findQualifiedUpstreamBackup({
+          location,
+          evalVoltageV,
+          ikAtDeviceA: ikAtDevice,
+          selfHost,
+          selfHostId,
+          bankId,
+        });
+        if (backup !== null) {
+          events.push(
+            auditEvent({
+              ruleId,
+              entity,
+              kind: 'UNVERIFIABLE',
+              calculatedValue: breaking,
+              allowedLimit: ikAtDevice,
+              unit: 'A',
+              message: `${subjectLabel}: Eigenes Abschaltvermögen ${formatDeDecimal(breaking)} A von ${describeDevice(device)} liegt unter dem standortbezogenen Kurzschlussstrom ${formatDeFixed(ikAtDevice, 0)} A; vorgelagerter Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1 durch ${formatBackupDevice(backup)} angerechnet — Hersteller-I²t-Nachweis der Back-up-Koordination im Modell nicht prüfbar.`,
+              autoFixRemedy: `Hersteller-Durchlassenergie (I²t) für die Kombination mit ${formatBackupDevice(backup)} prüfen oder eine Bauform mit eigenem Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen.`,
+            })
+          );
+          return;
+        }
+      }
+
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'VIOLATION',
+          calculatedValue: breaking,
+          allowedLimit: ikAtDevice,
+          unit: 'A',
+          message: isSolar
+            ? `${subjectLabel}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem PV-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A am Einbauort von ${describeDevice(device)}.`
+            : `${subjectLabel}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem prospektiven Kurzschlussstrom ${formatDeFixed(ikAtDevice, 0)} A am Einbauort von ${describeDevice(device)}.`,
+          autoFixRemedy: isSolar
+            ? `PV-Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A und ausreichender DC-Spannungsfestigkeit (≥ ${formatDeFixed(evalVoltageV, 2)} V) einsetzen.`
+            : `Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen (z. B. Class T oder Pol-Sicherung MRBF) oder eine qualifizierte Hauptsicherung vorschalten; ggf. Batterie-Innenwiderstand/Anzahl prüfen.`,
+        })
+      );
+    }
+  };
+
+  // 1. Kanten- und FusedBusbar-Slot-Sicherungen direkt am eigenen Einbauort prüfen
   for (const cable of sortedCables(context.graph)) {
     if (!isDcLike(cable)) continue;
     const isSolarCable = cable.carrier === 'solar';
@@ -1296,18 +1421,13 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     if (!isSolarCable && (batteries.length === 0 || cable.dcIslandStatus === 'no-battery')) {
       continue;
     }
-    const chain = cachedUpstreamChain(context, cable);
-    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
-    const placements = protectingPlacements(cable, chain, upstreamIsMainSwitch);
-    for (const placement of dedupeByHost(placements)) {
+    const ownPlacements = dedupeByHost(protectionsOnCable(cable));
+    for (const placement of ownPlacements) {
       const device = placement.device;
       if (!(device.ratedCurrentA > 0)) continue;
       evaluated += 1;
       const entity = { kind: 'edge' as const, id: cable.edgeId };
       const label = cableLabel(context, cable);
-
-      let evalVoltageV: number;
-      let ikAtDevice: number;
 
       if (isSolarCable) {
         // PV-Zuleitungen sehen String-/Array-Kalt-Voc (Spannungsfestigkeit) und
@@ -1343,164 +1463,166 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           );
           continue;
         }
-        evalVoltageV = pvContext.coldVocV;
-        ikAtDevice = pvContext.faultCurrentA;
-      } else {
-        // DC-Insel mit Spannungskonflikt oder unentschiedener Banktopologie:
-        // Kein stiller Fallback auf eine globale Systemspannung (Regel M).
-        if (
-          cable.dcIslandStatus === 'voltage-conflict' ||
-          cable.dcIslandStatus === 'unassigned-bank-topology' ||
-          cable.dcIslandVoltageV === null
-        ) {
-          const isVoltageConflict = cable.dcIslandStatus === 'voltage-conflict';
-          events.push(
-            auditEvent({
-              ruleId,
-              entity,
-              kind: 'UNVERIFIABLE',
-              message: isVoltageConflict
-                ? `Kabel ${label}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
-                : `Kabel ${label}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
-              autoFixRemedy: isVoltageConflict
-                ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
-                : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
-            })
-          );
-          continue;
-        }
-
-        const cableVoltageV = cable.dcIslandVoltageV ?? context.graph.systemVoltageV;
-        const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
-        const resolvedIk =
-          cable.dcIslandBankId !== undefined
-            ? cable.dcIslandBankId !== null
-              ? shortCircuitAtFuseA(
-                  batteries,
-                  position,
-                  cable.crossSectionMm2 ?? undefined,
-                  cableVoltageV,
-                  context.graph.batteryBanks,
-                  cable.dcIslandBankId
-                )
-              : null
-            : shortCircuitAtFuseA(
-                batteries,
-                position,
-                cable.crossSectionMm2 ?? undefined,
-                cableVoltageV,
-                context.graph.batteryBanks
-              );
-        if (resolvedIk === null) {
-          const isMultiBankIsland = cable.dcIslandStatus === 'resolved' && cable.dcIslandBankId === null;
-          events.push(
-            auditEvent({
-              ruleId,
-              entity,
-              kind: 'UNVERIFIABLE',
-              message: isMultiBankIsland
-                ? `Kabel ${label}: mehrere Batteriebänke in derselben DC-Insel — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht eindeutig bestimmbar.`
-                : `Kabel ${label}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
-              autoFixRemedy: isMultiBankIsland
-                ? 'Batterien derselben DC-Insel zu einer gemeinsamen Batteriebank zusammenfassen oder über einen DC-DC-Wandler trennen.'
-                : 'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
-            })
-          );
-          continue;
-        }
-        evalVoltageV = cableVoltageV;
-        ikAtDevice = resolvedIk;
-      }
-
-      const maxVoltageV = maxVoltageVOf(device);
-      if (maxVoltageV !== null && evalVoltageV > maxVoltageV) {
-        const message = isSolarCable
-          ? `Kabel ${label}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 2)} V PV-Kalt-Leerlaufspannung (Modellannahme −20 °C, Standard-TK −0,35 %/K) droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr).`
-          : `Kabel ${label}: ${describeDevice(device)} ist nur bis ${formatDeDecimal(maxVoltageV)} V DC zugelassen — bei ${formatDeFixed(evalVoltageV, 1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`;
-        const autoFixRemedy = isSolarCable
-          ? evalVoltageV > 32 &&
-            evalVoltageV <= FUSE_SPECS.gpv.maxVoltageV &&
-            device.ratedCurrentA >= FUSE_SPECS.gpv.minCurrentA &&
-            device.ratedCurrentA <= FUSE_SPECS.gpv.maxCurrentA
-            ? `Für PV-Stränge über 32 V eine PV-Zylindersicherung gPV (10×38 mm, bis 1 000 V DC, 1–30 A) wählen oder Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
-            : `Spannungsfeste PV-geeignete Sicherung wählen (z. B. gPV 10×38 mm bis 1 000 V DC für 1–30 A, MRBF bis 58 V ab 30 A oder Class T bis 160 V ab 100 A) oder Sicherungsbauform leeren und explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 2)} V und Abschaltvermögen) eintragen.`
-          : `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (max. Sicherungsspannung ≥ ${formatDeFixed(evalVoltageV, 1)} V und Abschaltvermögen) eintragen.`;
-        events.push(
-          auditEvent({
-            ruleId,
-            entity,
-            kind: 'VIOLATION',
-            calculatedValue: evalVoltageV,
-            allowedLimit: maxVoltageV,
-            unit: 'V',
-            message,
-            autoFixRemedy,
-          })
-        );
+        evaluateDcOrSolarPlacement({
+          entity,
+          subjectLabel: `Kabel ${label}`,
+          device,
+          isSolar: true,
+          evalVoltageV: pvContext.coldVocV,
+          ikAtDevice: pvContext.faultCurrentA,
+          location: null,
+          selfHost: placement.host === 'node' ? 'node' : 'edge',
+          selfHostId: placement.hostId,
+        });
         continue;
       }
 
+      // DC-Insel mit Spannungskonflikt oder unentschiedener Banktopologie:
+      // Kein stiller Fallback auf eine globale Systemspannung (Regel M).
       if (
-        device.type === 'fuse' &&
-        isFuseType(device.variant) &&
-        !isFuseTypeRatedForCurrent(device.variant, device.ratedCurrentA)
+        cable.dcIslandStatus === 'voltage-conflict' ||
+        cable.dcIslandStatus === 'unassigned-bank-topology' ||
+        cable.dcIslandVoltageV === null
       ) {
-        const spec = FUSE_SPECS[device.variant];
-        const boundA = device.ratedCurrentA < spec.minCurrentA ? spec.minCurrentA : spec.maxCurrentA;
-        events.push(
-          auditEvent({
-            ruleId,
-            entity,
-            kind: 'VIOLATION',
-            calculatedValue: device.ratedCurrentA,
-            allowedLimit: boundA,
-            unit: 'A',
-            message: `Kabel ${label}: ${describeDevice(device)} liegt mit ${device.ratedCurrentA} A außerhalb des Katalog-Nennstrombereichs der Bauform (${spec.minCurrentA}–${spec.maxCurrentA} A) — das Tabellen-Abschaltvermögen ist für diesen Nennstrom nicht belegt.`,
-            autoFixRemedy: `Passende Sicherungsbauform für ${device.ratedCurrentA} A wählen (Katalogbereich ${spec.minCurrentA}–${spec.maxCurrentA} A) oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und ggf. max. Sicherungsspannung) eintragen.`,
-          })
-        );
-        continue;
-      }
-
-      const breaking = breakingCapacityOf(device, evalVoltageV);
-      if (breaking === null) {
+        const isVoltageConflict = cable.dcIslandStatus === 'voltage-conflict';
         events.push(
           auditEvent({
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            calculatedValue: ikAtDevice,
-            allowedLimit: null,
-            unit: 'A',
-            message: isSolarCable
-              ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder PV-Datenblattwert (Abschaltvermögen) eintragen (Strang-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A).`
-              : `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Sicherungsbauform angeben oder Datenblattwert eintragen.`,
-            autoFixRemedy: isSolarCable
-              ? 'Passende PV-Bauform wählen (z. B. gPV 10×38 mm, bis 1 000 V DC, 1–30 A) oder Sicherungsbauform leeren und explizite Datenblattwerte (Abschaltvermögen und max. Sicherungsspannung) einer PV-Sicherung eintragen.'
-              : 'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder Abschaltvermögen aus dem Datenblatt eintragen.',
+            message: isVoltageConflict
+              ? `Kabel ${label}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              : `Kabel ${label}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
+            autoFixRemedy: isVoltageConflict
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
+              : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
           })
         );
         continue;
       }
 
-      if (breaking < ikAtDevice) {
+      const cableVoltageV = cable.dcIslandVoltageV ?? context.graph.systemVoltageV;
+      const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
+      const bankId = cable.dcIslandBankId !== undefined ? (cable.dcIslandBankId ?? undefined) : undefined;
+      const resolvedLocation =
+        cable.dcIslandBankId === null
+          ? null
+          : solver.ikAtEdgeLocation(cable.edgeId, position, cable.crossSectionMm2 ?? undefined, bankId);
+      if (resolvedLocation === null) {
+        const isMultiBankIsland = cable.dcIslandStatus === 'resolved' && cable.dcIslandBankId === null;
         events.push(
           auditEvent({
             ruleId,
             entity,
-            kind: 'VIOLATION',
-            calculatedValue: breaking,
-            allowedLimit: ikAtDevice,
-            unit: 'A',
-            message: isSolarCable
-              ? `Kabel ${label}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem PV-Kurzschlussstrom I_sc = ${formatDeFixed(ikAtDevice, 1)} A am Einbauort von ${describeDevice(device)}.`
-              : `Kabel ${label}: Abschaltvermögen ${formatDeDecimal(breaking)} A liegt unter dem prospektiven Kurzschlussstrom ${formatDeFixed(ikAtDevice, 0)} A am Einbauort von ${describeDevice(device)}.`,
-            autoFixRemedy: isSolarCable
-              ? `PV-Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A und ausreichender DC-Spannungsfestigkeit (≥ ${formatDeFixed(evalVoltageV, 2)} V) einsetzen.`
-              : `Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen (z. B. Class T) oder die ungeschützte Länge durch Polnähe verkürzen; ggf. Batterie-Innenwiderstand/Anzahl prüfen.`,
+            kind: 'UNVERIFIABLE',
+            message: isMultiBankIsland
+              ? `Kabel ${label}: mehrere Batteriebänke in derselben DC-Insel — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht eindeutig bestimmbar.`
+              : `Kabel ${label}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
+            autoFixRemedy: isMultiBankIsland
+              ? 'Batterien derselben DC-Insel zu einer gemeinsamen Batteriebank zusammenfassen oder über einen DC-DC-Wandler trennen.'
+              : 'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
           })
         );
+        continue;
       }
+
+      evaluateDcOrSolarPlacement({
+        entity,
+        subjectLabel: `Kabel ${label}`,
+        device,
+        isSolar: false,
+        evalVoltageV: cableVoltageV,
+        ikAtDevice: resolvedLocation.ikA,
+        location: resolvedLocation,
+        selfHost: placement.host === 'node' ? 'node' : 'edge',
+        selfHostId: placement.hostId,
+        bankId,
+      });
+    }
+  }
+
+  // 2. Eigenständige DC-Sicherungsknoten (`fuse`) einmalig an ihrem eigenen Einbauort prüfen
+  if (batteries.length > 0) {
+    const dcIslands = context.graph.dcVoltageIslands;
+    const nodeById = new Map(context.nodes.map((n) => [n.id, n]));
+    const fuseNodeIds = [...context.graph.components.keys()].sort((a, b) => a.localeCompare(b));
+
+    for (const nodeId of fuseNodeIds) {
+      const node = nodeById.get(nodeId);
+      if (!node || node.type !== 'fuse') continue;
+      const component = context.graph.components.get(nodeId);
+      if (!component || component.behavior.kind !== 'PROTECTION') continue;
+      const device = component.behavior.device;
+      if (!isOvercurrentProtection(device) || !(device.ratedCurrentA > 0)) continue;
+
+      const incidentCables = cablesAt(context.graph, nodeId);
+      if (!incidentCables.some((c) => c.carrier === 'dc')) continue;
+
+      const islandId = dcIslands?.islandIdByNodeId.get(nodeId);
+      const island = islandId ? dcIslands?.islandById.get(islandId) : undefined;
+      if (island?.status === 'no-battery') continue;
+
+      evaluated += 1;
+      const entity = { kind: 'node' as const, id: nodeId };
+      const nodeLabel = `Sicherung ${labelOfNode(context.graph, nodeId)}`;
+
+      if (
+        island &&
+        (island.status === 'voltage-conflict' ||
+          island.status === 'unassigned-bank-topology' ||
+          island.nominalVoltageV === null)
+      ) {
+        const isVoltageConflict = island.status === 'voltage-conflict';
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: isVoltageConflict
+              ? `${nodeLabel}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              : `${nodeLabel}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
+            autoFixRemedy: isVoltageConflict
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
+              : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
+          })
+        );
+        continue;
+      }
+
+      const evalVoltageV = island?.nominalVoltageV ?? context.graph.systemVoltageV;
+      const isMultiBankIsland = island?.status === 'resolved' && island.supplyingBank === null;
+      const bankId = island ? (island.supplyingBank?.id ?? undefined) : undefined;
+      const resolvedLocation = isMultiBankIsland ? null : solver.ikAtNodeLocation(nodeId, bankId);
+
+      if (resolvedLocation === null) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: isMultiBankIsland
+              ? `${nodeLabel}: mehrere Batteriebänke in derselben DC-Insel — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht eindeutig bestimmbar.`
+              : `${nodeLabel}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
+            autoFixRemedy: isMultiBankIsland
+              ? 'Batterien derselben DC-Insel zu einer gemeinsamen Batteriebank zusammenfassen oder über einen DC-DC-Wandler trennen.'
+              : 'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
+          })
+        );
+        continue;
+      }
+
+      evaluateDcOrSolarPlacement({
+        entity,
+        subjectLabel: nodeLabel,
+        device,
+        isSolar: false,
+        evalVoltageV,
+        ikAtDevice: resolvedLocation.ikA,
+        location: resolvedLocation,
+        selfHost: 'node',
+        selfHostId: nodeId,
+        bankId,
+      });
     }
   }
 

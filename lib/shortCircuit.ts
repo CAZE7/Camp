@@ -404,6 +404,19 @@ function bankVoltage({ bank, members }: ResolvedBank): number | null {
 }
 
 /**
+ * Nennspannung (V) der aufgelösten Batteriebank für das Kurzschlussmodell.
+ * Gibt `null` zurück, wenn die Bank fehlt, `unassigned` oder gemischtspannig ist.
+ */
+export function bankNominalVoltageV(
+  batteries: readonly Node[],
+  bankModel?: BatteryBankModel,
+  bankId?: string
+): number | null {
+  const resolved = resolveTargetBank(batteries, bankModel, bankId);
+  return resolved ? bankVoltage(resolved) : null;
+}
+
+/**
  * Max. Kurzschlussstrom (A) der Bank unmittelbar an den Polklemmen —
  * konservativ OHNE jede Leitungsdämpfung.
  * Mit optionaler `bankId` wird genau diese Bank (Starter oder Aufbau) berechnet.
@@ -424,10 +437,16 @@ export function bankShortCircuitCurrentA(
   return voltage / (ri / 1000);
 }
 
+/** Leitungswiderstand (Ω) eines einzelnen Kupferleiters (L / (κ · A)). Fehlt Länge oder Querschnitt → 0 Ω (konservativ). */
+export function cableSingleConductorResistanceOhm(lengthM: number, crossSectionMm2: number): number {
+  if (!(lengthM > 0) || !(crossSectionMm2 > 0)) return 0;
+  return lengthM / (COPPER_CONDUCTIVITY * crossSectionMm2);
+}
+
 /** Leitungswiderstand (Ω) des Leitungspaars Batteriepol → Sicherung (Hin+Rück). */
 export function cableLoopResistanceOhm(lengthM: number, crossSectionMm2: number): number {
   if (!(lengthM >= 0) || !(crossSectionMm2 > 0)) return 0;
-  return (lengthM * 2) / (COPPER_CONDUCTIVITY * crossSectionMm2);
+  return cableSingleConductorResistanceOhm(lengthM, crossSectionMm2) * 2;
 }
 
 /**
