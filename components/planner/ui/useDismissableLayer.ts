@@ -79,9 +79,19 @@ function isElementHidden(element: HTMLElement): boolean {
   return false;
 }
 
-export function hasOpenModalDialog(): boolean {
+export function hasOpenModalDialog(exclude?: HTMLElement | ReadonlyArray<HTMLElement> | null): boolean {
   if (typeof document === 'undefined') return false;
-  return document.querySelector(MODAL_DIALOG_SELECTOR) !== null;
+  if (!exclude) {
+    return document.querySelector(MODAL_DIALOG_SELECTOR) !== null;
+  }
+  const excluded = Array.isArray(exclude) ? exclude : [exclude];
+  const dialogs = document.querySelectorAll<HTMLElement>(MODAL_DIALOG_SELECTOR);
+  for (const dialog of dialogs) {
+    if (!excluded.includes(dialog)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function hasVisibleTooltip(): boolean {
@@ -123,10 +133,9 @@ function dispatchStackedEscapeKeyDown(event: KeyboardEvent, capturePhase: boolea
   } = topEntry.getSnapshot();
 
   if (escapeCapture !== capturePhase) return;
-  if (ignoreWhenModalOpen && hasOpenModalDialog()) return;
-  if (hasVisibleTooltip()) return;
-
   const elements = resolveLayerElements(refs);
+  if (ignoreWhenModalOpen && hasOpenModalDialog(elements)) return;
+  if (hasVisibleTooltip()) return;
   if (hasFocusedExternalMenu(elements)) return;
 
   if (respectDefaultPrevented && event.defaultPrevented) return;

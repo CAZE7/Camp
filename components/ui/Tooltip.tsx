@@ -133,7 +133,7 @@ export function Tooltip({
             role="tooltip"
             data-slot="tooltip-popup"
             className={cn(
-              'max-w-[calc(100vw-16px)] rounded-[4px] border border-[var(--rule)] bg-[var(--surface-raised)] px-1.5 py-0.5 font-mono text-xs leading-4 whitespace-nowrap text-[var(--text-high)] shadow-sm transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none',
+              'max-w-[calc(100vw-16px)] rounded-[4px] border border-rule-strong bg-[var(--surface-raised)] px-1.5 py-0.5 font-mono text-xs leading-4 whitespace-nowrap text-[var(--text-high)] transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none',
               className
             )}
           >

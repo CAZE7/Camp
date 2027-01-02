@@ -594,6 +594,7 @@ describe('Inspector ARIA-Audit: alle Feldhinweise verknüpft und ohne tote IDs',
           onChangeLockedWaypoints={vi.fn()}
         />
       );
+      fireEvent.click(screen.getByRole('button', { name: /Kabelverlauf/i }));
       assertInspectorHelpAccessibility(container);
 
       const section = screen.getByTestId('edge-segment-nudge-section');
