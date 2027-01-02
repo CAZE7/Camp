@@ -65,23 +65,28 @@ export default function ElektrikPlanung() {
     <PageShell variant="article" breadcrumbs={ELEKTRIK_CRUMBS} mainClassName="container-page">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
       <div className="space-y-16">
-        <section aria-labelledby="seite-titel">
-          <p className="kicker">Elektroplanung</p>
-          <h1 id="seite-titel" className="h1 mt-3">
-            {PAGE_H1}
-          </h1>
-          <p className="mt-4 max-w-3xl text-md leading-relaxed text-ink-soft">{PAGE_LEAD}</p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="#rechner" className={buttonVariants({ size: 'lg' })}>
-              Zum Rechner
-            </Link>
-            <Link href="/planer/" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
-              Schaltplan zeichnen
-            </Link>
+        <section
+          aria-labelledby="seite-titel"
+          className="grid gap-6 border-b border-rule pb-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)] lg:items-start lg:gap-10"
+        >
+          <div>
+            <p className="kicker">Elektroplanung</p>
+            <h1 id="seite-titel" className="h1 mt-3">
+              {PAGE_H1}
+            </h1>
+            <p className="mt-4 max-w-3xl text-md leading-relaxed text-ink-soft">{PAGE_LEAD}</p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link href="#rechner" className={buttonVariants({ size: 'lg' })}>
+                Zum Rechner
+              </Link>
+              <Link href="/planer/" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
+                Schaltplan zeichnen
+              </Link>
+            </div>
           </div>
-          <ul className="mt-8 grid gap-x-8 gap-y-2 text-base text-ink-soft md:grid-cols-2">
+          <ul className="divide-y divide-rule border-t border-rule text-sm leading-relaxed text-ink-soft lg:border-t-0 lg:border-l lg:pl-6">
             {APPLICATION_FEATURES.map((feature) => (
-              <li key={feature} className="border-t border-rule pt-2">
+              <li key={feature} className="py-2 first:pt-0 lg:first:pt-0">
                 {feature}
               </li>
             ))}
@@ -211,14 +216,17 @@ export default function ElektrikPlanung() {
                 <tbody className="text-ink-soft">
                   {VDE_SIZES.map((size) => (
                     <tr key={size} className="border-b border-rule last:border-b-0">
-                      <th scope="row" className="px-3 py-2 text-left font-mono font-normal text-ink">
+                      <th
+                        scope="row"
+                        className="px-3 py-2 text-left font-mono font-normal text-ink tabular-nums"
+                      >
                         {size.toFixed(1).replace('.', ',')} mm²
                       </th>
-                      <td className="px-3 py-2 font-mono">{VDE_AMPACITY[size] ?? '—'} A</td>
-                      <td className="px-3 py-2 font-mono">
+                      <td className="px-3 py-2 font-mono tabular-nums">{VDE_AMPACITY[size] ?? '—'} A</td>
+                      <td className="px-3 py-2 font-mono tabular-nums">
                         {designAmpacity(size).toFixed(1).replace('.', ',')} A
                       </td>
-                      <td className="px-3 py-2 font-mono">{FUSE_MAP[size] ?? '—'} A</td>
+                      <td className="px-3 py-2 font-mono tabular-nums">{FUSE_MAP[size] ?? '—'} A</td>
                     </tr>
                   ))}
                 </tbody>
@@ -253,7 +261,7 @@ export default function ElektrikPlanung() {
                   className="flex items-baseline justify-between gap-4 border-t border-rule pt-2"
                 >
                   <dt className="text-ink">{DOD_LABEL[chemie] ?? chemie}</dt>
-                  <dd className="font-mono text-ink-soft">{Math.round(dod * 100)} %</dd>
+                  <dd className="font-mono text-ink-soft tabular-nums">{Math.round(dod * 100)} %</dd>
                 </div>
               ))}
             </dl>
@@ -380,7 +388,7 @@ export default function ElektrikPlanung() {
             Querschnitt, Sicherung und Längen landen gleichzeitig in der Stückliste. Der Plan liegt lokal im
             Browser, du kannst ihn also unterbrechen und später weiterführen.
           </p>
-          <div className="node-card mt-5 max-w-3xl p-5 md:p-6">
+          <div className="mt-5 max-w-3xl border-y border-rule bg-bone px-5 py-5 md:px-6">
             <p className="panel-title">12V-Planer</p>
             <p className="mt-2 text-md text-ink-soft">
               Die Zeichenfläche öffnet als eigene Seite im ganzen Browserfenster: Bauteilkatalog links,

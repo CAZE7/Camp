@@ -125,7 +125,7 @@ export default function Home() {
                 vor der Planung lesbar sein, aber sie darf den Einstieg nicht
                 verdecken. */}
             <p
-              className="prose-measure mt-4 rounded border border-rule bg-paper p-3 text-xs leading-relaxed text-ink-soft md:mt-5"
+              className="prose-measure mt-4 border-t border-rule pt-3 text-xs leading-relaxed text-ink-soft md:mt-5"
               data-testid="ac-scope-note"
             >
               <strong className="font-semibold text-ink">{HOME_AC_SCOPE_LABEL}</strong>{' '}
@@ -133,21 +133,23 @@ export default function Home() {
             </p>
           </div>
 
-          <aside className="flex flex-col gap-4 lg:border-l lg:border-rule lg:pl-8">
+          <aside className="flex flex-col gap-5 lg:border-l lg:border-rule lg:pl-8">
             <nav
               aria-label="Inhaltsverzeichnis der Startseite"
-              className="rounded border border-rule bg-surface-panel p-2.5 lg:p-4"
+              className="lg:border-b lg:border-rule lg:pb-1"
             >
-              <p className="panel-title hidden lg:mb-2 lg:block">AUF DIESER SEITE</p>
-              <ol className="flex flex-wrap gap-2 lg:block">
+              <p className="panel-title hidden lg:mb-2 lg:block">Auf dieser Seite</p>
+              <ol className="flex flex-wrap gap-2 lg:block lg:border-t lg:border-rule">
                 {PAGE_SECTIONS.map((section) => (
                   <li key={section.href} className="lg:border-b lg:border-rule lg:last:border-b-0">
                     <Link
                       href={section.href}
-                      className="group inline-flex min-h-11 items-center gap-2 rounded border border-control-border bg-surface-raised px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide lg:flex lg:min-h-16 lg:w-full lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-0 lg:py-3 lg:text-sm"
+                      className="group inline-flex min-h-11 items-center gap-2 rounded border border-control-border bg-surface-raised px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide lg:flex lg:min-h-14 lg:w-full lg:gap-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-0 lg:py-2.5 lg:text-sm"
                     >
                       <span className="min-w-0 lg:flex-1">
-                        <span className="block font-semibold text-ink">{section.title}</span>
+                        <span className="block font-semibold text-ink group-hover:text-oxide">
+                          {section.title}
+                        </span>
                         <span className="hidden lg:mt-0.5 lg:block lg:text-xs lg:leading-relaxed lg:font-normal lg:text-ink-soft">
                           {section.detail}
                         </span>
@@ -170,9 +172,9 @@ export default function Home() {
           id="werkzeuge"
           kicker="Werkzeuge"
           title="Fokus-Themen"
-          aside={<span className="panel-title">PLANEN · RECHNEN · DOKUMENTIEREN</span>}
+          aside={<span className="panel-title">Planen · Rechnen · Dokumentieren</span>}
         >
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
             {HOME_TOOLS.map((tool) => (
               <li key={tool.href}>
                 <ToolCard
@@ -189,16 +191,16 @@ export default function Home() {
           </ul>
         </SiteSection>
 
-        <RechnerLeiste variant="inline" className="overflow-hidden rounded" />
+        <RechnerLeiste variant="inline" />
 
         <SiteSection
           id="guides"
           kicker="Anleitungen"
           title="Wissen für den Ausbau"
           lead={HOME_GUIDES_LEAD}
-          aside={<span className="panel-title">{HOME_GUIDES.length} BEITRÄGE</span>}
+          aside={<span className="panel-title tabular-nums">{HOME_GUIDES.length} Beiträge</span>}
         >
-          <ul className="grid gap-3 lg:grid-cols-2">
+          <ul className="grid gap-x-8 gap-y-1 lg:grid-cols-2">
             {HOME_GUIDES.map((guide, index) => (
               <li key={guide.href}>
                 <GuideCard

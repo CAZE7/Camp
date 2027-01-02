@@ -19,7 +19,7 @@
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 500;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--lb-accent);
 }
@@ -98,7 +98,7 @@
 .lb-verdict-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 1.25rem 1.75rem;
 }
 
 .lb-verdict {
@@ -107,16 +107,18 @@
   flex-direction: column;
   gap: 0.45rem;
   min-height: 10.5rem;
-  padding: 1rem 1rem 1.05rem;
-  border: 1px solid var(--lb-rule);
+  padding: 0.9rem 0 1rem;
+  border: 0;
   border-top: 2px solid var(--lb-accent);
-  background: var(--lb-paper);
+  border-bottom: 1px solid var(--lb-rule);
+  background: transparent;
 }
 
 .lb-verdict__index {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.75rem;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
   color: var(--lb-accent);
 }
 
@@ -126,6 +128,7 @@
   line-height: 1;
   font-weight: 500;
   letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
   color: var(--lb-ink);
 }
 
@@ -167,6 +170,7 @@
   line-height: 1.1;
   font-weight: 500;
   letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
   color: var(--lb-accent);
   white-space: nowrap;
 }
@@ -187,6 +191,7 @@
   font-size: 0.75rem;
   line-height: 1.5;
   text-align: right;
+  font-variant-numeric: tabular-nums;
   color: var(--lb-muted);
   white-space: nowrap;
 }
@@ -277,7 +282,7 @@
   margin: 0;
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.75rem;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--lb-accent);
 }

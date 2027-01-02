@@ -37,20 +37,17 @@ export function TopicIndex({ topicId }: { topicId: string }) {
               <ul
                 className={
                   isMultiColumn
-                    ? 'mt-2 grid border-t border-l border-rule md:grid-cols-2'
-                    : 'mt-2 divide-y divide-rule border border-rule bg-bone'
+                    ? 'mt-2 grid gap-x-8 border-t border-rule md:grid-cols-2'
+                    : 'mt-2 divide-y divide-rule border-y border-rule'
                 }
               >
                 {group.entries.map((page) => (
-                  <li
-                    key={page.path}
-                    className={isMultiColumn ? 'border-r border-b border-rule bg-bone' : undefined}
-                  >
+                  <li key={page.path} className={isMultiColumn ? 'border-b border-rule' : undefined}>
                     <Link
                       href={page.path}
-                      className="flex h-full min-h-11 flex-col justify-center px-4 py-2 transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+                      className="group flex h-full min-h-11 flex-col justify-center py-2.5 transition-colors hover:bg-surface-panel/60 focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
                     >
-                      <span className="font-medium text-ink">{page.h1}</span>
+                      <span className="font-medium text-ink group-hover:text-oxide">{page.h1}</span>
                       <span className="caption-xs mt-0.5 text-ink-soft">{topicOf(page.topicId).summary}</span>
                     </Link>
                   </li>

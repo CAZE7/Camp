@@ -815,8 +815,8 @@ const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
     route: '/',
     groups: [
       {
-        label: 'Startseite interaktive Link-Karten (a.node-card)',
-        selector: 'a.node-card',
+        label: 'Startseite interaktive Werkzeug- und Guide-Karten',
+        selector: '#werkzeuge li > a, #guides li > a',
       },
     ],
   },
