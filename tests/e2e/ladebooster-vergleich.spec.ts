@@ -30,4 +30,87 @@ test.describe('Ladebooster-Vergleich', () => {
     await expect(page.getByText('30-A-Klasse', { exact: true })).toBeVisible();
     await expect(page.getByText('53 A · 30 % (Reserve)', { exact: true })).toBeVisible();
   });
+
+  test('setzt bei Kurzentscheidung-Sprung den aktiven Klassenfilter zurück und scrollt zum Gerät', async ({
+    page,
+  }) => {
+    await page.goto('/camper-elektrik/ladebooster/');
+
+    const filter60 = page.getByRole('button', { name: '60–70 A' });
+    const filterAlle = page.getByRole('button', { name: 'Alle' });
+    const votronicCard = page.locator('#p-votronic-90');
+
+    await filter60.click();
+    await expect(filter60).toHaveAttribute('aria-pressed', 'true');
+    await expect(votronicCard).toBeHidden();
+
+    const verdictLink = page.locator('#vergleich-kurz a[href="#p-votronic-90"]');
+    await verdictLink.scrollIntoViewIfNeeded();
+    await verdictLink.click();
+
+    await expect(filterAlle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-lb-count]')).toHaveText('9 von 9 Geräten');
+    await expect(votronicCard).toBeVisible();
+    await expect(votronicCard).toBeInViewport();
+  });
+
+  test('übergibt geprüfte Gerätekarten in den Schaltplan und blendet die Übergabe bei import-120 aus', async ({
+    page,
+  }) => {
+    await page.goto('/camper-elektrik/ladebooster/');
+
+    // import-120 (stromA: null) bietet nur den Rechner-Sprung, keine Planer-Übergabe.
+    const importCard = page.locator('#p-import-120');
+    await expect(importCard.getByRole('link', { name: 'Im Rechner prüfen' })).toHaveAttribute(
+      'href',
+      '#vergleich-rechner'
+    );
+    await expect(importCard.getByRole('link', { name: 'Im Schaltplan nutzen' })).toHaveCount(0);
+
+    // .lb-weiter unter #geraete-karten verlinkt auf Rechner und Schaltplan.
+    const weiterNav = page.locator('nav.lb-weiter');
+    await expect(weiterNav.getByRole('link', { name: 'Ladestrom-Rechner' })).toHaveAttribute(
+      'href',
+      '#vergleich-rechner'
+    );
+    await expect(weiterNav.getByRole('link', { name: 'Im Schaltplan planen' })).toHaveAttribute(
+      'href',
+      '/planer/'
+    );
+
+    // Direktübergabe einer geprüften Karte (Votronic VCC 1212-90) nach /planer/.
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'elektroplaner-preferences-v1',
+        JSON.stringify({
+          state: {
+            hasOnboarded: true,
+            calculatedSolarWatts: 0,
+            sizingHandoff: {},
+            pendingHandoffArrival: false,
+          },
+          version: 3,
+        })
+      );
+    });
+
+    const votronicCard = page.locator('#p-votronic-90');
+    await votronicCard.getByRole('link', { name: 'Im Schaltplan nutzen' }).click();
+
+    await expect(page).toHaveURL(/\/planer\/$/);
+    await expect(async () => {
+      const persisted = await page.evaluate(() => localStorage.getItem('elektroplaner-preferences-v1'));
+      expect(persisted).toBeTruthy();
+      const parsed = JSON.parse(persisted!) as {
+        state?: {
+          sizingHandoff?: {
+            ladebooster?: { sizedCurrentA?: number; deviceClass?: string };
+          };
+        };
+      };
+      expect(parsed.state?.sizingHandoff?.ladebooster?.sizedCurrentA).toBe(90);
+      expect(parsed.state?.sizingHandoff?.ladebooster?.deviceClass).toBe('90-A-Klasse');
+    }).toPass();
+    await expect(page.getByText(/90 A \(90-A-Klasse\)/)).toBeVisible();
+  });
 });

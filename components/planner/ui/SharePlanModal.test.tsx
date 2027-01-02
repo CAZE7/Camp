@@ -259,15 +259,28 @@ describe('SharePlanModal', () => {
     });
 
     const pinterestBtn = await screen.findByTestId('share-export-pinterest');
+    // Warten bis AccessibleDialog seinen initialen Fokus gesetzt hat
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus());
     expect(pinterestBtn).not.toBeDisabled();
+    expect(pinterestBtn).not.toHaveAttribute('aria-disabled');
+    expect(pinterestBtn).not.toHaveAttribute('aria-busy');
 
+    pinterestBtn.focus();
+    expect(document.activeElement).toBe(pinterestBtn);
     fireEvent.click(pinterestBtn);
 
     const statusRegion = screen.getByTestId('share-copy-status');
     expect(statusRegion.textContent).toBe('Pinterest-Pin wird erstellt…');
-    expect(pinterestBtn).toBeDisabled();
+    expect(pinterestBtn).not.toBeDisabled();
+    expect(pinterestBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(pinterestBtn).toHaveAttribute('aria-busy', 'true');
+    expect(document.activeElement).toBe(pinterestBtn);
 
-    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledWith('pinterest'));
+    // Wiederholte Aktivierung während des Exports wird ignoriert
+    fireEvent.click(pinterestBtn);
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledTimes(1));
+    expect(exportPlanImageMock).toHaveBeenCalledWith('pinterest');
 
     await act(async () => {
       resolveExport?.({
@@ -286,6 +299,9 @@ describe('SharePlanModal', () => {
       'Pinterest-Pin (1000 × 1500 px, 2:3) über das Teilen-Menü übergeben.'
     );
     expect(pinterestBtn).not.toBeDisabled();
+    expect(pinterestBtn).not.toHaveAttribute('aria-disabled');
+    expect(pinterestBtn).not.toHaveAttribute('aria-busy');
+    expect(document.activeElement).toBe(pinterestBtn);
 
     // Neutraler Abbruch (AbortError -> info) erzeugt keinen Fehler-Alert
     exportPlanImageMock.mockResolvedValueOnce({

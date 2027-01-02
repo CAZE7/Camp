@@ -5,9 +5,12 @@ import {
   SOLAR_DESIGN_MIN_TEMPERATURE_C,
   SOLAR_FUSE_ISC_FACTOR,
   SOLAR_ISC_IMPFALLBACK_FACTOR,
+  SOLAR_POWER_MISMATCH_TOLERANCE_RATIO,
   SOLAR_STC_TEMPERATURE_C,
   SOLAR_VOC_TEMP_COEFF_PER_KELVIN,
+  buildSolarElectricPatch,
   hasImplausibleSolarIsc,
+  hasSolarPowerMismatch,
   resolveSolarEdgeFuseContext,
   solarArrayTopologyOf,
   solarColdVocOf,
@@ -20,6 +23,7 @@ import {
   solarImpOf,
   solarIscOf,
   solarOperatingImpOf,
+  solarPowerMismatchOf,
   solarStringsOf,
   solarVmpOf,
   solarWattsOf,
@@ -1023,6 +1027,74 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
         scope: 'mppt',
       });
       expect(ctx.faultCurrentA).toBeCloseTo(23.4, 3);
+    });
+  });
+
+  describe('Synchronisierte Solar-Edits & Leistungs-Plausibilität', () => {
+    it('buildSolarElectricPatch leitet amps bei watts-Änderung aus aktiver vmp (0,1 A) ab', () => {
+      expect(buildSolarElectricPatch({ watts: 175, vmp: 19.4, amps: 9.03 }, 'watts', 200)).toEqual({
+        watts: 200,
+        amps: 10.3,
+      });
+      // Legacy-voltage wird genutzt, wenn kein vmp gesetzt ist.
+      expect(buildSolarElectricPatch({ watts: 150, voltage: 20, amps: 7.5 }, 'watts', 250)).toEqual({
+        watts: 250,
+        amps: 12.5,
+      });
+      // Ohne vmp/voltage greift der 18-V-Standard (wie solarAmpsForWatts).
+      expect(buildSolarElectricPatch({}, 'watts', 200)).toEqual({
+        watts: 200,
+        amps: 11.1,
+      });
+    });
+
+    it('buildSolarElectricPatch löscht Legacy-voltage bei vmp-Änderung und führt watts nach', () => {
+      expect(buildSolarElectricPatch({ watts: 175, vmp: 19.4, voltage: 18, amps: 9.03 }, 'vmp', 36)).toEqual({
+        vmp: 36,
+        voltage: undefined,
+        watts: 325,
+      });
+      // Ohne explizites amps bleibt watts unangetastet, Legacy-voltage wird dennoch bereinigt.
+      expect(buildSolarElectricPatch({ watts: 200, voltage: 20 }, 'vmp', 36.5)).toEqual({
+        vmp: 36.5,
+        voltage: undefined,
+      });
+    });
+
+    it('buildSolarElectricPatch führt watts bei amps-Änderung auf ganze Watt nach', () => {
+      expect(buildSolarElectricPatch({ watts: 200, vmp: 36, amps: 5.6 }, 'amps', 10)).toEqual({
+        amps: 10,
+        watts: 360,
+      });
+      // Ohne explizite vmp greift der 18-V-Standard.
+      expect(buildSolarElectricPatch({}, 'amps', 10)).toEqual({
+        amps: 10,
+        watts: 180,
+      });
+    });
+
+    it('solarPowerMismatchOf meldet echte Widersprüche und ignoriert Datenblatt-Rundungen', () => {
+      expect(SOLAR_POWER_MISMATCH_TOLERANCE_RATIO).toBe(0.1);
+
+      // Echte Datenblätter und Standardwerte bleiben frei von Fehlalarmen.
+      expect(hasSolarPowerMismatch(panel('p-victron', { watts: 175, vmp: 19.4, amps: 9.03 }))).toBe(false);
+      expect(hasSolarPowerMismatch(panel('p-default', { watts: 200, vmp: 18, amps: 11.1 }))).toBe(false);
+      expect(hasSolarPowerMismatch(panel('p-renogy', { watts: 100, vmp: 20.4, amps: 4.91 }))).toBe(false);
+      // Exakte Toleranzgrenze (10 %: 90 W vs. 100 W) wird nicht gemeldet.
+      expect(hasSolarPowerMismatch(panel('p-edge', { watts: 90, vmp: 20, amps: 5 }))).toBe(false);
+      // Fehlende explizite amps oder watts (z. B. roofSolar) lösen keinen Befund aus.
+      expect(hasSolarPowerMismatch(panel('p-no-amps', { watts: 200, vmp: 36 }))).toBe(false);
+      expect(hasSolarPowerMismatch(panel('p-no-watts', { vmp: 36, amps: 10 }))).toBe(false);
+
+      // Altplan nach Spannungsänderung ohne Leistungs-Update (175 W vs. 36 V × 9,03 A = 325,08 W).
+      const mismatch = solarPowerMismatchOf(panel('p-stale', { watts: 175, vmp: 36, amps: 9.03 }));
+      expect(mismatch).not.toBeNull();
+      expect(Number(mismatch!.declaredWatts)).toBe(175);
+      expect(Number(mismatch!.impliedWatts)).toBeCloseTo(325.08, 2);
+      expect(Number(mismatch!.vmp)).toBe(36);
+      expect(Number(mismatch!.amps)).toBe(9.03);
+      expect(mismatch!.relativeDiff).toBeGreaterThan(SOLAR_POWER_MISMATCH_TOLERANCE_RATIO);
+      expect(hasSolarPowerMismatch(panel('p-stale', { watts: 175, vmp: 36, amps: 9.03 }))).toBe(true);
     });
   });
 });

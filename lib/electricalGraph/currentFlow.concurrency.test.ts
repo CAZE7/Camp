@@ -62,8 +62,8 @@ describe('AUD-005 — Kabelauslegung bleibt die volle AC-Insel (konservativ)', (
   ];
   const edges = [
     edge('dc', 'bat', 'inv', 'plus', 'plus'),
-    edge('ac1', 'inv', 'coffee', 'ac_in', 'ac_in'),
-    edge('ac2', 'inv', 'cooker', 'ac_in', 'ac_in'),
+    edge('ac1', 'inv', 'coffee', 'ac_out', 'ac_in'),
+    edge('ac2', 'inv', 'cooker', 'ac_out', 'ac_in'),
   ];
 
   it('dimensioniert die DC-Zuleitung nach der Insel-Summe, nicht nach der Auswahl', () => {
