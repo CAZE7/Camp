@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import fc from 'fast-check';
 import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
@@ -7,11 +8,17 @@ import {
   DERATE_FACTOR,
   MAX_MODELED_AMPACITY_A,
   MAX_MODELED_CROSS_SECTION_MM2,
+  assessCableSelection,
+  calculateCrossSection,
+  voltageDropLimitPercent,
 } from '../../../lib/electrical';
+import { sizeCable, voltageDropFor } from '../../../lib/cableSizing';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '../../../lib/materials';
 import { hasVoltageDropError, edgeDropInputs, evaluateCableEdge, resolveCableLength } from './voltageDrop';
 import { edgeVoltageDrop } from '../../../lib/autoWire/primitives';
 import { amps, meters, mm2 } from '../../../lib/units';
 import { verifyPlan } from '../../../lib/verify/pipeline';
+import { voltageDropVolts } from '../../../lib/verify/physics';
 
 describe('hasVoltageDropError', () => {
   it('flaggt eine AC-Leitung oberhalb der 2-%-Grenze (4,6 V von 230 V)', () => {
@@ -1055,5 +1062,164 @@ describe('evaluateCableEdge — Thermisches Derating bei unbestimmbarer DC-Spann
     );
     expect(vdr1).toBeDefined();
     expect(vdr1!.calculatedValue).toBeCloseTo(uiDrop.totalDropPercentage, 4);
+  });
+
+  it('Grenzfall 12 V, 10 A, 5,5 m: alle Module (sizeCable, calculateCrossSection, assessCableSelection, evaluateCableEdge, hasVoltageDropError, physics) empfehlen 10 mm² bei 70 °C', () => {
+    const I = 10;
+    const length = 5.5;
+    const sysVoltage = 12;
+
+    const sized = sizeCable(I, length, sysVoltage);
+    expect(sized.crossSectionMm2).toBe(10);
+    expect(sized.voltageDropPercent).toBeLessThanOrEqual(2.63);
+    expect(sized.voltageDropPercent).toBeCloseTo(1.919, 3);
+
+    const drop6 = voltageDropFor(I, length, 6, sysVoltage);
+    expect(drop6.dropPercent).toBeCloseTo(3.199, 3);
+    expect(drop6.exceedsPlanLimit).toBe(true);
+    expect(drop6.recommendedCrossSectionMm2).toBe(10);
+
+    expect(calculateCrossSection(I, length, undefined, 'DC_12V', sysVoltage)).toBe(10);
+
+    const sel6 = assessCableSelection(I, length, 6, 'DC_12V', sysVoltage);
+    expect(sel6.recommendedCrossSection).toBe(10);
+    expect(sel6.undersized).toBe(true);
+
+    const sel10 = assessCableSelection(I, length, 10, 'DC_12V', sysVoltage);
+    expect(sel10.recommendedCrossSection).toBe(10);
+    expect(sel10.undersized).toBe(false);
+
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', role: 'house', capacity: 100, chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 550, y: 0 },
+        data: { label: 'Verbraucher', watts: 112.5, hours: 4 },
+      },
+    ];
+    const edge6: Edge<CableEdgeData> = {
+      id: 'e-6',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length, crossSection: 6, fuseSize: 15, fuseType: 'ato' },
+    };
+    const eval6 = evaluateCableEdge({
+      edge: edge6,
+      sourceNode: nodes[0],
+      targetNode: nodes[1],
+      nodes,
+      edges: [edge6],
+      operatingCurrent: I,
+      dcSystemVoltage: sysVoltage,
+    });
+    expect(eval6.recommendedCrossSection).toBe(10);
+    expect(eval6.undersized).toBe(true);
+    const canvasDrop6 = hasVoltageDropError({ ...eval6, cumulativeDropVolts: 0 });
+    expect(canvasDrop6.hasDropError).toBe(true);
+    expect(canvasDrop6.totalDropPercentage).toBeCloseTo(3.199, 3);
+
+    const edge10: Edge<CableEdgeData> = {
+      ...edge6,
+      id: 'e-10',
+      data: { length, crossSection: 10, fuseSize: 15, fuseType: 'ato' },
+    };
+    const eval10 = evaluateCableEdge({
+      edge: edge10,
+      sourceNode: nodes[0],
+      targetNode: nodes[1],
+      nodes,
+      edges: [edge10],
+      operatingCurrent: I,
+      dcSystemVoltage: sysVoltage,
+    });
+    expect(eval10.recommendedCrossSection).toBe(10);
+    expect(eval10.undersized).toBe(false);
+    const canvasDrop10 = hasVoltageDropError({ ...eval10, cumulativeDropVolts: 0 });
+    expect(canvasDrop10.hasDropError).toBe(false);
+    expect(canvasDrop10.totalDropPercentage).toBeCloseTo(1.919, 3);
+
+    const physicsDrop10V = voltageDropVolts({
+      currentA: I,
+      lengthM: length,
+      crossSectionMm2: 10,
+      temperatureC: COPPER_OPERATING_TEMPERATURE_C,
+    });
+    expect((physicsDrop10V / sysVoltage) * 100).toBeCloseTo(canvasDrop10.totalDropPercentage, 6);
+  });
+
+  it('Property (70 °C Parität): jeder gültige Querschnitt aus sizeCable oder calculateCrossSection besteht hasVoltageDropError und lib/verify/physics.ts', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0.5, max: 180, noNaN: true }),
+        fc.double({ min: 0.2, max: 15, noNaN: true }),
+        fc.constantFrom(12, 24, 48),
+        (currentA, lengthM, systemVoltageV) => {
+          const sized = sizeCable(currentA, lengthM, systemVoltageV);
+          if (!sized.exceedsStandardRange) {
+            const uiDrop = hasVoltageDropError({
+              isAC: false,
+              I: currentA,
+              length: lengthM,
+              crossSection: sized.crossSectionMm2,
+              sysVoltage: systemVoltageV,
+              cumulativeDropVolts: 0,
+            });
+            expect(uiDrop.hasDropError).toBe(false);
+            expect(uiDrop.totalDropPercentage).toBeCloseTo(sized.voltageDropPercent, 6);
+
+            const physicsDropV = voltageDropVolts({
+              currentA,
+              lengthM,
+              crossSectionMm2: sized.crossSectionMm2,
+              temperatureC: COPPER_OPERATING_TEMPERATURE_C,
+            });
+            const physicsDropPct = (physicsDropV / systemVoltageV) * 100;
+            expect(physicsDropPct).toBeCloseTo(sized.voltageDropPercent, 6);
+            expect(physicsDropPct).toBeLessThanOrEqual(3 + 1e-9);
+          }
+
+          // DC & AC über calculateCrossSection (innerhalb der 185-mm²-Modellgrenze)
+          for (const domain of ['DC_12V', 'AC_230V'] as const) {
+            const isAC = domain === 'AC_230V';
+            const sysV = isAC ? 230 : systemVoltageV;
+            const limitPct = voltageDropLimitPercent(domain);
+            const allowedDropV = (sysV * limitPct) / 100;
+            const requiredDropArea =
+              (currentA * lengthM * 2) / (COPPER_CONDUCTIVITY_70C_MS_PER_MM2 * allowedDropV);
+            if (requiredDropArea <= MAX_MODELED_CROSS_SECTION_MM2) {
+              const cs = calculateCrossSection(currentA, lengthM, undefined, domain, sysV);
+              const uiDrop = hasVoltageDropError({
+                isAC,
+                I: currentA,
+                length: lengthM,
+                crossSection: cs,
+                sysVoltage: sysV,
+                cumulativeDropVolts: 0,
+              });
+              expect(uiDrop.hasDropError).toBe(false);
+
+              const physicsDropV = voltageDropVolts({
+                currentA,
+                lengthM,
+                crossSectionMm2: cs,
+                temperatureC: COPPER_OPERATING_TEMPERATURE_C,
+              });
+              const physicsDropPct = (physicsDropV / sysV) * 100;
+              expect(physicsDropPct).toBeCloseTo(uiDrop.totalDropPercentage, 6);
+              expect(physicsDropPct).toBeLessThanOrEqual(limitPct + 1e-9);
+            }
+          }
+        }
+      ),
+      { numRuns: 300 }
+    );
   });
 });

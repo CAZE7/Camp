@@ -9,7 +9,7 @@
  */
 
 import { FUSE_MAP, VDE_AMPACITY, VOLTAGE_DROP_PCT_PLAN_LIMIT, designAmpacity } from '@/lib/electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '@/lib/materials';
 import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
 import type { ContentSection, SeoPageContent } from '../types';
@@ -94,7 +94,7 @@ const CAMPER_ELEKTRIK_SECTIONS: readonly ContentSection[] = [
     body: [
       'Bei 12 V sind die Ströme bei gleicher Leistung rund 19-mal so hoch wie bei 230 V — deshalb ist der Spannungsfall hier oft das bestimmende Kriterium. Bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit maßgeblich. Eine Leitung, die thermisch 20 A trägt, kann über fünf Meter bei 10 A bereits sichtbar Spannung verlieren.',
       'Die Formel ist in beide Richtungen nutzbar: A = (2 · L · I) / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine gewählte Leitung. Der Faktor 2 steht für Hin- und Rückleitung, κ ist die Leitfähigkeit von Kupfer mit ' +
-        `${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C. Geplant wird mit ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % zulässigem Spannungsfall — bei 12 V also 0,36 V.`,
+        `ca. ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C Betriebstemperatur. Geplant wird mit ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % zulässigem Spannungsfall — bei 12 V also 0,36 V.`,
     ],
     formula: {
       expression: 'A = (2 · L · I) / (κ · ΔU)',
@@ -282,7 +282,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   itemList: itemListFromSections(CAMPER_ELEKTRIK_SECTIONS),
   sections: CAMPER_ELEKTRIK_SECTIONS,
   faq: [
@@ -350,11 +350,11 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     {
       label: 'Modellwerte in der Auslieferung',
       detail:
-        'Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.',
+        'Kupfer-Leitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.',
     },
   ],
   assumptions: [
-    'Kupfer bei 20 °C: Der Temperaturzuschlag betriebswarmer Leitungen ist im Spannungsfall nicht modelliert (DIN VDE 0100-520 nennt den Spannungsfall ohne Zuschlag).',
+    'Kupfer bei 70 °C Betriebstemperatur (PVC-Grenzleitertemperatur): Rechner, Schaltplan-Anzeige und Verifikation rechnen den Spannungsfall einheitlich auf der konservativen 70-°C-Basis.',
     'Verlegeart B2 mit pauschalem Derating 0,7 deckt Bündelung und Umgebungstemperaturen über 30 °C ab, ersetzt aber keinen Nachweis je Einzelfall.',
     'Beispielverbraucher auf dieser Seite sind Beispielwerte zur Veranschaulichung — für die eigene Planung zählt die eigene Messung oder das Datenblatt.',
   ],

@@ -13,29 +13,29 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
     const table = KABELQUERSCHNITT_CONTENT.sections.find((section) => section.id === 'ampere-tabelle')?.table;
 
     expect(table?.rows).toEqual([
-      ['10 A', '1,5*', '2,5', '4', '6', '10', '10'],
-      ['15 A', '2,5*', '4', '6', '10', '16', '16'],
-      ['20 A', '4*', '4', '6', '10', '16', '25'],
-      ['25 A', '6*', '6', '10', '16', '25', '25'],
-      ['32 A', '10*', '10', '10', '16', '25', '35'],
+      ['10 A', '1,5', '2,5', '4', '6', '10', '16'],
+      ['15 A', '2,5', '4', '6', '10', '16', '25'],
+      ['20 A', '4*', '6', '10', '16', '25', '25'],
+      ['25 A', '6*', '6', '10', '16', '25', '35'],
+      ['32 A', '10*', '10', '16', '25', '35', '50'],
       ['40 A', '16*', '16*', '16', '25', '35', '50'],
-      ['50 A', '25*', '25*', '25*', '25', '50', '50'],
-      ['63 A', '25*', '25*', '25', '35', '50', '70'],
+      ['50 A', '25*', '25*', '25', '35', '50', '70'],
+      ['63 A', '25*', '25*', '25', '50', '70', '95'],
       ['80 A', '50*', '50*', '50*', '50', '70', '95'],
-      ['100 A', '70*', '70*', '70*', '70*', '95', '120'],
-      ['150 A', '120*', '120*', '120*', '120*', '120', '150'],
+      ['100 A', '70*', '70*', '70*', '70', '95', '120'],
+      ['150 A', '120*', '120*', '120*', '120*', '150', '185'],
     ]);
     expect(table?.rowIds).toContain('40-ampere');
     expect(table?.rowIds).toContain('150-ampere');
 
     const with95mm = voltageDropFor(100, 10, 95);
-    expect(with95mm.dropV).toBeCloseTo(0.363, 3);
-    expect(Math.round(with95mm.dropPercent * 100) / 100).toBe(3.02);
+    expect(with95mm.dropV).toBeCloseTo(0.441, 3);
+    expect(Math.round(with95mm.dropPercent * 100) / 100).toBe(3.67);
     expect(with95mm.verdict).toBe('verstoss');
     expect(table?.rows.find((row) => row[0] === '100 A')?.[6]).toBe('120');
     expect(table?.rows.find((row) => row[0] === '80 A')?.[6]).toBe('95');
     expect(table?.rows.find((row) => row[0] === '100 A')?.[5]).toBe('95');
-    expect(table?.rows.find((row) => row[0] === '150 A')?.[6]).toBe('150');
+    expect(table?.rows.find((row) => row[0] === '150 A')?.[6]).toBe('185');
     expect(table?.note).toContain('205,8 A');
     expect(table?.note).toContain('185 mm²');
   });

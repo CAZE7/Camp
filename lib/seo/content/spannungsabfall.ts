@@ -9,7 +9,7 @@
 
 import { maxCurrentForPlanLimit, voltageDropFor } from '@/lib/cableSizing';
 import { VDE_SIZES, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '@/lib/materials';
 
 import type { SeoPageContent } from '../types';
 
@@ -46,18 +46,18 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
   description:
     'Spannungsabfall bei 12 V berechnen: Formel ΔU = 2·L·I/(κ·A), Rechenbeispiel mit 10 A über 5 m, Tabelle je Querschnitt und die 3-%-Grenze.',
   h1: 'Spannungsabfall bei 12 V berechnen: Formel und Beispiel',
-  lead: 'Den Spannungsabfall einer 12-V-Leitung berechnest du mit ΔU = (I · 2 · L) / (κ · A), mit κ = 58 m/(Ω·mm²) für Kupfer. Beispiel: 10 A über 5 m einfache Länge auf 2,5 mm² ergeben 0,69 V, das sind 5,75 % von 12 V und damit klar über der Planungsgrenze von 3 % (0,36 V). Mit 6 mm² sind es noch 0,29 V (2,39 %). Unten stehen die Herleitung, die Tabelle je Querschnitt und welche Grenze für welchen Verbraucher gilt.',
+  lead: 'Den Spannungsabfall einer 12-V-Leitung berechnest du mit ΔU = (I · 2 · L) / (κ · A), mit κ ≈ 47,76 m/(Ω·mm²) für Kupfer bei 70 °C Betriebstemperatur. Beispiel: 10 A über 5 m einfache Länge auf 2,5 mm² ergeben 0,84 V, das sind 6,98 % von 12 V und damit klar über der Planungsgrenze von 3 % (0,36 V). Mit 6 mm² sind es noch 0,35 V (2,91 %). Unten stehen die Herleitung, die Tabelle je Querschnitt und welche Grenze für welchen Verbraucher gilt.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.8,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'formel',
       heading: 'Formel und Größenordnung',
       formula: {
         expression: 'ΔU = (I · 2 · L) / (κ · A)',
-        caption: `κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C, A = Querschnitt in mm², L = einfache Länge in Metern.`,
+        caption: `κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C, A = Querschnitt in mm², L = einfache Länge in Metern.`,
       },
       body: [
         'Die Formel ist die Umkehrung der Querschnittsbemessung — dieselbe Physik, andere Frage. Wer den Spannungsfall einer bestehenden Leitung kennt, weiß auch, warum ein Verbraucher am Ende einer langen dünnen Leitung schwächer arbeitet: Bei 12 V sind 0,5 V bereits mehr als 4 %.',
@@ -68,13 +68,13 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
       id: 'tabelle',
       heading: 'Spannungsfall bei 10 A über 5 m je Querschnitt',
       table: {
-        caption: 'Modellrechnung bei 12 V Nennspannung, Kupfer bei 20 °C',
+        caption: 'Modellrechnung bei 12 V Nennspannung, Kupfer bei 70 °C Betriebstemperatur',
         head: ['Querschnitt', 'ΔU', 'ΔU in Prozent', 'Einordnung'],
         rows: DROP_ROWS,
         note: `Die Planungsgrenze liegt bei ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % (0,36 V). Bei mehr als 3 % meldet der Planer einen Verstoß, bei mehr als ${VOLTAGE_DROP_PCT_CRITICAL} % gilt der Status als kritisch.`,
       },
       body: [
-        'Die Tabelle macht den eigentlichen Konflikt sichtbar: 2,5 mm² über 5 m verliert bei 10 A fast 6 % der Spannung. Die Leitung bleibt dabei kühl — das Problem ist nicht die Erwärmung, sondern die Spannung, die am Verbraucher fehlt.',
+        'Die Tabelle macht den eigentlichen Konflikt sichtbar: 2,5 mm² über 5 m verliert bei 10 A fast 7 % der Spannung. Die Leitung bleibt dabei thermisch im Rahmen — das Problem ist nicht die Erwärmung, sondern die Spannung, die am Verbraucher fehlt.',
       ],
     },
     {
@@ -84,7 +84,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
         caption: 'Größter Strom bis 3 % Spannungsfall, aus I = κ · A · ΔU / (2 · L)',
         head: ['Querschnitt', 'bei 2,5 m', 'bei 5 m', 'bei 10 m'],
         rows: REACH_ROWS,
-        note: 'Beispiel: 2,5 mm² trägt auf 5 m noch 5,2 A bis zur Planungsgrenze; 13,1 A gelten auf 2 m. Wer 2 % statt 3 % ansetzt, muss diesen Wert mit 0,66 multiplizieren.',
+        note: 'Beispiel: 2,5 mm² trägt auf 5 m noch 4,3 A bis zur Planungsgrenze; 10,7 A gelten auf 2 m. Wer 2 % statt 3 % ansetzt, muss diesen Wert mit 0,66 multiplizieren.',
       },
       body: [
         'Die Tabelle antwortet auf die praktische Frage („reicht mein vorhandenes Kabel für diesen Verbraucher?"), die Formel auf die Planungsfrage. Beide gehören zusammen: Wer den Tagesbedarf kennt, kann die Leitungslänge als Entwurfsgröße begreifen und den Querschnitt danach wählen.',
@@ -171,7 +171,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
     {
       question: 'Steigt der Spannungsfall, wenn das Kabel warm wird?',
       answer:
-        'Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarmen 70 °C liegt der Widerstand rund 20 % über dem Wert bei 20 °C. Der 12V-Planer rechnet mit dem 20-°C-Wert — das ist die übliche Planungsgrundlage, weil die Last im Normalbetrieb unterhalb der Leitertemperaturgrenze bleibt. Wer sicher planen will, wählt die nächste Normgröße.',
+        'Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,393 %/K; bei betriebswarmen 70 °C liegt der Widerstand rund 20 % über dem Wert bei 20 °C. Der 12V-Planer rechnet daher konservativ direkt mit der 70-°C-Betriebstemperatur (κ ≈ 47,76 m/(Ω·mm²)) — einheitlich in Rechnern, Schaltplan-Anzeige und Verifikation.',
     },
   ],
   related: [
@@ -186,7 +186,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',
       detail:
-        'κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.',
+        'κ ≈ 47,76 m/(Ω·mm²) bei 70 °C (abgeleitet aus ρ₂₀ = 0,0175 Ω·mm²/m und dem Temperaturkoeffizienten 0,00393 1/K), Modellwerte im 12V-Planer.',
     },
     {
       label: 'DIN VDE 0100-520',
@@ -205,7 +205,7 @@ export const SPANNUNGSABFALL_CONTENT: SeoPageContent = {
     },
   ],
   assumptions: [
-    'Gerechnet wird bei 20 °C LeiterTemperatur und mit dem Nennstrom als Dauerstrom.',
+    'Gerechnet wird konservativ bei 70 °C Leitertemperatur (PVC-Grenzleitertemperatur) und mit dem Nennstrom als Dauerstrom.',
     'Die Grenzen 1 / 3 / 4 % sind Planungsannahmen des Modells, keine Normwerte.',
   ],
   limits: [

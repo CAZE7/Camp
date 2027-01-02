@@ -8,24 +8,28 @@
  *
  *     ρ(1/κ) = 1 / 58 = 0,017241 Ω·mm²/m  ≈  0,0175
  *
- * Der Unterschied beträgt ~1,5 % und wirkte in die falsche Richtung: die
- * ρ-Variante rechnet den Widerstand (und damit den Kurzschlussstrom) etwas
- * pessimistischer, die κ-Variante den Spannungsfall etwas optimistischer.
- * EINE Konstante je Richtung, beide hier dokumentiert, beendet das.
+ * **Temperatur (AUDIT ELE-010, vereinheitlicht auf 70 °C):**
+ * Kupfer steigt mit α₂₀ = 0,00393 1/K; bei betriebswarmen 70 °C
+ * (Grenzleitertemperatur PVC-isolierter Leitungen) liegt ρ rund 20 % höher als
+ * bei 20 °C (1 + 0,00393·50 = 1,1965 ⇒ ρ(70 °C) = 0,02093875 Ω·mm²/m,
+ * κ(70 °C) ≈ 47,76 m/(Ω·mm²)).
  *
- * **Temperatur (AUDIT ELE-010 Restpunkt):** Beide Werte gelten bei 20 °C.
- * Kupfer steigt mit ~0,4 %/K; bei betriebswarmen 70 °C liegt ρ rund 20 %
- * höher als bei 20 °C (1 + 0,00393·50 ≈ 1,20). Der Planer rechnet also auf
- * der 20-°C-Basis — das ist die übliche Planungsgrundlage für
- * Spannungsfall-Budgets (DIN VDE 0100-520 nennt den Spannungsfall ohne
- * Temperaturzuschlag, weil die Last im Normalbetrieb unterhalb der
- * Leitertemperaturgrenze liegt). Für die Kurzschluss- und
- * Schleifenimpedanz-Schätzung bleibt der kalte Wert die konservative Seite:
- * warmer Leiter ⇒ höherer Widerstand ⇒ kleinerer Ik ⇒ kleineres Zs ⇒ die
- * Abschaltbedingung wird durch den Kaltwert NICHT geschönt.
+ * - **Spannungsfall & Querschnittsbemessung (alle Module einheitlich 70 °C):**
+ *   `lib/electrical.ts`, `lib/cableSizing.ts`, `lib/autoWire/primitives.ts`,
+ *   `components/edges/utils/voltageDrop.ts` und `lib/verify/physics.ts` rechnen
+ *   gemeinsam mit `COPPER_CONDUCTIVITY_70C_MS_PER_MM2` bzw. `ρ(70 °C)`.
+ * - **Kurzschluss- & Schleifenimpedanz (konservativ kalt, 20 °C):**
+ *   `COPPER_CONDUCTIVITY_MS_PER_MM2` (58 m/(Ω·mm²)) und
+ *   `COPPER_RESISTIVITY_OHM_MM2_PER_M` (0,0175 Ω·mm²/m) gelten ausschließlich
+ *   für die konservative Kaltleiter-Kurzschlussrechnung (`lib/shortCircuit.ts`):
+ *   kalter Leiter ⇒ kleinerer Widerstand ⇒ größerer maximaler Kurzschlussstrom
+ *   Ik (konservativ für das Abschaltvermögen).
  */
 
-/** Leitfähigkeit κ von Kupfer bei 20 °C in m/(Ω·mm²). */
+/**
+ * Leitfähigkeit κ von Kupfer bei 20 °C in m/(Ω·mm²).
+ * Ausschließlich für die konservative Kaltleiter-Kurzschlussrechnung (`lib/shortCircuit.ts`).
+ */
 export const COPPER_CONDUCTIVITY_MS_PER_MM2 = 58;
 
 /**
@@ -61,7 +65,8 @@ export const COPPER_RESISTIVITY_70C_OHM_MM2_PER_M =
 
 /**
  * Leitfähigkeit κ(70 °C) von Kupfer in m/(Ω·mm²) — exakter Kehrwert von ρ(70 °C).
- * Gemeinsame Basis für AutoWire (`lib/autoWire/primitives.ts`), Live-Anzeige
- * (`components/edges/utils/voltageDrop.ts`) und Verifikation (`lib/verify/powerPath.ts`).
+ * Gemeinsame Basis für alle Spannungsfall- und Querschnittsmodule:
+ * `lib/electrical.ts`, `lib/cableSizing.ts`, AutoWire (`lib/autoWire/primitives.ts`),
+ * Live-Anzeige (`components/edges/utils/voltageDrop.ts`) und Verifikation (`lib/verify/powerPath.ts`).
  */
 export const COPPER_CONDUCTIVITY_70C_MS_PER_MM2 = 1 / COPPER_RESISTIVITY_70C_OHM_MM2_PER_M;

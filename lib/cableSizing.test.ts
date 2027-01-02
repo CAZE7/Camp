@@ -12,34 +12,34 @@ import { calculateMaxFuse } from './electrical';
 
 /**
  * Die Erwartungswerte sind von Hand aus den veröffentlichten Formeln
- * nachgerechnet (A = I · 2L / (κ · ΔU) mit κ = 58 m/(Ω·mm²) und
- * ΔU = 0,36 V) — nicht aus der Implementierung abgeschrieben.
+ * nachgerechnet (A = I · 2L / (κ · ΔU) mit κ(70 °C) = 1 / 0,02093875 ≈ 47,76 m/(Ω·mm²)
+ * und ΔU = 0,36 V) — nicht aus der Implementierung abgeschrieben.
  */
 describe('sizeCable', () => {
   it('dimensioniert nach dem Spannungsfall, wenn dieser das Maximum ist', () => {
-    // A = (10 A · 2 · 5 m) / (58 · 0,36 V) = 100 / 20,88 = 4,79 mm² → 6 mm²
+    // A = (10 A · 2 · 5 m) / (47,7583 · 0,36 V) = 100 · 0,02093875 / 0,36 = 5,8163 mm² → 6 mm²
     const result = sizeCable(10, 5);
 
-    expect(result.requiredCrossSectionMm2).toBeCloseTo(4.7893, 4);
+    expect(result.requiredCrossSectionMm2).toBeCloseTo(5.8163, 4);
     expect(result.crossSectionMm2).toBe(6);
     expect(result.criterion).toBe('voltageDrop');
     expect(result.exceedsStandardRange).toBe(false);
-    // ΔU bei 6 mm²: 100 / (58 · 6) = 0,287 V = 2,39 %
-    expect(result.voltageDropV).toBeCloseTo(0.28736, 5);
-    expect(result.voltageDropPercent).toBeCloseTo(2.3946, 4);
+    // ΔU bei 6 mm²: 100 · 0,02093875 / 6 = 0,34898 V = 2,9082 %
+    expect(result.voltageDropV).toBeCloseTo(0.34898, 5);
+    expect(result.voltageDropPercent).toBeCloseTo(2.9082, 4);
     // Kabelgrenze 6 mm²: 38 A × 0,7 = 26,6 A → größte Normsicherung 25 A
     expect(result.maxFuseA).toBe(25);
     expect(result.fuseA).toBe(10);
   });
 
   it('dimensioniert nach der Strombelastbarkeit, wenn diese das Maximum ist', () => {
-    // Spannungsfall fordert 30 · 1 / 20,88 = 1,44 mm², thermisch 30 / 0,7 = 42,9 A → 10 mm²
+    // Spannungsfall fordert 30 · 0,02093875 / 0,36 = 1,74 mm², thermisch 30 / 0,7 = 42,9 A → 10 mm²
     const result = sizeCable(30, 0.5);
 
     expect(result.crossSectionMm2).toBe(10);
     expect(result.criterion).toBe('ampacity');
-    // ΔU bei 10 mm²: 30 / (58 · 10) = 0,0517 V = 0,43 %
-    expect(result.voltageDropPercent).toBeCloseTo(0.431, 4);
+    // ΔU bei 10 mm²: 30 · 0,02093875 / 10 = 0,06282 V = 0,5235 %
+    expect(result.voltageDropPercent).toBeCloseTo(0.5235, 4);
     // 10 mm²: 52 A × 0,7 = 36,4 A → größte Normsicherung 32 A
     expect(result.maxFuseA).toBe(32);
     expect(result.fuseA).toBe(30);
@@ -108,15 +108,15 @@ describe('sizeCable', () => {
     expect(result.fuseA).toBe(100);
   });
   it('dimensioniert für 24 V (0,72 V Grenze) und 48 V (1,44 V Grenze) mit passenden Normquerschnitten', () => {
-    // 10 A über 5 m:
-    // 12 V: ΔU_max = 0,36 V → A = 4,79 mm² → 6 mm²
-    // 24 V: ΔU_max = 0,72 V → A = 2,39 mm² → 2,5 mm²
-    // 48 V: ΔU_max = 1,44 V → A = 1,20 mm² → 1,5 mm² (Norm-Minimum)
+    // 10 A über 5 m bei 70 °C:
+    // 12 V: ΔU_max = 0,36 V → A = 5,82 mm² → 6 mm²
+    // 24 V: ΔU_max = 0,72 V → A = 2,91 mm² → 4 mm²
+    // 48 V: ΔU_max = 1,44 V → A = 1,45 mm² → 1,5 mm² (Norm-Minimum)
     const at24 = sizeCable(10, 5, 24);
     expect(at24.systemVoltageV).toBe(24);
     expect(at24.allowedVoltageDropV).toBeCloseTo(0.72, 6);
-    expect(at24.requiredCrossSectionMm2).toBeCloseTo(2.3946, 4);
-    expect(at24.crossSectionMm2).toBe(2.5);
+    expect(at24.requiredCrossSectionMm2).toBeCloseTo(2.9082, 4);
+    expect(at24.crossSectionMm2).toBe(4);
     expect(at24.voltageDropPercent).toBeCloseTo((at24.voltageDropV / 24) * 100, 6);
 
     const at48 = sizeCable(10, 5, 48);
@@ -200,32 +200,34 @@ describe('sizeCable', () => {
 
 /**
  * Die drei Zusätze für die Themenseiten. Auch hier gilt: Die Erwartung ist von
- * Hand gerechnet (κ = 58 m/(Ω·mm²), ΔU = 0,36 V bei 3 % von 12 V), nicht aus
- * der Implementierung abgeschrieben.
+ * Hand gerechnet (κ(70 °C) ≈ 47,76 m/(Ω·mm²), ΔU = 0,36 V bei 3 % von 12 V),
+ * nicht aus der Implementierung abgeschrieben.
  */
 describe('voltageDropFor', () => {
   it('bewertet eine vorhandene Leitung und ordnet sie ein', () => {
-    // ΔU = (10 A · 2 · 5 m) / (58 · 2,5 mm²) = 0,6897 V = 5,75 % → über der Grenze
+    // ΔU = (10 A · 2 · 5 m) · 0,02093875 / 2,5 mm² = 0,8376 V = 6,98 % → kritisch
     const result = voltageDropFor(10, 5, 2.5);
 
     expect(result.crossSectionMm2).toBe(2.5);
-    expect(result.dropV).toBeCloseTo(0.6897, 4);
-    expect(result.dropPercent).toBeCloseTo(5.747, 3);
+    expect(result.dropV).toBeCloseTo(0.83755, 5);
+    expect(result.dropPercent).toBeCloseTo(6.98, 3);
     expect(result.verdict).toBe('kritisch');
     expect(result.exceedsPlanLimit).toBe(true);
     expect(result.recommendedCrossSectionMm2).toBe(6);
   });
 
   it('nennt den Zielbereich bei 1 % und darunter', () => {
-    // ΔU = (10 A · 2 · 1 m) / (58 · 10 mm²) = 0,0345 V = 0,29 % → Zielbereich
+    // ΔU = (10 A · 2 · 1 m) · 0,02093875 / 10 mm² = 0,0419 V = 0,35 % → Zielbereich
     expect(voltageDropFor(10, 1, 10).verdict).toBe('ziel');
   });
 
   it('unterscheidet Planungsgrenze und Verstoß', () => {
-    // 6 mm² über 5 m bei 10 A: 0,287 V = 2,39 % → innerhalb der Planungsgrenze
+    // 6 mm² über 5 m bei 10 A: 0,349 V = 2,91 % → innerhalb der Planungsgrenze
     expect(voltageDropFor(10, 5, 6).verdict).toBe('planungsgrenze');
-    // 4 mm² über 5 m bei 10 A: 0,431 V = 3,59 % → Verstoß
-    expect(voltageDropFor(10, 5, 4).verdict).toBe('verstoss');
+    // 6 mm² über 5,5 m bei 10 A: 0,384 V = 3,20 % → Verstoß
+    expect(voltageDropFor(10, 5.5, 6).verdict).toBe('verstoss');
+    // 4 mm² über 5 m bei 10 A: 0,523 V = 4,36 % → kritisch
+    expect(voltageDropFor(10, 5, 4).verdict).toBe('kritisch');
   });
 
   it('rechnet mit 24 V und 48 V und leitet die Systemspannung an die Querschnittsempfehlung weiter', () => {
@@ -236,7 +238,7 @@ describe('voltageDropFor', () => {
     expect(at24.dropV).toBeCloseTo(at12.dropV, 10);
     expect(at24.dropPercent).toBeCloseTo(at12.dropPercent / 2, 10);
     expect(at24.allowedDropV).toBeCloseTo(0.72, 6);
-    expect(at24.recommendedCrossSectionMm2).toBe(2.5);
+    expect(at24.recommendedCrossSectionMm2).toBe(4);
 
     expect(at48.dropV).toBeCloseTo(at12.dropV, 10);
     expect(at48.dropPercent).toBeCloseTo(at12.dropPercent / 4, 10);
@@ -264,8 +266,8 @@ describe('voltageDropFor', () => {
 
 describe('maxCurrentForPlanLimit', () => {
   it('ist die Umkehrung der Spannungsfall-Formel', () => {
-    // I = (58 · 2,5 mm² · 0,36 V) / (2 · 5 m) = 5,22 A
-    expect(maxCurrentForPlanLimit(2.5, 5)).toBeCloseTo(5.22, 2);
+    // I = (47,7583 · 2,5 mm² · 0,36 V) / (2 · 5 m) = 4,30 A
+    expect(maxCurrentForPlanLimit(2.5, 5)).toBeCloseTo(4.3, 2);
     // doppelte Länge, halber Strom
     expect(maxCurrentForPlanLimit(2.5, 10)).toBeCloseTo(maxCurrentForPlanLimit(2.5, 5) / 2, 10);
   });

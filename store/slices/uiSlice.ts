@@ -227,10 +227,10 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setSidebarOpen: (isOpen) => set({ isSidebarOpen: isOpen }),
   toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
 
-  // Standardmäßig sichtbar: ab 1280 px ist der Inspector die dritte Spalte des
-  // festen Desktop-Layouts. Auf Tablet/Handy steuert das Layout selbst, ob
-  // daraus ein Slide-over oder ein Tab wird.
-  isInspectorOpen: true,
+  // Standardmäßig geschlossen: öffnet erst bei Auswahl (PlannerInner-Effekt)
+  // oder explizit über Desktop-Umschalter / Handy-Detail-Tab, damit der
+  // dynamische Inspector-Chunk beim leeren Erstaufruf nicht geladen wird.
+  isInspectorOpen: false,
   setInspectorOpen: (isOpen) => set({ isInspectorOpen: isOpen }),
   toggleInspector: () => set((state) => ({ isInspectorOpen: !state.isInspectorOpen })),
   isKabelplanOpen: false,

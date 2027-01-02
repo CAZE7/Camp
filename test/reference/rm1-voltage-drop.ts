@@ -102,6 +102,9 @@ export const REF_ALPHA_CU_20 = 0.00393;
 /** Referenztemperatur der Materialwerte [°C]. */
 export const REF_T_REFERENCE_C = 20;
 
+/** Betriebstemperatur für die vereinheitlichte Spannungsfall-Bemessung [°C] (PVC-Grenzleitertemperatur). */
+export const REF_T_OPERATING_C = 70;
+
 /** Physikalisch zulässiger Temperaturbereich des linearen Modells [°C]. */
 export const REF_T_MIN_C = 0;
 export const REF_T_MAX_C = 200;

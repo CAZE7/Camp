@@ -276,7 +276,7 @@ describe('Calculator URL query hydration on mount', () => {
     expect((screen.getByLabelText('Betriebsstrom I in Ampere') as HTMLInputElement).value).toBe('15');
     expect((screen.getByLabelText('Einfache Leitungslänge L in Metern') as HTMLInputElement).value).toBe('6');
     expect(screen.getByRole('status').textContent).toContain('Empfohlener Querschnitt');
-    expect(screen.getByRole('status').textContent).toContain('10,0 mm²');
+    expect(screen.getByRole('status').textContent).toContain('16,0 mm²');
   });
 
   it('hydriert SpannungsabfallRechner aus URL-Parametern und zeigt Bereichsfehler bei Überschreitung', () => {
