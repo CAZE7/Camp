@@ -77,13 +77,6 @@ const toComp = (spec: ComponentSpec): Comp => ({
 export const useComponentCatalog = (mode: 'electric' | 'water'): Comp[] =>
   React.useMemo(() => listSelectableSpecs(mode).map(toComp), [mode]);
 
-export interface HardwarePresetCatalogOptions {
-  /** Aktive Systemspannung des Plans (12, 24 oder 48 V). */
-  systemVoltage?: number;
-  /** Inkompatible Presets (z. B. 12-V-Modelle im 24-/48-V-Plan) trotzdem einblenden. */
-  includeIncompatible?: boolean;
-}
-
 export function isPresetCompatibleWithVoltage(
   supportedVoltages: readonly number[] | undefined,
   systemVoltage: number
@@ -112,32 +105,6 @@ const toPresetComp = (preset: HardwarePreset, voltageMismatch = false): Comp => 
   };
 };
 
-/**
- * Kuratierte Hardware-Presets für die aktive Betriebsart — liegen bewusst
- * über der Registry, ohne doppelte React-Flow-Node-Typen zu registrieren.
- * Filtert in 24-/48-V-Plänen inkompatible 12-V-Presets standardmäßig aus.
- */
-export const useHardwarePresetCatalog = (
-  mode: 'electric' | 'water',
-  options?: HardwarePresetCatalogOptions
-): Comp[] => {
-  const systemVoltage = options?.systemVoltage ?? 12;
-  const includeIncompatible = options?.includeIncompatible ?? false;
-  return React.useMemo(() => {
-    const presets = listHardwarePresets(mode);
-    if (mode !== 'electric') {
-      return presets.map((preset) => toPresetComp(preset, false));
-    }
-    const result: Comp[] = [];
-    for (const preset of presets) {
-      const compatible = isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
-      if (!compatible && !includeIncompatible) continue;
-      result.push(toPresetComp(preset, !compatible));
-    }
-    return result;
-  }, [mode, systemVoltage, includeIncompatible]);
-};
-
 const toCustomPresetComp = (preset: CustomHardwarePreset, voltageMismatch = false): Comp => {
   const spec = getComponentSpec(preset.type);
   const watts = typeof preset.data.watts === 'number' ? preset.data.watts : undefined;
@@ -162,32 +129,6 @@ const toCustomPresetComp = (preset: CustomHardwarePreset, voltageMismatch = fals
       ...preset.data,
     },
   };
-};
-
-/**
- * Nutzerdefinierte Hardware-Modelle aus localStorage, gefiltert nach Betriebsart
- * und Systemspannung analog zu den eingebauten Presets.
- */
-export const useCustomPresetCatalog = (
-  mode: 'electric' | 'water',
-  customPresets: readonly CustomHardwarePreset[],
-  options?: HardwarePresetCatalogOptions
-): Comp[] => {
-  const systemVoltage = options?.systemVoltage ?? 12;
-  const includeIncompatible = options?.includeIncompatible ?? false;
-  return React.useMemo(() => {
-    const modePresets = customPresets.filter((preset) => preset.mode === mode);
-    if (mode !== 'electric') {
-      return modePresets.map((preset) => toCustomPresetComp(preset, false));
-    }
-    const result: Comp[] = [];
-    for (const preset of modePresets) {
-      const compatible = isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
-      if (!compatible && !includeIncompatible) continue;
-      result.push(toCustomPresetComp(preset, !compatible));
-    }
-    return result;
-  }, [mode, customPresets, systemVoltage, includeIncompatible]);
 };
 
 export interface VoltageAwareHardwarePreset extends ResolvableHardwarePreset {

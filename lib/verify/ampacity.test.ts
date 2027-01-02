@@ -2755,6 +2755,48 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     );
     expect(checkTransferSwitchAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
     expect(checkAcInputLimitAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
+
+    // 6. Powerstation mit deaktiviertem ATS trotz Alt-Wert transferSwitchAmps -> AMP-008 überspringen
+    const disabledPsWithStaleRating = contextOf(
+      powerstationPlan(
+        {
+          hasTransferSwitch: false,
+          transferSwitchAmps: 10,
+        },
+        1200
+      )
+    );
+    const disabledPsCheck = checkTransferSwitchAmpacity(disabledPsWithStaleRating);
+    expect(disabledPsCheck.status).toBe('PASS');
+    expect(disabledPsCheck.evaluatedEntities).toBe(0);
+    expect(disabledPsCheck.events).toEqual([]);
+
+    // 7. Legacy-Powerstation ohne hasTransferSwitch-Flag, aber mit transferSwitchAmps -> weiterhin geprüft
+    const legacyPsWithRating = contextOf(
+      powerstationPlan(
+        {
+          hasTransferSwitch: undefined,
+          transferSwitchAmps: 10,
+        },
+        1200
+      )
+    );
+    expect(checkTransferSwitchAmpacity(legacyPsWithRating).status).toBe('FAIL');
+  });
+
+  it('AMP-008: überspringt Kombi-Wechselrichter mit hasTransferSwitch=false trotz Alt-Wert und meldet UNPROVABLE bei 0 A am separaten ATS', () => {
+    const disabledInvCtx = contextOf(combiPlan({ hasTransferSwitch: false, transferSwitchAmps: 16 }, 3000));
+    const disabledInvCheck = checkTransferSwitchAmpacity(disabledInvCtx);
+    expect(disabledInvCheck.status).toBe('PASS');
+    expect(disabledInvCheck.evaluatedEntities).toBe(0);
+    expect(disabledInvCheck.events).toEqual([]);
+
+    const legacyInvCtx = contextOf(combiPlan({ hasTransferSwitch: undefined, transferSwitchAmps: 16 }, 3000));
+    expect(checkTransferSwitchAmpacity(legacyInvCtx).status).toBe('FAIL');
+
+    const zeroAtsCheck = checkTransferSwitchAmpacity(contextOf(standaloneAtsPlan(0, 2000)));
+    expect(zeroAtsCheck.status).toBe('UNPROVABLE');
+    expect(zeroAtsCheck.events[0]!.kind).toBe('UNVERIFIABLE');
   });
 
   it('AMP-001: meldet UNPROVABLE bei ungültigen Verlegebedingungen und nutzt Hersteller-I_z sowie erhöhte Temperatur', () => {

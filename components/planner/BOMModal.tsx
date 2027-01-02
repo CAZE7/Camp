@@ -7,7 +7,8 @@ import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectActiveProjectTitle, useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { WATER_VERIFICATION_SCOPE_SHORT } from '../../lib/water/verificationScope';
 import type { PlanView } from '../../store/slices/types';
-import { ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
+import { Check, ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
+import { dispatchPlannerEvent } from './hooks/usePlannerActions';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useSharedPlannerValidation } from './hooks/usePlannerValidation';
 import {
@@ -385,6 +386,7 @@ export function BOMModal() {
 
   const isWater = snapshot?.viewMode === 'water';
   const modeLabel = isWater ? 'Wasserplan' : 'Elektrikplan';
+  const showCopyStatus = copiedMode !== null && Boolean(copyStatusMessage);
 
   return (
     <AccessibleDialog
@@ -440,14 +442,34 @@ export function BOMModal() {
             data-status={assessment.status}
             className={`min-w-0 rounded border px-3.5 py-2.5 break-words ${assessment.status === 'gesperrt' ? 'warn-card warn-card-critical flex-col' : 'border-border'}`}
           >
-            <h3 id="bom-status" className="text-sm font-semibold">
-              Dokumentstatus: {assessment.label}
-            </h3>
-            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="bom-finding-counts">
-              {assessment.counts.critical} kritisch · {assessment.counts.warning}{' '}
-              {assessment.counts.warning === 1 ? 'Warnung' : 'Warnungen'} · {assessment.counts.info}{' '}
-              {assessment.counts.info === 1 ? 'Hinweis' : 'Hinweise'}
-            </p>
+            <div className="flex w-full flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <h3 id="bom-status" className="text-sm font-semibold">
+                  Dokumentstatus: {assessment.label}
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground" data-testid="bom-finding-counts">
+                  {assessment.counts.critical} kritisch · {assessment.counts.warning}{' '}
+                  {assessment.counts.warning === 1 ? 'Warnung' : 'Warnungen'} · {assessment.counts.info}{' '}
+                  {assessment.counts.info === 1 ? 'Hinweis' : 'Hinweise'}
+                </p>
+              </div>
+              {assessment.status === 'gesperrt' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="bom-open-warnings"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    setOpen(false);
+                    dispatchPlannerEvent('open-warning-center');
+                  }}
+                  className="min-h-11 shrink-0"
+                >
+                  Prüfung öffnen
+                </Button>
+              )}
+            </div>
             <p className="mt-1 text-xs text-foreground/90">{assessment.explanation}</p>
             {assessment.blockers.length > 0 && (
               <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs" data-testid="bom-blockers">
@@ -837,9 +859,14 @@ export function BOMModal() {
           aria-live="polite"
           aria-atomic="true"
           data-testid="bom-copy-status"
-          className="sr-only"
+          className={
+            showCopyStatus
+              ? 'inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded border border-ok/40 bg-ok/10 px-2.5 py-1 text-xs font-medium text-foreground'
+              : 'sr-only'
+          }
         >
-          {copyStatusMessage}
+          {showCopyStatus && <Check className="h-3.5 w-3.5 shrink-0 text-ok" aria-hidden="true" />}
+          <span className="min-w-0 break-words">{copyStatusMessage}</span>
         </div>
         {reportError && (
           <div

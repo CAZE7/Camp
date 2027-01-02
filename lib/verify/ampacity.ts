@@ -1491,10 +1491,10 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             entity,
             kind: 'UNVERIFIABLE',
             message: isVoltageConflict
-              ? `Kabel ${label}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              ? `Kabel ${label}: widersprüchliche Spannungsangaben (Batteriespannung oder DC-DC-Ausgangsspannung) in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
               : `Kabel ${label}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
             autoFixRemedy: isVoltageConflict
-              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler trennen, einheitliche Nennspannung festlegen oder die Ausgangsspannung des speisenden DC-DC-Wandlers an die Batterie anpassen.'
               : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
           })
         );
@@ -1579,10 +1579,10 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             entity,
             kind: 'UNVERIFIABLE',
             message: isVoltageConflict
-              ? `${nodeLabel}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              ? `${nodeLabel}: widersprüchliche Spannungsangaben (Batteriespannung oder DC-DC-Ausgangsspannung) in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
               : `${nodeLabel}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
             autoFixRemedy: isVoltageConflict
-              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler trennen, einheitliche Nennspannung festlegen oder die Ausgangsspannung des speisenden DC-DC-Wandlers an die Batterie anpassen.'
               : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
           })
         );

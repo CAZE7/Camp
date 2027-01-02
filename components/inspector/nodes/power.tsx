@@ -626,7 +626,14 @@ export function InverterInspector({
                 {...fieldProps}
                 type="checkbox"
                 checked={node.data?.hasTransferSwitch === true}
-                onChange={(e) => onUpdateNodeData?.(node.id, { hasTransferSwitch: e.target.checked })}
+                onChange={(e) =>
+                  onUpdateNodeData?.(
+                    node.id,
+                    e.target.checked
+                      ? { hasTransferSwitch: true }
+                      : { hasTransferSwitch: false, transferSwitchAmps: undefined }
+                  )
+                }
                 className="rounded border-control-border text-primary focus:ring-ring"
               />
             )}
@@ -674,14 +681,16 @@ export function InverterInspector({
             onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
           />
-          <TransferSwitchAmpsField
-            nodeId={node.id}
-            nodeType="inverter"
-            value={node.data?.transferSwitchAmps}
-            label="Transferschalter-Nennstrom (A)"
-            placeholder="optional (z. B. 16 oder 32)"
-            onUpdateNodeData={onUpdateNodeData}
-          />
+          {node.data?.hasTransferSwitch === true && (
+            <TransferSwitchAmpsField
+              nodeId={node.id}
+              nodeType="inverter"
+              value={node.data?.transferSwitchAmps}
+              label="Transferschalter-Nennstrom (A)"
+              placeholder="optional (z. B. 16 oder 32)"
+              onUpdateNodeData={onUpdateNodeData}
+            />
+          )}
           <InspectorNumberField
             id={`${node.id}-acInputLimitAmps`}
             label="AC-Eingangslimit (A)"

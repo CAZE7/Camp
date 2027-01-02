@@ -1,6 +1,12 @@
 import type { Node } from '../domain/graph'; // ARCH-001
 import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
-import { VDE_SIZES, calculateCrossSection, isFuseFeasible, crossSectionForFuse } from '../electrical';
+import {
+  VDE_SIZES,
+  calculateCrossSection,
+  isFuseFeasible,
+  crossSectionForFuse,
+  voltageDropLimitPercent,
+} from '../electrical';
 import { getCableCurrents } from '../electricalGraph/currentFlow';
 import {
   addVolts,
@@ -32,7 +38,13 @@ import {
   planningLength,
   type CableEdge,
 } from './primitives';
-import { isVoltageDropStopType } from './validation';
+import {
+  isAcEdge,
+  isAcSupplyOriginType,
+  isAcVoltageDropStopType,
+  isDcSupplyOriginType,
+  isVoltageDropStopType,
+} from './validation';
 import { cableSizingFor, clearDatasheetOnCrossSectionChange } from '../cableConditions';
 import {
   resolveSolarEdgeFuseContext,
@@ -58,6 +70,8 @@ import { voltageDropBudgetPercent } from '../verify/physics';
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
 
+export type VoltageDropDomain = 'DC_12V' | 'AC_230V';
+
 export type PathDropResult = { supply: Volts; any: Volts; hasSupplyPath: boolean };
 
 export const NO_DROP: PathDropResult = { supply: ZERO_VOLTS, any: ZERO_VOLTS, hasSupplyPath: false };
@@ -76,11 +90,37 @@ function currentFromMap(currentsByEdgeId: CableCurrentByEdgeId, edgeId: string):
 /**
  * Gruppiert alle nicht-AC-Kanten nach `edge.target` in ursprünglicher Array-Reihenfolge,
  * damit `cumulativeDropAt` und `chainOf` keine linearen Vollscans über `edges` ausführen.
+ * Nutzt `isAcEdge`, damit auch ungestempelte AC-Kanten (z. B. Landstrom → Kombi-WR)
+ * niemals in DC-Spannungsfallpfade einfließen.
  */
-function buildIncomingDcEdges(edges: readonly CableEdge[]): Map<string, CableEdge[]> {
+function buildIncomingDcEdges(
+  edges: readonly CableEdge[],
+  nodeMap: Map<string, Node>
+): Map<string, CableEdge[]> {
   const byTarget = new Map<string, CableEdge[]>();
   for (const edge of edges) {
-    if (edge.data?.edgeDomain === 'AC_230V') continue;
+    if (isAcEdge(edge, nodeMap)) continue;
+    const list = byTarget.get(edge.target);
+    if (list) {
+      list.push(edge);
+    } else {
+      byTarget.set(edge.target, [edge]);
+    }
+  }
+  return byTarget;
+}
+
+/**
+ * Gruppiert ausschließlich AC-Kanten (`isAcEdge`) nach `edge.target` in
+ * ursprünglicher Array-Reihenfolge für domänenisolierte 230-V-AC-Pfade.
+ */
+function buildIncomingAcEdges(
+  edges: readonly CableEdge[],
+  nodeMap: Map<string, Node>
+): Map<string, CableEdge[]> {
+  const byTarget = new Map<string, CableEdge[]>();
+  for (const edge of edges) {
+    if (!isAcEdge(edge, nodeMap)) continue;
     const list = byTarget.get(edge.target);
     if (list) {
       list.push(edge);
@@ -98,7 +138,8 @@ function cumulativeDropAtIndexed(
   incomingByTarget: Map<string, CableEdge[]>,
   currentsByEdgeId: CableCurrentByEdgeId,
   visited: Set<string>,
-  memo?: Map<string, PathDropResult>
+  memo?: Map<string, PathDropResult>,
+  domain: VoltageDropDomain = 'DC_12V'
 ): IndexedDropResult {
   if (visited.has(nodeId)) return { result: NO_DROP, hitCycle: true };
   const cached = memo?.get(nodeId);
@@ -106,10 +147,14 @@ function cumulativeDropAtIndexed(
 
   const node = nodeMap.get(nodeId);
   if (!node) return { result: NO_DROP, hitCycle: false };
-  if (node.type === 'battery' || node.type === 'powerstation' || node.type === 'shorePower') {
+  const isSupplyOrigin =
+    domain === 'AC_230V' ? isAcSupplyOriginType(node.type) : isDcSupplyOriginType(node.type);
+  if (isSupplyOrigin) {
     return { result: SUPPLY_ZERO_DROP, hitCycle: false };
   }
-  if (isVoltageDropStopType(node.type)) {
+  const isStopType =
+    domain === 'AC_230V' ? isAcVoltageDropStopType(node.type) : isVoltageDropStopType(node.type);
+  if (isStopType) {
     return { result: NO_DROP, hitCycle: false };
   }
 
@@ -118,6 +163,7 @@ function cumulativeDropAtIndexed(
     return { result: NO_DROP, hitCycle: false };
   }
 
+  const defaultLength = domain === 'AC_230V' ? DEFAULT_AC_LENGTH : DEFAULT_EDGE_LENGTH;
   visited.add(nodeId);
   let supplyMax: Volts = ZERO_VOLTS;
   let anyMax: Volts = ZERO_VOLTS;
@@ -128,7 +174,7 @@ function cumulativeDropAtIndexed(
       const I = currentFromMap(currentsByEdgeId, edge.id);
       const ownDrop = edgeVoltageDrop(
         I,
-        planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH,
+        planningLength(edge, pointOf) ?? defaultLength,
         edgeCrossSection(edge)
       );
       const sub = cumulativeDropAtIndexed(
@@ -138,7 +184,8 @@ function cumulativeDropAtIndexed(
         incomingByTarget,
         currentsByEdgeId,
         visited,
-        memo
+        memo,
+        domain
       );
       if (sub.hitCycle) hitCycle = true;
 
@@ -196,15 +243,25 @@ export function cumulativeDropAt(
   edges: CableEdge[],
   nodes: Node[],
   sysVoltage: Volts,
-  visited: Set<string>
+  visited: Set<string>,
+  domain: VoltageDropDomain = 'DC_12V'
 ): PathDropResult {
   void sysVoltage;
   const pointOf = (id: string) => nodeMap.get(id)?.position;
-  const incomingByTarget = buildIncomingDcEdges(edges);
+  const incomingByTarget =
+    domain === 'AC_230V' ? buildIncomingAcEdges(edges, nodeMap) : buildIncomingDcEdges(edges, nodeMap);
   const currentsByEdgeId = getCableCurrents(nodes, edges).byEdgeId;
   const memo = visited.size === 0 ? new Map<string, PathDropResult>() : undefined;
-  return cumulativeDropAtIndexed(nodeId, nodeMap, pointOf, incomingByTarget, currentsByEdgeId, visited, memo)
-    .result;
+  return cumulativeDropAtIndexed(
+    nodeId,
+    nodeMap,
+    pointOf,
+    incomingByTarget,
+    currentsByEdgeId,
+    visited,
+    memo,
+    domain
+  ).result;
 }
 
 export function relevantCumulativeDrop(
@@ -212,9 +269,10 @@ export function relevantCumulativeDrop(
   nodeMap: Map<string, Node>,
   edges: CableEdge[],
   nodes: Node[],
-  sysVoltage: Volts
+  sysVoltage: Volts,
+  domain: VoltageDropDomain = 'DC_12V'
 ): Volts {
-  const result = cumulativeDropAt(nodeId, nodeMap, edges, nodes, sysVoltage, new Set());
+  const result = cumulativeDropAt(nodeId, nodeMap, edges, nodes, sysVoltage, new Set(), domain);
   return result.hasSupplyPath ? result.supply : result.any;
 }
 
@@ -361,7 +419,7 @@ export function sizeDcEdges(
 ): void {
   const priorCrossSectionByEdge = capturePriorCrossSections(dcEdges, previousCrossSectionsByEdgeId);
   const pointOf = (id: string) => nodeMap.get(id)?.position;
-  const incomingByTarget = buildIncomingDcEdges(allEdges);
+  const incomingByTarget = buildIncomingDcEdges(allEdges, nodeMap);
   const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
   const dropMemo = new Map<string, PathDropResult>();
   const dropVisited = new Set<string>();
@@ -934,43 +992,62 @@ export function sizeAcEdges(
   previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
 ): void {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const acEdges = edges.filter((edge) => isAcEdge(edge, nodeMap));
+  if (acEdges.length === 0) return;
+
   const pointOf = (id: string) => nodeMap.get(id)?.position;
-  for (const edge of edges) {
-    if (edge.data?.edgeDomain !== 'AC_230V') continue;
+  const priorCrossSectionByEdge = capturePriorCrossSections(acEdges, previousCrossSectionsByEdgeId);
+  const currentsByEdgeId = getCableCurrents(nodes, edges).byEdgeId;
+  const incomingAcByTarget = buildIncomingAcEdges(edges, nodeMap);
+
+  const acDropLimit: Volts = volts((230 * voltageDropLimitPercent('AC_230V')) / 100);
+  const acDropMemo = new Map<string, PathDropResult>();
+  const acDropVisited = new Set<string>();
+  const acDropAt = (nodeId: string): Volts => {
+    const { result } = cumulativeDropAtIndexed(
+      nodeId,
+      nodeMap,
+      pointOf,
+      incomingAcByTarget,
+      currentsByEdgeId,
+      acDropVisited,
+      acDropMemo,
+      'AC_230V'
+    );
+    return result.hasSupplyPath ? result.supply : result.any;
+  };
+
+  const acChainOf = (nodeId: string, visited: Set<string>): CableEdge[] => {
+    const node = nodeMap.get(nodeId);
+    if (!node || visited.has(nodeId) || isAcVoltageDropStopType(node.type)) {
+      return [];
+    }
+    visited.add(nodeId);
+    const chain: CableEdge[] = [];
+    const incoming = incomingAcByTarget.get(nodeId);
+    if (incoming) {
+      for (const edge of incoming) {
+        chain.push(edge);
+        chain.push(...acChainOf(edge.source, visited));
+      }
+    }
+    return chain;
+  };
+
+  const sizeAcEdgeThermalAndProtection = (edge: CableEdge): void => {
     if (!edge.data) edge.data = {};
-    const restoredPrior = previousCrossSectionsByEdgeId?.get(edge.id);
-    const priorCrossSection =
-      restoredPrior !== undefined
-        ? restoredPrior
-        : typeof edge.data.crossSection === 'number' &&
-            Number.isFinite(edge.data.crossSection) &&
-            edge.data.crossSection > 0
-          ? edge.data.crossSection
-          : undefined;
+    const priorCrossSection = priorCrossSectionByEdge.get(edge);
     // AUDIT ELE-004: Hier wurde bisher ein Datenblatt ERFUNDEN —
     // `acProtection ?? { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 }`
-    // auf jede AC-Kante. Damit war der ehrliche `not-modeled`-Zweig der
-    // Abschaltbedingung (lib/acProtection.ts) aus dem Produktpfad
-    // unerreichbar: Die Prüfung lief gegen geratene Werte und meldete
-    // „ok-with-assumption“. Mit geratener B-Charakteristik ist Zs,max =
-    // 1,92 Ω (C: 0,96 Ω) — dieselbe Leitung hätte mit einem real verbauten
-    // C16 versagt, ohne dass der Plan das gezeigt hätte (AUDIT §5: keine
-    // erfundenen VDE-Aussagen).
-    //
-    // Nutzer-/Import-Angaben bleiben unangetastet; fehlen sie, sagt die
-    // Live-Validierung ausdrücklich „Abschaltbedingung unbekannt“ und fragt
-    // Bauform, Charakteristik und Icn im Inspektor ab.
+    // auf jede AC-Kante. Nutzer-/Import-Angaben bleiben unangetastet; fehlen sie,
+    // sagt die Live-Validierung ausdrücklich „Abschaltbedingung unbekannt“.
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
-    const I = modelCurrentOf(nodes, edges, edge.id);
+    const I = currentFromMap(currentsByEdgeId, edge.id);
     const length = planningLength(edge, pointOf) ?? DEFAULT_AC_LENGTH;
 
-    // AUDIT CRASH-001: calculateCrossSection gibt Nutzer-/Import-Querschnitte
-    // > 70 mm² bewusst unverändert durch — der DC-Pfad (applyFuseSizes)
-    // fängt das, der AC-Pfad reichte sie an calculateMaxFuse weiter und riss
-    // mit RangeError den GESAMTEN AutoWire-Lauf. Symmetrisch zum DC-Pfad:
-    // unbekannte Querschnitte auf die Normreihe anheben (nie verkleinern),
-    // > 70 mm² auf die 70-mm²-Normbestung absichern + Warnmarke.
+    // AUDIT CRASH-001: unbekannte Querschnitte auf die Normreihe anheben (nie verkleinern),
+    // > MAX_CROSS_SECTION auf die größte Normstufe absichern + Warnmarke.
     let cs: Mm2 = edgeCrossSection(edge, MIN_CROSS_SECTION);
     if (!VDE_SIZES.includes(cs)) {
       cs = nextStandardCrossSection(cs);
@@ -978,30 +1055,22 @@ export function sizeAcEdges(
       invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSection);
     }
     // P0-3: EINE Bedingungsableitung für den gesamten AC-Pfad — auch für den
-    // >70-mm²-Zweig. Vorher rechnete dieser Zweig mit FUSE_MAP/selectFuseSize
-    // (Referenz), während der Normalzweig bereits die eigene I_z nutzte.
+    // >MAX_CROSS_SECTION-Zweig.
     let acSizing = cableSizingFor(edge.data ?? {});
     const rating = shoreSupplyRating(sourceNode) ?? shoreSupplyRating(targetNode);
     if (cs > MAX_CROSS_SECTION) {
-      // Querschnitt bleibt unverändert (95 mm² niemals auf 70 schwächen);
-      // gesichert wird auf die größte bekannte Normstufe (konservativ).
-      // B3: Eine deklarierte Anschluss-Absicherung ist das reale Organ —
-      // sie gewinnt, solange sie innerhalb der Normbestung liegt.
       const maxFuse = acSizing.maxFuse(MAX_CROSS_SECTION);
       edge.data.fuseSize =
         rating !== undefined && rating <= maxFuse ? rating : acSizing.selectFuse(I, MAX_CROSS_SECTION);
       edge.data.fuseWarning = !acSizing.valid || maxFuse === 0 || I > maxFuse;
-      continue;
+      return;
     }
     const candidateAcSizing = hasDatasheetAmpacity(edge.data)
       ? sizingForUpsizedCandidate(edge.data, cs)
       : acSizing;
     // ELEC-003 (B3): Eine deklarierte Anschluss-Absicherung ist das REALE
     // Schutzorgan der Leitung — dann muss der Querschnitt sie auch tragen
-    // (I_B ≤ I_n ≤ I_z, DIN VDE 0100-430). Ohne diese Koordination stünde
-    // z. B. 1,5 mm² (max. 10 A) unter einer 16-A-CEE: die Sicherung schützte
-    // das Kabel nicht. Die Leitung wird deshalb auf den Querschnitt angehoben,
-    // den die Absicherung verlangt (nie verkleinert — Nutzerwert bleibt Boden).
+    // (I_B ≤ I_n ≤ I_z, DIN VDE 0100-430). Nie verkleinern — Nutzerwert bleibt Boden.
     let crossSection = calculateCrossSection(I, length, cs, 'AC_230V');
     const acThermal = acSizing.isReference ? null : acSizing.thermalCrossSection(I);
     if (acThermal && acThermal.crossSectionMm2 > crossSection) {
@@ -1015,10 +1084,7 @@ export function sizeAcEdges(
         crossSection = protectionCs;
       }
     }
-    // Sicherungs-Koordination I_b ≤ I_n ≤ I_z auch auf AC-Leitungen:
-    // Reicht der thermische Querschnitt für keine Normsicherung ≥ I (z. B.
-    // 2500 W = 10,87 A auf 1,5 mm² mit max. 10 A), auf die kleinste
-    // realisierbare Normstufe anheben; außerhalb der Normreihe warnen.
+    // Sicherungs-Koordination I_b ≤ I_n ≤ I_z auch auf AC-Leitungen.
     let fuseInfeasible = false;
     const currentAcSizing = crossSection === cs ? acSizing : candidateAcSizing;
     if (I > 0 && !currentAcSizing.isFuseFeasible(I, crossSection)) {
@@ -1033,17 +1099,10 @@ export function sizeAcEdges(
     if (invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSection)) {
       acSizing = cableSizingFor(edge.data);
     }
-    // Die Sicherung ist die modellierte Anschluss-Absicherung, wenn der
-    // Querschnitt sie trägt; sonst der Normwert ≥ Astlast ≤ Kabelträgigkeit
-    // (selectFuseSize kapselt beides).
     edge.data.fuseSize =
       rating !== undefined && rating <= acSizing.maxFuse(crossSection)
         ? rating
         : acSizing.selectFuse(I, crossSection);
-    // Nur Leitungen mit eigener Bedingung bekommen hier eine Warnmarke; der
-    // Referenzpfad bleibt byte-stabil (Golden Master), solange die Leitung
-    // realisierbar ist. Oberhalb der Modellgrenze wird auf beiden Pfaden
-    // `fuseWarning = true` gesetzt.
     if (!acSizing.isReference || !acSizing.valid) {
       edge.data.fuseWarning =
         !acSizing.valid ||
@@ -1054,6 +1113,74 @@ export function sizeAcEdges(
     } else if (fuseInfeasible) {
       edge.data.fuseWarning = true;
     }
+  };
+
+  // Phase 1: Einzelkanten-Dimensionierung (thermisch, Einzel-Drop, Landstrom-Koordination).
+  // Bestehendes `dropWarning` zurücksetzen, falls ein geänderter Plan wieder lösbar ist.
+  for (const edge of acEdges) {
+    if (!edge.data) edge.data = {};
+    if (edge.data.dropWarning) {
+      edge.data.dropWarning = false;
+    }
+    sizeAcEdgeThermalAndProtection(edge);
+  }
+
+  // Phase 2: Kumulierte 230-V-AC-Pfad-Nacherschleife gegen das 2,0-%-Budget (4,6 V, VDR-002).
+  // Hebt iterativ die Kante mit dem größten Eigenabfall auf dem verletzten AC-Pfad an,
+  // bis der Pfad ≤ 2,0 % liegt oder jede Kante MAX_CROSS_SECTION erreicht.
+  acDropMemo.clear();
+  const upsizedEdges = new Set<CableEdge>();
+  const totalAcDropOf = (edge: CableEdge): Volts => {
+    const I = currentFromMap(currentsByEdgeId, edge.id);
+    const length = planningLength(edge, pointOf) ?? DEFAULT_AC_LENGTH;
+    const cs = edgeCrossSection(edge, MIN_CROSS_SECTION);
+    return addVolts(acDropAt(edge.source), edgeVoltageDrop(I, length, cs));
+  };
+
+  for (const edge of acEdges) {
+    if (totalAcDropOf(edge) <= acDropLimit) continue;
+    const chain = Array.from(
+      new Set<CableEdge>([edge, ...acChainOf(edge.source, new Set<string>([edge.target]))])
+    );
+    const guardMax = acEdges.length * VDE_SIZES.length + 1;
+    for (let guard = 0; guard < guardMax; guard++) {
+      if (totalAcDropOf(edge) <= acDropLimit) break;
+      let victim: CableEdge | undefined;
+      let victimDrop: Volts = ZERO_VOLTS;
+      for (const candidate of chain) {
+        if (!candidate.data) candidate.data = {};
+        const cs = edgeCrossSection(candidate, MIN_CROSS_SECTION);
+        if (cs >= MAX_CROSS_SECTION) continue;
+        const own = edgeVoltageDrop(
+          currentFromMap(currentsByEdgeId, candidate.id),
+          planningLength(candidate, pointOf) ?? DEFAULT_AC_LENGTH,
+          cs
+        );
+        if (own > victimDrop) {
+          victim = candidate;
+          victimDrop = own;
+        }
+      }
+      if (!victim) {
+        for (const candidate of chain) {
+          if (!candidate.data) candidate.data = {};
+          candidate.data.dropWarning = true;
+        }
+        break;
+      }
+      victim.data!.crossSection = nextStandardCrossSection(
+        mm2(edgeCrossSection(victim, MIN_CROSS_SECTION) + 0.1)
+      );
+      upsizedEdges.add(victim);
+      acDropMemo.clear();
+    }
+  }
+
+  // Phase 3: Nach kumulierter AC-Querschnittsanhebung Datenblatt-Invalidierung,
+  // thermische Grenzen und Landstrom-Sicherungskoordination (I_B ≤ I_n ≤ I_z) erneut anwenden.
+  for (const edge of upsizedEdges) {
+    invalidateDatasheetIfCrossSectionChanged(edge, priorCrossSectionByEdge.get(edge));
+    sizeAcEdgeThermalAndProtection(edge);
   }
 }
 

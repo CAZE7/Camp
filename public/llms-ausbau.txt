@@ -598,7 +598,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **Titel:** Camper-Ausbau: 12-V-Elektrik dokumentieren
 - **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — mit eigenen Einbau-Entscheidungen und Praxishinweisen.
 - **Thema:** Guides
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält eigene Praxiserfahrungen aus dem Ausbau und technische Grundlagen.
 
@@ -618,7 +618,7 @@ Die Normenverweise: DIN VDE 0100-721 für die 230-V-Anlage, DIN EN 1648-1/-2 fü
 
 ### Auf einen Blick
 
-- Fahrzeug: Kastenwagen (Ducato-Basis)
+- Fahrzeug: Kastenwagen (Mercedes Sprinter)
 - Bordnetz: 12 V DC, LiFePO4 200 Ah, 90 % DoD
 - Ladung: Ladebooster 30 A DC-DC + Solar 500 Wp MPPT
 - Verbraucher: Kühlbox, Standheizungsgebläse, Beleuchtung, Wasserpumpe
@@ -684,7 +684,7 @@ Kosten für Werkzeug und Material (Kabelbeschriftung, Kabelbinder, Schaltplan-Pa
 
 ### Grenzen dieser Dokumentation
 
-Diese Dokumentation gilt für den eigenen Fahrzeugtyp (Kastenwagen, Ducato-Basis). Andere Fahrzeuge können andere Einbauräume und Leitungswege haben.
+Diese Dokumentation gilt für den eigenen Fahrzeugtyp (Kastenwagen, Mercedes Sprinter). Andere Fahrzeuge können andere Einbauräume und Leitungswege haben.
 
 Sie ersetzt keine Prüfung durch eine Elektrofachkraft, insbesondere nicht bei der 230-V-Anlage.
 
@@ -732,7 +732,7 @@ Fotos von der Hauptsicherung nahe dem Batteriepol, vom Schaltplan, von der 230-V
 Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an Anfang und Ende, plus Eintrag im Kabelverzeichnis.
 
 ### Modellannahmen
-- Fahrzeug: Kastenwagen auf Ducato-Basis.
+- Fahrzeug: Kastenwagen (Mercedes Sprinter).
 - Bordnetzspannung: 12 V Nennspannung, niedrigste Betriebsspannung 10,7 V.
 - Sicherheitsmarge: 20 % auf alle berechneten Werte.
 - Spannungsfall: max. 3 % (0,36 V bei 12 V).
