@@ -512,7 +512,7 @@ export function SolaranlageRechner() {
                         style={{ bottom: '49px' }}
                         className="pointer-events-none absolute right-0 left-0 z-20 flex justify-end border-t border-dashed border-ink-soft/60"
                       >
-                        <span className="-mt-2 bg-surface-raised px-1 font-mono text-[10px] leading-none text-ink-soft tabular-nums">
+                        <span className="-mt-2 bg-surface-raised px-1 font-mono text-xs leading-none text-ink-soft tabular-nums">
                           100 %
                         </span>
                       </div>
@@ -545,7 +545,7 @@ export function SolaranlageRechner() {
                               } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''}`}
                             />
                             <span
-                              className={`font-mono text-[10px] leading-none ${
+                              className={`font-mono text-xs leading-none ${
                                 isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
                               }`}
                             >
