@@ -14,7 +14,11 @@ import {
   recommendMinimumFuseAmps,
   type DcdcControlSignal,
 } from '../../../lib/alternator';
-import { SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET, solarTempCoefficientPerKelvin } from '../../../lib/solar';
+import {
+  buildSolarElectricPatch,
+  SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
+  solarTempCoefficientPerKelvin,
+} from '../../../lib/solar';
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../../lib/acProtection';
 import {
   DEFAULT_CONVERTER_EFFICIENCY_PERCENT,
@@ -565,7 +569,9 @@ export function SolarInspector({
             min="0"
             value={node.data?.watts || 0}
             rules={buildSchemaRules('solar', 'watts', 'W', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { watts: val })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'watts', val))
+            }
           />
           <InspectorNumberField
             id={`${node.id}-voltage`}
@@ -575,7 +581,9 @@ export function SolarInspector({
             isFloat={true}
             value={node.data?.vmp ?? node.data?.voltage ?? 0}
             rules={buildSchemaRules('solar', 'vmp', 'V', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { vmp: val, voltage: undefined })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'vmp', val))
+            }
           />
           <InspectorNumberField
             id={`${node.id}-ampsSolar`}
@@ -585,7 +593,9 @@ export function SolarInspector({
             isFloat={true}
             value={node.data?.amps || 0}
             rules={buildSchemaRules('solar', 'amps', 'A', { strictlyPositive: true })}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, buildSolarElectricPatch(node.data, 'amps', val))
+            }
           />
           {/* ELE-007: Datenblattwerte für Isc/Voc — ohne sie schätzt/kappt der Planer
           konservativ bzw. fordert den Wert für die Voc-Fensterprüfung an. */}
