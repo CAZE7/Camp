@@ -426,6 +426,45 @@ describe('CustomPresetManagerModal', () => {
     expect(stored.find((p) => p.type === 'powerstation')?.data.rcdType).toBe('A');
   });
 
+  it('saves, reloads, and clears optional outputVoltageV on custom dcdcCharger presets', () => {
+    const { unmount } = render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'dcdcCharger' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Orion 48/24-20' } });
+    fireEvent.change(screen.getByLabelText('Ladestrom (A)'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Ausgangsspannung (V)'), { target: { value: '24' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const saved = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.data.outputVoltageV).toBe(24);
+    expect(saved[0]?.specsSummary).toContain('24 V');
+
+    // Reload modal from storage and verify field value & clearing back to undefined
+    unmount();
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('option', { name: /Orion 48\/24-20/i }));
+
+    const outputVoltageInput = screen.getByLabelText('Ausgangsspannung (V)') as HTMLInputElement;
+    expect(outputVoltageInput.value).toBe('24');
+
+    fireEvent.change(outputVoltageInput, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const cleared = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]?.data.outputVoltageV).toBeUndefined();
+    expect(cleared[0]?.specsSummary).not.toContain('24 V');
+  });
+
   it('persists inverter nominalVoltage (synced to systemVoltageV) and busbar polarity role', () => {
     render(<CustomPresetManagerModal open onClose={() => {}} />);
 

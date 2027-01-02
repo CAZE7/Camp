@@ -194,6 +194,7 @@ const CUSTOM_PRESET_FIELD_LABELS: Readonly<Record<string, string>> = {
   maxDcInAmps: 'Max. DC-Eingang (A)',
   maxDcOutAmps: 'Max. DC-Ausgang (A)',
   efficiency: 'Wirkungsgrad (%)',
+  outputVoltageV: 'Ausgangsspannung (V)',
   startupVoltageOffset: 'Startspannungs-Offset (V)',
   controlSignal: 'Steuersignal',
   watts: 'Leistung (W)',
@@ -369,8 +370,10 @@ export function deriveSpecsSummary(
     case 'dcdcCharger':
     case 'acBatteryCharger': {
       const a = num('amps');
+      const outV = type === 'dcdcCharger' ? num('outputVoltageV') : null;
       const maxPv = num('maxPvVoltage');
       if (a) parts.push(`${a} A`);
+      if (outV) parts.push(`${outV} V`);
       if (maxPv) parts.push(`${maxPv} V PV`);
       break;
     }

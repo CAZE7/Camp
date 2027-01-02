@@ -414,22 +414,22 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 3,
     title: 'Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit',
     requirement:
-      'Das Schutzorgan muss für die anliegende DC-Spannung zugelassen sein (Batteriekreis: U_max,DC ≥ U_sys; PV-Kreis: U_max,DC ≥ Kalt-Voc, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom am Einbauort sicher abschalten (Batteriekreis: I_cn ≥ I_k; PV-Kreis: I_cn ≥ I_sc).',
+      'Das Schutzorgan muss für die anliegende DC-Spannung zugelassen sein (Batteriekreis: U_max,DC ≥ U_sys; PV-Kreis: U_max,DC ≥ Kalt-Voc, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom am eigenen Einbauort sicher abschalten (Batteriekreis: I_cn ≥ I_k oder qualifizierter vorgelagerter Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1; PV-Kreis: I_cn ≥ I_sc).',
     standard:
-      'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts & lib/solar.ts)',
+      'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle / IEC 60364-4-43 §434.5.1 (CAMP-Modell lib/shortCircuit.ts, lib/electricalGraph/shortCircuitPath.ts & lib/solar.ts)',
     clause: null,
     provenance: 'VERIFIED_DATASHEET',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest:
-      '∀ Schutzorgan (DC: U = U_sys, I_fault = I_k(fuseOffset); PV: U = Kalt-Voc, I_fault = I_sc): U_max,DC ≥ U ∧ (fuseType gesetzt ⇒ isFuseTypeRatedForCurrent(fuseType, I_n)) ∧ I_cn(U) ≥ I_fault',
+      '∀ Schutzorgan am eigenen Einbauort (DC: U = U_sys, I_fault = I_k(Schleifenimpedanz); PV: U = Kalt-Voc, I_fault = I_sc): U_max,DC ≥ U ∧ (fuseType gesetzt ⇒ isFuseTypeRatedForCurrent(fuseType, I_n)) ∧ (I_cn(U) ≥ I_fault ∨ qualifizierter Back-up-Schutz nach §434.5.1)',
     abortCriterion:
-      '∃ Schutzorgan mit U_max,DC < U ∨ (fuseType gesetzt ∧ ¬isFuseTypeRatedForCurrent(fuseType, I_n)) ∨ I_cn < I_fault → FAIL (CRITICAL_SAFETY); fehlende PV-Voc oder fehlendes I_k → UNVERIFIABLE',
+      '∃ Schutzorgan mit U_max,DC < U ∨ (fuseType gesetzt ∧ ¬isFuseTypeRatedForCurrent(fuseType, I_n)) ∨ (I_cn < I_fault ohne qualifizierten Back-up-Schutz) → FAIL (CRITICAL_SAFETY); Back-up-Schutz ohne Hersteller-I²t-Nachweis, fehlende PV-Voc oder fehlendes I_k → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Batterie-I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); PV-Kalt-Voc nutzt die dokumentierte Modellannahme −20 °C und −0,35 %/K Standard-Temperaturkoeffizient (lib/solar.ts). Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Explizite Datenblattwerte (`fuseBreakingCapacity`, `fuseMaxVoltageV`) umgehen die Katalog-Nennstromprüfung nur, wenn `fuseType` zuvor geleert wurde.',
+      'Batterie-I_k ist eine standortbezogene Schleifenimpedanz-Schätzung (Bank-Innenwiderstand nach Topologie bei 20 °C, vorgelagerte Plus- und gepaarte Minus-Zuleitungen, lokaler fuseOffset sowie konservative Übergangs-/Vorsicherungs-Pauschalen als MODEL_ASSUMPTION; fehlende Kabelmaße gehen mit 0 Ω ein). Vorgelagerter Back-up-Schutz nach IEC 60364-4-43 Abschnitt 434.5.1 wird als Hinweis (UNVERIFIABLE) angerechnet, ersetzt aber keinen Hersteller-I²t-Nachweis. PV-Kalt-Voc nutzt die dokumentierte Modellannahme −20 °C und −0,35 %/K Standard-Temperaturkoeffizient (lib/solar.ts). Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Explizite Datenblattwerte (`fuseBreakingCapacity`, `fuseMaxVoltageV`) umgehen die Katalog-Nennstromprüfung nur, wenn `fuseType` zuvor geleert wurde.',
   },
   {
     id: 'AMP-005-selectivity',
