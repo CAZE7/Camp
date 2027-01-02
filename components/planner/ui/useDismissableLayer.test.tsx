@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  hasOpenModalDialog,
   hasVisibleTooltip,
   useDismissableLayer,
   type DismissReason,
@@ -621,5 +622,54 @@ describe('useDismissableLayer', () => {
     expect(topDismiss).not.toHaveBeenCalled();
     expect(bottomDismiss).toHaveBeenCalledTimes(1);
     expect(bottomDismiss).toHaveBeenCalledWith('escape');
+  });
+
+  it('excludes the layer element itself from hasOpenModalDialog while still yielding to another modal dialog', () => {
+    const onDismiss = vi.fn();
+
+    function DialogLayer() {
+      const dialogRef = useRef<HTMLDivElement>(null);
+      useDismissableLayer({
+        open: true,
+        refs: [dialogRef],
+        onDismiss,
+        enableOutsidePointer: false,
+        escapeCapture: true,
+        preventEscapeDefault: true,
+        stopEscapePropagation: true,
+        ignoreWhenModalOpen: true,
+      });
+
+      return (
+        <div ref={dialogRef} role="dialog" aria-modal="true" data-testid="self-modal">
+          Eigenschaften
+        </div>
+      );
+    }
+
+    render(<DialogLayer />);
+    const selfModal = screen.getByTestId('self-modal');
+
+    expect(hasOpenModalDialog()).toBe(true);
+    expect(hasOpenModalDialog(selfModal)).toBe(false);
+    expect(hasOpenModalDialog([selfModal])).toBe(false);
+
+    // Higher modal dialog above the layer must still block Escape.
+    const topModal = document.createElement('div');
+    topModal.setAttribute('role', 'dialog');
+    topModal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(topModal);
+    try {
+      expect(hasOpenModalDialog(selfModal)).toBe(true);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onDismiss).not.toHaveBeenCalled();
+    } finally {
+      topModal.remove();
+    }
+
+    // Without a higher modal, the dialog-role layer handles Escape normally.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledWith('escape');
   });
 });

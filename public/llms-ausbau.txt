@@ -1007,10 +1007,10 @@ Häufige Ursache ist Unterspannung in der Glühphase. Die Heizung schaltet typis
 ## Wohnmobilzulassung für Selbstausbauer
 
 - **URL:** https://12v-planer.de/wohnmobilzulassung/
-- **Titel:** Wohnmobilzulassung 2026: Voraussetzungen und Ablauf
+- **Titel:** Wohnmobilzulassung: Voraussetzungen und Ablauf
 - **Beschreibung:** Wohnmobilzulassung für Selbstausbauer: Voraussetzungen, Ablauf, Kosten, Nachteile und die Nachweise für die 230-V-Anlage.
 - **Thema:** Wohnmobilzulassung
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Wer einen Camper selbst ausbaut und als Wohnmobil zulassen will, braucht mehr als einen TÜV-Termin. Diese Seite zeigt Voraussetzungen, Ablauf und welche Nachweise die Prüfstelle verlangen kann.
 

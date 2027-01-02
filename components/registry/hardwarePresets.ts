@@ -2342,17 +2342,17 @@ export function customPresetToHardwarePreset(custom: CustomHardwarePreset): Reso
   };
 }
 
-/** Löst ein eingebautes oder benutzerdefiniertes Hardware-Preset anhand seiner `presetId` auf. */
+/** Löst ein benutzerdefiniertes oder eingebautes Hardware-Preset anhand seiner `presetId` auf. */
 export function resolveHardwarePreset(
   presetId: string | undefined,
   customPresets?: readonly CustomHardwarePreset[]
 ): ResolvableHardwarePreset | undefined {
   if (!presetId) return undefined;
-  const builtin = getHardwarePreset(presetId);
-  if (builtin) return builtin;
-  if (!customPresets || customPresets.length === 0) return undefined;
-  const custom = customPresets.find((preset) => preset.id === presetId);
-  return custom ? customPresetToHardwarePreset(custom) : undefined;
+  if (customPresets && customPresets.length > 0) {
+    const custom = customPresets.find((preset) => preset.id === presetId);
+    if (custom) return customPresetToHardwarePreset(custom);
+  }
+  return getHardwarePreset(presetId);
 }
 
 /** Alle Hardware-Presets für einen bestimmten Knotentyp (stabile Reihenfolge). */

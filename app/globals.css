@@ -393,6 +393,10 @@
     --edge-glow: rgba(22, 24, 26, 0.45); /* Schatten betonter Leitungen */
     --scrim: rgba(16, 18, 20, 0.6); /* Dialog-Ausblendfläche */
     --scrim-soft: rgba(16, 18, 20, 0.4);
+    /* Schwebende Flächen (Dialoge, Prüfbericht, Kontextmenü, Exportmenü): EIN
+       Schattenwert für alle. Die Kante macht die Trennung (1px Rahmen auf
+       angehobener Fläche), der Schatten nur die Lesbarkeit über dem Raster. */
+    --cad-shadow-overlay: 0 8px 20px -12px rgb(0 0 0 / 0.55);
     --on-signal: #ffffff; /* Text AUF gesättigter Signalfarbe ( hell ) */
     --wire-dc: #c62f21; /* Gleichstrom 12V/24V Plus (technisches Rot) */
     --wire-dc-minus: #3f4750; /* Gleichstrom 12V/24V Minus (Schiefergrau) */

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import { BATTERY_CHEMISTRIES } from '@/lib/batterySizing';
@@ -28,13 +28,17 @@ import {
   serializeInverterSizingQuery,
   serializeSolarSizingQuery,
   serializeVoltageDropQuery,
+  useSyncCalculatorQuery,
 } from './queryParams';
 
-function setUrlSearch(search: string): void {
-  window.history.replaceState(null, '', search ? `/${search}` : '/');
+function setUrlSearch(search: string, hash = ''): void {
+  window.history.replaceState(null, '', `${search ? `/${search}` : '/'}${hash}`);
 }
 
 afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   setUrlSearch('');
 });
 
@@ -399,12 +403,18 @@ describe('queryParams serializers, defaults, presets, URL sync, and copy-link', 
   });
 
   it('zeigt beim Erstaufruf ohne Query sofort ein Ergebnis und überschreibt die URL erst nach Bearbeitung', () => {
+    vi.useFakeTimers();
+
     const { unmount: unmountBattery } = render(<BatteriekapazitaetRechner />);
     expect(screen.getByRole('status').textContent).toContain('Empfohlene Nennkapazität');
     expect(window.location.search).toBe('');
 
     fireEvent.click(screen.getByRole('button', { name: /Autark \(1\.600 Wh · 3 Tage\)/ }));
     expect((screen.getByLabelText('Tagesbedarf in Wattstunden') as HTMLInputElement).value).toBe('1600');
+    expect(window.location.search).toBe('');
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
     expect(window.location.search).toContain('dailyEnergyWh=1600');
     expect(window.location.search).toContain('autonomyDays=3');
     unmountBattery();
@@ -414,6 +424,9 @@ describe('queryParams serializers, defaults, presets, URL sync, and copy-link', 
     expect(screen.getByRole('status').textContent).toContain('Nötige Modulleistung');
     expect(window.location.search).toBe('');
     fireEvent.click(screen.getByRole('button', { name: /Ganzjahres-Camper/ }));
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
     expect(window.location.search).toContain('winterDesign=true');
     unmountSolar();
 
@@ -422,6 +435,9 @@ describe('queryParams serializers, defaults, presets, URL sync, and copy-link', 
     expect(screen.getByRole('status').textContent).toContain('Spannungsfall der Leitung');
     expect(window.location.search).toBe('');
     fireEvent.click(screen.getByRole('button', { name: /Ladebooster \(30 A/ }));
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
     expect(window.location.search).toContain('currentA=30');
     expect(window.location.search).toContain('crossSectionMm2=10');
     unmountDrop();
@@ -431,6 +447,9 @@ describe('queryParams serializers, defaults, presets, URL sync, and copy-link', 
     expect(screen.getByRole('status').textContent).toContain('Empfohlener Querschnitt');
     expect(window.location.search).toBe('');
     fireEvent.click(screen.getByRole('button', { name: /Kühlbox \(5 A · 4 m\)/ }));
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
     expect(window.location.search).toContain('currentA=5');
     expect(window.location.search).toContain('lengthM=4');
     unmountCable();
@@ -439,6 +458,9 @@ describe('queryParams serializers, defaults, presets, URL sync, and copy-link', 
     render(<WechselrichterRechner />);
     expect(window.location.search).toBe('');
     fireEvent.change(screen.getByLabelText('Systemspannung'), { target: { value: '24' } });
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
     expect(window.location.search).toContain('systemVoltageV=24');
   });
 
@@ -461,5 +483,141 @@ describe('queryParams serializers, defaults, presets, URL sync, and copy-link', 
     expect(copiedUrl).toContain('dailyEnergyWh=1000');
     expect(copiedUrl).toContain('autonomyDays=2');
     expect(copiedUrl).toContain('chemistry=LiFePO4');
+  });
+});
+
+function SyncHarness({ queryString, shouldSync }: { queryString: string | null; shouldSync: boolean }) {
+  useSyncCalculatorQuery(queryString, shouldSync);
+  return null;
+}
+
+describe('useSyncCalculatorQuery debounce, error guard, and parameter merge', () => {
+  it('bündelt schnelle Slider-Updates zu einem einzigen replaceState-Aufruf nach 250 ms', () => {
+    vi.useFakeTimers();
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+    const { rerender } = render(<SyncHarness queryString="?tempOutsideC=-10" shouldSync={false} />);
+    vi.advanceTimersByTime(500);
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+
+    for (let step = 1; step <= 60; step += 1) {
+      rerender(<SyncHarness queryString={`?tempOutsideC=${-30 + step * 0.5}`} shouldSync={true} />);
+      vi.advanceTimersByTime(10);
+    }
+
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('');
+
+    vi.advanceTimersByTime(240);
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?tempOutsideC=0');
+  });
+
+  it('flusht ausstehende URL-Änderungen beim Unmount ohne doppelten Timer-Aufruf', () => {
+    vi.useFakeTimers();
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+    const { unmount } = render(<SyncHarness queryString="?currentA=25&lengthM=4" shouldSync={true} />);
+    vi.advanceTimersByTime(100);
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+
+    unmount();
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?currentA=25&lengthM=4');
+
+    vi.advanceTimersByTime(500);
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('bricht ausstehende Writes bei ungültiger Zwischeneingabe (null) ab und behält die letzte gültige URL', () => {
+    vi.useFakeTimers();
+    setUrlSearch('?currentA=15&lengthM=6');
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+    const { rerender, unmount } = render(
+      <SyncHarness queryString="?currentA=20&lengthM=6" shouldSync={true} />
+    );
+    vi.advanceTimersByTime(100);
+    rerender(<SyncHarness queryString={null} shouldSync={true} />);
+
+    vi.advanceTimersByTime(500);
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?currentA=15&lengthM=6');
+
+    unmount();
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?currentA=15&lengthM=6');
+  });
+
+  it('fängt SecurityError aus window.history.replaceState ab, ohne den Rechner abstürzen zu lassen', () => {
+    vi.useFakeTimers();
+    const securityError = new DOMException(
+      'Attempt to use history.replaceState() more than 100 times per 30 seconds',
+      'SecurityError'
+    );
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {
+      throw securityError;
+    });
+
+    const { rerender, unmount } = render(<SyncHarness queryString="?currentA=12" shouldSync={true} />);
+    expect(() => {
+      vi.advanceTimersByTime(250);
+    }).not.toThrow();
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+
+    rerender(<SyncHarness queryString="?currentA=18" shouldSync={true} />);
+    expect(() => {
+      unmount();
+    }).not.toThrow();
+    expect(replaceStateSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('erhält fremde Query-Parameter (utm_*, fbclid, gclid) sowie den Hash und entfernt veraltete optionale Rechner-Keys', () => {
+    vi.useFakeTimers();
+    setUrlSearch(
+      '?utm_source=google&utm_medium=cpc&fbclid=fb123&gclid=gc456&winter=1&winterDesign=true&yieldKwhPerKwpDay=0.63&dailyEnergyWh=1000',
+      '#ergebnis'
+    );
+
+    const { rerender } = render(
+      <SyncHarness queryString="?dailyEnergyWh=1200&region=central_europe&month=6" shouldSync={true} />
+    );
+    vi.advanceTimersByTime(250);
+
+    const paramsAfterSolar = new URLSearchParams(window.location.search);
+    expect(paramsAfterSolar.get('utm_source')).toBe('google');
+    expect(paramsAfterSolar.get('utm_medium')).toBe('cpc');
+    expect(paramsAfterSolar.get('fbclid')).toBe('fb123');
+    expect(paramsAfterSolar.get('gclid')).toBe('gc456');
+    expect(paramsAfterSolar.get('dailyEnergyWh')).toBe('1200');
+    expect(paramsAfterSolar.get('region')).toBe('central_europe');
+    expect(paramsAfterSolar.get('month')).toBe('6');
+    expect(paramsAfterSolar.has('winter')).toBe(false);
+    expect(paramsAfterSolar.has('winterDesign')).toBe(false);
+    expect(paramsAfterSolar.has('yieldKwhPerKwpDay')).toBe(false);
+    expect(window.location.hash).toBe('#ergebnis');
+
+    setUrlSearch(
+      '?utm_source=newsletter&systemVoltageV=12&loads[0].watts=500&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor&loads[1].surgeMultiplier=4&loads[1].name=Kuehlschrank',
+      '#inverter'
+    );
+    rerender(
+      <SyncHarness
+        queryString="?systemVoltageV=24&loads[0].watts=800&loads[0].loadCategory=resistive"
+        shouldSync={true}
+      />
+    );
+    vi.advanceTimersByTime(250);
+
+    const paramsAfterInverter = new URLSearchParams(window.location.search);
+    expect(paramsAfterInverter.get('utm_source')).toBe('newsletter');
+    expect(paramsAfterInverter.get('systemVoltageV')).toBe('24');
+    expect(paramsAfterInverter.get('loads[0].watts')).toBe('800');
+    expect(paramsAfterInverter.get('loads[0].loadCategory')).toBe('resistive');
+    expect(paramsAfterInverter.has('loads[1].watts')).toBe(false);
+    expect(paramsAfterInverter.has('loads[1].loadCategory')).toBe(false);
+    expect(paramsAfterInverter.has('loads[1].surgeMultiplier')).toBe(false);
+    expect(paramsAfterInverter.has('loads[1].name')).toBe(false);
+    expect(window.location.hash).toBe('#inverter');
   });
 });

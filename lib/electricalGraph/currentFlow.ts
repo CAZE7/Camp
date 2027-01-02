@@ -2236,11 +2236,15 @@ function computeBatteryStringResistanceOhm(index: PlanIndex, string: BatteryStri
  * (`equal-equivalent-paths`) oder ausdrücklich unbekannt
  * (`full-per-path-unknown`).
  *
- * `traversedFromStart` = der Pfad wurde von der LAST (Lastfluss) bzw. von
- * der QUELLE (Ladefluss) aus aufgezeichnet; daraus folgt die physikalische
- * Stromrichtung je Netzart (Plus/Minus sind Spiegelbilder):
- *   Lastfluss (Pfad Last→Quelle):   plus/AC: Quelle→Last, minus: Last→Quelle
- *   Ladefluss (Pfad Quelle→Batterie): plus/AC: Quelle→Batterie, minus: Batterie→Quelle
+ * `pathOrder` beschreibt die Aufzählungsrichtung von `path.nodes`
+ * (`'sink-to-source'` ab Last bzw. `'source-to-sink'` ab Quelle); daraus
+ * folgt die physikalische Stromrichtung je Netzart (Plus/Minus sind
+ * Spiegelbilder):
+ *   sink-to-source (Pfad Last→Quelle):   plus/AC: Quelle→Last (umkehren), minus: Last→Quelle
+ *   source-to-sink (Pfad Quelle→Senke):  plus/AC: Quelle→Senke,            minus: Senke→Quelle (umkehren)
+ *
+ * `flowClass` bestimmt ausschließlich die Ziel-Akkumulatoren
+ * (`loadFlow`, `altLoadFlow` oder `chargeFlow`).
  */
 function applyFlow(
   net: FlowNet,
@@ -2251,6 +2255,7 @@ function applyFlow(
   componentLabel: string,
   componentRole: 'load' | 'source',
   flowClass: 'load' | 'charge' | 'alt-load',
+  pathOrder: 'sink-to-source' | 'source-to-sink',
   splitInfo: Map<string, EdgeSplitInfo>,
   dataFor: (edgeId: string) => CableConductance,
   batteryInfoFor?: (nodeId: string) => TerminusBatteryInfo,
@@ -2304,27 +2309,15 @@ function applyFlow(
       if (nodeA === undefined || nodeB === undefined) continue;
 
       // Physikalische Stromrichtung (konventionell) auf der Kante: `currentFrom`
-      // ist der Knoten, von dem der Strom herkommt.
-      let currentFrom: string;
-      if (flowClass === 'load') {
-        currentFrom = net.kind === 'minus' ? nodeA : nodeB;
-      } else {
-        currentFrom = net.kind === 'minus' ? nodeB : nodeA;
-      }
+      // ist der Knoten, von dem der Strom herkommt. Sie hängt ausschließlich an
+      // der Pfad-Aufzählungsrichtung (`pathOrder`) und der Netzart
+      // (Plus/AC vs. Minus als Spiegelbild) — nicht an `flowClass`.
+      const reversePath = (pathOrder === 'sink-to-source') !== (net.kind === 'minus');
+      const currentFrom = reversePath ? nodeB : nodeA;
       const direction = endpoint.from === currentFrom ? 'forward' : 'reverse';
 
-      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4): Die
-      // Aufzählung läuft immer vom Startknoten (Last bzw. Quelle) — die
-      // physikalische Richtung hängt an Netzart (Plus/Minus sind
-      // Spiegelbilder) und Flussklasse.
-      const physicalPath =
-        flowClass === 'load'
-          ? net.kind === 'minus'
-            ? [...path.nodes]
-            : [...path.nodes].reverse()
-          : net.kind === 'minus'
-            ? [...path.nodes].reverse()
-            : [...path.nodes];
+      // Der Pfad wird in FLUSSRICHTUNG abgelegt (Auftrag Phase 4).
+      const physicalPath = reversePath ? [...path.nodes].reverse() : [...path.nodes];
       // Der Pfad dieser Kante reicht von der Quelle BIS ZU IHR (nicht weiter):
       // „Warum fließt dieser Strom über dieses Kabel?" beantwortet die
       // Strecke, die der Strom bis hierher genommen hat — nicht ein fremder
@@ -2620,6 +2613,7 @@ function runNetFlows(
       member.label,
       'load',
       'load',
+      'sink-to-source',
       splitInfo,
       dataFor,
       batteryInfoFor,
@@ -2713,6 +2707,7 @@ function runNetFlows(
             member.label,
             'source',
             'charge',
+            'source-to-sink',
             splitInfo,
             dataFor,
             batteryInfoFor,
@@ -2744,6 +2739,7 @@ function runNetFlows(
                 member.label,
                 'source',
                 'load',
+                'source-to-sink',
                 splitInfo,
                 dataFor
               );
@@ -2806,6 +2802,7 @@ function runNetFlows(
           member.label,
           'source',
           isAltAcMode ? 'alt-load' : 'load',
+          'source-to-sink',
           splitInfo,
           dataFor
         );

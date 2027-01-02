@@ -16,6 +16,7 @@ import {
   DACH_TRACTION_THRESHOLDS,
   DEFAULT_DACH_CSV_PATH,
   derivePinKeywords,
+  discoverPublishedPins,
   escapeCsvField,
   evaluateDachTractionGate,
   executeApprovedPublish,
@@ -32,6 +33,7 @@ import {
   MAX_PIN_DESCRIPTION_LENGTH,
   MAX_PIN_TITLE_LENGTH,
   MAX_PINS_PER_RUN_HARD_CAP,
+  mergePublishedPins,
   normalizeBoardName,
   normalizePinDestinationForDedup,
   parseIsoCalendarDate,
@@ -1585,7 +1587,7 @@ describe('Pinterest analytics aggregation and DACH traction gate evaluation', ()
       pinAnalytics: [],
     });
     const emptyMd = formatTractionReportMarkdown(emptyReport);
-    expect(emptyMd).toContain('_No published pins found in publish log._');
+    expect(emptyMd).toContain('_No published pins found in publish log or live pin discovery._');
     expect(emptyMd).toContain('_No pins to report._');
 
     const fallbackLog = parsePublishLogJsonl(
@@ -1640,5 +1642,148 @@ describe('Pinterest analytics aggregation and DACH traction gate evaluation', ()
     });
     expect(tiedReport.pins.map((p) => p.pinId)).toEqual(['p-a', 'p-b']);
     expect(tiedReport.boards.map((b) => b.boardName)).toEqual(['Custom Board Alias', 'Unmatched Board']);
+  });
+
+  it('discovers live 12v-planer.de pins, strips utm_* while preserving ?template=, filters unrelated links, and merges with --log precedence', () => {
+    const boards: PinterestBoard[] = [
+      { id: 'b-vorlagen', name: '12V Schaltplan Vorlagen für Camper & Kastenwagen', privacy: 'PUBLIC' },
+      { id: 'b-kabel', name: '  12V Kabelquerschnitt,   Spannungsfall & Sicherungen ', privacy: 'PUBLIC' },
+      { id: 'b-unrelated', name: 'Rezepte & Sonstiges', privacy: 'PUBLIC' },
+    ];
+    const livePins: PinterestPin[] = [
+      {
+        id: 'pin-planer',
+        boardId: 'b-vorlagen',
+        title: 'Kastenwagen 12V Schaltplan',
+        link: 'https://12v-planer.de/planer/?utm_campaign=schaltplan-vorlagen&template=kastenwagen&utm_source=pinterest&utm_medium=organic',
+      },
+      {
+        id: 'pin-kabel',
+        boardId: 'b-kabel',
+        title: 'Kabelquerschnitt Tabelle',
+        link: 'https://12v-planer.de/camper-elektrik/kabelquerschnitt?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner',
+      },
+      {
+        // Duplicate pinId in live response should be deduplicated
+        id: 'pin-kabel',
+        boardId: 'b-kabel',
+        title: 'Duplicate ignored',
+        link: 'https://12v-planer.de/camper-elektrik/kabelquerschnitt/',
+      },
+      {
+        // Pin whose boardId is absent from boards list still attributes via manifest/DACH route
+        id: 'pin-fallback-board',
+        boardId: 'b-missing',
+        title: 'Autark 24 V',
+        link: 'https://12v-planer.de/beispiele/autark-24v/?utm_source=pinterest&utm_medium=organic&utm_campaign=beispiel-schaltplaene',
+      },
+      {
+        // Unrelated external link on unrelated board must be filtered out
+        id: 'pin-external',
+        boardId: 'b-unrelated',
+        title: 'External Recipe',
+        link: 'https://example.com/recipe',
+      },
+      {
+        // Pin without link must be filtered out
+        id: 'pin-no-link',
+        boardId: 'b-vorlagen',
+        title: 'No link',
+      },
+    ];
+
+    const discovered = discoverPublishedPins(boards, livePins, { discoveredAt: '2026-11-30T00:00:00.000Z' });
+    expect(discovered).toHaveLength(3);
+
+    expect(discovered[0]).toEqual({
+      pinId: 'pin-planer',
+      boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+      boardId: 'b-vorlagen',
+      destinationUrl: 'https://12v-planer.de/planer/?template=kastenwagen',
+      routePath: '/planer/',
+      boardSlug: 'schaltplan-vorlagen',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      runId: 'live-discovery',
+    });
+
+    expect(discovered[1]).toEqual({
+      pinId: 'pin-kabel',
+      boardName: '12V Kabelquerschnitt,   Spannungsfall & Sicherungen',
+      boardId: 'b-kabel',
+      destinationUrl: 'https://12v-planer.de/camper-elektrik/kabelquerschnitt',
+      routePath: '/camper-elektrik/kabelquerschnitt/',
+      boardSlug: 'kabel-sicherungen-rechner',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      runId: 'live-discovery',
+    });
+
+    expect(discovered[2]).toEqual({
+      pinId: 'pin-fallback-board',
+      boardName: 'Fertige Camper-Schaltpläne & Beispiel-Setups',
+      boardId: 'b-missing',
+      destinationUrl: 'https://12v-planer.de/beispiele/autark-24v/',
+      routePath: '/beispiele/autark-24v/',
+      boardSlug: 'beispiel-schaltplaene',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      runId: 'live-discovery',
+    });
+
+    // Merging keeps --log metadata for overlapping pinId and appends newly discovered pins
+    const logged = [
+      {
+        pinId: 'pin-planer',
+        boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+        boardId: 'b-vorlagen',
+        destinationUrl:
+          'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+        routePath: '/planer/',
+        boardSlug: 'schaltplan-vorlagen',
+        timestamp: '2026-10-01T10:00:00.000Z',
+        runId: 'api-run-42',
+      },
+    ];
+
+    const merged = mergePublishedPins(logged, discovered);
+    expect(merged).toHaveLength(3);
+    expect(merged[0]?.runId).toBe('api-run-42');
+    expect(merged[0]?.timestamp).toBe('2026-10-01T10:00:00.000Z');
+    expect(merged[1]?.pinId).toBe('pin-kabel');
+    expect(merged[2]?.pinId).toBe('pin-fallback-board');
+  });
+
+  it('triggers Day 90 NO-GO gate at 60 discovered pins without any publish log entries', () => {
+    const boards: PinterestBoard[] = [
+      { id: 'b-1', name: '12V Schaltplan Vorlagen für Camper & Kastenwagen', privacy: 'PUBLIC' },
+    ];
+    const pins: PinterestPin[] = Array.from({ length: 60 }, (_, idx) => ({
+      id: `csv-pin-${idx + 1}`,
+      boardId: 'b-1',
+      title: `CSV Pin ${idx + 1}`,
+      link: 'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+    }));
+
+    const discovered = discoverPublishedPins(boards, pins);
+    const merged = mergePublishedPins([], discovered);
+    expect(merged).toHaveLength(60);
+
+    const report = buildTractionReport({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      checkpointDay: 90,
+      loggedPins: merged,
+      pinAnalytics: [],
+      accountAnalytics: {
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+        summary: computeMetricSummary({ impressions: 4000, saves: 20, pinClicks: 40, outboundClicks: 30 }),
+        dailyMetrics: [],
+      },
+    });
+
+    expect(report.gate.publishedPinCount).toBe(60);
+    expect(report.gate.verdict).toBe('NO-GO');
+    expect(report.boards).toHaveLength(1);
+    expect(report.boards[0]?.boardSlug).toBe('schaltplan-vorlagen');
+    expect(report.topRoutes[0]?.routePath).toBe('/planer/');
   });
 });

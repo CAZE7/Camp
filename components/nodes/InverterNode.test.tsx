@@ -249,12 +249,53 @@ describe('InverterNode Component', () => {
     expect(screen.getByText('Effizienz: 92%')).toBeInTheDocument();
   });
 
-  it('renders RCD warning badge when hasRcd is false and RCD type badge when configured', () => {
+  it('renders RCD badge states accurately for missing, Type AC, unverified A/F/omitted, and proven A/F or Type B', () => {
     const { rerender } = render(<InverterNode id="1" data={{ hasRcd: false }} />);
     const missingBadge = screen.getByTestId('inverter-rcd-badge');
     expect(missingBadge).toHaveTextContent('RCD (30mA): Fehlt');
     expect(missingBadge).toHaveAttribute('data-rcd-status', 'missing');
     expect(missingBadge.className).toContain('text-warn-critical');
+    expect(missingBadge.className).toContain('bg-warn-critical-bg');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'AC' }} />);
+    const invalidBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(invalidBadge).toHaveTextContent('RCD (30mA): Typ AC (unzulässig)');
+    expect(invalidBadge).toHaveAttribute('data-rcd-status', 'invalid');
+    expect(invalidBadge.className).toContain('text-warn-critical');
+    expect(invalidBadge.className).toContain('bg-warn-critical-bg');
+    expect(invalidBadge.className).toContain('border-warn-critical-border');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true }} />);
+    const omittedTypeBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(omittedTypeBadge).toHaveTextContent('RCD (30mA): Typ ungeklärt');
+    expect(omittedTypeBadge).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(omittedTypeBadge.className).toContain('text-warn-warning');
+    expect(omittedTypeBadge.className).toContain('bg-warn-warning-bg');
+    expect(omittedTypeBadge.className).toContain('border-warn-warning-border');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'A' }} />);
+    const unprovenABadge = screen.getByTestId('inverter-rcd-badge');
+    expect(unprovenABadge).toHaveTextContent('RCD (30mA): Typ A (ungeprüft)');
+    expect(unprovenABadge).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(unprovenABadge.className).toContain('text-warn-warning');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'F', rcdProofNoSmoothDc: false }} />);
+    const unprovenFBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(unprovenFBadge).toHaveTextContent('RCD (30mA): Typ F (ungeprüft)');
+    expect(unprovenFBadge).toHaveAttribute('data-rcd-status', 'unverified');
+    expect(unprovenFBadge.className).toContain('text-warn-warning');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'A', rcdProofNoSmoothDc: true }} />);
+    const provenABadge = screen.getByTestId('inverter-rcd-badge');
+    expect(provenABadge).toHaveTextContent('RCD (30mA): Typ A');
+    expect(provenABadge).toHaveAttribute('data-rcd-status', 'ok');
+    expect(provenABadge.className).toContain('text-success');
+
+    rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'F', rcdProofNoSmoothDc: true }} />);
+    const provenFBadge = screen.getByTestId('inverter-rcd-badge');
+    expect(provenFBadge).toHaveTextContent('RCD (30mA): Typ F');
+    expect(provenFBadge).toHaveAttribute('data-rcd-status', 'ok');
+    expect(provenFBadge.className).toContain('text-success');
 
     rerender(<InverterNode id="1" data={{ hasRcd: true, rcdType: 'B' }} />);
     const okBadge = screen.getByTestId('inverter-rcd-badge');

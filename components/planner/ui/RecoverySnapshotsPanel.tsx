@@ -119,7 +119,7 @@ export function RecoverySnapshotsPanel({ resolveReturnFocus }: RecoverySnapshots
       ref={containerRef}
       aria-labelledby="recovery-snapshots-title"
       data-testid="recovery-snapshots"
-      className="absolute right-4 bottom-4 left-4 z-overlay rounded border border-rule-strong bg-surface-panel p-3 text-sm text-ink shadow-md md:bottom-28 md:left-auto md:w-auto md:max-w-xl"
+      className="absolute right-4 bottom-4 left-4 z-overlay rounded border border-rule-strong bg-surface-panel p-3 text-sm text-ink shadow-[var(--cad-shadow-overlay)] md:bottom-28 md:left-auto md:w-auto md:max-w-xl"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id="recovery-snapshots-title" className="text-sm font-semibold">
