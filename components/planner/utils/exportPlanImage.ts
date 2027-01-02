@@ -543,12 +543,8 @@ export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise
   ]);
   const state = usePlannerStore.getState();
   const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
-  const nodes: Node[] =
-    viewMode === 'water' ? (state.waterNodes as unknown as Node[]) : (state.nodes as unknown as Node[]);
-  const edges: Edge[] =
-    viewMode === 'water'
-      ? ((state.waterEdges ?? []) as unknown as Edge[])
-      : ((state.edges ?? []) as unknown as Edge[]);
+  const nodes: Node[] = viewMode === 'water' ? state.waterNodes : state.nodes;
+  const edges: Edge[] = viewMode === 'water' ? (state.waterEdges ?? []) : (state.edges ?? []);
 
   // QA B-17: Auswahl-Rahmen gehören nicht ins Bild. Auswahl vor dem Rendern
   // lösen und danach wiederherstellen.
@@ -661,8 +657,7 @@ export async function capturePlanImage(options?: { watermark?: boolean }): Promi
   const state = usePlannerStore.getState();
   const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
   const identity = planCaptureIdentity(state);
-  const nodes: Node[] =
-    viewMode === 'water' ? (state.waterNodes as unknown as Node[]) : (state.nodes as unknown as Node[]);
+  const nodes: Node[] = viewMode === 'water' ? state.waterNodes : state.nodes;
 
   const selectedNodeIds = state.nodes.filter((n) => n.selected).map((n) => n.id);
   const selectedEdgeIds = state.edges.filter((e) => e.selected).map((e) => e.id);
