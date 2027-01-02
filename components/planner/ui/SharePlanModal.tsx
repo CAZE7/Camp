@@ -224,7 +224,7 @@ export function SharePlanModal() {
   const activeViewEmptyPinterestHint = activeViewEmpty
     ? `Der aktive ${activeDomainLabel} ist leer — wechsle in den Bereich „${populatedDomainLabel}“, um einen Pinterest-Pin zu exportieren.`
     : null;
-  const pinterestDisabled = activeViewEmpty || isCircuitsView || exportingPinterest;
+  const pinterestDisabled = activeViewEmpty || isCircuitsView;
   const pinterestDisabledReason =
     activeViewEmptyPinterestHint ?? (isCircuitsView ? PINTEREST_EXPORT_CIRCUITS_HINT : undefined);
   const liveStatusMessage = pinterestStatusMessage || copyStatusMessage;
@@ -432,6 +432,7 @@ export function SharePlanModal() {
                   data-testid="share-export-pinterest"
                   onClick={() => void handleExportPinterest()}
                   disabled={pinterestDisabled}
+                  busy={exportingPinterest}
                   title={pinterestDisabledReason}
                   className="min-h-11 shrink-0 gap-1.5"
                 >
