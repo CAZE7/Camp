@@ -441,4 +441,56 @@ describe('HeizungRechnerClient handoff', () => {
     expect(screen.queryByRole('button', { name: /Empfehlung übernehmen/i })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(heaterSelect);
   });
+
+  it('renders lowercase DIN/SI mm units without uppercase/tracking-widest and uses a balanced responsive insulation group', () => {
+    render(<HeizungRechnerClient />);
+
+    const insulationGroup = screen.getByRole('group', { name: /Isolierung \(Armaflex-Stärke\)/i });
+    expect(insulationGroup.className).toContain('flex');
+    expect(insulationGroup.className).toContain('flex-wrap');
+    expect(insulationGroup.className).toContain('md:grid');
+    expect(insulationGroup.className).toContain('md:grid-cols-5');
+    expect(insulationGroup.className).not.toContain('grid-cols-2');
+
+    const buttons = within(insulationGroup).getAllByRole('button');
+    expect(buttons).toHaveLength(5);
+
+    for (const button of buttons) {
+      const valueSpan = button.querySelector('span:first-child');
+      const unitSpan = button.querySelector('span:last-child');
+      expect(valueSpan?.className).toContain('tabular-nums');
+      expect(unitSpan?.textContent).toBe('mm');
+      expect(unitSpan?.className).not.toContain('uppercase');
+      expect(unitSpan?.className).not.toContain('tracking-widest');
+    }
+  });
+
+  it('renders the results footer tagline in plain workshop typography and flattens nested bordered boxes inside ResultsView', () => {
+    mockMatchMedia(false);
+    render(<HeizungRechnerClient />);
+
+    const tagline = screen.getByText('Thermodynamik-Berechnung nach Camper-Standard');
+    expect(tagline.className).toContain('caption-xs');
+    expect(tagline.className).toContain('text-ink-soft');
+    expect(tagline.className).not.toContain('uppercase');
+    expect(tagline.className).not.toContain('tracking-widest');
+
+    const resultsCard = document.getElementById('section-ergebnis')!;
+    expect(resultsCard.className).toContain('border-rule');
+
+    // ValidationCard keeps status semantics without a four-sided box border
+    const validationBox = within(resultsCard).getByText('Auslegung passt').closest('.warn-card');
+    expect(validationBox).not.toBeNull();
+    expect(validationBox?.className).toContain('border-0');
+    expect(validationBox?.className).toContain('rounded-none');
+
+    // No nested four-sided border-oxide or border-rule boxes inside the main result or expanded details disclosure
+    expect(resultsCard.querySelector('.border-oxide\\/30')).toBeNull();
+    const details = screen.getByTestId('heizung-details-disclosure') as HTMLDetailsElement;
+    expect(details.open).toBe(true);
+    const fourSidedBoxes = Array.from(details.querySelectorAll('div')).filter(
+      (el) => el.closest('details') === details && el.classList.contains('border')
+    );
+    expect(fourSidedBoxes).toHaveLength(0);
+  });
 });

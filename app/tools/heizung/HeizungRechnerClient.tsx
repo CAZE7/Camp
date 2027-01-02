@@ -536,7 +536,7 @@ function InsulationInputs({
         <div
           role="group"
           aria-labelledby="insulation-thickness-title"
-          className="grid grid-cols-2 gap-3 md:grid-cols-5"
+          className="flex flex-wrap gap-3 md:grid md:grid-cols-5"
         >
           {HEIZUNG_INSULATION_THICKNESS_OPTIONS.map((val) => {
             const active = insulationThickness === val;
@@ -547,12 +547,12 @@ function InsulationInputs({
                 onClick={() => setInsulationThickness(val)}
                 aria-pressed={active}
                 className={cn(
-                  'flex h-14 flex-col items-center justify-center gap-0.5',
+                  'flex h-14 min-w-[4.5rem] flex-1 basis-[calc(33.333%-0.5rem)] flex-col items-center justify-center gap-0.5 md:min-w-0 md:basis-auto',
                   active && 'bg-ink text-paper hover:bg-ink/90'
                 )}
               >
-                <span className="text-lg leading-none font-semibold">{val}</span>
-                <span className="caption-xs font-semibold tracking-widest uppercase opacity-80">mm</span>
+                <span className="text-lg leading-none font-semibold tabular-nums">{val}</span>
+                <span className="caption-xs font-medium opacity-80">mm</span>
               </Button>
             );
           })}
@@ -741,15 +741,17 @@ function Metric({
   unit,
   hint,
   stale = false,
+  className,
 }: {
   label: string;
   value: string;
   unit: string;
   hint?: React.ReactNode;
   stale?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-bone p-2.5">
+    <div className={cn('flex min-w-0 flex-col items-start gap-1 py-2.5', className)}>
       <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1 text-copper">
         <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">{label}</span>
         {hint}
@@ -770,7 +772,7 @@ function ValidationCard({
 }) {
   if (validation.status === 'critical') {
     return (
-      <div className="warn-card warn-card-critical" role="alert">
+      <div className="warn-card warn-card-critical rounded-none border-0 border-l-2" role="alert">
         <AlertOctagon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
         <div>
           <p className="text-base font-semibold">Fehler: Heizung zu schwach (unterdimensioniert)</p>
@@ -786,7 +788,7 @@ function ValidationCard({
   }
   if (validation.status === 'warning') {
     return (
-      <div className="warn-card warn-card-warning" role="alert">
+      <div className="warn-card warn-card-warning rounded-none border-0 border-l-2" role="alert">
         <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
         <div>
           <p className="text-base font-semibold">Hinweis: Heizung überdimensioniert (häufiges Takten)</p>
@@ -802,7 +804,7 @@ function ValidationCard({
     );
   }
   return (
-    <div className="warn-card warn-card-ok" role="status">
+    <div className="warn-card warn-card-ok rounded-none border-0 border-l-2" role="status">
       <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
       <div>
         <p className="text-base font-semibold">Auslegung passt</p>
@@ -924,10 +926,13 @@ function ResultsView({
           Ergebnisse &amp; Sicherheitsanalyse
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3.5 px-4 py-4">
+      <CardContent className="space-y-4 px-4 py-4">
         {notice ? (
           <div
-            className={cn('warn-card', notice.tone === 'critical' ? 'warn-card-critical' : 'warn-card-info')}
+            className={cn(
+              'warn-card rounded-none border-0 border-l-2',
+              notice.tone === 'critical' ? 'warn-card-critical' : 'warn-card-info'
+            )}
             role={notice.tone === 'critical' ? 'alert' : 'status'}
           >
             {notice.tone === 'critical' ? (
@@ -942,7 +947,7 @@ function ResultsView({
           </div>
         ) : (
           <>
-            <div>
+            <div className={cn(isStale && 'text-ink-soft')}>
               <div
                 role="status"
                 aria-live="polite"
@@ -952,37 +957,34 @@ function ResultsView({
                 {isStale && <CalculatorStaleBanner />}
               </div>
 
-              {/* Main Result & Fit Status */}
-              <div
-                className={cn(
-                  'space-y-2.5 border border-oxide/30 bg-paper p-3.5',
-                  isStale && 'text-ink-soft'
-                )}
-              >
-                <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2.5">
-                  <p className={cn('kicker', isStale ? 'text-ink-soft' : 'text-oxide')}>
-                    Benötigte Heizleistung
+              {/* Main Result */}
+              <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2">
+                <p className={cn('kicker', isStale ? 'text-ink-soft' : 'text-oxide')}>
+                  Benötigte Heizleistung
+                </p>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p
+                    className={cn(
+                      'measure text-3xl leading-none font-semibold tracking-tight',
+                      isStale ? 'text-ink-soft' : 'text-ink'
+                    )}
+                  >
+                    {formatNumberDe(Q_total, 0)}{' '}
+                    <span className={cn('text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
+                      Watt
+                    </span>
                   </p>
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <p
-                      className={cn(
-                        'measure text-3xl leading-none font-semibold tracking-tight',
-                        isStale ? 'text-ink-soft' : 'text-ink'
-                      )}
-                    >
-                      {formatNumberDe(Q_total, 0)}{' '}
-                      <span className={cn('text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
-                        Watt
-                      </span>
-                    </p>
-                    <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
-                  </div>
-                  <p className="caption-xs text-ink-soft">
-                    Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
-                  </p>
+                  <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
                 </div>
-                <ValidationCard validation={validation} recommendedName={recommendedName} />
+                <p className="caption-xs text-ink-soft">
+                  Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
+                </p>
               </div>
+            </div>
+
+            {/* Fit Status */}
+            <div className="border-t border-rule pt-3.5">
+              <ValidationCard validation={validation} recommendedName={recommendedName} />
             </div>
 
             {/* Single consolidated planner handoff (visible above the fold at 1280x800) */}
@@ -998,9 +1000,9 @@ function ResultsView({
                   setDetailsOverride(nextOpen);
                 }
               }}
-              className="group/details"
+              className="group/details border-t border-rule pt-1"
             >
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 border border-control-border bg-paper px-3 py-2.5 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-ink">
                     {detailsOpen
@@ -1018,76 +1020,98 @@ function ResultsView({
                 />
               </summary>
 
-              <div className="mt-3 space-y-3.5">
-                {/* 2x2 Metrics Grid */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Metric label="Oberfläche" value={formatNumberDe(area, 1)} unit="m²" stale={isStale} />
-                  <Metric label="Volumen" value={formatNumberDe(volume, 1)} unit="m³" stale={isStale} />
-                  <Metric
-                    label="Luftwechsel"
-                    value={formatNumberDe(airChangeRate, 2)}
-                    unit="/h"
-                    stale={isStale}
-                    hint={
-                      <InfoHint title="Luftwechselrate" align="left" compact>
-                        Wie oft die komplette Innenluft pro Stunde ausgetauscht wird. 0,5 = dicht, 1,0 = viele
-                        Fenster/Ritzen.
-                      </InfoHint>
-                    }
-                  />
-                  <Metric
-                    label="U-Wert (Mix)"
-                    value={formatNumberDe(U_mix, 2)}
-                    unit="W/m²K"
-                    stale={isStale}
-                    hint={
-                      <InfoHint title="U-Wert" align="right" compact>
-                        Wie schnell Wärme durch die Wand verloren geht. 0,5 = sehr gut gedämmt, 2,0 = kaum
-                        gedämmt.
-                      </InfoHint>
-                    }
-                  />
-                </div>
-
-                {/* Thermal Loss Breakdown */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-paper p-2.5">
-                    <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
-                      <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">
-                        Transmission
-                      </span>
-                      <InfoHint title="Transmissionswärmeverlust" align="left" compact>
-                        Wärme, die durch Wände, Fenster und Dach verloren geht. Sinkt mit besserer Dämmung.
-                      </InfoHint>
-                    </div>
-                    <p
-                      className={cn('measure text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}
-                    >
-                      {formatNumberDe(Q_trans, 0)}{' '}
-                      <span className="caption-xs font-semibold text-ink-soft">W</span>
-                    </p>
+              <div className="mt-1 space-y-3">
+                {/* Flat Hairline-Divided Metrics & Thermal Loss Grid */}
+                <div className="divide-y divide-rule border-t border-rule">
+                  <div className="grid grid-cols-2 divide-x divide-rule">
+                    <Metric
+                      label="Oberfläche"
+                      value={formatNumberDe(area, 1)}
+                      unit="m²"
+                      stale={isStale}
+                      className="pr-2.5"
+                    />
+                    <Metric
+                      label="Volumen"
+                      value={formatNumberDe(volume, 1)}
+                      unit="m³"
+                      stale={isStale}
+                      className="pl-2.5"
+                    />
                   </div>
-                  <div className="flex min-w-0 flex-col items-start gap-1 border border-rule bg-paper p-2.5">
-                    <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
-                      <span className="kicker min-w-0 leading-tight tracking-normal hyphens-auto text-ink-soft">
-                        Lüftungsverlust
-                      </span>
-                      <InfoHint title="Lüftungswärmeverlust" align="right" compact>
-                        Wärme, die durch Frischluft-Zufuhr und Ritzen entweicht. Steigt mit mehr
-                        Fensterfläche.
-                      </InfoHint>
+                  <div className="grid grid-cols-2 divide-x divide-rule">
+                    <Metric
+                      label="Luftwechsel"
+                      value={formatNumberDe(airChangeRate, 2)}
+                      unit="/h"
+                      stale={isStale}
+                      className="pr-2.5"
+                      hint={
+                        <InfoHint title="Luftwechselrate" align="left" compact>
+                          Wie oft die komplette Innenluft pro Stunde ausgetauscht wird. 0,5 = dicht, 1,0 =
+                          viele Fenster/Ritzen.
+                        </InfoHint>
+                      }
+                    />
+                    <Metric
+                      label="U-Wert (Mix)"
+                      value={formatNumberDe(U_mix, 2)}
+                      unit="W/m²K"
+                      stale={isStale}
+                      className="pl-2.5"
+                      hint={
+                        <InfoHint title="U-Wert" align="right" compact>
+                          Wie schnell Wärme durch die Wand verloren geht. 0,5 = sehr gut gedämmt, 2,0 = kaum
+                          gedämmt.
+                        </InfoHint>
+                      }
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 divide-x divide-rule">
+                    <div className="flex min-w-0 flex-col items-start gap-1 py-2.5 pr-2.5">
+                      <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
+                        <span className="kicker min-w-0 leading-tight tracking-normal text-ink-soft">
+                          Transmission
+                        </span>
+                        <InfoHint title="Transmissionswärmeverlust" align="left" compact>
+                          Wärme, die durch Wände, Fenster und Dach verloren geht. Sinkt mit besserer Dämmung.
+                        </InfoHint>
+                      </div>
+                      <p
+                        className={cn(
+                          'measure text-lg font-semibold',
+                          isStale ? 'text-ink-soft' : 'text-ink'
+                        )}
+                      >
+                        {formatNumberDe(Q_trans, 0)}{' '}
+                        <span className="caption-xs font-semibold text-ink-soft">W</span>
+                      </p>
                     </div>
-                    <p
-                      className={cn('measure text-lg font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}
-                    >
-                      {formatNumberDe(Q_luft, 0)}{' '}
-                      <span className="caption-xs font-semibold text-ink-soft">W</span>
-                    </p>
+                    <div className="flex min-w-0 flex-col items-start gap-1 py-2.5 pl-2.5">
+                      <div className="flex min-h-7 w-full min-w-0 items-center justify-between gap-1">
+                        <span className="kicker min-w-0 leading-tight tracking-normal hyphens-auto text-ink-soft">
+                          Lüftungsverlust
+                        </span>
+                        <InfoHint title="Lüftungswärmeverlust" align="right" compact>
+                          Wärme, die durch Frischluft-Zufuhr und Ritzen entweicht. Steigt mit mehr
+                          Fensterfläche.
+                        </InfoHint>
+                      </div>
+                      <p
+                        className={cn(
+                          'measure text-lg font-semibold',
+                          isStale ? 'text-ink-soft' : 'text-ink'
+                        )}
+                      >
+                        {formatNumberDe(Q_luft, 0)}{' '}
+                        <span className="caption-xs font-semibold text-ink-soft">W</span>
+                      </p>
+                    </div>
                   </div>
                 </div>
 
                 {/* Sizing Reference */}
-                <div className="border border-rule bg-paper p-3">
+                <div className="border-t border-rule pt-3">
                   <p className="kicker text-ink-soft">Referenzwerte</p>
                   <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-ink-soft">
                     <li>
@@ -1110,9 +1134,7 @@ function ResultsView({
       </CardContent>
 
       <CardFooter className="justify-center border-t border-rule bg-paper py-2.5">
-        <p className="caption-xs font-semibold tracking-widest text-ink-soft uppercase">
-          Thermodynamik-Berechnung nach Camper-Standard
-        </p>
+        <p className="caption-xs text-ink-soft">Thermodynamik-Berechnung nach Camper-Standard</p>
       </CardFooter>
     </Card>
   );
