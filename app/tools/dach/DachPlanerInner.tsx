@@ -18,6 +18,8 @@ import { NativeSelect } from '@/components/ui/NativeSelect';
 import { useUnmountFocusHandoff } from '@/components/ui/useUnmountFocusHandoff';
 import { cn } from '@/lib/utils';
 import { readSavedVehicleTemplateId, writeSavedVehicleTemplateId } from '@/lib/onboardingPlan';
+import { evaluateRoofSolarTarget, type RoofSolarPlacementPlan } from '@/lib/roofSolarTarget';
+import { useAppStore } from '@/lib/store';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { useDachNodes } from './hooks/useDachNodes';
 import { DachHandoffCard, DachPanel, DachSelectedNodeEditor } from './components/DachPanel';
@@ -39,6 +41,7 @@ import {
   X as XIcon,
   SlidersHorizontal,
   ArrowRight,
+  Zap,
 } from 'lucide-react';
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt.
@@ -127,10 +130,34 @@ function DachPlanerCanvas() {
     nudgeSelectedNode,
     deleteSelectedNode,
     totalRoofSolarWatts,
+    hasCustomSolarLayout,
+    placeSolarTargetPanels,
     validateNodes,
     onNodeResize,
     resetToDefaults,
   } = useDachNodes(selectedVehicle, setSelectedVehicleId);
+
+  const sizingHandoff = useAppStore((state) => state.sizingHandoff);
+  const solarTarget = sizingHandoff?.solar;
+  const [statusAnnouncement, setStatusAnnouncement] = useState('');
+  const [dismissedSolarUpdatedAt, setDismissedSolarUpdatedAt] = useState<number | null>(null);
+  const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
+  const [placementFeedback, setPlacementFeedback] = useState<{
+    vehicleId: string;
+    plan: RoofSolarPlacementPlan;
+  } | null>(null);
+
+  const solarTargetProgress = useMemo(
+    () => (solarTarget ? evaluateRoofSolarTarget(solarTarget, totalRoofSolarWatts) : null),
+    [solarTarget, totalRoofSolarWatts]
+  );
+
+  const showSolarTargetBanner = Boolean(
+    solarTarget && solarTargetProgress && dismissedSolarUpdatedAt !== solarTarget.updatedAt
+  );
+
+  const activePlacementFeedback =
+    placementFeedback && placementFeedback.vehicleId === selectedVehicleId ? placementFeedback.plan : null;
 
   // Hydrate vehicle from URL (?vehicle=) or shared planner profile after mount
   // to avoid SSR/client hydration mismatches.
@@ -150,14 +177,45 @@ function DachPlanerCanvas() {
   const handleSelectVehicle = useCallback((vehicleId: string) => {
     setSelectedVehicleId(vehicleId);
     writeSavedVehicleTemplateId(vehicleId);
+    setConfirmReplaceOpen(false);
+    setPlacementFeedback(null);
     trackDachUsed();
   }, []);
+
+  const executePlaceSolarTarget = useCallback(() => {
+    if (!solarTarget) return;
+    const plan = placeSolarTargetPanels(solarTarget);
+    setConfirmReplaceOpen(false);
+    setPlacementFeedback({ vehicleId: selectedVehicleId, plan });
+    if (plan.fitsAll) {
+      setStatusAnnouncement(
+        `${plan.placedCount} ${plan.placedCount === 1 ? 'Solarmodul' : 'Solarmodule'} (${plan.placedWatts} Wp) wurden in der Safe Zone platziert.`
+      );
+    } else if (plan.placedCount === 0) {
+      setStatusAnnouncement(
+        `Auf dem gewählten Fahrzeugdach passt kein Modul (${plan.targetWatts} Wp Ziel) ohne Überlappung in die Safe Zone.`
+      );
+    } else {
+      setStatusAnnouncement(
+        `Auf dem gewählten Fahrzeugdach passen nur ${plan.placedCount} von ${plan.requestedCount} Modulen (${plan.placedWatts} Wp statt ${plan.targetWatts} Wp) ohne Überlappung in die Safe Zone.`
+      );
+    }
+    trackDachUsed();
+  }, [placeSolarTargetPanels, selectedVehicleId, solarTarget]);
+
+  const handleRequestPlaceSolarTarget = useCallback(() => {
+    if (!solarTarget) return;
+    if (hasCustomSolarLayout) {
+      setConfirmReplaceOpen(true);
+      return;
+    }
+    executePlaceSolarTarget();
+  }, [executePlaceSolarTarget, hasCustomSolarLayout, solarTarget]);
 
   const { screenToFlowPosition } = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const desktopSidebarRef = useRef<HTMLElement>(null);
   const nextNodeSeqRef = useRef(0);
-  const [statusAnnouncement, setStatusAnnouncement] = useState('');
   const pendingDeleteFocusRef = useRef<{ nextNodeId: string | null } | null>(null);
   const [deleteFocusSeq, setDeleteFocusSeq] = useState(0);
 
@@ -623,6 +681,137 @@ function DachPlanerCanvas() {
           </div>
         </div>
       </div>
+
+      {/* Ziel-Banner vom Solarrechner */}
+      {showSolarTargetBanner && solarTarget && solarTargetProgress && (
+        <section
+          data-testid="dach-solar-target-banner"
+          aria-label="Solarziel vom Solarrechner"
+          className="border-b border-rule bg-paper px-4 py-2.5 lg:px-5"
+        >
+          <div className="mx-auto flex max-w-6xl flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="flex items-center gap-2 text-sm text-ink">
+                  <Zap className="h-4 w-4 shrink-0 text-copper" aria-hidden="true" />
+                  <span>
+                    Ziel vom Solarrechner:{' '}
+                    <strong className="font-semibold text-ink">{solarTargetProgress.targetWatts} Wp</strong>{' '}
+                    <span className="measure font-mono text-xs text-ink-soft">
+                      ({solarTargetProgress.panelCount} × {solarTargetProgress.panelWatts} Wp)
+                    </span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="h-2 w-32 overflow-hidden border border-rule bg-bone sm:w-40"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={solarTargetProgress.percent}
+                    aria-label="Fortschritt zum Solarziel"
+                  >
+                    <div
+                      className={cn(
+                        'h-full transition-[width] duration-300',
+                        solarTargetProgress.isMet ? 'bg-ok' : 'bg-copper'
+                      )}
+                      style={{ width: `${solarTargetProgress.percent}%` }}
+                    />
+                  </div>
+                  <span
+                    data-testid="dach-solar-target-progress-text"
+                    className={cn(
+                      'measure font-mono text-xs font-medium whitespace-nowrap',
+                      solarTargetProgress.isMet ? 'text-ok' : 'text-copper'
+                    )}
+                  >
+                    {solarTargetProgress.currentWatts} / {solarTargetProgress.targetWatts} Wp (
+                    {solarTargetProgress.percent} %)
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="dach-place-target-panels"
+                  onClick={handleRequestPlaceSolarTarget}
+                  className="min-h-11 bg-copper px-3 text-xs font-medium text-on-signal hover:bg-copper/90"
+                >
+                  Module aufs Dach setzen
+                </Button>
+                <button
+                  type="button"
+                  data-testid="dach-dismiss-target-banner"
+                  onClick={() => {
+                    setDismissedSolarUpdatedAt(solarTarget.updatedAt);
+                    setConfirmReplaceOpen(false);
+                  }}
+                  aria-label="Solarziel-Banner schließen"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center border border-control-border bg-surface-raised text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                >
+                  <XIcon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {confirmReplaceOpen && (
+              <div
+                data-testid="dach-replace-solar-confirm"
+                className="warn-card warn-card-warning flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Vorhandene Solarmodule durch {solarTargetProgress.panelCount} ×{' '}
+                    {solarTargetProgress.panelWatts} Wp ersetzen? Dachfenster bleiben erhalten.
+                  </span>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="dach-replace-solar-cancel"
+                    onClick={() => setConfirmReplaceOpen(false)}
+                    className="min-h-11 text-xs"
+                  >
+                    Abbrechen
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="dach-replace-solar-confirm-btn"
+                    onClick={executePlaceSolarTarget}
+                    className="min-h-11 bg-copper text-xs font-medium text-on-signal hover:bg-copper/90"
+                  >
+                    Module ersetzen
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {activePlacementFeedback && !activePlacementFeedback.fitsAll && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="dach-solar-shortfall-notice"
+                className="warn-card warn-card-warning text-xs sm:text-sm"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {activePlacementFeedback.placedCount === 0
+                    ? `Auf dem gewählten Fahrzeugdach passt kein Modul (${activePlacementFeedback.targetWatts} Wp Ziel) ohne Überlappung in die Safe Zone.`
+                    : `Auf dem gewählten Fahrzeugdach passen nur ${activePlacementFeedback.placedCount} von ${activePlacementFeedback.requestedCount} Modulen (${activePlacementFeedback.placedWatts} Wp statt ${activePlacementFeedback.targetWatts} Wp) ohne Überlappung in die Safe Zone.`}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Onboarding */}
       {showOnboardingBanner && (

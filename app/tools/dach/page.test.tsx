@@ -49,7 +49,27 @@ vi.mock('@/lib/store', () => {
 
 // Mock Next/Link
 vi.mock('next/link', () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({
+    children,
+    href,
+    onClick,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    href?: string;
+    onClick?: React.MouseEventHandler<HTMLAnchorElement>;
+  } & Record<string, unknown>) => (
+    <a
+      href={href ?? '#'}
+      onClick={(e) => {
+        e.preventDefault();
+        onClick?.(e);
+      }}
+      {...rest}
+    >
+      {children}
+    </a>
+  ),
 }));
 
 // Mock next/dynamic to resolve DachPlanerInner synchronously in JSDOM tests
@@ -1113,6 +1133,263 @@ describe('DachPanel non-drag position controls', () => {
     expect(updateWatts).toHaveBeenCalledWith(350);
     expect(updateWidth).toHaveBeenCalledWith(120);
     expect(updateHeight).toHaveBeenCalledWith(80);
+  });
+});
+
+describe('Dach-Planer solar target banner and shortfall handoff', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  function mockSolarStore(sizingHandoff: Record<string, unknown>) {
+    const mockedStore = vi.mocked(useAppStore);
+    const prevImpl = mockedStore.getMockImplementation();
+    const prevGetState = (useAppStore as unknown as { getState?: unknown }).getState;
+
+    const state = {
+      calculatedSolarWatts: 0,
+      sizingHandoff,
+      setCalculatedSolarWatts: vi.fn((watts: number) => {
+        state.calculatedSolarWatts = watts;
+      }),
+      setSizingHandoff: vi.fn((key: string, payload: unknown) => {
+        state.sizingHandoff = { ...state.sizingHandoff, [key]: payload };
+      }),
+      clearSizingHandoff: vi.fn((key?: string) => {
+        if (!key) {
+          state.sizingHandoff = {};
+          return;
+        }
+        const next = { ...state.sizingHandoff };
+        delete next[key];
+        state.sizingHandoff = next;
+      }),
+      markSizingHandoffArrival: vi.fn(),
+    };
+
+    mockedStore.mockImplementation((selector) =>
+      typeof selector === 'function' ? selector(state as never) : (state as never)
+    );
+    (useAppStore as unknown as { getState: () => typeof state }).getState = () => state;
+
+    return {
+      state,
+      restore: () => {
+        if (prevImpl) {
+          mockedStore.mockImplementation(prevImpl);
+        } else {
+          mockedStore.mockReset();
+        }
+        if (prevGetState !== undefined) {
+          (useAppStore as unknown as { getState?: unknown }).getState = prevGetState;
+        } else {
+          delete (useAppStore as unknown as { getState?: unknown }).getState;
+        }
+      },
+    };
+  }
+
+  it('renders solar target banner and places calculated panels inside SAFE_MARGINS on one click', () => {
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      const banner = screen.getByTestId('dach-solar-target-banner');
+      expect(banner).toHaveTextContent('Ziel vom Solarrechner: 400 Wp (2 × 200 Wp)');
+      expect(screen.getByTestId('dach-solar-target-progress-text')).toHaveTextContent('200 / 400 Wp (50 %)');
+
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+      expect(screen.getByTestId('dach-solar-target-progress-text')).toHaveTextContent('400 / 400 Wp (100 %)');
+      expect(screen.queryByTestId('dach-solar-shortfall-notice')).not.toBeInTheDocument();
+
+      // Dismissing hides the banner
+      fireEvent.click(screen.getByTestId('dach-dismiss-target-banner'));
+      expect(screen.queryByTestId('dach-solar-target-banner')).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it('preserves persisted custom roof layout on load and asks inline confirmation before replacing solar panels', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'ducato-l2h2',
+        nodes: [
+          {
+            id: 'custom-solar-1',
+            type: 'roofSolar',
+            position: { x: 40, y: 120 },
+            width: 200,
+            height: 120,
+            data: { label: 'Bestandsmodul', watts: 150, width: 100, height: 60 },
+          },
+          {
+            id: 'custom-window-1',
+            type: 'roofWindow',
+            position: { x: 100, y: 40 },
+            width: 80,
+            height: 80,
+            data: { label: 'Dachfenster', width: 40, height: 40 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 2000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Persisted custom layout remains untouched on mount
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
+
+      // Clicking "Module aufs Dach setzen" opens inline confirmation without overwriting yet
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+      expect(screen.getByTestId('dach-replace-solar-confirm')).toBeInTheDocument();
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
+
+      // Confirming replaces solar panels while preserving existing roof window
+      fireEvent.click(screen.getByTestId('dach-replace-solar-confirm-btn'));
+      expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('announces plain German shortfall notice via role=status when compact roof cannot fit full target', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'vw-t6-kr',
+        nodes: [
+          {
+            id: 'mid-window',
+            type: 'roofWindow',
+            position: { x: 84, y: 200 }, // 42cm, 100cm on 125x245cm roof
+            width: 80,
+            height: 80,
+            data: { label: 'Dachfenster', width: 40, height: 40 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 600,
+        panelWatts: 200,
+        panelCount: 3,
+        expectedChargeCurrentA: 36,
+        winterDesign: false,
+        updatedAt: 3000,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      // No solar panels yet -> no replacement confirmation needed
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+
+      const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+      expect(solarNodes).toHaveLength(2);
+      expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+
+      const shortfallNotice = screen.getByTestId('dach-solar-shortfall-notice');
+      expect(shortfallNotice).toHaveAttribute('role', 'status');
+      expect(shortfallNotice).toHaveTextContent(
+        'Auf dem gewählten Fahrzeugdach passen nur 2 von 3 Modulen (400 Wp statt 600 Wp) ohne Überlappung in die Safe Zone.'
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('shows shortfall warning and dual non-destructive handoff actions in DachHandoffCard', () => {
+    const { state, restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 600,
+        panelWatts: 200,
+        panelCount: 3,
+        expectedChargeCurrentA: 36,
+        winterDesign: false,
+        updatedAt: 4000,
+      },
+    });
+
+    try {
+      render(
+        <DachPanel
+          selectedNode={undefined}
+          updateSelectedNodeWatts={vi.fn()}
+          updateSelectedNodeWidth={vi.fn()}
+          updateSelectedNodeHeight={vi.fn()}
+          updateSelectedNodePosition={vi.fn()}
+          nudgeSelectedNode={vi.fn()}
+          totalRoofSolarWatts={400}
+          solarPanelCount={2}
+          vehicleId="vw-t6-kr"
+        />
+      );
+
+      expect(screen.getByTestId('dach-handoff-solar-target')).toHaveTextContent('600 Wp');
+      expect(screen.getByTestId('dach-handoff-shortfall-warning')).toHaveTextContent(
+        '200 W unter dem Solarziel'
+      );
+
+      // Progress bar anchored to 600 Wp target -> 400 / 600 = 67%
+      const progressBar = screen.getByRole('progressbar', { name: 'Solarleistung Dachbelegung' });
+      expect(progressBar).toHaveAttribute('aria-valuenow', '67');
+
+      // Secondary action keeps sizingHandoff.solar intact without writing roofSolar
+      const keepTargetLink = screen.getByTestId('dach-handoff-keep-solar-target');
+      expect(keepTargetLink).toHaveTextContent('Mit Solarziel (600 Wp) zum Schaltplan');
+      fireEvent.click(keepTargetLink);
+
+      expect(state.setSizingHandoff).not.toHaveBeenCalledWith('roofSolar', expect.anything());
+      expect(state.sizingHandoff.solar).toEqual(expect.objectContaining({ recommendedPeakWatts: 600 }));
+      expect(state.markSizingHandoffArrival).toHaveBeenCalledTimes(1);
+
+      // Primary action writes roofSolar explicitly
+      fireEvent.click(screen.getByTestId('dach-handoff-transfer-roof'));
+      expect(state.setSizingHandoff).toHaveBeenCalledWith(
+        'roofSolar',
+        expect.objectContaining({ totalWatts: 400, panelCount: 2, vehicleId: 'vw-t6-kr' })
+      );
+    } finally {
+      restore();
+    }
   });
 });
 
