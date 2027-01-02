@@ -7,7 +7,7 @@ import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
-import { ElectricTerminal } from './ElectricTerminal';
+import { ElectricTerminal, TERMINAL_TOP_DUAL_MINUS, TERMINAL_TOP_DUAL_PLUS } from './ElectricTerminal';
 
 function shownAmps(value: unknown): number | null {
   const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
@@ -89,7 +89,7 @@ const ElectroblockNode = function ({
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -97,7 +97,7 @@ const ElectroblockNode = function ({
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
 
@@ -107,7 +107,7 @@ const ElectroblockNode = function ({
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -115,7 +115,7 @@ const ElectroblockNode = function ({
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
     </div>

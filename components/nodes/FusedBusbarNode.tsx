@@ -26,10 +26,6 @@ const SLOT_HANDLE_TOPS: Record<FusedBusbarSlotNumber, { plus: string; minus: str
   4: { plus: '84%', minus: '93%' },
 };
 
-function handleTopStyle(top: string): React.CSSProperties {
-  return { '--multiport-handle-top': top } as React.CSSProperties;
-}
-
 /** 0 und negative Angaben sind fehlende Dauerströme, keine Schiene „0 A“ oder stiller 1000-A-Fallback. */
 function shownFusedBusbarRating(rating: unknown): number | null {
   const numeric =
@@ -143,7 +139,6 @@ const FusedBusbarNode = function ({
         position={Position.Left}
         id="plus"
         top={BUS_HANDLE_TOPS.plus}
-        style={handleTopStyle(BUS_HANDLE_TOPS.plus)}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -152,7 +147,6 @@ const FusedBusbarNode = function ({
         position={Position.Left}
         id="minus"
         top={BUS_HANDLE_TOPS.minus}
-        style={handleTopStyle(BUS_HANDLE_TOPS.minus)}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -161,7 +155,6 @@ const FusedBusbarNode = function ({
         position={Position.Right}
         id="plus"
         top={BUS_HANDLE_TOPS.plus}
-        style={handleTopStyle(BUS_HANDLE_TOPS.plus)}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -170,7 +163,6 @@ const FusedBusbarNode = function ({
         position={Position.Right}
         id="minus"
         top={BUS_HANDLE_TOPS.minus}
-        style={handleTopStyle(BUS_HANDLE_TOPS.minus)}
         isConnectable={isConnectable}
       />
       {slots.map((slot) => (
@@ -181,7 +173,6 @@ const FusedBusbarNode = function ({
             position={Position.Left}
             id={fusedBusbarSlotHandleId(slot.slot, 'plus')}
             top={SLOT_HANDLE_TOPS[slot.slot].plus}
-            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].plus)}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -190,7 +181,6 @@ const FusedBusbarNode = function ({
             position={Position.Left}
             id={fusedBusbarSlotHandleId(slot.slot, 'minus')}
             top={SLOT_HANDLE_TOPS[slot.slot].minus}
-            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].minus)}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -199,7 +189,6 @@ const FusedBusbarNode = function ({
             position={Position.Right}
             id={fusedBusbarSlotHandleId(slot.slot, 'plus')}
             top={SLOT_HANDLE_TOPS[slot.slot].plus}
-            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].plus)}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -208,7 +197,6 @@ const FusedBusbarNode = function ({
             position={Position.Right}
             id={fusedBusbarSlotHandleId(slot.slot, 'minus')}
             top={SLOT_HANDLE_TOPS[slot.slot].minus}
-            style={handleTopStyle(SLOT_HANDLE_TOPS[slot.slot].minus)}
             isConnectable={isConnectable}
           />
         </React.Fragment>

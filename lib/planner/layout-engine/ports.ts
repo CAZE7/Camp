@@ -20,22 +20,25 @@ import type { LayoutPort, LayoutPortSide } from './contract';
  *
  * Konvention (Anschluss-Seiten):
  *  - Eingänge (target) links (WEST), Ausgänge (source) rechts (EAST).
- *  - Innerhalb einer Seite: `plus` 0, `minus` 1 (im Markup 30 %/70 %) — die
+ *  - Innerhalb einer Seite: `plus` 0, `minus` 1 (im Markup 20 %/80 %) — die
  *    Reihenfolge ist der `index` in `FIXED_ORDER`.
  *  - Wechselrichter: `ac_in` oben (NORTH) — die dokumentierte Ausnahme.
  *  - Wasser: `in` links, `out` rechts, je Index 0.
  *
  * Konvention (vertikale Lage im Markup, `top`-Werte der `<Handle>`):
- *  - DC-Paare: `plus` 30 %, `minus` 70 % — so bleiben Plus/Minus-Paare achsen-
- *    parallel. Die Werte stehen inline in den Node-Komponenten.
- *  - AC / Wasser / Masse: Mitte (50 %) — sie sind keine Plus/Minus-Paare.
+ *  - Zweipolige DC-Paare: `plus` 20 %, `minus` 80 % — so bleiben Plus/Minus-
+ *    Paare achsenparallel und 60-px-Handle-Boxen überlappungsfrei. Die Werte
+ *    stehen als einzige Wahrheit inline in den Node-Komponenten.
+ *  - Einpolige DC-Bauteile / AC / Wasser / Masse: Mitte (50 %) — sie sind
+ *    keine Plus/Minus-Paare.
  *  - Bewusste Abweichungen, die NICHT auf das Plus/Minus-Schema „vereinheitlicht"
- *    werden dürfen: ShorePower (Quelle `plus` @ 50 %, AC-Ausgang),
- *    Consumer230V (Ziel `plus` @ 50 %, AC-Eingang), Inverter (`ac_in` oben,
- *    DC links, AC-Ausgang als Quelle `plus` @ 50 %), Ground (nur `minus` @ 50 %),
- *    Water (`in`/`out` @ 50 %). Leerrohre (`conduit`) besitzen keine Handles.
- *    Die Handle-IDs sind Teil des Auto-Wire-/`getHandleDomain`-Vertrags und
- *    dürfen sich nicht ändern.
+ *    werden dürfen: Fuse/MainSwitch (`plus` @ 50 %), Shunt (`minus` @ 50 %),
+ *    einpolige Busbar (`plus` oder `minus` @ 50 %), ShorePower (Quelle `plus`
+ *    @ 50 %, AC-Ausgang), Consumer230V (Ziel `plus` @ 50 %, AC-Eingang),
+ *    Inverter (`ac_in` oben, DC links @ 20 %/80 %, AC-Ausgang als Quelle
+ *    `plus` @ 50 %), Ground (nur `minus` @ 50 %), Water (`in`/`out` @ 50 %).
+ *    Leerrohre (`conduit`) besitzen keine Handles. Die Handle-IDs sind Teil des
+ *    Auto-Wire-/`getHandleDomain`-Vertrags und dürfen sich nicht ändern.
  *
  * Pixel-Regeln der Handles prüft `app/handleGeometry.test.ts` (React-Flow-12-
  * Offsets) — dort, wo sie als CSS-Regel wirken, nicht als Konstante im Code.

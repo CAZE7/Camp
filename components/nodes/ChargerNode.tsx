@@ -3,7 +3,7 @@ import React from 'react';
 import { Position } from '@xyflow/react';
 import { type ChargerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
-import { ElectricTerminal } from './ElectricTerminal';
+import { ElectricTerminal, TERMINAL_TOP_DUAL_MINUS, TERMINAL_TOP_DUAL_PLUS } from './ElectricTerminal';
 
 const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<ChargerNodeData>) {
   return (
@@ -13,7 +13,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -21,7 +21,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -29,7 +29,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -37,7 +37,7 @@ const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
     </ChargerNodeShell>

@@ -406,18 +406,10 @@
     pointer-events: stroke;
   }
 
-  /* Plus und Minus sitzen auf 20/80 % der Kartenhöhe. Bei niedrigem Zoom
-     hält die separate Trefferlage die Bildschirmabstände zusätzlich ein,
-     ohne die CAD-Anschlusspositionen zu verschieben. */
-  .react-flow__handle[data-handleid*='plus'] {
-    top: 20% !important;
-  }
-  .react-flow__handle[data-handleid*='minus'] {
-    top: 80% !important;
-  }
-  /* Mehrfach-Port-Karten (z. B. Powerstation, Sicherungsverteiler) positionieren
-     ihre Anschlüsse individuell über --multiport-handle-top statt auf 20/80 %
-     und begrenzen die Handle-Box-Höhe auf das 48-Plan-px-Zeilenraster. */
+  /* Vertikale Anschlusspositionen (`top`) kommen direkt aus dem Node-Markup
+     (`SchematicTerminal`). Mehrfach-Port-Karten (z. B. Powerstation,
+     Sicherungsverteiler) begrenzen lediglich die Handle-Box-Höhe auf das
+     48-Plan-px-Zeilenraster und die Trefferfläche entsprechend. */
   [data-multiport-handles='true'] .react-flow__handle {
     height: 48px !important;
   }
@@ -426,10 +418,6 @@
       var(--planner-hit-target-screen-height, var(--planner-handle-min-screen-size)) /
         var(--planner-viewport-zoom, 1)
     );
-  }
-  [data-multiport-handles='true'] .react-flow__handle[data-handleid*='plus'],
-  [data-multiport-handles='true'] .react-flow__handle[data-handleid*='minus'] {
-    top: var(--multiport-handle-top) !important;
   }
 
   /* Das Bibliotheks-Attributionsziel bleibt sichtbar und erhält auf schmalen

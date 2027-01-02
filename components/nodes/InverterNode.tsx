@@ -13,7 +13,12 @@ import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 import { evaluateAcConverterOverload } from '../../lib/inverterSizing';
 import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
-import { ElectricTerminal } from './ElectricTerminal';
+import {
+  ElectricTerminal,
+  TERMINAL_TOP_CENTER,
+  TERMINAL_TOP_DUAL_MINUS,
+  TERMINAL_TOP_DUAL_PLUS,
+} from './ElectricTerminal';
 import { rcdBadgeToneClass } from './rcdBadgeStyle';
 
 function positiveFiniteNumber(value: unknown): number | null {
@@ -178,7 +183,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -186,7 +191,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -194,7 +199,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         type="source"
         position={Position.Right}
         id="plus"
-        top="50%"
+        top={TERMINAL_TOP_CENTER}
         isConnectable={isConnectable}
       />
     </div>

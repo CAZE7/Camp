@@ -4,7 +4,7 @@ import { Position } from '@xyflow/react';
 import { type MpptControllerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
 import { formatNumberDe } from './formatNumber';
-import { ElectricTerminal } from './ElectricTerminal';
+import { ElectricTerminal, TERMINAL_TOP_DUAL_MINUS, TERMINAL_TOP_DUAL_PLUS } from './ElectricTerminal';
 
 const MpptControllerNode = function ({
   id,
@@ -39,7 +39,7 @@ const MpptControllerNode = function ({
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         title="PV+"
         isConnectable={isConnectable}
       />
@@ -48,7 +48,7 @@ const MpptControllerNode = function ({
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         title="PV-"
         isConnectable={isConnectable}
       />
@@ -57,7 +57,7 @@ const MpptControllerNode = function ({
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         title="BAT+"
         isConnectable={isConnectable}
       />
@@ -66,7 +66,7 @@ const MpptControllerNode = function ({
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         title="BAT-"
         isConnectable={isConnectable}
       />

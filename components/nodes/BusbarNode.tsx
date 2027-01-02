@@ -7,7 +7,12 @@ import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { busbarRoleOf } from '../../lib/domain/connectionPolicy';
-import { ElectricTerminal } from './ElectricTerminal';
+import {
+  ElectricTerminal,
+  TERMINAL_TOP_CENTER,
+  TERMINAL_TOP_DUAL_MINUS,
+  TERMINAL_TOP_DUAL_PLUS,
+} from './ElectricTerminal';
 
 /** 0 und negative Angaben sind fehlende Dauerströme, keine Schiene „0 A“. */
 function shownBusbarRating(rating: unknown): number | null {
@@ -24,8 +29,8 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
   const role = busbarRoleOf(data as Record<string, unknown>);
   const showPlus = role !== 'negative';
   const showMinus = role !== 'positive';
-  const plusTop = role === 'dual' || role === 'unknown' ? '30%' : '50%';
-  const minusTop = role === 'dual' || role === 'unknown' ? '70%' : '50%';
+  const plusTop = role === 'dual' || role === 'unknown' ? TERMINAL_TOP_DUAL_PLUS : TERMINAL_TOP_CENTER;
+  const minusTop = role === 'dual' || role === 'unknown' ? TERMINAL_TOP_DUAL_MINUS : TERMINAL_TOP_CENTER;
   const isFused = data.fused === true;
   const fuseSummary = isFused
     ? [

@@ -5,7 +5,16 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_COMPONENT_SPECS } from '../registry/builtinComponents';
 import { resolveHandleAccessibleName } from '../planner/FlowCanvas';
-import { getTerminalAccessibleLabel, getTerminalDotColor, getTerminalPinLabel } from './ElectricTerminal';
+import {
+  getTerminalAccessibleLabel,
+  getTerminalDotColor,
+  getTerminalPinLabel,
+  TERMINAL_TOP_CENTER,
+  TERMINAL_TOP_DUAL_MINUS,
+  TERMINAL_TOP_DUAL_PLUS,
+} from './ElectricTerminal';
+import BusbarNode from './BusbarNode';
+import FusedBusbarNode from './FusedBusbarNode';
 import PowerstationNode from './PowerstationNode';
 
 const CONNECTABLE_ELECTRIC_SPECS = BUILTIN_COMPONENT_SPECS.filter(
@@ -322,5 +331,220 @@ describe('ElectricTerminal — unified domain handles across all 18 electric nod
       expect(dcMinus?.getAttribute('data-handle-label')).toBe(`${expectedClass}V Out Minus – DC-Ausgang`);
       unmount();
     }
+  });
+
+  it('sets explicit inline top positions in JSX for single-pole, 230V AC, dual-pole DC, and multiport nodes', () => {
+    const dualPoleDcKinds = [
+      'battery',
+      'solar',
+      'consumer',
+      'charger',
+      'electroblock',
+      'mpptController',
+      'dcdcCharger',
+    ] as const;
+
+    for (const kind of dualPoleDcKinds) {
+      const spec = CONNECTABLE_ELECTRIC_SPECS.find((item) => item.id === kind);
+      expect(spec, `missing spec for ${kind}`).toBeDefined();
+      if (!spec) continue;
+      const NodeComponent = spec.node;
+      const { container, unmount } = render(
+        <ReactFlowProvider>
+          <NodeComponent
+            id={`dual-${kind}`}
+            type={kind}
+            data={{ ...(spec.defaults ?? {}) }}
+            isConnectable
+            selected={false}
+            dragging={false}
+            draggable
+            selectable
+            deletable
+            zIndex={0}
+            positionAbsoluteX={0}
+            positionAbsoluteY={0}
+          />
+        </ReactFlowProvider>
+      );
+      const plusHandles = Array.from(
+        container.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid="plus"]')
+      );
+      const minusHandles = Array.from(
+        container.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid="minus"]')
+      );
+      expect(plusHandles.length, `expected plus handles on ${kind}`).toBeGreaterThan(0);
+      expect(minusHandles.length, `expected minus handles on ${kind}`).toBeGreaterThan(0);
+      for (const handle of plusHandles) {
+        expect(handle.style.top, `${kind} plus handle top`).toBe(TERMINAL_TOP_DUAL_PLUS);
+      }
+      for (const handle of minusHandles) {
+        expect(handle.style.top, `${kind} minus handle top`).toBe(TERMINAL_TOP_DUAL_MINUS);
+      }
+      unmount();
+    }
+
+    // Single-pole DC and 230 V AC nodes centered at 50%
+    const centeredCases: Array<{ kind: string; handleId: string; roleClass: 'source' | 'target' }> = [
+      { kind: 'fuse', handleId: 'plus', roleClass: 'target' },
+      { kind: 'fuse', handleId: 'plus', roleClass: 'source' },
+      { kind: 'mainSwitch', handleId: 'plus', roleClass: 'target' },
+      { kind: 'mainSwitch', handleId: 'plus', roleClass: 'source' },
+      { kind: 'shunt', handleId: 'minus', roleClass: 'target' },
+      { kind: 'shunt', handleId: 'minus', roleClass: 'source' },
+      { kind: 'ground', handleId: 'minus', roleClass: 'target' },
+      { kind: 'ground', handleId: 'minus', roleClass: 'source' },
+      { kind: 'shorePower', handleId: 'plus', roleClass: 'source' },
+      { kind: 'consumer230v', handleId: 'plus', roleClass: 'target' },
+      { kind: 'inverter', handleId: 'plus', roleClass: 'source' },
+      { kind: 'acBatteryCharger', handleId: 'ac_in', roleClass: 'target' },
+    ];
+
+    for (const { kind, handleId, roleClass } of centeredCases) {
+      const spec = CONNECTABLE_ELECTRIC_SPECS.find((item) => item.id === kind);
+      expect(spec, `missing spec for ${kind}`).toBeDefined();
+      if (!spec) continue;
+      const NodeComponent = spec.node;
+      const { container, unmount } = render(
+        <ReactFlowProvider>
+          <NodeComponent
+            id={`center-${kind}`}
+            type={kind}
+            data={{ ...(spec.defaults ?? {}) }}
+            isConnectable
+            selected={false}
+            dragging={false}
+            draggable
+            selectable
+            deletable
+            zIndex={0}
+            positionAbsoluteX={0}
+            positionAbsoluteY={0}
+          />
+        </ReactFlowProvider>
+      );
+      const handle = container.querySelector<HTMLElement>(
+        `.react-flow__handle.${roleClass}[data-handleid="${handleId}"]`
+      );
+      expect(handle, `missing ${roleClass}:${handleId} on ${kind}`).not.toBeNull();
+      expect(handle?.style.top, `${kind} ${roleClass}:${handleId} top`).toBe(TERMINAL_TOP_CENTER);
+      unmount();
+    }
+
+    // Inverter DC inputs and AcBatteryCharger DC outputs at 20%/80%
+    const mixedDcAcCases: Array<{ kind: string; roleClass: 'source' | 'target' }> = [
+      { kind: 'inverter', roleClass: 'target' },
+      { kind: 'acBatteryCharger', roleClass: 'source' },
+    ];
+    for (const { kind, roleClass } of mixedDcAcCases) {
+      const spec = CONNECTABLE_ELECTRIC_SPECS.find((item) => item.id === kind);
+      if (!spec) continue;
+      const NodeComponent = spec.node;
+      const { container, unmount } = render(
+        <ReactFlowProvider>
+          <NodeComponent
+            id={`mixed-${kind}`}
+            type={kind}
+            data={{ ...(spec.defaults ?? {}) }}
+            isConnectable
+            selected={false}
+            dragging={false}
+            draggable
+            selectable
+            deletable
+            zIndex={0}
+            positionAbsoluteX={0}
+            positionAbsoluteY={0}
+          />
+        </ReactFlowProvider>
+      );
+      const plus = container.querySelector<HTMLElement>(
+        `.react-flow__handle.${roleClass}[data-handleid="plus"]`
+      );
+      const minus = container.querySelector<HTMLElement>(
+        `.react-flow__handle.${roleClass}[data-handleid="minus"]`
+      );
+      expect(plus?.style.top, `${kind} ${roleClass}:plus top`).toBe(TERMINAL_TOP_DUAL_PLUS);
+      expect(minus?.style.top, `${kind} ${roleClass}:minus top`).toBe(TERMINAL_TOP_DUAL_MINUS);
+      unmount();
+    }
+
+    // Busbar switches cleanly between dual-pole (20%/80%) and single-pole (50%)
+    const busbarCases: Array<{
+      role: 'dual' | 'positive' | 'negative' | undefined;
+      expectedPlus?: string;
+      expectedMinus?: string;
+    }> = [
+      { role: undefined, expectedPlus: TERMINAL_TOP_DUAL_PLUS, expectedMinus: TERMINAL_TOP_DUAL_MINUS },
+      { role: 'dual', expectedPlus: TERMINAL_TOP_DUAL_PLUS, expectedMinus: TERMINAL_TOP_DUAL_MINUS },
+      { role: 'positive', expectedPlus: TERMINAL_TOP_CENTER },
+      { role: 'negative', expectedMinus: TERMINAL_TOP_CENTER },
+    ];
+    for (const { role, expectedPlus, expectedMinus } of busbarCases) {
+      const { container, unmount } = render(
+        <ReactFlowProvider>
+          <BusbarNode
+            id={`busbar-${role ?? 'unknown'}`}
+            type="busbar"
+            data={role ? { role, rating: 250 } : { rating: 250 }}
+            isConnectable
+            selected={false}
+            dragging={false}
+            draggable
+            selectable
+            deletable
+            zIndex={0}
+            positionAbsoluteX={0}
+            positionAbsoluteY={0}
+          />
+        </ReactFlowProvider>
+      );
+      if (expectedPlus) {
+        const plusHandles = Array.from(
+          container.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid="plus"]')
+        );
+        expect(plusHandles).toHaveLength(2);
+        for (const handle of plusHandles) {
+          expect(handle.style.top).toBe(expectedPlus);
+        }
+      }
+      if (expectedMinus) {
+        const minusHandles = Array.from(
+          container.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid="minus"]')
+        );
+        expect(minusHandles).toHaveLength(2);
+        for (const handle of minusHandles) {
+          expect(handle.style.top).toBe(expectedMinus);
+        }
+      }
+      unmount();
+    }
+
+    // FusedBusbarNode multiport handles use inline top directly without --multiport-handle-top
+    const { container: fusedContainer, unmount: unmountFused } = render(
+      <ReactFlowProvider>
+        <FusedBusbarNode
+          id="fused-busbar-top"
+          type="fusedBusbar"
+          data={{ rating: 1000 }}
+          isConnectable
+          selected={false}
+          dragging={false}
+          draggable
+          selectable
+          deletable
+          zIndex={0}
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+        />
+      </ReactFlowProvider>
+    );
+    const fusedHandles = Array.from(fusedContainer.querySelectorAll<HTMLElement>('.react-flow__handle'));
+    expect(fusedHandles).toHaveLength(20);
+    for (const handle of fusedHandles) {
+      expect(handle.style.top).toMatch(/^\d+%$/);
+      expect(handle.style.getPropertyValue('--multiport-handle-top')).toBe('');
+    }
+    unmountFused();
   });
 });
