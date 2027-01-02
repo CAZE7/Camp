@@ -72,6 +72,40 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
     }
   });
 
+  it('FlowCanvasShells.tsx does not statically import deferred overlays or singleLineProjection', () => {
+    const imports = staticValueImportSources(readSource('components/planner/ui/FlowCanvasShells.tsx'));
+    const forbidden = [
+      '../AutoWireReviewModal',
+      '../BOMModal',
+      './CircuitTableView',
+      '../utils/circuitTable',
+      '../utils/singleLineProjection',
+      '../utils/bom',
+      '../utils/releaseStatus',
+    ];
+    for (const mod of forbidden) {
+      expect(imports).not.toContain(mod);
+    }
+  });
+
+  it('useCanvasGraphProjection.ts does not statically import deferred overlays or singleLineProjection', () => {
+    const imports = staticValueImportSources(
+      readSource('components/planner/hooks/useCanvasGraphProjection.ts')
+    );
+    const forbidden = [
+      '../AutoWireReviewModal',
+      '../BOMModal',
+      '../ui/CircuitTableView',
+      '../utils/circuitTable',
+      '../utils/singleLineProjection',
+      '../utils/bom',
+      '../utils/releaseStatus',
+    ];
+    for (const mod of forbidden) {
+      expect(imports).not.toContain(mod);
+    }
+  });
+
   it('ExpertPanel.tsx shell does not statically import ExpertPanelDrawer or AccessibleDialog', () => {
     const source = readSource('components/planner/ExpertPanel.tsx');
     const imports = staticValueImportSources(source);
