@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
+import { HARDWARE_PRESET_NODE_TYPES, PRESET_MANAGED_KEYS_BY_TYPE } from './hardwarePresetMetadata';
 import {
   buildCustomPresetDraftFromNode,
   cleanCustomPresetFormDataForValidation,
   createCustomPreset,
+  CUSTOM_PRESET_FIELD_LABELS,
   CUSTOM_PRESET_NODE_TYPES,
   deleteCustomPreset,
   deriveSpecsSummary,
@@ -1207,5 +1208,202 @@ describe('lib/domain/customPresets', () => {
         systemVoltageV: 12,
       })
     ).toEqual({ continuousPower: 0, nominalVoltage: 0 });
+  });
+
+  it('clears dependent busbar fuse fields when fused is false or omitted and preserves them when fused is true', () => {
+    expect(
+      normalizeCustomPresetFormData('busbar', {
+        rating: 100,
+        role: 'dual',
+        fused: false,
+        fuseSlots: 6,
+        branchFuseRating: 15,
+        fuseType: 'ato',
+        fuseMaxVoltageV: 32,
+        fuseBreakingCapacity: 1000,
+      })
+    ).toEqual({
+      rating: 100,
+      role: 'dual',
+      fused: false,
+    });
+
+    expect(
+      normalizeCustomPresetFormData('busbar', {
+        rating: 250,
+        fuseSlots: 4,
+        branchFuseRating: 50,
+        fuseType: 'midi',
+        fuseMaxVoltageV: 58,
+        fuseBreakingCapacity: 2000,
+      })
+    ).toEqual({
+      rating: 250,
+      role: 'positive',
+    });
+
+    expect(
+      normalizeCustomPresetFormData('busbar', {
+        rating: 100,
+        role: 'dual',
+        fused: true,
+        fuseSlots: 6,
+        branchFuseRating: 15,
+        fuseType: 'ato',
+        fuseMaxVoltageV: 32,
+        fuseBreakingCapacity: 1000,
+      })
+    ).toEqual({
+      rating: 100,
+      role: 'dual',
+      fused: true,
+      fuseSlots: 6,
+      branchFuseRating: 15,
+      fuseType: 'ato',
+      fuseMaxVoltageV: 32,
+      fuseBreakingCapacity: 1000,
+    });
+
+    expect(
+      prepareCustomPresetSaveData('busbar', {
+        rating: 100,
+        role: 'dual',
+        fused: false,
+        fuseSlots: 6,
+        branchFuseRating: 15,
+        fuseType: 'ato',
+        fuseMaxVoltageV: 32,
+        fuseBreakingCapacity: 1000,
+      })
+    ).toEqual({
+      ok: true,
+      data: {
+        rating: 100,
+        role: 'dual',
+        fused: false,
+      },
+    });
+  });
+
+  it('includes DC protection ratings, fused busbar details, and shorePower prospectiveIkA in deriveSpecsSummary', () => {
+    expect(
+      deriveSpecsSummary(
+        'fuse',
+        { rating: 125, fuseType: 'mega', fuseMaxVoltageV: 58, fuseBreakingCapacity: 2000 },
+        [48]
+      )
+    ).toBe('125 A · mega · max. 58 V DC · 2 kA AIC · 48 V');
+
+    expect(
+      deriveSpecsSummary('fuse', {
+        rating: 30,
+        fuseType: 'ato',
+        fuseMaxVoltageV: 32,
+        fuseBreakingCapacity: 1500,
+      })
+    ).toBe('30 A · ato · max. 32 V DC · 1500 A AIC');
+
+    expect(
+      deriveSpecsSummary(
+        'fusedBusbar',
+        {
+          rating: 1000,
+          slot1Rating: 125,
+          slot1MaxVoltageV: 58,
+          slot1BreakingCapacityA: 2000,
+          slot2Rating: 60,
+          slot2MaxVoltageV: 70,
+          slot2BreakingCapacityA: 2500,
+        },
+        [48]
+      )
+    ).toBe('1000 A · 2× Sicherung · max. 58 V DC · 2 kA AIC · 48 V');
+
+    expect(
+      deriveSpecsSummary(
+        'busbar',
+        {
+          rating: 100,
+          fused: true,
+          fuseSlots: 6,
+          branchFuseRating: 15,
+          fuseType: 'ato',
+          fuseMaxVoltageV: 32,
+          fuseBreakingCapacity: 1000,
+        },
+        [12, 24]
+      )
+    ).toBe('100 A · 6× ato · 15 A Abgang · max. 32 V DC · 1 kA AIC · 12/24 V');
+
+    expect(deriveSpecsSummary('busbar', { rating: 100, fused: true, fuseSlots: 6 })).toBe(
+      '100 A · 6× Sicherung'
+    );
+    expect(deriveSpecsSummary('busbar', { rating: 100, fused: true, fuseType: 'midi' })).toBe('100 A · midi');
+    expect(deriveSpecsSummary('busbar', { rating: 100, fused: true })).toBe('100 A · Abgesichert');
+
+    expect(
+      deriveSpecsSummary(
+        'shorePower',
+        { rating: 16, systemForm: 'TN-S', hasRcd: true, rcdType: 'A', prospectiveIkA: 6000 },
+        [12, 24, 48]
+      )
+    ).toBe('16 A · 230 V AC · TN-S · FI/LS Typ A · Ik 6 kA · 12/24/48 V');
+  });
+
+  it('maps every key in PRESET_MANAGED_KEYS_BY_TYPE to a specific German label in CUSTOM_PRESET_FIELD_LABELS', () => {
+    const missingLabels: string[] = [];
+    for (const [nodeType, keys] of Object.entries(PRESET_MANAGED_KEYS_BY_TYPE)) {
+      for (const key of keys) {
+        const label = CUSTOM_PRESET_FIELD_LABELS[key];
+        if (!label || label.trim() === '' || label === 'Technischer Wert') {
+          missingLabels.push(`${nodeType}.${key}`);
+        }
+      }
+    }
+    expect(missingLabels).toEqual([]);
+
+    // Verify all 25 previously omitted fields report specific German labels on validation errors
+    const invalidCases: Array<{
+      type: keyof typeof PRESET_MANAGED_KEYS_BY_TYPE;
+      field: string;
+      invalidValue: unknown;
+    }> = [
+      { type: 'fuse', field: 'fuseMaxVoltageV', invalidValue: 0 },
+      { type: 'fuse', field: 'fuseBreakingCapacity', invalidValue: 0 },
+      { type: 'fuse', field: 'i2A', invalidValue: 0 },
+      { type: 'busbar', field: 'fused', invalidValue: 'yes' },
+      { type: 'busbar', field: 'fuseSlots', invalidValue: 99 },
+      { type: 'busbar', field: 'branchFuseRating', invalidValue: -5 },
+      { type: 'busbar', field: 'fuseType', invalidValue: 'invalid-fuse' },
+      { type: 'busbar', field: 'fuseMaxVoltageV', invalidValue: 5000 },
+      { type: 'busbar', field: 'fuseBreakingCapacity', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot1MaxVoltageV', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot2MaxVoltageV', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot3MaxVoltageV', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot4MaxVoltageV', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot1BreakingCapacityA', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot2BreakingCapacityA', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot3BreakingCapacityA', invalidValue: 0 },
+      { type: 'fusedBusbar', field: 'slot4BreakingCapacityA', invalidValue: 0 },
+      { type: 'battery', field: 'internalResistance', invalidValue: -1 },
+      { type: 'battery', field: 'hasInternalBms', invalidValue: 'yes' },
+      { type: 'battery', field: 'hasExternalBms', invalidValue: 'yes' },
+      { type: 'battery', field: 'peukertExponent', invalidValue: 5 },
+      { type: 'solar', field: 'tempCoefficient', invalidValue: 0.5 },
+      { type: 'inverter', field: 'chargerEfficiency', invalidValue: 150 },
+      { type: 'inverter', field: 'acInputLimitAmps', invalidValue: -10 },
+      { type: 'shorePower', field: 'prospectiveIkA', invalidValue: 500_000 },
+    ];
+
+    for (const tc of invalidCases) {
+      const res = validateCustomPresetData(tc.type, { [tc.field]: tc.invalidValue });
+      expect(res.ok, `${tc.type}.${tc.field} should fail validation`).toBe(false);
+      if (!res.ok) {
+        expect(res.errors[0]?.field).toBe(tc.field);
+        expect(res.errors[0]?.label).toBe(CUSTOM_PRESET_FIELD_LABELS[tc.field]);
+        expect(res.errors[0]?.label).not.toBe('Technischer Wert');
+        expect(res.summary).toContain(CUSTOM_PRESET_FIELD_LABELS[tc.field]);
+      }
+    }
   });
 });
