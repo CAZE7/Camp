@@ -1,9 +1,11 @@
 import {
   clearStarterAutoLayoutAnchor,
+  computeStarterRouteLengthsPx,
   isStarterPlan,
+  rememberStarterAutoLayoutEdges,
   stampStarterAutoLayoutAnchor,
 } from '../../../components/planner/templates';
-import { performAutoWiring } from '../../../lib/autoWire';
+import { performAutoWiring, resizeAutoWiredEdgesForRoutedLengths } from '../../../lib/autoWire';
 import { pruneConduitNodes } from '../../../lib/conduitAssignments';
 import { createPlannerError } from '../../../lib/planner/plannerError';
 import { applyAdvancedLayout } from '../../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
@@ -263,13 +265,22 @@ export const createAutoWireSlice: PlannerSlice<AutoWireSlice> = (set, get) => ({
     const structuredNodes = stillUnmodifiedStarter
       ? stampStarterAutoLayoutAnchor(result.nodes)
       : clearStarterAutoLayoutAnchor(result.nodes);
+    const routeLengthsPx = computeStarterRouteLengthsPx(structuredNodes, result.edges);
+    const structuredEdges = resizeAutoWiredEdgesForRoutedLengths(
+      structuredNodes,
+      result.edges,
+      routeLengthsPx
+    );
+    if (stillUnmodifiedStarter) {
+      rememberStarterAutoLayoutEdges(structuredEdges);
+    }
 
     // Bewusst OHNE eigenen History-Schritt: `historyPast` trägt bereits den
     // Stand vor dem Verbinden — ein Undo nimmt Verbinden UND Strukturieren
     // zusammen zurück (ADR 0018: Positionen sind das Ergebnis dieser Schicht).
     set((state) => ({
       nodes: carryCurrentSelection([...structuredNodes], latest.nodes),
-      edges: carryCurrentSelection([...result.edges], latest.edges),
+      edges: carryCurrentSelection([...structuredEdges], latest.edges),
       electricalRevision: state.electricalRevision + 1,
       contentRevision: (state.contentRevision ?? 0) + 1,
       saveRevision: (state.saveRevision ?? 0) + 1,

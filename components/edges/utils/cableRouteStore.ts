@@ -38,6 +38,27 @@ import { pathLength } from '../../../lib/routing/geometry';
 import { measureRoutingQuality } from '../../../lib/routing/quality';
 import { decideOptimizationPublish, optimizeCableRoutes } from './optimizeCableRoutes';
 import { computeCableRouteFinalValidation } from './routeValidation';
+import { registerStarterRouteLengthProvider } from '../../planner/templates';
+
+registerStarterRouteLengthProvider((nodes, edges) => {
+  const routes = routeAllCables(
+    [...nodes] as RoutableNode[],
+    edges.map((edge) => ({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle: edge.sourceHandle ?? null,
+      targetHandle: edge.targetHandle ?? null,
+    }))
+  );
+  const routeLengthsPx = new Map<string, number>();
+  for (const [edgeId, route] of routes) {
+    if (typeof route.length === 'number' && Number.isFinite(route.length) && route.length > 0) {
+      routeLengthsPx.set(edgeId, route.length);
+    }
+  }
+  return routeLengthsPx;
+});
 
 /**
  * R-9 (Cache-/Re-Routing-Korrektheit): Layout-Signaturen.

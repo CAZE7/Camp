@@ -61,4 +61,35 @@ describe('planningLength — die eine Längenregel', () => {
     // begründeten Wert wählen können.
     expect(DEFAULT_EDGE_LENGTH).toBe(meters(1));
   });
+
+  it('nutzt bei lengthIsAssumption das Maximum aus Planungsannahme und gerouteter Länge, lässt explizite Längen aber autoritativ', () => {
+    const routes = new Map<string, number>([
+      ['e-assumed-longer', 8 * PX_PER_METER],
+      ['e-assumed-shorter', 1 * PX_PER_METER],
+      ['e-explicit', 8 * PX_PER_METER],
+      ['e-missing', 6.5 * PX_PER_METER],
+    ]);
+    expect(
+      planningLength(
+        { id: 'e-assumed-longer', source: 'a', target: 'b', data: { length: 3, lengthIsAssumption: true } },
+        at({}),
+        routes
+      )
+    ).toBe(8);
+    expect(
+      planningLength(
+        { id: 'e-assumed-shorter', source: 'a', target: 'b', data: { length: 3, lengthIsAssumption: true } },
+        at({}),
+        routes
+      )
+    ).toBe(3);
+    expect(
+      planningLength(
+        { id: 'e-explicit', source: 'a', target: 'b', data: { length: 3, lengthIsAssumption: false } },
+        at({}),
+        routes
+      )
+    ).toBe(3);
+    expect(planningLength({ id: 'e-missing', source: 'a', target: 'b' }, at({}), routes)).toBe(6.5);
+  });
 });

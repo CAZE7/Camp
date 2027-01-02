@@ -139,7 +139,8 @@ function cumulativeDropAtIndexed(
   currentsByEdgeId: CableCurrentByEdgeId,
   visited: Set<string>,
   memo?: Map<string, PathDropResult>,
-  domain: VoltageDropDomain = 'DC_12V'
+  domain: VoltageDropDomain = 'DC_12V',
+  routeLengthPxByEdgeId?: ReadonlyMap<string, number>
 ): IndexedDropResult {
   if (visited.has(nodeId)) return { result: NO_DROP, hitCycle: true };
   const cached = memo?.get(nodeId);
@@ -174,7 +175,7 @@ function cumulativeDropAtIndexed(
       const I = currentFromMap(currentsByEdgeId, edge.id);
       const ownDrop = edgeVoltageDrop(
         I,
-        planningLength(edge, pointOf) ?? defaultLength,
+        planningLength(edge, pointOf, routeLengthPxByEdgeId) ?? defaultLength,
         edgeCrossSection(edge)
       );
       const sub = cumulativeDropAtIndexed(
@@ -185,7 +186,8 @@ function cumulativeDropAtIndexed(
         currentsByEdgeId,
         visited,
         memo,
-        domain
+        domain,
+        routeLengthPxByEdgeId
       );
       if (sub.hitCycle) hitCycle = true;
 
@@ -415,7 +417,9 @@ export function sizeDcEdges(
   sysVoltage: Volts,
   nodeMap: Map<string, Node> = new Map(nodes.map((n) => [n.id, n])),
   /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
-  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>,
+  /** Optionale geroutete Kabellängen in Canvas-Pixeln (`edgeId` → px). */
+  routeLengthPxByEdgeId?: ReadonlyMap<string, number>
 ): void {
   const priorCrossSectionByEdge = capturePriorCrossSections(dcEdges, previousCrossSectionsByEdgeId);
   const pointOf = (id: string) => nodeMap.get(id)?.position;
@@ -431,7 +435,9 @@ export function sizeDcEdges(
       incomingByTarget,
       currentsByEdgeId,
       dropVisited,
-      dropMemo
+      dropMemo,
+      'DC_12V',
+      routeLengthPxByEdgeId
     );
     return result.hasSupplyPath ? result.supply : result.any;
   };
@@ -499,7 +505,7 @@ export function sizeDcEdges(
     // dimensioniert — nicht mit einem Einzelpanel-Wert.
     const pvDesignI = solarEdgeDesignCurrentOf(nodes, edge, topologyEdges, solarTopology);
     const sizingI = maxAmps(I, pvDesignI);
-    const length = planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH;
+    const length = planningLength(edge, pointOf, routeLengthPxByEdgeId) ?? DEFAULT_EDGE_LENGTH;
     const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
 
     let requiredCs: Mm2 = MIN_CROSS_SECTION;
@@ -546,7 +552,11 @@ export function sizeDcEdges(
       const I = currentFromMap(currentsByEdgeId, edge.id);
       const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
       const cumAtSource = dropAt(edge.source);
-      const ownDrop = edgeVoltageDrop(I, planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH, currentCs);
+      const ownDrop = edgeVoltageDrop(
+        I,
+        planningLength(edge, pointOf, routeLengthPxByEdgeId) ?? DEFAULT_EDGE_LENGTH,
+        currentCs
+      );
 
       const budget = dcEdgeDropBudgetOf(edge);
       if (budget === null) continue;
@@ -612,7 +622,7 @@ export function sizeDcEdges(
         if (cs >= MAX_CROSS_SECTION) continue;
         const own = edgeVoltageDrop(
           currentFromMap(currentsByEdgeId, edge.id),
-          planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH,
+          planningLength(edge, pointOf, routeLengthPxByEdgeId) ?? DEFAULT_EDGE_LENGTH,
           cs
         );
         if (!victim || own > victimDrop) {
@@ -989,7 +999,9 @@ export function sizeAcEdges(
   edges: CableEdge[],
   nodes: Node[],
   /** Vorherige Querschnitte regenerierter Auto-Kanten zur Datenblatt-Invalidierung. */
-  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>
+  previousCrossSectionsByEdgeId?: ReadonlyMap<string, number>,
+  /** Optionale geroutete Kabellängen in Canvas-Pixeln (`edgeId` → px). */
+  routeLengthPxByEdgeId?: ReadonlyMap<string, number>
 ): void {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const acEdges = edges.filter((edge) => isAcEdge(edge, nodeMap));
@@ -1012,7 +1024,8 @@ export function sizeAcEdges(
       currentsByEdgeId,
       acDropVisited,
       acDropMemo,
-      'AC_230V'
+      'AC_230V',
+      routeLengthPxByEdgeId
     );
     return result.hasSupplyPath ? result.supply : result.any;
   };
@@ -1044,7 +1057,7 @@ export function sizeAcEdges(
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     const I = currentFromMap(currentsByEdgeId, edge.id);
-    const length = planningLength(edge, pointOf) ?? DEFAULT_AC_LENGTH;
+    const length = planningLength(edge, pointOf, routeLengthPxByEdgeId) ?? DEFAULT_AC_LENGTH;
 
     // AUDIT CRASH-001: unbekannte Querschnitte auf die Normreihe anheben (nie verkleinern),
     // > MAX_CROSS_SECTION auf die größte Normstufe absichern + Warnmarke.
@@ -1132,7 +1145,7 @@ export function sizeAcEdges(
   const upsizedEdges = new Set<CableEdge>();
   const totalAcDropOf = (edge: CableEdge): Volts => {
     const I = currentFromMap(currentsByEdgeId, edge.id);
-    const length = planningLength(edge, pointOf) ?? DEFAULT_AC_LENGTH;
+    const length = planningLength(edge, pointOf, routeLengthPxByEdgeId) ?? DEFAULT_AC_LENGTH;
     const cs = edgeCrossSection(edge, MIN_CROSS_SECTION);
     return addVolts(acDropAt(edge.source), edgeVoltageDrop(I, length, cs));
   };
@@ -1153,7 +1166,7 @@ export function sizeAcEdges(
         if (cs >= MAX_CROSS_SECTION) continue;
         const own = edgeVoltageDrop(
           currentFromMap(currentsByEdgeId, candidate.id),
-          planningLength(candidate, pointOf) ?? DEFAULT_AC_LENGTH,
+          planningLength(candidate, pointOf, routeLengthPxByEdgeId) ?? DEFAULT_AC_LENGTH,
           cs
         );
         if (own > victimDrop) {
