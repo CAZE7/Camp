@@ -79,39 +79,53 @@ export function HeizungSeoContent() {
           </div>
 
           <figure className="mt-6 max-w-4xl">
-            <figcaption className="caption-xs mb-2 text-ink-soft">
-              Verwendete thermodynamische Konstanten des Berechnungsmodells (`lib/heizlast.ts`).
+            <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+              <span className="caption-xs text-ink-soft">
+                Verwendete thermodynamische Konstanten des Berechnungsmodells.
+              </span>
+              <span
+                data-testid="heizung-table-scroll-cue-constants"
+                className="caption-xs font-medium text-ink-soft sm:hidden"
+              >
+                Seitlich wischen →
+              </span>
             </figcaption>
-            <div
-              role="group"
-              aria-label="Tabelle: Thermodynamische Modellkonstanten"
-              tabIndex={0}
-              className="overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
-            >
-              <table className="w-full text-base">
-                <thead>
-                  <tr className="border-b border-rule">
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Größe
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Wert im Modell
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Bedeutung
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="text-ink-soft">
-                  {THERMO_CONSTANT_ROWS.map((row) => (
-                    <tr key={row.symbol} className="border-b border-rule last:border-b-0">
-                      <td className="px-3 py-2 font-mono text-ink">{row.symbol}</td>
-                      <td className="px-3 py-2 font-mono">{row.value}</td>
-                      <td className="px-3 py-2">{row.meaning}</td>
+            <div className="relative">
+              <div
+                role="group"
+                aria-label="Tabelle: Thermodynamische Modellkonstanten"
+                tabIndex={0}
+                className="overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+              >
+                <table className="w-full text-base">
+                  <thead>
+                    <tr className="border-b border-rule">
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Größe
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Wert im Modell
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Bedeutung
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="text-ink-soft">
+                    {THERMO_CONSTANT_ROWS.map((row) => (
+                      <tr key={row.symbol} className="border-b border-rule last:border-b-0">
+                        <td className="px-3 py-2 font-mono text-ink">{row.symbol}</td>
+                        <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">{row.value}</td>
+                        <td className="px-3 py-2">{row.meaning}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-px right-px w-6 bg-gradient-to-l from-bone to-transparent sm:hidden"
+              />
             </div>
           </figure>
         </section>
@@ -126,47 +140,65 @@ export function HeizungSeoContent() {
             aller sechs hinterlegten Standheizungen (Diesel und Gas).
           </p>
           <figure className="mt-4">
-            <figcaption className="caption-xs mb-2 text-ink-soft">
-              Vollständiger Heizgeräte-Katalog mit minimaler und maximaler Heizleistung in Watt.
+            <figcaption className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+              <span className="caption-xs text-ink-soft">
+                Vollständiger Heizgeräte-Katalog mit minimaler und maximaler Heizleistung in Watt.
+              </span>
+              <span
+                data-testid="heizung-table-scroll-cue-catalog"
+                className="caption-xs font-medium text-ink-soft sm:hidden"
+              >
+                Seitlich wischen →
+              </span>
             </figcaption>
-            <div
-              role="group"
-              aria-label="Tabelle: Heizgeräte-Katalog"
-              tabIndex={0}
-              className="overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
-            >
-              <table className="w-full text-base">
-                <thead>
-                  <tr className="border-b border-rule">
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Modell
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Energieträger
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Min. Leistung
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Max. Leistung
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
-                      Einsatzbereich
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="text-ink-soft">
-                  {HEATER_CATALOG.map((heater) => (
-                    <tr key={heater.id} className="border-b border-rule last:border-b-0">
-                      <td className="px-3 py-2 font-medium text-ink">{heater.name}</td>
-                      <td className="px-3 py-2">{heater.type}</td>
-                      <td className="px-3 py-2 font-mono">{heater.minPower} W</td>
-                      <td className="px-3 py-2 font-mono">{heater.maxPower} W</td>
-                      <td className="px-3 py-2">{heater.description}</td>
+            <div className="relative">
+              <div
+                role="group"
+                aria-label="Tabelle: Heizgeräte-Katalog"
+                tabIndex={0}
+                className="overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+              >
+                <table className="w-full text-base">
+                  <thead>
+                    <tr className="border-b border-rule">
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Modell
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Energieträger
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Min. Leistung
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Max. Leistung
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium text-ink">
+                        Einsatzbereich
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="text-ink-soft">
+                    {HEATER_CATALOG.map((heater) => (
+                      <tr key={heater.id} className="border-b border-rule last:border-b-0">
+                        <td className="px-3 py-2 font-medium text-ink">{heater.name}</td>
+                        <td className="px-3 py-2">{heater.type}</td>
+                        <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">
+                          {heater.minPower} W
+                        </td>
+                        <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">
+                          {heater.maxPower} W
+                        </td>
+                        <td className="px-3 py-2">{heater.description}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-px right-px w-6 bg-gradient-to-l from-bone to-transparent sm:hidden"
+              />
             </div>
           </figure>
         </section>

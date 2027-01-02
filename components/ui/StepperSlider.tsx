@@ -46,16 +46,9 @@ export function StepperSlider({
   };
 
   return (
-    // Designkonzept 2026-10 (Touch & Knöpfe): 4 px Radius, keine Karte mit
-    // Schatten, Kante in --control-border (≥ 3:1). Der Regler selbst ist
-    // 44 px hoch, damit der 28-px-Daumen eine Trefferfläche hat; Akzent ist
-    // Oxid — Moos ist ein Status und nie die Farbe eines Bedienelements.
-    <div
-      className={cn(
-        'flex w-full items-center gap-3 rounded border border-control-border bg-surface-panel p-3',
-        className
-      )}
-    >
+    // Designkonzept 2026-10 (Touch & Knöpfe): offene, rahmenlose Zeile ohne
+    // Karte-in-Karte-Kasten; 44-px-Trefferflächen für Tasten und Regler.
+    <div className={cn('flex w-full items-center gap-3 py-1', className)}>
       <button
         type="button"
         onClick={handleDecrement}
@@ -66,7 +59,7 @@ export function StepperSlider({
         <Minus size={18} aria-hidden="true" />
       </button>
 
-      <div className="flex flex-1 flex-col items-center justify-center gap-1 px-1">
+      <div className="flex flex-1 flex-col items-center justify-center gap-0.5 px-1">
         <input
           type="range"
           min={min}
@@ -77,7 +70,7 @@ export function StepperSlider({
           aria-label={sliderAriaLabel}
           className="range-slider w-full"
         />
-        <span className="mt-1 rounded border border-control-border bg-surface-raised px-2.5 py-0.5 text-xs font-semibold text-ink tabular-nums select-none">
+        <span className="caption-xs font-mono font-medium text-ink-soft tabular-nums select-none">
           {formatFixedDe(value, step < 1 ? 1 : 0)}
           {unit}
         </span>

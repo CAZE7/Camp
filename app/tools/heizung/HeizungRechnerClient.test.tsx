@@ -478,11 +478,13 @@ describe('HeizungRechnerClient handoff', () => {
     const resultsCard = document.getElementById('section-ergebnis')!;
     expect(resultsCard.className).toContain('border-rule');
 
-    // ValidationCard keeps status semantics without a four-sided box border
-    const validationBox = within(resultsCard).getByText('Auslegung passt').closest('.warn-card');
-    expect(validationBox).not.toBeNull();
-    expect(validationBox?.className).toContain('border-0');
-    expect(validationBox?.className).toContain('rounded-none');
+    // ValidationCard uses a flat hairline-accented status band instead of a boxed .warn-card
+    const statusBand = within(resultsCard).getByTestId('heizung-status-band');
+    expect(statusBand).toHaveAttribute('role', 'status');
+    expect(statusBand.className).not.toContain('warn-card');
+    expect(statusBand.className).toContain('border-0');
+    expect(statusBand.className).toContain('border-l-2');
+    expect(statusBand.className).toContain('rounded-none');
 
     // No nested four-sided border-oxide or border-rule boxes inside the main result or expanded details disclosure
     expect(resultsCard.querySelector('.border-oxide\\/30')).toBeNull();
@@ -496,5 +498,48 @@ describe('HeizungRechnerClient handoff', () => {
       (el) => el.closest('details') === details && el.classList.contains('border')
     );
     expect(fourSidedBoxes).toHaveLength(0);
+  });
+
+  it('renders open hairline-divided input sections without Card wrappers, limits .kicker to at most 2, and updates SVG thermal visuals live', () => {
+    const { container } = render(<HeizungRechnerClient />);
+
+    // At most 2 .kicker uppercase anchors on the page (page header + primary Watt result label)
+    const kickers = container.querySelectorAll('.kicker');
+    expect(kickers.length).toBeLessThanOrEqual(2);
+    expect(Array.from(kickers).map((el) => el.textContent?.trim())).toEqual([
+      'Werkzeug',
+      'Benötigte Heizleistung',
+    ]);
+
+    // Zero data-slot="card" wrappers in the left input column
+    for (const id of [
+      'section-fahrzeug',
+      'section-heizgeraet',
+      'section-temperatur',
+      'section-daemmung',
+      'section-erweitert',
+    ]) {
+      const section = document.getElementById(id);
+      expect(section).not.toBeNull();
+      expect(section?.tagName).toBe('SECTION');
+      expect(section?.getAttribute('data-slot')).toBeNull();
+      expect(section?.querySelector('[data-slot="card"]')).toBeNull();
+    }
+
+    // Both data-driven SVG thermal visuals render inside ResultsView
+    const modulationBar = screen.getByTestId('heizung-modulation-bar');
+    const splitBar = screen.getByTestId('heizung-loss-split-bar');
+    const modSvg = modulationBar.querySelector('svg[role="img"]');
+    const splitSvg = splitBar.querySelector('svg[role="img"]');
+    expect(modSvg).not.toBeNull();
+    expect(splitSvg).not.toBeNull();
+
+    const initialModLabel = modSvg?.getAttribute('aria-label');
+    const initialSplitLabel = splitSvg?.getAttribute('aria-label');
+
+    // Changing insulation thickness updates both SVG visuals live
+    fireEvent.click(screen.getByRole('button', { name: /0\s*mm/i }));
+    expect(modSvg?.getAttribute('aria-label')).not.toBe(initialModLabel);
+    expect(splitSvg?.getAttribute('aria-label')).not.toBe(initialSplitLabel);
   });
 });
