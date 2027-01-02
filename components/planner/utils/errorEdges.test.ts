@@ -341,4 +341,104 @@ describe('markErrorEdgesZIndex — Vorberechnung pro Durchlauf & Einlinien-Cache
     expect(marked.find((e) => e.id === 'e-starter')?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
     expect(marked.find((e) => e.id === 'e-house')?.zIndex).toBeUndefined();
   });
+
+  it('isolates 48 V DC upstream drop from healthy 230 V AC inverter output and flags multi-hop AC violations', async () => {
+    const { relevantCumulativeDrop } = await import('../../../lib/autoWire/sizing');
+    const { volts } = await import('../../../lib/units');
+    const nodes: Node[] = [
+      {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '48V Bank', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4', role: 'house' },
+      },
+      {
+        id: 'inv-48',
+        type: 'inverter',
+        position: { x: 240, y: 0 },
+        data: { label: 'WR 3000W', watts: 3000, continuousPower: 3000 },
+      },
+      {
+        id: 'ac-out-load',
+        type: 'consumer230v',
+        position: { x: 480, y: 0 },
+        data: { label: 'Steckdose', watts: 2000 },
+      },
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 240 },
+        data: { label: 'Landstrom', rating: 16 },
+      },
+      {
+        id: 'ts',
+        type: 'transferSwitch',
+        position: { x: 240, y: 240 },
+        data: { label: 'NVS', interlocked: true },
+      },
+      {
+        id: 'ac-hop2-load',
+        type: 'consumer230v',
+        position: { x: 480, y: 240 },
+        data: { label: 'Induktion', watts: 3200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-dc-heavy',
+        source: 'bat-48',
+        target: 'inv-48',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 12, crossSection: 6 },
+      },
+      {
+        id: 'e-ac-healthy',
+        source: 'inv-48',
+        target: 'ac-out-load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 10, crossSection: 2.5 },
+      },
+      {
+        id: 'e-ac-hop1',
+        source: 'shore',
+        target: 'ts',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_shore_in',
+        data: { edgeDomain: 'AC_230V', length: 15, crossSection: 2.5 },
+      },
+      {
+        id: 'e-ac-hop2',
+        source: 'ts',
+        target: 'ac-hop2-load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 15, crossSection: 2.5 },
+      },
+    ];
+    const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+    const marked = markErrorEdgesZIndex(
+      edges,
+      nodes,
+      (sourceId, domain) =>
+        Number(
+          relevantCumulativeDrop(
+            sourceId,
+            nodeMap,
+            edges,
+            nodes,
+            domain === 'AC_230V' ? volts(230) : volts(51.2),
+            domain
+          )
+        ),
+      undefined,
+      edges
+    );
+
+    expect(marked.find((e) => e.id === 'e-dc-heavy')?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    expect(marked.find((e) => e.id === 'e-ac-healthy')?.zIndex).toBeUndefined();
+    expect(marked.find((e) => e.id === 'e-ac-hop1')?.zIndex).toBeUndefined();
+    expect(marked.find((e) => e.id === 'e-ac-hop2')?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+  });
 });

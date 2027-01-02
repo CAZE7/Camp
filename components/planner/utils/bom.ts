@@ -11,7 +11,7 @@
  *    zuordnen, aus dem sie stammt.
  */
 import type { Edge, Node } from '@xyflow/react';
-import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
+import { relevantCumulativeDrop, type VoltageDropDomain } from '../../../lib/autoWire/sizing';
 import { handlePolarity } from '../../../lib/domain/connectionPolicy';
 import { resolveFusedBusbarPlusSlotForEdge } from '../../../lib/domain/fusedBusbar';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
@@ -477,7 +477,7 @@ function formatScheduleFuseLabel(
 export interface BuildCableScheduleOptions {
   routeOf?: RouteLookup;
   plannerErrors?: readonly PlannerError[];
-  pathDropVoltsOf?: (nodeId: string) => number;
+  pathDropVoltsOf?: (nodeId: string, domain?: VoltageDropDomain) => number;
   dcVoltageIslands?: DcVoltageIslandModel;
   currentModel?: CableCurrentModel;
 }
@@ -535,13 +535,19 @@ export function buildCableSchedule(
   const dcVoltageIslands = options.dcVoltageIslands ?? currentModel.dcVoltageIslands;
   const currentsByEdgeId = currentModel.byEdgeId;
   const dropCache = new Map<string, number>();
-  const resolveCumulativeDropVolts = (sourceNodeId: string, islandVoltageV: number): number => {
-    if (pathDropVoltsOf) return pathDropVoltsOf(sourceNodeId);
-    const cacheKey = `${sourceNodeId}:${islandVoltageV}`;
+  const resolveCumulativeDropVolts = (
+    sourceNodeId: string,
+    voltageV: number,
+    domain: VoltageDropDomain
+  ): number => {
+    if (pathDropVoltsOf && (domain === 'DC_12V' || pathDropVoltsOf.length >= 2)) {
+      return pathDropVoltsOf(sourceNodeId, domain);
+    }
+    const cacheKey = `${domain}:${sourceNodeId}:${voltageV}`;
     const cached = dropCache.get(cacheKey);
     if (cached !== undefined) return cached;
     const computed = Number(
-      relevantCumulativeDrop(sourceNodeId, nodesMap, edgesList, nodesList, volts(islandVoltageV))
+      relevantCumulativeDrop(sourceNodeId, nodesMap, edgesList, nodesList, volts(voltageV), domain)
     );
     dropCache.set(cacheKey, computed);
     return computed;
@@ -611,8 +617,10 @@ export function buildCableSchedule(
     } else {
       const cumulativeDropVolts =
         domain === 'DC_12V' && edgeDcVoltage.voltageV !== null
-          ? resolveCumulativeDropVolts(edge.source, edgeDcVoltage.voltageV)
-          : 0;
+          ? resolveCumulativeDropVolts(edge.source, edgeDcVoltage.voltageV, 'DC_12V')
+          : domain === 'AC_230V'
+            ? resolveCumulativeDropVolts(edge.source, evaluation.sysVoltage, 'AC_230V')
+            : 0;
       const dropResult = hasVoltageDropError({
         isAC: evaluation.isAC,
         I: evaluation.I,
