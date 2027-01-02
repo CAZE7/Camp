@@ -200,4 +200,32 @@ describe('StepperSlider', () => {
     expect(fallbackDecIcon).toHaveAttribute('aria-hidden', 'true');
     expect(fallbackIncIcon).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it('renders as a borderless row without a bordered value badge while keeping 44px touch targets', () => {
+    const handleChange = vi.fn();
+    const { container } = render(
+      <StepperSlider
+        min={5}
+        max={30}
+        step={0.5}
+        value={20}
+        onChange={handleChange}
+        unit="°C"
+        ariaLabel="Innentemperatur"
+      />
+    );
+
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).not.toContain('border-control-border');
+    expect(root.className).not.toContain('bg-surface-panel');
+
+    const valueReadout = screen.getByText('20,0°C');
+    expect(valueReadout.className).not.toContain('border');
+    expect(valueReadout.className).toContain('tabular-nums');
+
+    expect(screen.getByRole('button', { name: 'Innentemperatur verringern' }).className).toContain(
+      'min-h-11'
+    );
+    expect(screen.getByRole('button', { name: 'Innentemperatur erhöhen' }).className).toContain('min-h-11');
+  });
 });
