@@ -32,7 +32,7 @@ import { useRevisionGatedSnapshot } from './hooks/useRevisionGatedSnapshot';
 import { calculateCrossSection, calculateMaxFuse, getSingleConductorModelLimit } from '../../lib/electrical';
 import { calculateInverterDcInputCurrent } from '../../lib/domain/converterEfficiency';
 import { verificationReportFor } from './utils/verificationWarnings';
-import { useCableRouteFinalValidation } from '../edges/utils/cableRouteStore';
+import { useCableRouteFinalValidation, useSettledCableRouteLengths } from '../edges/utils/cableRouteStore';
 import { VDE_SOLAR_VMP_VOLTAGE, dischargeFloorVoltage, getSystemVoltage } from '../../lib/vde-standards';
 import { WATER_VERIFICATION_SCOPE_SHORT } from '../../lib/water/verificationScope';
 import { cn } from '@/lib/utils';
@@ -631,11 +631,12 @@ export function ExpertPanelDrawer({
   );
   const { nodes, edges } = electricGraph;
   const routingValidation = useCableRouteFinalValidation();
+  const routeLengthPxByEdgeId = useSettledCableRouteLengths();
   const currentTopology = useMemo(() => graphTopologyFingerprint(nodes, edges), [nodes, edges]);
   const autoWireIssues = useMemo(() => {
     if (!autoWireSummary) return { hasIssues: false, edgeWarnings: 0, failedRules: 0, routingInvalid: false };
     const edgeWarnings = edges.filter((e) => Boolean(e.data?.fuseWarning || e.data?.dropWarning)).length;
-    const failedRules = verificationReportFor(nodes, edges).coverage.failed;
+    const failedRules = verificationReportFor(nodes, edges, routeLengthPxByEdgeId).coverage.failed;
     const routingInvalid = routingValidation?.status === 'INVALID';
     return {
       hasIssues: edgeWarnings > 0 || failedRules > 0 || routingInvalid,
@@ -643,7 +644,7 @@ export function ExpertPanelDrawer({
       failedRules,
       routingInvalid,
     };
-  }, [autoWireSummary, edges, nodes, routingValidation]);
+  }, [autoWireSummary, edges, nodes, routeLengthPxByEdgeId, routingValidation]);
 
   const currentKnowledge = useMemo(
     () => resolveExpertKnowledge(selectedNodes.at(0)?.type, domainCapabilities.hasElectricalVerification),

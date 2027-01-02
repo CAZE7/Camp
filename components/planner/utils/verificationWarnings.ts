@@ -1,4 +1,5 @@
 import type { Node } from '../../../lib/domain/graph';
+import type { RouteLengthPxByEdgeId } from '../../../lib/verify/graph';
 import {
   isCoverageEvent,
   rulesForContext,
@@ -47,12 +48,24 @@ import { toPlainGerman } from './plainGerman';
  */
 export const PLANNER_VERIFICATION_OPTIONS = { profile: 'PRACTICE', context: 'VEHICLE' } as const;
 
+function hasRouteLengths(routeLengthPxByEdgeId: RouteLengthPxByEdgeId | undefined): boolean {
+  if (!routeLengthPxByEdgeId) return false;
+  if (routeLengthPxByEdgeId instanceof Map) return routeLengthPxByEdgeId.size > 0;
+  return Object.keys(routeLengthPxByEdgeId).length > 0;
+}
+
 /** Vollständiger Prüfbericht für den aktuellen Plan (reine Funktion). */
 export function verificationReportFor(
   nodes: readonly Node[],
-  edges: readonly Edge<CableEdgeData>[]
+  edges: readonly Edge<CableEdgeData>[],
+  routeLengthPxByEdgeId?: RouteLengthPxByEdgeId
 ): VerificationReport {
-  return verifyPlan({ nodes, edges, options: { ...PLANNER_VERIFICATION_OPTIONS } });
+  return verifyPlan({
+    nodes,
+    edges,
+    options: { ...PLANNER_VERIFICATION_OPTIONS },
+    ...(hasRouteLengths(routeLengthPxByEdgeId) ? { routeLengthPxByEdgeId } : {}),
+  });
 }
 
 const PROVENANCE_LABEL: Record<AuditEvent['provenance'], string> = {

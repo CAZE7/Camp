@@ -2265,6 +2265,64 @@ describe('lib/verify/powerPath — Vollkreis-DC-Rückleiter, Regel M und abgelei
       )
     ).toBe(true);
   });
+
+  it('meldet VDR-001 für 12V/120W/4mm² mit 1,5m-Annahme und 450px-Route, aber nicht bei expliziter Länge', () => {
+    const bat = {
+      ...fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+      }),
+      position: { x: 0, y: 0 },
+    };
+    const load = {
+      ...fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+      position: { x: 450, y: 0 },
+    };
+    const assumedEdges = [
+      fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 4,
+        length: 1.5,
+        lengthIsAssumption: true,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', {
+        crossSection: 4,
+        length: 1.5,
+        lengthIsAssumption: true,
+      }),
+    ];
+
+    const assumedReport = verifyPlan({
+      nodes: [bat, load],
+      edges: assumedEdges,
+      routeLengthPxByEdgeId: { 'e-plus': 450, 'e-minus': 450 },
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    const assumedVdr = assumedReport.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION'
+    );
+    expect(assumedVdr).toBeDefined();
+    expect(assumedVdr!.details?.voltageDropTrace?.lengthM).toBeCloseTo(9, 6);
+    expect(assumedVdr!.details?.voltageDropTrace?.lengthIsAssumption).toBe(true);
+
+    const explicitEdges = assumedEdges.map((edge) => ({
+      ...edge,
+      data: { ...edge.data, lengthIsAssumption: false },
+    }));
+    const explicitReport = verifyPlan({
+      nodes: [bat, load],
+      edges: explicitEdges,
+      routeLengthPxByEdgeId: { 'e-plus': 450, 'e-minus': 450 },
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      explicitReport.events.some((ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION')
+    ).toBe(false);
+  });
 });
 
 describe('lib/verify/powerPath — VDR-002 Cache-Parität und Skalierung', () => {

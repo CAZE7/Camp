@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
@@ -6,6 +6,8 @@ import type { PlannerFlowNode } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import * as autoFixPlanModule from '../../../lib/verify/autoFixPlan';
 import { fixtureEdge, fixtureNode, houseBattery } from '../../../lib/verify/planFixtures';
+import { clearCableRoutes, publishCableRoutes } from '../../edges/utils/cableRouteStore';
+import type { PathResult } from '../../edges/utils/pathfinding';
 import { verificationReportFor, verificationWarnings } from '../utils/verificationWarnings';
 import { useAutoFixReview } from './useAutoFixReview';
 
@@ -76,6 +78,8 @@ describe('useAutoFixReview', () => {
   });
 
   afterEach(() => {
+    cleanup();
+    clearCableRoutes();
     vi.restoreAllMocks();
   });
 
@@ -206,5 +210,86 @@ describe('useAutoFixReview', () => {
     expect(result.current.canRunAutoFix).toBe(false);
     expect(result.current.autoFixOpen).toBe(false);
     expect(result.current.canOpenAutoFixReview).toBe(false);
+  });
+
+  it('reicht gesetzte geroutete Längen aus cableRouteStore an computeAutoFixPlan durch', () => {
+    const nodes: PlannerFlowNode[] = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        internalResistance: 5,
+      }) as unknown as PlannerFlowNode,
+      fixtureNode('load1', 'consumer', {
+        label: 'Kühlbox',
+        watts: 120,
+        hours: 8,
+      }) as unknown as PlannerFlowNode,
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }) as unknown as PlannerFlowNode,
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 4,
+        length: 1.5,
+        lengthIsAssumption: true,
+        fuseSize: 15,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }) as Edge<CableEdgeData>,
+      fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', {
+        crossSection: 4,
+        length: 1.5,
+        lengthIsAssumption: true,
+      }) as Edge<CableEdgeData>,
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', {
+        crossSection: 16,
+        length: 0.4,
+      }) as Edge<CableEdgeData>,
+    ];
+    const makeRoute = (length: number): PathResult => ({
+      path: `M 0 0 L ${length} 0`,
+      labelX: length / 2,
+      labelY: 0,
+      offsetX: 0,
+      offsetY: 0,
+      waypoints: [
+        { x: 0, y: 0 },
+        { x: length, y: 0 },
+      ],
+      length,
+      bends: 0,
+      crossings: 0,
+      usedSearch: 'catalog',
+      fallbackHitsObstacles: false,
+      tightMarginUsed: false,
+      locked: false,
+    });
+    const routeLengths = new Map<string, number>([
+      ['e-plus', 450],
+      ['e-minus', 450],
+    ]);
+    publishCableRoutes(
+      new Map<string, PathResult>([
+        ['e-plus', makeRoute(450)],
+        ['e-minus', makeRoute(450)],
+      ])
+    );
+    usePlannerStore.setState({ nodes, edges, electricalRevision: 2 });
+
+    const warnings = verificationWarnings(verificationReportFor(nodes, edges, routeLengths));
+    expect(warnings.some((w) => w.ruleId === 'VDR-001-voltage-drop-edge')).toBe(true);
+
+    const { result } = renderHook(() => useAutoFixReview({ warnings, active: true }));
+    expect(result.current.canOpenAutoFixReview).toBe(true);
+    expect(result.current.autoFixContext?.routeLengthPxByEdgeId).toBeInstanceOf(Map);
+    const upgraded = (result.current.autoFixContext?.plan.edgeDiffs ?? []).filter(
+      (diff) =>
+        (diff.edgeId === 'e-plus' || diff.edgeId === 'e-minus') &&
+        typeof diff.proposed.crossSection === 'number' &&
+        diff.proposed.crossSection > 4
+    );
+    expect(upgraded.length).toBeGreaterThan(0);
   });
 });

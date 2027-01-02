@@ -25,6 +25,12 @@ import * as printReportModule from './utils/printReport';
 const routes = new Map<string, { length: number }>();
 vi.mock('../edges/utils/cableRouteStore', () => ({
   getCableRoute: (edgeId: string) => routes.get(edgeId),
+  getSettledCableRouteLengths: () =>
+    new Map(
+      Array.from(routes.entries())
+        .filter(([, route]) => Number.isFinite(route.length) && route.length > 0)
+        .map(([edgeId, route]) => [edgeId, route.length] as const)
+    ),
   subscribeValidation: () => () => undefined,
   getCableRouteFinalValidation: () => undefined,
 }));

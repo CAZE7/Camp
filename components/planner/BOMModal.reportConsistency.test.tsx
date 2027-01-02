@@ -34,6 +34,7 @@ vi.mock('./utils/printReport', async (importOriginal) => {
 
 vi.mock('../edges/utils/cableRouteStore', () => ({
   getCableRoute: () => undefined,
+  getSettledCableRouteLengths: () => new Map<string, number>(),
   subscribeValidation: () => () => undefined,
   getCableRouteFinalValidation: () => undefined,
 }));

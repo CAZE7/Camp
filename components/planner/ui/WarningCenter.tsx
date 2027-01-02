@@ -569,6 +569,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
       plan={autoFixContext?.plan ?? null}
       nodes={autoFixContext?.nodes ?? []}
       edges={autoFixContext?.edges ?? []}
+      routeLengthPxByEdgeId={autoFixContext?.routeLengthPxByEdgeId}
       canMutatePlan={canRunAutoFix}
       onApply={handleApplyAutoFix}
       returnFocusRef={triggerRef}

@@ -1,6 +1,8 @@
 import type { CustomHardwarePreset } from '../../../lib/domain/customPresets';
+import type { RouteLengthPxByEdgeId } from '../../../lib/verify/graph';
 import { WATER_VERIFICATION_SCOPE_SHORT } from '../../../lib/water/verificationScope';
 import type { PlannerState } from '../../../store/slices/types';
+import { getSettledCableRouteLengths } from '../../edges/utils/cableRouteStore';
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 import type { PlannerValidationState } from '../hooks/usePlannerValidation';
 import {
@@ -95,7 +97,8 @@ function buildWaterDraftAssessment(
 export function buildPlanExportSnapshot(
   state: PlanExportStateInput,
   sharedValidation: SharedValidationInput = null,
-  customPresets?: readonly CustomHardwarePreset[]
+  customPresets?: readonly CustomHardwarePreset[],
+  routeLengthPxByEdgeId: RouteLengthPxByEdgeId = getSettledCableRouteLengths()
 ): PlanExportSnapshot {
   const {
     nodes,
@@ -148,7 +151,7 @@ export function buildPlanExportSnapshot(
   }
 
   const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [], customPresets });
-  const report = verificationReportFor(nodes, edges);
+  const report = verificationReportFor(nodes, edges, routeLengthPxByEdgeId);
   const rawSummary = verificationSummary(report);
   const componentCount = nodes.length;
   const empty = componentCount === 0;

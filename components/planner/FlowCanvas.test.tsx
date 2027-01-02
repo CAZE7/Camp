@@ -228,12 +228,15 @@ vi.mock('@xyflow/react', async () => {
 // hier nicht geprüft (dafür existieren CableEdge/WaterPipeEdge-Tests).
 vi.mock('../edges/utils/cableRouteStore', () => {
   const emptyRoutes = new Map();
+  const emptyRouteLengths = new Map<string, number>();
   return {
     CableRouteSync: () => null,
     useCableRoute: () => undefined,
     useCableRoutes: () => emptyRoutes,
     publishCableRoutes: vi.fn(),
     getCableRoute: () => undefined,
+    getSettledCableRouteLengths: () => emptyRouteLengths,
+    useSettledCableRouteLengths: () => emptyRouteLengths,
   };
 });
 

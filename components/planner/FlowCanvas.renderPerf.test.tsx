@@ -100,12 +100,15 @@ vi.mock('./hooks/useDashboardMetrics', () => ({
   }),
 }));
 
+const emptyMockRouteLengths = new Map<string, number>();
 vi.mock('../edges/utils/cableRouteStore', () => ({
   CableRouteSync: () => null,
   useCableRoute: (id: string) => mockCableRoutes.get(id),
   useCableRoutes: () => mockCableRoutes,
   publishCableRoutes: vi.fn(),
   getCableRoute: (id: string) => mockCableRoutes.get(id),
+  getSettledCableRouteLengths: () => emptyMockRouteLengths,
+  useSettledCableRouteLengths: () => emptyMockRouteLengths,
 }));
 
 vi.mock('../../store/usePlannerStore', () => {

@@ -144,7 +144,9 @@ export function planFingerprintHash(input: VerificationInput): string {
         ).sort(([a], [b]) => a.localeCompare(b))
       : undefined;
   const routeLengths: Record<string, number> | undefined =
-    routeLengthEntries !== undefined ? Object.fromEntries(routeLengthEntries) : undefined;
+    routeLengthEntries !== undefined && routeLengthEntries.length > 0
+      ? Object.fromEntries(routeLengthEntries)
+      : undefined;
   return fingerprint(
     canonical({
       nodes,

@@ -856,4 +856,52 @@ describe('lib/verify/graph — PV-Durchführungen auf Solar-Vmp-Basis', () => {
     expect(missing?.lengthM).toBeNull();
     expect(missing?.lengthIsAssumption).toBe(false);
   });
+
+  it('verwendet Math.max(gespeichert, geroutet) bei lengthIsAssumption: true und lässt explizite Längen autoritativ', () => {
+    const bat = {
+      ...fixtureNode('bat1', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12 }),
+      position: { x: 0, y: 0 },
+    };
+    const load = {
+      ...fixtureNode('load1', 'consumer', { watts: 120 }),
+      position: { x: 450, y: 0 },
+    };
+    const edges = [
+      fixtureEdge('e-assumed-longer-route', 'bat1', 'plus', 'load1', 'plus', {
+        length: 1.5,
+        lengthIsAssumption: true,
+        crossSection: 4,
+      }),
+      fixtureEdge('e-assumed-shorter-route', 'load1', 'minus', 'bat1', 'minus', {
+        length: 1.5,
+        lengthIsAssumption: true,
+        crossSection: 4,
+      }),
+      fixtureEdge('e-explicit-fixed', 'bat1', 'plus', 'load1', 'plus', {
+        length: 1.5,
+        lengthIsAssumption: false,
+        crossSection: 4,
+      }),
+    ];
+
+    const graph = buildConductionGraph([bat, load], edges, {
+      routeLengthPxByEdgeId: {
+        'e-assumed-longer-route': 450, // 4,5 m > 1,5 m
+        'e-assumed-shorter-route': 80, // 0,8 m < 1,5 m
+        'e-explicit-fixed': 450, // explizite 1,5 m gewinnt
+      },
+    });
+
+    const assumedLonger = graph.cableById.get('e-assumed-longer-route');
+    expect(assumedLonger?.lengthM).toBeCloseTo(4.5, 6);
+    expect(assumedLonger?.lengthIsAssumption).toBe(true);
+
+    const assumedShorter = graph.cableById.get('e-assumed-shorter-route');
+    expect(assumedShorter?.lengthM).toBeCloseTo(1.5, 6);
+    expect(assumedShorter?.lengthIsAssumption).toBe(true);
+
+    const explicitFixed = graph.cableById.get('e-explicit-fixed');
+    expect(explicitFixed?.lengthM).toBeCloseTo(1.5, 6);
+    expect(explicitFixed?.lengthIsAssumption).toBe(false);
+  });
 });

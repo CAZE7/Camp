@@ -217,6 +217,73 @@ let current = new Map<string, PathResult>();
 const EMPTY_ROUTES: ReadonlyMap<string, PathResult> = new Map();
 const listeners = new Set<() => void>();
 
+const EMPTY_SETTLED_ROUTE_LENGTHS: ReadonlyMap<string, number> = new Map();
+let currentSettledRouteLengths: ReadonlyMap<string, number> = EMPTY_SETTLED_ROUTE_LENGTHS;
+const settledRouteLengthListeners = new Set<() => void>();
+let nodeDragActive = false;
+
+function extractRouteLengthsPx(routes: ReadonlyMap<string, PathResult>): ReadonlyMap<string, number> {
+  if (routes.size === 0) return EMPTY_SETTLED_ROUTE_LENGTHS;
+  const next = new Map<string, number>();
+  for (const [edgeId, route] of routes) {
+    if (typeof route.length === 'number' && Number.isFinite(route.length) && route.length > 0) {
+      next.set(edgeId, route.length);
+    }
+  }
+  return next.size > 0 ? next : EMPTY_SETTLED_ROUTE_LENGTHS;
+}
+
+function routeLengthMapsEqual(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [edgeId, lengthPx] of a) {
+    if (b.get(edgeId) !== lengthPx) return false;
+  }
+  return true;
+}
+
+function syncSettledRouteLengths(routes: ReadonlyMap<string, PathResult>): void {
+  const next = extractRouteLengthsPx(routes);
+  if (routeLengthMapsEqual(currentSettledRouteLengths, next)) return;
+  currentSettledRouteLengths = next;
+  settledRouteLengthListeners.forEach((listener) => listener());
+}
+
+function selectIsNodeDragActive(state: { nodeLookup: ReadonlyMap<string, { dragging?: boolean }> }): boolean {
+  for (const node of state.nodeLookup.values()) {
+    if (node.dragging === true) return true;
+  }
+  return false;
+}
+
+const subscribeSettledRouteLengths = (cb: () => void): (() => void) => {
+  settledRouteLengthListeners.add(cb);
+  return () => {
+    settledRouteLengthListeners.delete(cb);
+  };
+};
+
+/** Snapshot reader for settled routed cable lengths in canvas pixels (`edgeId` -> px). */
+export const getSettledCableRouteLengths = (): ReadonlyMap<string, number> => currentSettledRouteLengths;
+
+/** Subscribes to settled routed cable lengths; suppressed during active node drags and only notifies on map changes. */
+export function useSettledCableRouteLengths(): ReadonlyMap<string, number> {
+  return useSyncExternalStore(
+    subscribeSettledRouteLengths,
+    getSettledCableRouteLengths,
+    () => EMPTY_SETTLED_ROUTE_LENGTHS
+  );
+}
+
+/** Tracks whether a node drag is active; flushes settled routed lengths once dragging stops. */
+export const setCableRouteDragActive = (active: boolean): void => {
+  if (nodeDragActive === active) return;
+  nodeDragActive = active;
+  if (!active) {
+    syncSettledRouteLengths(current);
+  }
+};
+
 /** Final-Validation-Report des zuletzt gerouteten Plans (AUDIT F-07). */
 let currentValidation: FinalValidationReport | undefined;
 const validationListeners = new Set<() => void>();
@@ -255,6 +322,8 @@ export const clearCableRoutes = (): void => {
   current = new Map<string, PathResult>();
   currentValidation = undefined;
   currentGeneration = undefined;
+  nodeDragActive = false;
+  syncSettledRouteLengths(current);
   listeners.forEach((l) => l());
   validationListeners.forEach((l) => l());
   generationListeners.forEach((l) => l());
@@ -271,6 +340,9 @@ const subscribe = (cb: () => void): (() => void) => {
 
 export const publishCableRoutes = (routes: Map<string, PathResult>): void => {
   current = routes;
+  if (!nodeDragActive) {
+    syncSettledRouteLengths(current);
+  }
   listeners.forEach((l) => l());
 };
 
@@ -356,6 +428,9 @@ export function publishCableRouteSnapshot(
   current = new Map([...routes].map(([id, route]) => [id, immutableRoute(route)]));
   currentValidation = report;
   currentGeneration = generation;
+  if (!nodeDragActive) {
+    syncSettledRouteLengths(current);
+  }
   listeners.forEach((listener) => listener());
   validationListeners.forEach((listener) => listener());
   generationListeners.forEach((listener) => listener());
@@ -516,6 +591,7 @@ export function createCableRouteSignatureSelector(): (
 export function CableRouteSync() {
   const store = useStoreApi();
   const selectSignatureState = useMemo(() => createCableRouteSignatureSelector(), []);
+  const isNodeDragActive = useStore(selectIsNodeDragActive);
   // v12: `nodeLookup` enthält gemessene Maße, absolute Position und Handles.
   // Nur routbare Bauteile bilden die Route-Signatur; separat halten wir die
   // Presentation-Signatur, aber nur mit aktivierter Diagnose.
@@ -525,6 +601,13 @@ export function CableRouteSync() {
       before.routing === after.routing &&
       (!routingDebugEnabled() || before.diagnosticGeometry === after.diagnosticGeometry)
   );
+
+  useLayoutEffect(() => {
+    setCableRouteDragActive(isNodeDragActive);
+    return () => {
+      setCableRouteDragActive(false);
+    };
+  }, [isNodeDragActive]);
 
   const previousSignatureRef = useRef<string | undefined>(undefined);
   const previousTraceSnapshotRef = useRef<RoutingTraceSnapshot | undefined>(undefined);
@@ -596,6 +679,7 @@ export function CableRouteSync() {
 
       // AUDIT F-07: Die Validierung prüft genau die Routen, die die UI zeichnet.
       const report = computeCableRouteFinalValidation(nodes, edgeRefs, routes);
+      setCableRouteDragActive(selectIsNodeDragActive(state));
       publishCableRoutes(routes);
       publishCableRouteFinalValidation(report);
 
