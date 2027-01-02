@@ -564,4 +564,25 @@ describe('ProjectLibrary — IndexedDB Multi-Project Store', () => {
     expect(useProjectLibraryStore.getState().storageMode).toBe('fallback');
     expect(useProjectLibraryStore.getState().busy).toBe(false);
   });
+
+  it('löscht eine aktive waterWarning beim Projektwechsel auch dann, wenn das Zielprojekt im Wassermodus öffnet', async () => {
+    const manifestStorage = createMemoryStorage();
+    const snapshotStore = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+    await useProjectLibraryStore.getState().initialize();
+
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+    usePlannerStore.setState({ viewMode: 'water' });
+    const second = await useProjectLibraryStore.getState().createProject('Wasser-Projekt');
+    expect(second).not.toBeNull();
+
+    // Zielprojekt im Wassermodus speichern, dann aktiven Plan mit laufender Warnung versehen
+    usePlannerStore.setState({ viewMode: 'water' });
+    usePlannerStore.getState().setWaterWarning('Alte Wasser-Warnung', 5000);
+    expect(usePlannerStore.getState().waterWarning).toBe('Alte Wasser-Warnung');
+
+    const switched = await useProjectLibraryStore.getState().switchProject(firstId);
+    expect(switched).toBe(true);
+    expect(usePlannerStore.getState().waterWarning).toBeNull();
+  });
 });

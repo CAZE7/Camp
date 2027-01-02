@@ -7,9 +7,12 @@ import {
   SOLAR_ISC_IMPFALLBACK_FACTOR,
   SOLAR_STC_TEMPERATURE_C,
   SOLAR_VOC_TEMP_COEFF_PER_KELVIN,
+  hasImplausibleSolarIsc,
+  resolveSolarEdgeFuseContext,
   solarArrayTopologyOf,
   solarColdVocOf,
   solarDropBasisVoltageOf,
+  solarEdgeDesignCurrentOf,
   solarEdgeFuseFloorOf,
   solarTempCoefficientPerKelvin,
   solarDesignCurrentOf,
@@ -57,6 +60,26 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
     // Ungültige Eingaben (Text, negativ) fallen auf die Schätzung zurück.
     expect(solarIscOf(panel('p', { watts: 200, isc: 'viel' }))).toBeCloseTo((200 / 18) * 1.25, 10);
     expect(solarIscOf(panel('p', { watts: 200, isc: -5 }))).toBeCloseTo((200 / 18) * 1.25, 10);
+  });
+
+  it('Isc-Plausibilitätsgrenze: gespeichertes Isc < Imp fällt auf 1,25 × Imp zurück', () => {
+    // Altplan nach Handoff-Upgrade: 400 W / 21,1 A Imp mit veraltetem 115-W-Isc (6,61 A).
+    const stale = panel('p-stale', { watts: 400, vmp: 19.0, amps: 21.1, isc: 6.61 });
+    expect(hasImplausibleSolarIsc(stale)).toBe(true);
+    expect(solarIscOf(stale)).toBeCloseTo(21.1 * SOLAR_ISC_IMPFALLBACK_FACTOR, 10);
+    expect(solarDesignCurrentOf(stale)).toBeCloseTo(21.1 * 1.25 * SOLAR_CABLE_ISC_FACTOR, 10);
+    expect(solarFuseFloorOf(stale)).toBeCloseTo(21.1 * 1.25 * SOLAR_FUSE_ISC_FACTOR, 10);
+
+    // Grenzfall Isc === Imp ist physikalisch zulässig und wird nicht als unplausibel gemeldet.
+    const exactBoundary = panel('p-boundary', { watts: 200, amps: 10, isc: 10 });
+    expect(hasImplausibleSolarIsc(exactBoundary)).toBe(false);
+    expect(solarIscOf(exactBoundary)).toBeCloseTo(10, 10);
+
+    // Plausibler Datenblattwert (Isc > Imp) und fehlender Isc lösen keinen Befund aus.
+    expect(hasImplausibleSolarIsc(panel('p-ok', { watts: 115, vmp: 19.0, amps: 6.04, isc: 6.61 }))).toBe(
+      false
+    );
+    expect(hasImplausibleSolarIsc(panel('p-none', { watts: 400, amps: 21.1 }))).toBe(false);
   });
 
   it('Thermischer Designstrom ≥ 1,25 × Isc (IEC-62548-Kontext Stringkabel)', () => {
@@ -360,9 +383,129 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       expect(topo.byMpptId.get('m2')?.totalWatts).toBe(175);
     });
 
+    it('kreuzt nicht über gemeinsame DC-Minus-Sammelschienen oder DC-fusedBusbars zu fremden Panels', () => {
+      const negBusbar: Node = { id: 'neg-bus', type: 'busbar', position: { x: 400, y: 100 }, data: {} };
+      const fusedBus: Node = { id: 'fbus', type: 'fusedBusbar', position: { x: 400, y: 200 }, data: {} };
+      const nodes = [panel175('p1'), panel175('p2'), mpptNode('m1'), mpptNode('m2'), negBusbar, fusedBus];
+      const edges = [
+        wiredEdge('e1', 'p1', 'plus', 'm1', 'plus'),
+        wiredEdge('e2', 'p2', 'plus', 'm2', 'plus'),
+        wiredEdge('bm1', 'm1', 'minus', 'neg-bus', 'minus'),
+        wiredEdge('bm2', 'm2', 'minus', 'neg-bus', 'minus'),
+        wiredEdge('fb1', 'm1', 'plus', 'fbus', 'slot1_plus'),
+        wiredEdge('fb2', 'm2', 'plus', 'fbus', 'slot2_plus'),
+        // Selbst wenn ein fremdes Panel fälschlich an der DC-Minusschiene hängt, darf m1 nicht über den DC-Ausgang kreuzen.
+        wiredEdge('rogue', 'p2', 'minus', 'neg-bus', 'minus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      expect(topo.byMpptId.get('m1')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('m1')?.totalWatts).toBe(175);
+      expect(topo.byMpptId.get('m2')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('m2')?.totalWatts).toBe(175);
+    });
+
+    it('traversiert 2s1p über PV-Combiner-Sammelschienen (busbar) korrekt', () => {
+      const p1 = panel('p1', { watts: 200, voc: 45, vmp: 37, isc: 6, tempCoefficient: -0.0035 });
+      const p2 = panel('p2', { watts: 200, voc: 45, vmp: 37, isc: 6, tempCoefficient: -0.0035 });
+      const pvPlusBus: Node = { id: 'pv-bus-p', type: 'busbar', position: { x: 100, y: 0 }, data: {} };
+      const pvMinusBus: Node = { id: 'pv-bus-m', type: 'busbar', position: { x: 100, y: 80 }, data: {} };
+      const mppt = mpptNode('m1', { maxPvVoltage: 75, maxPvIsc: 15 });
+      const nodes = [p1, p2, pvPlusBus, pvMinusBus, mppt];
+      const edges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('pv-p1', 'p2', 'plus', 'pv-bus-p', 'plus'),
+        wiredEdge('pv-m1', 'p1', 'minus', 'pv-bus-m', 'minus'),
+        wiredEdge('pv-p2', 'pv-bus-p', 'plus', 'm1', 'plus'),
+        wiredEdge('pv-m2', 'pv-bus-m', 'minus', 'm1', 'minus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mpptTopo = topo.byMpptId.get('m1')!;
+      expect(mpptTopo.notation).toBe('2s1p');
+      expect(mpptTopo.parallelCount).toBe(1);
+      expect(mpptTopo.seriesCounts).toEqual([2]);
+      expect(mpptTopo.maxColdVoc).toBeCloseTo(104.175, 3);
+      expect(mpptTopo.operatingVmp).toBeCloseTo(74, 3);
+      expect(mpptTopo.combinedIsc).toBeCloseTo(6, 3);
+      expect(mpptTopo.totalWatts).toBe(400);
+    });
+
+    it('erkennt 2s2p über busbar- und fusedBusbar-Combiner ohne Serien-Verschmelzung', () => {
+      for (const combinerType of ['busbar', 'fusedBusbar'] as const) {
+        const combiner: Node = { id: 'comb', type: combinerType, position: { x: 120, y: 0 }, data: {} };
+        const mppt = mpptNode('m1');
+        const nodes = [panel175('p1'), panel175('p2'), panel175('p3'), panel175('p4'), combiner, mppt];
+        const edges = [
+          wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+          wiredEdge('s2', 'p3', 'plus', 'p4', 'minus'),
+          wiredEdge('c1', 'p2', 'plus', 'comb', combinerType === 'fusedBusbar' ? 'slot1_plus' : 'plus'),
+          wiredEdge('c2', 'p4', 'plus', 'comb', combinerType === 'fusedBusbar' ? 'slot2_plus' : 'plus'),
+          wiredEdge('cm1', 'p1', 'minus', 'comb', combinerType === 'fusedBusbar' ? 'slot1_minus' : 'minus'),
+          wiredEdge('cm2', 'p3', 'minus', 'comb', combinerType === 'fusedBusbar' ? 'slot2_minus' : 'minus'),
+          wiredEdge('out-p', 'comb', 'plus', 'm1', 'plus'),
+          wiredEdge('out-m', 'comb', 'minus', 'm1', 'minus'),
+        ];
+        const topo = solarArrayTopologyOf(nodes, edges);
+        const mpptTopo = topo.byMpptId.get('m1')!;
+        expect(mpptTopo.notation).toBe('2s2p');
+        expect(mpptTopo.parallelCount).toBe(2);
+        expect(mpptTopo.seriesCounts).toEqual([2, 2]);
+        expect(mpptTopo.operatingVmp).toBeCloseTo(38.8, 2);
+        expect(mpptTopo.combinedImp).toBeCloseTo(18.06, 2);
+        expect(mpptTopo.combinedIsc).toBeCloseTo(19.78, 2);
+        expect(mpptTopo.maxColdVoc).toBeCloseTo(54.8655, 2);
+        expect(mpptTopo.totalWatts).toBe(700);
+        expect(mpptTopo.hasParallelMismatch).toBe(false);
+        // Auch solarEdgeFuseFloorOf traversiert fusedBusbar wie busbar
+        expect(solarEdgeFuseFloorOf(nodes, edges[6]!, edges)).toBeCloseTo(19.78 * SOLAR_FUSE_ISC_FACTOR, 2);
+      }
+    });
+
+    it('trennt Powerstation-PV-Combiner (pv_plus/pv_minus) von DC-Sammelschienen (dc_in/dc_out)', () => {
+      const pvBus: Node = { id: 'pv-bus', type: 'busbar', position: { x: 100, y: 0 }, data: {} };
+      const dcBus: Node = { id: 'dc-bus', type: 'busbar', position: { x: 300, y: 0 }, data: {} };
+      const ps: Node = {
+        id: 'ps1',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { maxPvVoltage: 60, maxPvIsc: 15 },
+      };
+      const nodes = [panel175('p1'), panel175('p2'), pvBus, dcBus, ps];
+      const edges = [
+        wiredEdge('pv1', 'p1', 'plus', 'pv-bus', 'plus'),
+        wiredEdge('pv2', 'pv-bus', 'plus', 'ps1', 'pv_plus'),
+        wiredEdge('dc-in', 'dc-bus', 'plus', 'ps1', 'dc_in_plus'),
+        wiredEdge('dc-out', 'ps1', 'dc_out_plus', 'dc-bus', 'plus'),
+        wiredEdge('rogue', 'p2', 'plus', 'dc-bus', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const psTopo = topo.byMpptId.get('ps1')!;
+      expect(psTopo.notation).toBe('1s1p');
+      expect(psTopo.totalWatts).toBe(175);
+      expect(psTopo.strings.map((s) => s.id)).toEqual(['p1']);
+    });
+
+    it('bewahrt rückwärts gerichtete Direktkanten und Legacy-charger ohne Solar-Handle-Namen', () => {
+      const mppt = mpptNode('m1');
+      const legacyCharger: Node = { id: 'ch1', type: 'charger', position: { x: 200, y: 100 }, data: {} };
+      const pvBus: Node = { id: 'pv-bus', type: 'busbar', position: { x: 100, y: 100 }, data: {} };
+      const nodes = [panel175('p1'), panel175('p2'), mppt, legacyCharger, pvBus];
+      const edges = [
+        // Direkte rückwärts gerichtete Kante MPPT -> Panel
+        wiredEdge('rev', 'm1', 'plus', 'p1', 'plus'),
+        // Legacy-Charger hinter Sammelschiene ohne Solar-Handle-Namen
+        wiredEdge('ch-in', 'p2', 'plus', 'pv-bus', 'plus'),
+        wiredEdge('ch-out', 'pv-bus', 'plus', 'ch1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      expect(topo.byMpptId.get('m1')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('m1')?.totalWatts).toBe(175);
+      expect(topo.byMpptId.get('ch1')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('ch1')?.totalWatts).toBe(175);
+    });
+
     it('solarEdgeFuseFloorOf summiert Isc paralleler Strings, traversiert Leerrohre/Sicherungen/Sammelschienen und schützt vor Doppelzählung in Reihe', () => {
-      const p1 = panel('p1', { watts: 200, isc: 10 });
-      const p2 = panel('p2', { watts: 200, isc: 10 });
+      const p1 = panel('p1', { watts: 200, vmp: 22, isc: 10 });
+      const p2 = panel('p2', { watts: 200, vmp: 22, isc: 10 });
       const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 100, y: 0 }, data: {} };
       const fuse: Node = { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: {} };
       const pvBus: Node = { id: 'bus', type: 'busbar', position: { x: 120, y: 0 }, data: {} };
@@ -413,8 +556,8 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       expect(solarEdgeFuseFloorOf([p1, p2, mppt], seriesEdges[1]!, seriesEdges)).toBeCloseTo(15.625, 4);
 
       // 5) 2s2p Zweileiter-Plan (plus + minus Rückleiter): beide Sammelleitungen tragen 2 × String-Isc
-      const p3 = panel('p3', { watts: 200, isc: 10 });
-      const p4 = panel('p4', { watts: 200, isc: 10 });
+      const p3 = panel('p3', { watts: 200, vmp: 22, isc: 10 });
+      const p4 = panel('p4', { watts: 200, vmp: 22, isc: 10 });
       const twoWire2s2p = [
         wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
         wiredEdge('s2', 'p3', 'plus', 'p4', 'minus'),
@@ -468,6 +611,119 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       ).toBeCloseTo(15.625, 4);
     });
 
+    it('solarEdgeDesignCurrentOf deckt 1p, 2s, 3p-Daisy-Chain, PV-Passthroughs, vorkalkulierte Topologie und Fallbacks ab', () => {
+      const p1 = panel('p1', { watts: 200, vmp: 20, isc: 11 });
+      const p2 = panel('p2', { watts: 200, vmp: 20, isc: 11 });
+      const p3 = panel('p3', { watts: 200, vmp: 20, isc: 11 });
+      const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 100, y: 0 }, data: {} };
+      const fuse: Node = { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: {} };
+      const pvBus: Node = { id: 'bus', type: 'busbar', position: { x: 120, y: 0 }, data: {} };
+      const mppt = mpptNode('m1');
+      const bat: Node = { id: 'b1', type: 'battery', position: { x: 300, y: 0 }, data: {} };
+
+      // 1) 1p einzelnes Panel: 1,25 × 11 A = 13,75 A
+      const singleEdges = [
+        wiredEdge('sp', 'p1', 'plus', 'm1', 'plus'),
+        wiredEdge('sm', 'p1', 'minus', 'm1', 'minus'),
+      ];
+      expect(solarEdgeDesignCurrentOf([p1, mppt], singleEdges[0]!, singleEdges)).toBeCloseTo(13.75, 4);
+      expect(solarEdgeDesignCurrentOf([p1, mppt], singleEdges[1]!, singleEdges)).toBeCloseTo(13.75, 4);
+
+      // 2) 2s Reihenschaltung: kein doppelter Isc auf Serienbrücke oder Sammelleitung
+      const seriesEdges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('s2', 'p2', 'plus', 'm1', 'plus'),
+        wiredEdge('s3', 'p1', 'minus', 'm1', 'minus'),
+      ];
+      expect(solarEdgeDesignCurrentOf([p1, p2, mppt], seriesEdges[0]!, seriesEdges)).toBeCloseTo(13.75, 4);
+      expect(solarEdgeDesignCurrentOf([p1, p2, mppt], seriesEdges[1]!, seriesEdges)).toBeCloseTo(13.75, 4);
+      expect(solarEdgeDesignCurrentOf([p1, p2, mppt], seriesEdges[2]!, seriesEdges)).toBeCloseTo(13.75, 4);
+
+      // 3) 3p Daisy-Chain (plus + minus): 13,75 A → 27,5 A → 41,25 A auf beiden Polen
+      const daisyNodes = [p1, p2, p3, mppt];
+      const daisyEdges = [
+        wiredEdge('e1p', 'p1', 'plus', 'p2', 'plus'),
+        wiredEdge('e2p', 'p2', 'plus', 'p3', 'plus'),
+        wiredEdge('e3p', 'p3', 'plus', 'm1', 'plus'),
+        wiredEdge('e1m', 'p1', 'minus', 'p2', 'minus'),
+        wiredEdge('e2m', 'p2', 'minus', 'p3', 'minus'),
+        wiredEdge('e3m', 'p3', 'minus', 'm1', 'minus'),
+      ];
+      const daisyTopo = solarArrayTopologyOf(daisyNodes, daisyEdges);
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[0]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        13.75,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[1]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[2]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        41.25,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[3]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        13.75,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[4]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(daisyNodes, daisyEdges[5]!, daisyEdges, daisyTopo)).toBeCloseTo(
+        41.25,
+        4
+      );
+      // Vorkalkulierte Topologie liefert identischen Fuse-Floor (1,5625 × 33 A = 51,5625 A)
+      expect(solarEdgeFuseFloorOf(daisyNodes, daisyEdges[2]!, daisyEdges, daisyTopo)).toBeCloseTo(51.5625, 4);
+
+      // 4) PV-Passthrough über Sammelschiene, Leerrohr und Sicherung
+      const passthroughNodes = [p1, p2, pvBus, conduit, fuse, mppt, bat];
+      const passthroughEdges = [
+        wiredEdge('b1', 'p1', 'plus', 'bus', 'in'),
+        wiredEdge('b2', 'p2', 'plus', 'bus', 'in'),
+        wiredEdge('b3', 'bus', 'out', 'c1', 'in'),
+        wiredEdge('b4', 'c1', 'out', 'f1', 'in'),
+        wiredEdge('b5', 'f1', 'out', 'm1', 'plus'),
+        wiredEdge('dc', 'm1', 'out', 'b1', 'plus'),
+      ];
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[0]!, passthroughEdges)).toBeCloseTo(
+        13.75,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[2]!, passthroughEdges)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[3]!, passthroughEdges)).toBeCloseTo(
+        27.5,
+        4
+      );
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[4]!, passthroughEdges)).toBeCloseTo(
+        27.5,
+        4
+      );
+      // DC-Batterieseite nach MPPT liefert 0 A
+      expect(solarEdgeDesignCurrentOf(passthroughNodes, passthroughEdges[5]!, passthroughEdges)).toBe(0);
+
+      // 5) Fallbacks ohne edges, ohne Sink und ohne Panels
+      expect(solarEdgeDesignCurrentOf([p1, mppt], { source: 'p1', target: 'm1' })).toBeCloseTo(13.75, 4);
+      expect(
+        solarEdgeDesignCurrentOf([p1, conduit], { source: 'p1', target: 'c1' }, [
+          wiredEdge('u1', 'p1', 'plus', 'c1', 'in'),
+        ])
+      ).toBeCloseTo(13.75, 4);
+      const emptyTopo = solarArrayTopologyOf([bat, mppt], [wiredEdge('dc', 'm1', 'out', 'b1', 'plus')]);
+      expect(
+        solarEdgeDesignCurrentOf(
+          [bat, mppt],
+          { source: 'm1', target: 'b1' },
+          [wiredEdge('dc', 'm1', 'out', 'b1', 'plus')],
+          emptyTopo
+        )
+      ).toBe(0);
+    });
+
     it('solarDropBasisVoltageOf deckt fehlenden Kontext, MPPT-Kanten und Array-Fallback ab', () => {
       const p1 = panel('p1', { watts: 200, vmp: 22 });
       const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 100, y: 0 }, data: {} };
@@ -483,6 +739,290 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       expect(
         solarDropBasisVoltageOf({ nodes: [p1, conduit, mppt], edges, edge: { source: 'c1', target: 'm1' } })
       ).toBe(22);
+    });
+
+    it('resolveSolarEdgeFuseContext löst String-, MPPT- und Array-Kontext auf und meldet Datenlücken ehrlich', () => {
+      const p1 = panel('p1', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const p2 = panel('p2', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const p3 = panel('p3', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const fuse: Node = { id: 'f1', type: 'fuse', position: { x: 100, y: 0 }, data: { rating: 20 } };
+      const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 150, y: 0 }, data: {} };
+      const mppt: Node = { id: 'm1', type: 'mpptController', position: { x: 200, y: 0 }, data: {} };
+
+      const seriesEdges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('s2', 'p2', 'plus', 'p3', 'minus'),
+        wiredEdge('e-pf', 'p3', 'plus', 'f1', 'in'),
+        wiredEdge('e-fc', 'f1', 'out', 'c1', 'in'),
+        wiredEdge('e-cm', 'c1', 'out', 'm1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf([p1, p2, p3, fuse, conduit, mppt], seriesEdges);
+
+      const panelCtx = resolveSolarEdgeFuseContext({ source: 'p3', target: 'f1' }, p3, fuse, topo);
+      expect(panelCtx.status).toBe('resolved');
+      if (panelCtx.status === 'resolved') {
+        expect(panelCtx.scope).toBe('string');
+        expect(panelCtx.coldVocV).toBeCloseTo(76.395, 3);
+        expect(panelCtx.faultCurrentA).toBeCloseTo(11.7, 4);
+      }
+
+      const mpptCtx = resolveSolarEdgeFuseContext({ source: 'c1', target: 'm1' }, conduit, mppt, topo);
+      expect(mpptCtx.status).toBe('resolved');
+      if (mpptCtx.status === 'resolved') {
+        expect(mpptCtx.scope).toBe('mppt');
+        expect(mpptCtx.coldVocV).toBeCloseTo(76.395, 3);
+        expect(mpptCtx.faultCurrentA).toBeCloseTo(11.7, 4);
+      }
+
+      const arrayCtx = resolveSolarEdgeFuseContext({ source: 'f1', target: 'c1' }, fuse, conduit, topo);
+      expect(arrayCtx.status).toBe('resolved');
+      if (arrayCtx.status === 'resolved') {
+        expect(arrayCtx.scope).toBe('array');
+        expect(arrayCtx.coldVocV).toBeCloseTo(76.395, 3);
+        expect(arrayCtx.faultCurrentA).toBeCloseTo(11.7, 4);
+      }
+
+      // Fehlende Voc -> missing-voc (kein Fallback auf Vmp!)
+      const noVocPanel = panel('p-novoc', { watts: 200, vmp: 18, isc: 11.7 });
+      const noVocTopo = solarArrayTopologyOf(
+        [noVocPanel, mppt],
+        [wiredEdge('e-nv', 'p-novoc', 'plus', 'm1', 'plus')]
+      );
+      expect(
+        resolveSolarEdgeFuseContext({ source: 'p-novoc', target: 'm1' }, noVocPanel, mppt, noVocTopo)
+      ).toMatchObject({
+        status: 'missing-voc',
+        coldVocV: null,
+        scope: 'string',
+      });
+
+      // Unberechenbare Kalt-Voc (z. B. T_min weit über STC -> Faktor <= 0) -> uncomputable-voc
+      const badVocTopo = solarArrayTopologyOf(
+        [p1, mppt],
+        [wiredEdge('e-bv', 'p1', 'plus', 'm1', 'plus')],
+        500
+      );
+      expect(resolveSolarEdgeFuseContext({ source: 'p1', target: 'm1' }, p1, mppt, badVocTopo)).toMatchObject(
+        {
+          status: 'uncomputable-voc',
+          coldVocV: null,
+          scope: 'string',
+        }
+      );
+
+      // Fehlender Isc (0 W und kein isc) -> missing-isc
+      const zeroIscPanel = panel('p-zero', { watts: 0, voc: 22 });
+      const zeroIscTopo = solarArrayTopologyOf(
+        [zeroIscPanel, mppt],
+        [wiredEdge('e-zi', 'p-zero', 'plus', 'm1', 'plus')]
+      );
+      expect(
+        resolveSolarEdgeFuseContext({ source: 'p-zero', target: 'm1' }, zeroIscPanel, mppt, zeroIscTopo)
+      ).toMatchObject({
+        status: 'missing-isc',
+        coldVocV: null,
+        faultCurrentA: null,
+      });
+
+      // Leere Topologie -> unresolved-topology
+      const emptyTopo = solarArrayTopologyOf([mppt], []);
+      expect(resolveSolarEdgeFuseContext({ source: 'f1', target: 'm1' }, fuse, mppt, emptyTopo)).toEqual({
+        status: 'unresolved-topology',
+        coldVocV: null,
+        faultCurrentA: null,
+        scope: 'none',
+      });
+    });
+
+    it('resolveSolarEdgeFuseContext summiert parallele Strings am Panel-Sammelknoten (pv1 -> pv2 -> mppt) und trennt Serienkanten', () => {
+      const p1 = panel('p1', { watts: 200, vmp: 18, voc: 22, isc: 13.89 });
+      const p2 = panel('p2', { watts: 200, vmp: 18, voc: 22, isc: 13.89 });
+      const mppt = mpptNode('m1');
+
+      const parallelEdges = [
+        wiredEdge('par-p', 'p1', 'plus', 'p2', 'plus'),
+        wiredEdge('feed-p', 'p2', 'plus', 'm1', 'plus'),
+        wiredEdge('par-m', 'p1', 'minus', 'p2', 'minus'),
+        wiredEdge('feed-m', 'p2', 'minus', 'm1', 'minus'),
+      ];
+      const parallelNodes = [p1, p2, mppt];
+      const parallelTopo = solarArrayTopologyOf(parallelNodes, parallelEdges);
+
+      // Einzelstrang vor Zusammenführung: 1 × Isc
+      const branchCtx = resolveSolarEdgeFuseContext(
+        parallelEdges[0]!,
+        p1,
+        p2,
+        parallelTopo,
+        parallelNodes,
+        parallelEdges
+      );
+      expect(branchCtx.status).toBe('resolved');
+      if (branchCtx.status === 'resolved') {
+        expect(branchCtx.scope).toBe('string');
+        expect(branchCtx.coldVocV).toBeCloseTo(25.465, 3);
+        expect(branchCtx.faultCurrentA).toBeCloseTo(13.89, 2);
+      }
+
+      // Sammelleitung ab p2 zum MPPT auf Plus- und Minus-Pol: 2 × Isc = 27,78 A
+      for (const feederEdge of [parallelEdges[1]!, parallelEdges[3]!]) {
+        const feederCtx = resolveSolarEdgeFuseContext(
+          feederEdge,
+          p2,
+          mppt,
+          parallelTopo,
+          parallelNodes,
+          parallelEdges
+        );
+        expect(feederCtx.status).toBe('resolved');
+        if (feederCtx.status === 'resolved') {
+          expect(feederCtx.scope).toBe('mppt');
+          expect(feederCtx.coldVocV).toBeCloseTo(25.465, 3);
+          expect(feederCtx.faultCurrentA).toBeCloseTo(27.78, 2);
+        }
+      }
+
+      // Serielle Panel↔Panel-Kante bleibt Einzelstring-Scope (2S Kalt-Voc, 1 × Isc)
+      const seriesEdges = [
+        wiredEdge('ser', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('ser-p', 'p2', 'plus', 'm1', 'plus'),
+        wiredEdge('ser-m', 'p1', 'minus', 'm1', 'minus'),
+      ];
+      const seriesTopo = solarArrayTopologyOf(parallelNodes, seriesEdges);
+      const seriesCtx = resolveSolarEdgeFuseContext(
+        seriesEdges[0]!,
+        p1,
+        p2,
+        seriesTopo,
+        parallelNodes,
+        seriesEdges
+      );
+      expect(seriesCtx.status).toBe('resolved');
+      if (seriesCtx.status === 'resolved') {
+        expect(seriesCtx.scope).toBe('string');
+        expect(seriesCtx.coldVocV).toBeCloseTo(50.93, 2);
+        expect(seriesCtx.faultCurrentA).toBeCloseTo(13.89, 2);
+      }
+    });
+
+    it('resolveSolarEdgeFuseContext trennt unabhängige Multi-MPPT-Arrays auf Zwischenkanten (inkl. Zweileiter) und vermeidet globalen Fallback', () => {
+      // Array A: 1S 22 V über Fuse + Conduit an MPPT A (Zweileiter)
+      const pvA = panel('pvA', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const fuseA: Node = { id: 'fuseA', type: 'fuse', position: { x: 80, y: 0 }, data: { rating: 20 } };
+      const conduitA: Node = { id: 'conduitA', type: 'conduit', position: { x: 140, y: 0 }, data: {} };
+      const fuseAMinus: Node = {
+        id: 'fuseAM',
+        type: 'fuse',
+        position: { x: 80, y: 60 },
+        data: { rating: 20 },
+      };
+      const conduitAMinus: Node = {
+        id: 'conduitAM',
+        type: 'conduit',
+        position: { x: 140, y: 60 },
+        data: {},
+      };
+      const mpptA = mpptNode('mpptA');
+
+      // Array B: 4S 24 V (Kalt-Voc ≈ 111,12 V) an MPPT B
+      const pvB1 = panel('pvB1', { watts: 200, vmp: 20, voc: 24, isc: 10 });
+      const pvB2 = panel('pvB2', { watts: 200, vmp: 20, voc: 24, isc: 10 });
+      const pvB3 = panel('pvB3', { watts: 200, vmp: 20, voc: 24, isc: 10 });
+      const pvB4 = panel('pvB4', { watts: 200, vmp: 20, voc: 24, isc: 10 });
+      const mpptB = mpptNode('mpptB');
+
+      // Unverbundene Zwischenkante im Multi-MPPT-Plan
+      const looseFuse: Node = { id: 'looseF', type: 'fuse', position: { x: 0, y: 300 }, data: {} };
+      const looseConduit: Node = { id: 'looseC', type: 'conduit', position: { x: 60, y: 300 }, data: {} };
+
+      const nodes = [
+        pvA,
+        fuseA,
+        conduitA,
+        fuseAMinus,
+        conduitAMinus,
+        mpptA,
+        pvB1,
+        pvB2,
+        pvB3,
+        pvB4,
+        mpptB,
+        looseFuse,
+        looseConduit,
+      ];
+      const edges = [
+        wiredEdge('a-p1', 'pvA', 'plus', 'fuseA', 'in'),
+        wiredEdge('a-p2', 'fuseA', 'out', 'conduitA', 'in'),
+        wiredEdge('a-p3', 'conduitA', 'out', 'mpptA', 'plus'),
+        wiredEdge('a-m1', 'pvA', 'minus', 'fuseAM', 'in'),
+        wiredEdge('a-m2', 'fuseAM', 'out', 'conduitAM', 'in'),
+        wiredEdge('a-m3', 'conduitAM', 'out', 'mpptA', 'minus'),
+        wiredEdge('b-s1', 'pvB1', 'plus', 'pvB2', 'minus'),
+        wiredEdge('b-s2', 'pvB2', 'plus', 'pvB3', 'minus'),
+        wiredEdge('b-s3', 'pvB3', 'plus', 'pvB4', 'minus'),
+        wiredEdge('b-p', 'pvB4', 'plus', 'mpptB', 'plus'),
+        wiredEdge('b-m', 'pvB1', 'minus', 'mpptB', 'minus'),
+        wiredEdge('loose', 'looseF', 'out', 'looseC', 'in'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+
+      // Plus- und Minus-Zwischenkanten von Array A sehen nur 1S 22 V (≈ 25,465 V) und 11,7 A
+      const plusMidCtx = resolveSolarEdgeFuseContext(edges[1]!, fuseA, conduitA, topo, nodes, edges);
+      expect(plusMidCtx.status).toBe('resolved');
+      if (plusMidCtx.status === 'resolved') {
+        expect(plusMidCtx.scope).toBe('string');
+        expect(plusMidCtx.coldVocV).toBeCloseTo(25.465, 3);
+        expect(plusMidCtx.faultCurrentA).toBeCloseTo(11.7, 3);
+      }
+
+      const minusMidCtx = resolveSolarEdgeFuseContext(
+        edges[4]!,
+        fuseAMinus,
+        conduitAMinus,
+        topo,
+        nodes,
+        edges
+      );
+      expect(minusMidCtx.status).toBe('resolved');
+      if (minusMidCtx.status === 'resolved') {
+        expect(minusMidCtx.scope).toBe('string');
+        expect(minusMidCtx.coldVocV).toBeCloseTo(25.465, 3);
+        expect(minusMidCtx.faultCurrentA).toBeCloseTo(11.7, 3);
+      }
+
+      // Unverbundene Zwischenkante im Multi-MPPT-Plan -> ehrlich unresolved-topology (kein Array-Fallback)
+      expect(resolveSolarEdgeFuseContext(edges[11]!, looseFuse, looseConduit, topo, nodes, edges)).toEqual({
+        status: 'unresolved-topology',
+        coldVocV: null,
+        faultCurrentA: null,
+        scope: 'none',
+      });
+      expect(resolveSolarEdgeFuseContext(edges[11]!, looseFuse, looseConduit, topo)).toEqual({
+        status: 'unresolved-topology',
+        coldVocV: null,
+        faultCurrentA: null,
+        scope: 'none',
+      });
+    });
+
+    it('resolveSolarEdgeFuseContext propagiert Regel-M-Fehler (missing-voc) über parallele speisende Strings', () => {
+      const pNoVoc = panel('p1', { watts: 200, vmp: 18, isc: 11.7 });
+      const pWithVoc = panel('p2', { watts: 200, vmp: 18, voc: 22, isc: 11.7 });
+      const mppt = mpptNode('m1');
+      const nodes = [pNoVoc, pWithVoc, mppt];
+      const edges = [
+        wiredEdge('par', 'p1', 'plus', 'p2', 'plus'),
+        wiredEdge('feed', 'p2', 'plus', 'm1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+
+      const ctx = resolveSolarEdgeFuseContext(edges[1]!, pWithVoc, mppt, topo, nodes, edges);
+      expect(ctx).toMatchObject({
+        status: 'missing-voc',
+        coldVocV: null,
+        scope: 'mppt',
+      });
+      expect(ctx.faultCurrentA).toBeCloseTo(23.4, 3);
     });
   });
 });

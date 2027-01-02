@@ -68,6 +68,26 @@ describe('AutoWireReviewModal', () => {
     expect(usePlannerStore.getState().historyPast).toHaveLength(0);
   });
 
+  it('gibt den Fokus beim Schließen per Escape oder Abbrechen an action-autowire zurück', () => {
+    render(
+      <>
+        <button type="button" data-testid="action-autowire" aria-disabled="true" aria-busy="true">
+          Automatisch verbinden
+        </button>
+        <AutoWireReviewModal />
+      </>
+    );
+
+    const trigger = screen.getByTestId('action-autowire');
+    expect(
+      screen.getByRole('dialog', { name: 'Automatisch verbinden — Vorschlag prüfen' })
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(usePlannerStore.getState().autoWirePreview).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
   it('klappt bei 0 Änderungen unveränderte Leitungen standardmäßig ein und sperrt Übernehmen', () => {
     const unchangedEdge = {
       id: 'e-auto-1',
@@ -166,7 +186,7 @@ describe('AutoWireReviewModal — Verlegebedingungen', () => {
     });
     render(<AutoWireReviewModal />);
     expect(screen.getByTestId('autowire-condition-note')).toHaveTextContent(
-      /eigene I_z aus Temperatur, Bündelung oder Datenblatt/i
+      /eigene zulässige Strombelastbarkeit aus Temperatur, Bündelung oder Datenblatt/i
     );
     expect(screen.getByTestId('autowire-condition-note')).toHaveTextContent(/keine normgeprüfte Auslegung/i);
     expect(document.body.textContent).not.toContain('docs/KABEL-VERLEGEBEDINGUNGEN.md');

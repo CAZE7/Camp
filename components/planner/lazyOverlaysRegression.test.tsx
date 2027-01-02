@@ -12,6 +12,8 @@ import { ProjectImportDialogHost } from '../ui/ProjectImportDialog';
 import { getPendingProjectImport, requestProjectImportChoice } from '../ui/projectImportEvents';
 import { ShortcutOverlay } from './ui/ShortcutOverlay';
 import { ShortcutOverlayShell } from '../PlannerInner';
+import { Sidebar } from '../Sidebar';
+import { restoreKabelplanTriggerFocus } from './utils/kabelplanFocus';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 const ROOT = resolve(process.cwd());
@@ -34,7 +36,9 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
   it('PlannerInner.tsx does not statically import deferred overlays', () => {
     const imports = staticValueImportSources(readSource('components/PlannerInner.tsx'));
     const forbidden = [
+      './planner/EblRetrofitWizard',
       './planner/OnboardingWizard',
+      './planner/ui/KabelplanDrawer',
       './planner/ui/ProjectLibraryModal',
       './planner/ui/SharePlanModal',
       './planner/ui/ShortcutOverlay',
@@ -47,14 +51,55 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
     }
   });
 
+  it('Sidebar.tsx does not statically import CustomPresetManagerModal', () => {
+    const imports = staticValueImportSources(readSource('components/Sidebar.tsx'));
+    expect(imports).not.toContain('./sidebar/CustomPresetManagerModal');
+  });
+
   it('FlowCanvas.tsx does not statically import CircuitTableView or singleLineProjection', () => {
     const imports = staticValueImportSources(readSource('components/planner/FlowCanvas.tsx'));
     const forbidden = [
+      './AutoWireReviewModal',
+      './BOMModal',
       './ui/CircuitTableView',
       './utils/circuitTable',
       './utils/singleLineProjection',
       './utils/bom',
       './utils/releaseStatus',
+    ];
+    for (const mod of forbidden) {
+      expect(imports).not.toContain(mod);
+    }
+  });
+
+  it('FlowCanvasShells.tsx does not statically import deferred overlays or singleLineProjection', () => {
+    const imports = staticValueImportSources(readSource('components/planner/ui/FlowCanvasShells.tsx'));
+    const forbidden = [
+      '../AutoWireReviewModal',
+      '../BOMModal',
+      './CircuitTableView',
+      '../utils/circuitTable',
+      '../utils/singleLineProjection',
+      '../utils/bom',
+      '../utils/releaseStatus',
+    ];
+    for (const mod of forbidden) {
+      expect(imports).not.toContain(mod);
+    }
+  });
+
+  it('useCanvasGraphProjection.ts does not statically import deferred overlays or singleLineProjection', () => {
+    const imports = staticValueImportSources(
+      readSource('components/planner/hooks/useCanvasGraphProjection.ts')
+    );
+    const forbidden = [
+      '../AutoWireReviewModal',
+      '../BOMModal',
+      '../ui/CircuitTableView',
+      '../utils/circuitTable',
+      '../utils/singleLineProjection',
+      '../utils/bom',
+      '../utils/releaseStatus',
     ];
     for (const mod of forbidden) {
       expect(imports).not.toContain(mod);
@@ -70,10 +115,18 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
     expect(source).not.toContain('EXPERT_KNOWLEDGE');
   });
 
-  it('usePlannerActions.ts imports projectImportEvents instead of ProjectImportDialog UI', () => {
-    const imports = staticValueImportSources(readSource('components/planner/hooks/usePlannerActions.ts'));
-    expect(imports).not.toContain('../../ui/ProjectImportDialog');
-    expect(imports).toContain('../../ui/projectImportEvents');
+  it('usePlannerActions.ts and PlannerToolbar.tsx import event helpers instead of eager dialog UIs', () => {
+    const actionImports = staticValueImportSources(
+      readSource('components/planner/hooks/usePlannerActions.ts')
+    );
+    expect(actionImports).not.toContain('../../ui/ProjectImportDialog');
+    expect(actionImports).not.toContain('../EblRetrofitWizard');
+    expect(actionImports).toContain('../../ui/projectImportEvents');
+    expect(actionImports).toContain('../utils/modalEvents');
+
+    const toolbarImports = staticValueImportSources(readSource('components/planner/ui/PlannerToolbar.tsx'));
+    expect(toolbarImports).not.toContain('../EblRetrofitWizard');
+    expect(toolbarImports).toContain('../utils/modalEvents');
   });
 
   it('drains pending share modal request when SharePlanModal mounts lazily after the first trigger', async () => {
@@ -189,5 +242,48 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
 
     unmount();
     remountedTrigger.remove();
+  });
+
+  it('restores focus to the Kabelplan trigger via the extracted kabelplanFocus helper', () => {
+    const trigger = document.createElement('button');
+    trigger.setAttribute('data-testid', 'action-kabelplan');
+    document.body.appendChild(trigger);
+
+    const ref = { current: trigger };
+    expect(restoreKabelplanTriggerFocus(ref)).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.blur();
+    expect(restoreKabelplanTriggerFocus({ current: null })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.remove();
+  });
+
+  it('lazily mounts CustomPresetManagerModal from Sidebar and restores focus + clears inert on close', async () => {
+    const { container, unmount } = render(<Sidebar mode="electric" />);
+    expect(screen.queryByTestId('custom-preset-manager-modal')).not.toBeInTheDocument();
+
+    const manageButton = screen.getByTestId('sidebar-manage-custom-presets');
+    manageButton.focus();
+    fireEvent.click(manageButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('custom-preset-manager-modal')).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('custom-preset-manager-modal')).not.toBeInTheDocument();
+    });
+
+    expect(container.querySelector('[inert]')).toBeNull();
+    expect(document.body.querySelector('[inert]')).toBeNull();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(manageButton);
+    });
+
+    unmount();
   });
 });

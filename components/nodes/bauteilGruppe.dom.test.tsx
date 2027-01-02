@@ -136,4 +136,24 @@ describe('Bauteilgruppe im echten DOM (§3.6)', () => {
     }
     expect(fehl, `ARIA direkt an einer Bauteil-Karte:\n${fehl.join('\n')}`).toEqual([]);
   });
+
+  it('rendert keine rohen <input>-Elemente außerhalb von InlineNodeInput.tsx', () => {
+    const ordner = resolve(process.cwd(), 'components/nodes');
+    const fehl: string[] = [];
+    for (const datei of readdirSync(ordner).filter(
+      (name) => name.endsWith('.tsx') && !name.includes('.test.') && name !== 'InlineNodeInput.tsx'
+    )) {
+      readFileSync(resolve(ordner, datei), 'utf8')
+        .split('\n')
+        .forEach((zeile, i) => {
+          if (/<input\b/.test(zeile)) {
+            fehl.push(`${datei}:${i + 1}  ${zeile.trim().slice(0, 80)}`);
+          }
+        });
+    }
+    expect(
+      fehl,
+      `Rohe <input>-Elemente außerhalb von InlineNodeInput.tsx (bitte InlineNodeInput verwenden):\n${fehl.join('\n')}`
+    ).toEqual([]);
+  });
 });

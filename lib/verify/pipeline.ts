@@ -29,12 +29,13 @@ import type { Node } from '../domain/graph';
 
 import {
   assumptionStatements,
+  createPassContext,
   verificationOptions,
   type PassContext,
   type VerificationOptions,
 } from './context';
 import { buildConductionGraph, type PlanEdge } from './graph';
-import { runPass1, runPass2 } from './topology';
+import { buildPortGraph, runPass1, runPass2 } from './topology';
 import { runPass3 } from './ampacity';
 import { runPass4 } from './powerPath';
 import { runPass5 } from './protection';
@@ -70,7 +71,7 @@ export interface VerificationInput {
 export const ENGINE_LIMITATIONS: readonly string[] = Object.freeze([
   'Das Modell ist EINLEITERIG: L/N/PE bzw. Plus/Minus sind als je eine Kante abgebildet, nicht als getrennte Leiter. Aussagen über einzelne Leiter (z. B. PEN-Führung) stützen sich auf deklarierte Felder.',
   'Die zulässige Strombelastbarkeit der Leitung stammt aus der Tabellenbasis des Planers (Verlegeart B2, 30 °C Referenz, PVC) mit den Korrekturfaktoren des Laufs. Diese Tabelle ist eine Sekundärquellen-Transkription der HAUSinstallation (DIN VDE 0298-4) — sie ist KEINE geprüfte Fahrzeugleitungs-Tabelle nach ISO 6722 / FLRY. Fahrzeugtypische Leitungen (FLRY-B, FLR2X-B) sind nur über ihre Temperaturklasse abgebildet, nicht über eine eigene Ampazitätstabelle. Verlegeart, Kabeltyp, Kanal- oder Rohrverlegung wirken nur über die Korrekturfaktoren; kantenspezifische Verlegebedingungen überschreiben die Laufannahmen (docs/KABEL-VERLEGEBEDINGUNGEN.md), f₃ bleibt mangels geprüfter Tabelle 1,0. Ein Datenblattwert des konkreten Kabels (Herstellerangabe I_z) übersteuert die Tabellenrechnung und ist der vorgesehene Weg zu einer belegten Auslegung.',
-  'Kurzschlussströme sind Schätzungen aus Batterie-Innenwiderstand (Chemie oder Datenblatt), deklarierter Banktopologie (Einzel-, Parallel-, Reihen- und Reihe-Parallel-Schaltung) und 20 °C; Datenblattwerte des konkreten Aufbaus schlagen das Modell.',
+  'Kurzschlussströme sind standortbezogene Schleifenimpedanz-Schätzungen aus Batterie-Innenwiderstand (Chemie oder Datenblatt), deklarierter Banktopologie (Einzel-, Parallel-, Reihen- und Reihe-Parallel-Schaltung), vorgelagerten Plus-/Minus-Zuleitungen, konservativer Übergangs-/Vorsicherungs-Pauschale (MODEL_ASSUMPTION: 0,5 mΩ je Übergang bzw. Vorsicherung; fehlende Kabelmaße = 0 Ω) und 20 °C; Datenblattwerte des konkreten Aufbaus schlagen das Modell. Vorgelagerter Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1 wird als Hinweis (UNVERIFIABLE) angerechnet, ersetzt aber keinen Hersteller-I²t-Nachweis.',
   'Selektivität ohne Durchlassenergie-Daten beider Geräte ist eine Verhältnis-Heuristik (mindestens 1,6:1 für Sicherungen ab 16 A) — kein Normnachweis; die Norm fordert Herstellerangaben.',
   'Peukert-Exponenten und Entladetiefen sind Chemie-Faustwerte (UNVERIFIED) bzw. Datenblattfelder; BMS-Abschaltungen und Temperatureinflüsse auf die Kapazität sind nicht modelliert.',
   'Wärmetechnische Rückwirkungen (Kabelbündel im Kanal, Umgebung über 60 °C, Motorraum) sind über die Umgebungstemperatur und die Häufung des Laufs abgebildet — nicht als Feldfunktion.',
@@ -151,7 +152,7 @@ const PASS_DEFINITIONS: readonly PassDefinition[] = Object.freeze([
   {
     pass: 2 as PassNumber,
     name: 'Domäne, Polarität & Topologie',
-    run: (context: PassContext): CheckResult[] => runPass2(context.graph),
+    run: (context: PassContext): CheckResult[] => runPass2(context.graph, context.portGraph),
   },
   { pass: 3 as PassNumber, name: 'Ampazität & Schutz', run: runPass3 },
   { pass: 4 as PassNumber, name: 'Spannungsfall & Energiebilanz', run: runPass4 },
@@ -201,7 +202,11 @@ function coverageOf(checks: readonly CheckResult[], rulesApplied: number, rulesS
 export function verifyPlan(input: VerificationInput): VerificationReport {
   const options = verificationOptions(input.options ?? {});
   const graph = buildConductionGraph(input.nodes, input.edges, { context: options.context });
-  const context: PassContext = { nodes: input.nodes, edges: input.edges, graph, options };
+  const context: PassContext = {
+    ...createPassContext(input.nodes, input.edges, graph, options),
+    portGraph: buildPortGraph(graph),
+    upstreamChainCache: new Map(),
+  };
   const { applied, skipped } = rulesForContext(options.profile, options.context);
   if (applied.length === 0) {
     // Kann nach der Validierung der Optionen nicht mehr eintreten; wenn doch,
@@ -271,7 +276,7 @@ export function verifyPlan(input: VerificationInput): VerificationReport {
 
   const limitations = [
     ...ENGINE_LIMITATIONS,
-    ...assumptionStatements(options),
+    ...assumptionStatements(options, context.conduitBundlingByEdge),
     ...(skipped.length > 0
       ? [`Nicht angewandt (Profil/Kontext): ${skipped.map((rule) => rule.id).join(', ')}.`]
       : []),

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { VerificationSeal } from './VerificationSeal';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 import { verificationSummary } from '../utils/verificationWarnings';
 import { verifyPlan } from '@/lib/verify';
 import { healthyDcPlan, islandPlan, type FixturePlan } from '@/lib/verify/planFixtures';
@@ -149,6 +150,132 @@ describe('VerificationSeal — Portal & dynamische Verankerung', () => {
       expect(panel.style.getPropertyValue('--planner-verification-top')).toBe('141px');
     } finally {
       banner.remove();
+    }
+  });
+
+  afterEach(() => {
+    usePlannerStore.setState({ readOnlyShare: false, plannerMessage: null });
+  });
+
+  it('beobachtet Trigger und Chrome-Leisten per ResizeObserver, überspringt unveränderte CSS-Writes und liest bei 100 Canvas-Mutationen kein Layout', async () => {
+    const toolbar = document.createElement('div');
+    toolbar.setAttribute('data-testid', 'planner-toolbar');
+    let toolbarBottom = 88;
+    const toolbarRectSpy = vi.fn(
+      () => ({ top: 40, bottom: toolbarBottom, left: 0, right: 1280, width: 1280, height: 48 }) as DOMRect
+    );
+    toolbar.getBoundingClientRect = toolbarRectSpy;
+    document.body.appendChild(toolbar);
+
+    const canvasNode = document.createElement('div');
+    canvasNode.className = 'react-flow__node';
+    document.body.appendChild(canvasNode);
+
+    const observedElements: Element[] = [];
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const disconnectSpy = vi.fn();
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class MockResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback;
+      }
+      observe = vi.fn((el: Element) => {
+        observedElements.push(el);
+      });
+      disconnect = disconnectSpy;
+      unobserve = vi.fn();
+    }
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    const rafQueue: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const mutationObserveSpy = vi.spyOn(MutationObserver.prototype, 'observe');
+
+    try {
+      const { unmount } = render(<VerificationSeal summary={summaryFor(healthyDcPlan())} />);
+      const trigger = screen.getByTestId('verification-seal-toggle');
+      const triggerRectSpy = vi.fn(
+        () => ({ top: 44, bottom: 84, left: 1000, right: 1060, width: 60, height: 40 }) as DOMRect
+      );
+      trigger.getBoundingClientRect = triggerRectSpy;
+
+      fireEvent.click(trigger);
+
+      const panel = screen.getByTestId('verification-seal-panel');
+      expect(panel.style.getPropertyValue('--planner-verification-top')).toBe('94px');
+      expect(observedElements).toContain(trigger);
+      expect(observedElements).toContain(toolbar);
+      expect(mutationObserveSpy).not.toHaveBeenCalledWith(document.body, expect.anything());
+
+      // 100 unrelated canvas attribute & child mutations must trigger zero layout reads
+      toolbarRectSpy.mockClear();
+      triggerRectSpy.mockClear();
+      const setPropertySpy = vi.spyOn(panel.style, 'setProperty');
+
+      await act(async () => {
+        for (let i = 0; i < 100; i += 1) {
+          canvasNode.setAttribute('style', `transform: translate(${i}px, ${i}px)`);
+          const child = document.createElement('span');
+          canvasNode.appendChild(child);
+          child.remove();
+          await Promise.resolve();
+        }
+      });
+
+      expect(toolbarRectSpy).not.toHaveBeenCalled();
+      expect(triggerRectSpy).not.toHaveBeenCalled();
+      expect(setPropertySpy).not.toHaveBeenCalled();
+
+      // Triggering ResizeObserver with unchanged geometry skips writing --planner-verification-top
+      const triggerResize = resizeCallback as ResizeObserverCallback | null;
+      expect(triggerResize).not.toBeNull();
+      act(() => {
+        triggerResize?.([], {} as ResizeObserver);
+        const queued = rafQueue.splice(0, rafQueue.length);
+        queued.forEach((cb) => cb(16));
+      });
+      expect(toolbarRectSpy).toHaveBeenCalledTimes(1);
+      expect(setPropertySpy).not.toHaveBeenCalled();
+
+      // Changing chrome height updates --planner-verification-top on the next rAF
+      toolbarBottom = 120;
+      act(() => {
+        triggerResize?.([], {} as ResizeObserver);
+        const queued = rafQueue.splice(0, rafQueue.length);
+        queued.forEach((cb) => cb(32));
+      });
+      expect(setPropertySpy).toHaveBeenCalledWith('--planner-verification-top', '126px');
+      expect(panel.style.getPropertyValue('--planner-verification-top')).toBe('126px');
+
+      // Toggling readOnlyShare / plannerMessage chrome state re-runs positioning via repositionKey
+      const banner = document.createElement('div');
+      banner.setAttribute('data-testid', 'readonly-share-banner');
+      banner.getBoundingClientRect = () =>
+        ({ top: 120, bottom: 160, left: 0, right: 1280, width: 1280, height: 40 }) as DOMRect;
+      document.body.appendChild(banner);
+      try {
+        act(() => {
+          usePlannerStore.setState({ readOnlyShare: true });
+        });
+        expect(panel.style.getPropertyValue('--planner-verification-top')).toBe('166px');
+        expect(observedElements).toContain(banner);
+      } finally {
+        banner.remove();
+      }
+
+      unmount();
+      expect(disconnectSpy).toHaveBeenCalled();
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      mutationObserveSpy.mockRestore();
+      toolbar.remove();
+      canvasNode.remove();
     }
   });
 });

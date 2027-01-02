@@ -1,8 +1,9 @@
 'use client';
 
 import { useId, useMemo } from 'react';
-import { InspectorField } from './InspectorField';
+import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
+import { buildSchemaRules } from '../ui/ValidatingInput';
 // Typen direkt aus der Registry, nicht aus NodeInspectors: diese Sektion wird
 // von BatteryInspector gerendert — ein Import zurück wäre ein Zyklus.
 import { type NodeDataPatch, type PlannerFlowNode, type TypedNode } from '../nodes/types';
@@ -40,13 +41,6 @@ const SELECTABLE_TOPOLOGIES = [
   { value: 'series', label: 'Reihe (Serie) — höhere Spannung, gleiche Kapazität' },
   { value: 'series-parallel', label: 'Reihe-Parallel (NsMp) — höhere Spannung & Kapazität' },
 ] as const;
-
-const parsePositiveIntInput = (raw: string): number | undefined => {
-  const trimmed = raw.trim();
-  if (trimmed === '') return undefined;
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 64 ? parsed : undefined;
-};
 
 const isStarterNode = (node: PlannerFlowNode): boolean =>
   node.data?.role === 'starter' || (node.data?.role !== 'house' && isStarterBatteryLabel(node.data?.label));
@@ -95,8 +89,6 @@ export function BatteryBankSection({
   const declaredBankId = typeof node.data?.bankId === 'string' ? node.data.bankId : '';
   const openQuestion = bankModel.questions.find((question) => question.batteryIds.includes(node.id));
   const isBankTopology = topology === 'parallel' || topology === 'series' || topology === 'series-parallel';
-  const bankSeriesValue = typeof node.data?.bankSeries === 'number' ? String(node.data.bankSeries) : '';
-  const bankParallelValue = typeof node.data?.bankParallel === 'number' ? String(node.data.bankParallel) : '';
 
   // Starterbatterien gehören nie zur Aufbaubank — die Sektion erklärt das,
   // statt Felder anzubieten, die das Modell später verwirft.
@@ -209,42 +201,34 @@ export function BatteryBankSection({
 
         {topology === 'series-parallel' && (
           <div className="grid grid-cols-2 gap-3" data-testid="battery-bank-matrix-inputs">
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-bankSeries`}>
-                In Reihe (S)
-              </label>
-              <input
-                id={`${node.id}-bankSeries`}
-                type="number"
-                min={1}
-                max={64}
-                step={1}
-                value={bankSeriesValue}
-                placeholder="z. B. 2"
-                onChange={(event) =>
-                  onUpdateNodeData?.(node.id, { bankSeries: parsePositiveIntInput(event.target.value) })
-                }
-                className="insp-field__input min-h-11"
-              />
-            </div>
-            <div className="flex flex-col">
-              <label className="insp-field__label" htmlFor={`${node.id}-bankParallel`}>
-                Parallel (P)
-              </label>
-              <input
-                id={`${node.id}-bankParallel`}
-                type="number"
-                min={1}
-                max={64}
-                step={1}
-                value={bankParallelValue}
-                placeholder="z. B. 2"
-                onChange={(event) =>
-                  onUpdateNodeData?.(node.id, { bankParallel: parsePositiveIntInput(event.target.value) })
-                }
-                className="insp-field__input min-h-11"
-              />
-            </div>
+            <InspectorNumberField
+              id={`${node.id}-bankSeries`}
+              label="In Reihe (S)"
+              min="1"
+              max="64"
+              step="1"
+              isFloat={false}
+              allowEmpty
+              value={node.data?.bankSeries ?? ''}
+              placeholder="z. B. 2"
+              rules={buildSchemaRules('battery', 'bankSeries')}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { bankSeries: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { bankSeries: undefined })}
+            />
+            <InspectorNumberField
+              id={`${node.id}-bankParallel`}
+              label="Parallel (P)"
+              min="1"
+              max="64"
+              step="1"
+              isFloat={false}
+              allowEmpty
+              value={node.data?.bankParallel ?? ''}
+              placeholder="z. B. 2"
+              rules={buildSchemaRules('battery', 'bankParallel')}
+              onValidChange={(val) => onUpdateNodeData?.(node.id, { bankParallel: val })}
+              onEmptyChange={() => onUpdateNodeData?.(node.id, { bankParallel: undefined })}
+            />
           </div>
         )}
 
@@ -306,7 +290,11 @@ export function BatteryBankSection({
             <dl className="flex flex-col gap-0.5 text-muted-foreground">
               <div className="flex justify-between gap-2">
                 <dt>Spannung</dt>
-                <dd className="font-medium text-foreground">{ownBank.nominalVoltage} V</dd>
+                <dd className="font-medium text-foreground">
+                  {ownBank.nominalVoltage !== null
+                    ? `${ownBank.nominalVoltage} V`
+                    : 'Unklar (abweichende Spannungen)'}
+                </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt>Kapazität</dt>
@@ -321,7 +309,9 @@ export function BatteryBankSection({
             </dl>
             {ownBank.topology === 'unassigned' && (
               <p className="mt-2 text-warn-warning">
-                Noch nicht erklärt — die Bank zählt bis dahin wie ihre schwächste Einzelbatterie.
+                {ownBank.nominalVoltage === null
+                  ? 'Spannungskonflikt — Batterien mit unterschiedlicher Nennspannung können nicht als gemeinsame Bank berechnet werden.'
+                  : 'Noch nicht erklärt — die Bank zählt bis dahin wie ihre schwächste Einzelbatterie.'}
               </p>
             )}
           </div>

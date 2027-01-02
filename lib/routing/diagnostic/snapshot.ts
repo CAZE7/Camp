@@ -45,27 +45,27 @@ export interface SnapshotNodeInput {
   id: string;
   type?: string | null;
   position: { x: number; y: number };
-  width?: number;
-  height?: number;
-  measured?: { width?: number; height?: number };
-  data?: Record<string, unknown>;
+  width?: number | null;
+  height?: number | null;
+  measured?: { width?: number | null; height?: number | null } | null;
+  data?: Record<string, unknown> | null;
   handleBounds?: {
-    source?: Array<{
+    source?: ReadonlyArray<{
       id?: string | null;
       x: number;
       y: number;
       width: number;
       height: number;
       position: string;
-    }>;
-    target?: Array<{
+    }> | null;
+    target?: ReadonlyArray<{
       id?: string | null;
       x: number;
       y: number;
       width: number;
       height: number;
       position: string;
-    }>;
+    }> | null;
   } | null;
 }
 

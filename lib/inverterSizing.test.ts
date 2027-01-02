@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   effectiveSurgeMultiplier,
+  evaluateAcConverterContinuousOverload,
+  evaluateAcConverterOverload,
   INVERTER_LOAD_CATEGORIES,
   isInverterLoadCategory,
   LOAD_CATEGORY_SURGE_MULTIPLIERS,
@@ -103,5 +105,266 @@ describe('lib/inverterSizing', () => {
     expect(() => sizeInverter({ loads: [], systemVoltageV: 12, efficiency: 0 })).toThrow(RangeError);
     expect(() => sizeInverter({ loads: [], systemVoltageV: 12, efficiency: 1.2 })).toThrow(RangeError);
     expect(() => sizeInverter({ loads: [{ watts: -100 }], systemVoltageV: 12 })).toThrow(RangeError);
+  });
+
+  describe('evaluateAcConverterContinuousOverload', () => {
+    const consumers = [
+      { id: 'ac-1', type: 'consumer230v', data: { watts: 1200 } },
+      { id: 'ac-2', type: 'consumer230v', data: { watts: 800 } },
+      { id: 'dc-1', type: 'consumer', data: { watts: 500 } },
+      { id: 'ac-invalid', type: 'consumer230v', data: { watts: -200 } },
+    ];
+
+    it('erkennt Dauerlast-Überlastung bei Überschreitung von continuousPower', () => {
+      const result = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 1800, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(result).toEqual({
+        isOverloaded: true,
+        selectedWatts: 2000,
+        continuousPower: 1800,
+      });
+    });
+
+    it('meldet keine Überlastung bei exakt gleicher oder geringerer Dauerlast', () => {
+      const exact = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 2000, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(exact).toEqual({
+        isOverloaded: false,
+        selectedWatts: 2000,
+        continuousPower: 2000,
+      });
+
+      const below = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 2000, concurrentDevices: ['ac-1'] } },
+        consumers
+      );
+      expect(below).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: 2000,
+      });
+    });
+
+    it('fällt bei fehlender continuousPower sauber auf watts zurück', () => {
+      const overloaded = evaluateAcConverterContinuousOverload(
+        { data: { watts: 1500, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(overloaded).toEqual({
+        isOverloaded: true,
+        selectedWatts: 2000,
+        continuousPower: 1500,
+      });
+
+      // Explizite continuousPower hat Vorrang vor watts
+      const preferred = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 2400, watts: 1000, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(preferred).toEqual({
+        isOverloaded: false,
+        selectedWatts: 2000,
+        continuousPower: 2400,
+      });
+    });
+
+    it('erfindet keinen Standardwert wenn continuousPower und watts fehlen oder nicht positiv sind', () => {
+      expect(
+        evaluateAcConverterContinuousOverload({ data: { concurrentDevices: ['ac-1'] } }, consumers)
+      ).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: null,
+      });
+
+      expect(
+        evaluateAcConverterContinuousOverload(
+          { data: { continuousPower: 0, watts: 1500, concurrentDevices: ['ac-1', 'ac-2'] } },
+          consumers
+        )
+      ).toEqual({
+        isOverloaded: false,
+        selectedWatts: 2000,
+        continuousPower: null,
+      });
+
+      expect(
+        evaluateAcConverterContinuousOverload(
+          { data: { continuousPower: -500, concurrentDevices: ['ac-1'] } },
+          consumers
+        )
+      ).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: null,
+      });
+    });
+
+    it('ignoriert Nicht-230-V-Knoten, doppelte IDs und ungültige Verbraucherleistungen', () => {
+      const result = evaluateAcConverterContinuousOverload(
+        {
+          data: {
+            continuousPower: 1500,
+            concurrentDevices: ['ac-1', 'ac-1', 'dc-1', 'ac-invalid', 'missing'],
+          },
+        },
+        consumers
+      );
+      expect(result).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: 1500,
+      });
+    });
+  });
+
+  describe('evaluateAcConverterOverload', () => {
+    const surgeConsumers = [
+      { id: 'fridge', type: 'consumer230v', data: { watts: 350, loadCategory: 'compressor' } },
+      { id: 'cooker', type: 'consumer230v', data: { watts: 500 } },
+      { id: 'saw', type: 'consumer230v', data: { watts: 400, loadCategory: 'motor', surgeMultiplier: 6 } },
+      { id: 'heater', type: 'consumer230v', data: { watts: 1500, loadCategory: 'resistive' } },
+      { id: 'dc-1', type: 'consumer', data: { watts: 600, loadCategory: 'compressor' } },
+    ];
+
+    it('erkennt reine Anlaufspitzen-Überlastung (850 W Dauerlast / 2250 W Anlaufspitze an 1600 W / 2000 W)', () => {
+      const result = evaluateAcConverterOverload(
+        {
+          data: {
+            continuousPower: 1600,
+            surgePower: 2000,
+            concurrentDevices: ['fridge', 'cooker'],
+          },
+        },
+        surgeConsumers
+      );
+
+      expect(result).toEqual({
+        isOverloaded: false,
+        selectedWatts: 850,
+        continuousPower: 1600,
+        isSurgeOverloaded: true,
+        peakSurgeWatts: 2250,
+        surgePower: 2000,
+      });
+    });
+
+    it('berücksichtigt benutzerdefinierte surgeMultiplier-Werte und meldet keine Überlastung bei exaktem Grenzwert', () => {
+      // 400 W * 6 + 500 W = 2900 W Anlaufspitze, 900 W Dauerlast
+      const exact = evaluateAcConverterOverload(
+        {
+          data: {
+            continuousPower: 1200,
+            surgePower: 2900,
+            concurrentDevices: ['saw', 'cooker'],
+          },
+        },
+        surgeConsumers
+      );
+
+      expect(exact).toEqual({
+        isOverloaded: false,
+        selectedWatts: 900,
+        continuousPower: 1200,
+        isSurgeOverloaded: false,
+        peakSurgeWatts: 2900,
+        surgePower: 2900,
+      });
+
+      const exceeded = evaluateAcConverterOverload(
+        {
+          data: {
+            continuousPower: 1200,
+            surgePower: 2800,
+            concurrentDevices: ['saw', 'cooker'],
+          },
+        },
+        surgeConsumers
+      );
+
+      expect(exceeded.isOverloaded).toBe(false);
+      expect(exceeded.isSurgeOverloaded).toBe(true);
+      expect(exceeded.peakSurgeWatts).toBe(2900);
+    });
+
+    it('meldet kombinierte Dauerlast- und Anlaufspitzen-Überlastung gleichzeitig', () => {
+      // 350 W (5x) + 1500 W (1x) = 1850 W Dauerlast, 3250 W Anlaufspitze
+      const result = evaluateAcConverterOverload(
+        {
+          data: {
+            continuousPower: 1600,
+            surgePower: 2000,
+            concurrentDevices: ['fridge', 'heater'],
+          },
+        },
+        surgeConsumers
+      );
+
+      expect(result).toEqual({
+        isOverloaded: true,
+        selectedWatts: 1850,
+        continuousPower: 1600,
+        isSurgeOverloaded: true,
+        peakSurgeWatts: 3250,
+        surgePower: 2000,
+      });
+    });
+
+    it('erfindet keine Spitzenleistung wenn surgePower fehlt, 0, negativ oder nicht endlich ist (Regel M)', () => {
+      const missing = evaluateAcConverterOverload(
+        { data: { continuousPower: 1600, concurrentDevices: ['fridge', 'cooker'] } },
+        surgeConsumers
+      );
+      expect(missing).toEqual({
+        isOverloaded: false,
+        selectedWatts: 850,
+        continuousPower: 1600,
+        isSurgeOverloaded: false,
+        peakSurgeWatts: 2250,
+        surgePower: null,
+      });
+
+      for (const invalidSurge of [0, -2000, Number.NaN, Number.POSITIVE_INFINITY, '']) {
+        const res = evaluateAcConverterOverload(
+          {
+            data: {
+              continuousPower: 1600,
+              surgePower: invalidSurge,
+              concurrentDevices: ['fridge', 'cooker'],
+            },
+          },
+          surgeConsumers
+        );
+        expect(res.surgePower).toBeNull();
+        expect(res.isSurgeOverloaded).toBe(false);
+        expect(res.peakSurgeWatts).toBe(2250);
+      }
+    });
+
+    it('ignoriert Nicht-230-V-Verbraucher und nutzt watts-Fallback für Dauerleistung', () => {
+      const result = evaluateAcConverterOverload(
+        {
+          data: {
+            watts: 1000,
+            surgePower: 2000,
+            concurrentDevices: ['fridge', 'cooker', 'dc-1'],
+          },
+        },
+        surgeConsumers
+      );
+
+      expect(result).toEqual({
+        isOverloaded: false,
+        selectedWatts: 850,
+        continuousPower: 1000,
+        isSurgeOverloaded: true,
+        peakSurgeWatts: 2250,
+        surgePower: 2000,
+      });
+    });
   });
 });

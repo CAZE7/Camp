@@ -356,7 +356,12 @@ export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Vo
   const bankModel = deriveBatteryBanks(nodes, baseVoltage);
   const bankId = bankModel.bankOfBattery.get(primary.id);
   const bank = bankId ? bankModel.banks.find((candidate) => candidate.id === bankId) : undefined;
-  if (bank && bank.declared && (bank.topology === 'series' || bank.topology === 'series-parallel')) {
+  if (
+    bank &&
+    bank.declared &&
+    (bank.topology === 'series' || bank.topology === 'series-parallel') &&
+    bank.nominalVoltage !== null
+  ) {
     return bank.nominalVoltage;
   }
 

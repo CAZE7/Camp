@@ -1,5 +1,6 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
-import { RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { InspectorField, InspectorNumberField } from './InspectorField';
@@ -7,10 +8,21 @@ import { InspectorReadOnlyContext, InspectorSection, useInspectorReadOnly } from
 import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { useCableRoute } from '../edges/utils/cableRouteStore';
+import {
+  extractDraggableSegments,
+  findShiftedSegmentIndex,
+  nudgeOrthogonalSegment,
+  waypointsEqual,
+  type DraggableSegment,
+} from '../edges/utils/segmentDrag';
+import { PLANNER_SNAP_GRID } from '../planner/grid';
+import type { Point } from '../../lib/routing/geometry';
 import { PX_PER_METER } from '../../lib/units';
-import { COMMON_RULES } from '../ui/ValidatingInput';
+import { buildEdgeSchemaRules } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
+import { formatDeDecimal, formatDeFixed } from '../../lib/formatDe';
 import type { PlannerFlowNode } from '../nodes/types';
+import { formatFixedDe } from '../nodes/formatNumber';
 import type { ReconnectEdgeResult } from '../../store/slices/types';
 import { connectionRejectionMessage } from '../planner/utils/connectionFeedback';
 import { decodeEndpointValue, encodeEndpointValue, listCompatibleEndpoints } from './edgeEndpoints';
@@ -40,6 +52,11 @@ import {
   type AcProtectionDescriptor,
 } from '../../lib/acProtection';
 
+export interface EdgeEndpointsOpenRequest {
+  edgeId: string | null;
+  nonce: number;
+}
+
 export interface EdgeInspectorProps {
   edge: Edge<CableEdgeData>;
   /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
@@ -56,6 +73,8 @@ export interface EdgeInspectorProps {
   onChangeAcProtection?: (id: string, acProtection: AcProtectionDescriptor | undefined) => void;
   /** V2-INTENT-002: Verbindlichkeit der Leitung gegenüber der Automatik. */
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
+  /** Manuell verschobene Wegpunkte einer Leitung festschreiben (WCAG 2.5.7 Einzelzeiger-Alternative). */
+  onChangeLockedWaypoints?: (id: string, lockedWaypoints: readonly Point[]) => void;
   /** P0-3: auswählbare Verlegebedingungen (Temperatur, Bündelung, Leitungstyp). */
   onChangeCableConditions?: (id: string, patch: CableConditionPatch) => void;
   /** UX-009: Zerstörungsfreies Umhängen von Quell- oder Zielanschluss. */
@@ -66,6 +85,10 @@ export interface EdgeInspectorProps {
   bundledConductorCount?: number;
   /** Blendet „Verlauf zurücksetzen“ in Ansichten ohne manuelles Routing (z. B. Einlinienplan) aus. */
   allowRouteReset?: boolean;
+  /** Öffnet die Sektion „Anschlüsse“ für die Zielkante (z. B. via Kontextmenü „Verbindung umhängen“). */
+  endpointsOpenRequest?: EdgeEndpointsOpenRequest | null;
+  /** Markiert eine verarbeitete `endpointsOpenRequest`-Anfrage als konsumiert. */
+  onConsumeEndpointsOpenRequest?: (nonce: number) => void;
   readOnly?: boolean;
 }
 
@@ -101,7 +124,25 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   classT: 'Class T',
+  gpv: 'gPV',
 };
+
+type NudgeDirection = 'up' | 'down' | 'left' | 'right';
+
+const EMPTY_WAYPOINTS: readonly Point[] = [];
+
+const nudgeButtonKey = (
+  edgeId: string,
+  segmentIndex: number,
+  orientation: DraggableSegment['orientation'],
+  direction: NudgeDirection
+): string => `${edgeId}:${segmentIndex}-${orientation}-${direction}`;
+
+const requestMatchesEdge = (request: EdgeEndpointsOpenRequest | null | undefined, edgeId: string): boolean =>
+  Boolean(request && (request.edgeId === null || request.edgeId === edgeId));
+
+const compactEndpointLabel = (label: string | undefined): string | undefined =>
+  label?.split(' — ')[0]?.trim() || undefined;
 
 export function EdgeInspector({
   edge,
@@ -113,12 +154,15 @@ export function EdgeInspector({
   onChangeFuseI2,
   onChangeAcProtection,
   onChangeIntent,
+  onChangeLockedWaypoints,
   onChangeCableConditions,
   onReconnectEdge,
   nodes,
   edges,
   bundledConductorCount,
   allowRouteReset = true,
+  endpointsOpenRequest,
+  onConsumeEndpointsOpenRequest,
   readOnly,
 }: EdgeInspectorProps) {
   const contextReadOnly = useInspectorReadOnly();
@@ -170,10 +214,57 @@ export function EdgeInspector({
     if (isReadOnly) return;
     onChangeCableConditions?.(edge.id, patch);
   };
+  const nudgeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusButtonKeyRef = useRef<string | null>(null);
   // R1: Ohne eingetragene Länge zeigt das Feld die geroutete Verlegelänge
   // (dieselbe Quelle wie das Kanten-Label) statt einer fiktiven Konstante.
   // Beim Drag des Plans ändert sich die Schätzung live (gedrosselt).
   const globalRoute = useCableRoute(edge.id);
+  const routeWaypoints = globalRoute?.waypoints ?? EMPTY_WAYPOINTS;
+  const draggableSegments = useMemo(
+    () =>
+      !isReadOnly && allowRouteReset && Boolean(onChangeLockedWaypoints)
+        ? extractDraggableSegments(routeWaypoints)
+        : [],
+    [isReadOnly, allowRouteReset, onChangeLockedWaypoints, routeWaypoints]
+  );
+
+  useLayoutEffect(() => {
+    pendingFocusButtonKeyRef.current = null;
+  }, [edge.id, isReadOnly, allowRouteReset]);
+
+  useLayoutEffect(() => {
+    const pendingKey = pendingFocusButtonKeyRef.current;
+    if (!pendingKey) return;
+    const targetButton = nudgeButtonRefs.current.get(pendingKey);
+    if (!targetButton) return;
+    pendingFocusButtonKeyRef.current = null;
+    if (typeof document !== 'undefined' && document.activeElement !== targetButton) {
+      targetButton.focus({ preventScroll: true });
+    }
+  }, [draggableSegments]);
+
+  const setNudgeButtonRef = (buttonKey: string) => (el: HTMLButtonElement | null) => {
+    if (el) {
+      nudgeButtonRefs.current.set(buttonKey, el);
+    } else {
+      nudgeButtonRefs.current.delete(buttonKey);
+    }
+  };
+
+  const handleNudgeSegment = (segment: DraggableSegment, deltaPx: number, direction: NudgeDirection) => {
+    if (isReadOnly || !allowRouteReset || !onChangeLockedWaypoints) return;
+    const nextWaypoints = nudgeOrthogonalSegment(routeWaypoints, segment.index, deltaPx, PLANNER_SNAP_GRID);
+    if (!waypointsEqual(routeWaypoints, nextWaypoints)) {
+      const nextIndex = findShiftedSegmentIndex(nextWaypoints, segment, deltaPx, PLANNER_SNAP_GRID);
+      if (nextIndex !== null && nextIndex !== segment.index) {
+        pendingFocusButtonKeyRef.current = nudgeButtonKey(edge.id, nextIndex, segment.orientation, direction);
+      } else {
+        pendingFocusButtonKeyRef.current = null;
+      }
+      onChangeLockedWaypoints(edge.id, nextWaypoints);
+    }
+  };
   const lengthEstimateM =
     globalRoute !== undefined ? Math.round((globalRoute.length / PX_PER_METER) * 10) / 10 : undefined;
   // Bewusst kein calculateMaxFuse: das wirft für Nicht-Normquerschnitte aus
@@ -290,6 +381,58 @@ export function EdgeInspector({
     : [];
   const currentSourceValue = encodeEndpointValue(edge.source, edge.sourceHandle ?? null);
   const currentTargetValue = encodeEndpointValue(edge.target, edge.targetHandle ?? null);
+  const currentSourceOption = sourceEndpointOptions.find((option) => option.value === currentSourceValue);
+  const currentTargetOption = targetEndpointOptions.find((option) => option.value === currentTargetValue);
+  const sourceEndpointSummary = compactEndpointLabel(currentSourceOption?.label);
+  const targetEndpointSummary = compactEndpointLabel(currentTargetOption?.label);
+  const endpointsSummary =
+    sourceEndpointSummary && targetEndpointSummary
+      ? `${sourceEndpointSummary} → ${targetEndpointSummary}`
+      : (sourceEndpointSummary ?? targetEndpointSummary);
+
+  const initialEndpointsOpen = requestMatchesEdge(endpointsOpenRequest, edge.id);
+  const [endpointsOpen, setEndpointsOpen] = useState(initialEndpointsOpen);
+  const [trackedEdgeId, setTrackedEdgeId] = useState(edge.id);
+  const [handledEndpointsOpenNonce, setHandledEndpointsOpenNonce] = useState<number | null>(
+    initialEndpointsOpen && endpointsOpenRequest ? endpointsOpenRequest.nonce : null
+  );
+
+  const hasNewMatchingEndpointsOpenRequest =
+    Boolean(endpointsOpenRequest) &&
+    endpointsOpenRequest!.nonce !== handledEndpointsOpenNonce &&
+    requestMatchesEdge(endpointsOpenRequest, edge.id);
+
+  if (edge.id !== trackedEdgeId || hasNewMatchingEndpointsOpenRequest) {
+    const nextEndpointsOpen = hasNewMatchingEndpointsOpenRequest;
+    if (edge.id !== trackedEdgeId) {
+      setTrackedEdgeId(edge.id);
+    }
+    if (hasNewMatchingEndpointsOpenRequest && endpointsOpenRequest) {
+      setHandledEndpointsOpenNonce(endpointsOpenRequest.nonce);
+    }
+    if (endpointsOpen !== nextEndpointsOpen) {
+      setEndpointsOpen(nextEndpointsOpen);
+    }
+  }
+
+  useEffect(() => {
+    if (!endpointsOpenRequest || !requestMatchesEdge(endpointsOpenRequest, edge.id)) return;
+    onConsumeEndpointsOpenRequest?.(endpointsOpenRequest.nonce);
+  }, [edge.id, endpointsOpenRequest, onConsumeEndpointsOpenRequest]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOpenEndpoints = (event: Event) => {
+      const detail = (event as CustomEvent<{ edgeId?: unknown }>).detail;
+      const requestedEdgeId =
+        typeof detail?.edgeId === 'string' && detail.edgeId.length > 0 ? detail.edgeId : null;
+      if (requestedEdgeId === null || requestedEdgeId === edge.id) {
+        setEndpointsOpen(true);
+      }
+    };
+    window.addEventListener('planner-open-edge-endpoints', handleOpenEndpoints);
+    return () => window.removeEventListener('planner-open-edge-endpoints', handleOpenEndpoints);
+  }, [edge.id]);
 
   const handleEndpointSelect = (end: 'source' | 'target', encodedValue: string) => {
     if (isReadOnly || !onReconnectEdge) return;
@@ -356,8 +499,93 @@ export function EdgeInspector({
             </p>
           </div>
         )}
+        <InspectorSection title="Basisdaten" defaultOpen>
+          <div className="flex flex-col gap-3">
+            <InspectorNumberField
+              id="length-input"
+              label="Länge (m)"
+              help={
+                typeof edge.data?.length !== 'number'
+                  ? 'Aus dem Kabelweg geschätzt — ein eigener Wert überschreibt die Schätzung dauerhaft.'
+                  : edge.data.lengthIsAssumption === true
+                    ? 'Planungsannahme aus der Vorlage (kein Messwert) — nach dem Verlegen den echten Wert eintragen.'
+                    : undefined
+              }
+              min="0.1"
+              step="0.1"
+              isFloat={true}
+              value={edge.data?.length ?? lengthEstimateM ?? 3}
+              rules={buildEdgeSchemaRules('length', 'm', { strictlyPositive: true })}
+              onValidChange={(val) => {
+                if (isReadOnly) return;
+                onChangeLength(edge.id, val);
+              }}
+            />
+            {!isAc && showFuseSize && (
+              <InspectorNumberField
+                id="fuse-input"
+                label="Sicherung (A)"
+                help={
+                  maxFuse > 0 ? (
+                    <>
+                      Empfohlen: max. {maxFuse} A für {storedCs} mm²
+                      {hasOwnConditions ? ' (gewählte Verlegebedingungen)' : ''}.
+                    </>
+                  ) : undefined
+                }
+                isFloat
+                min="0"
+                value={edge.data?.fuseSize ?? 0}
+                rules={buildEdgeSchemaRules('fuseSize', 'A')}
+                onValidChange={(val) => {
+                  if (isReadOnly) return;
+                  onChangeFuseSize?.(edge.id, val);
+                }}
+              />
+            )}
+            {isAc && showFuseSize && (
+              <InspectorNumberField
+                id="ac-fuse-input"
+                label="Bemessungsstrom In (A)"
+                help={
+                  maxFuse > 0 ? (
+                    <>
+                      Empfohlen: max. {maxFuse} A für {storedCs} mm².
+                    </>
+                  ) : undefined
+                }
+                isFloat
+                min="1"
+                value={edge.data?.fuseSize ?? 0}
+                rules={buildEdgeSchemaRules('fuseSize', 'A')}
+                onValidChange={(val) => {
+                  if (isReadOnly) return;
+                  onChangeFuseSize?.(edge.id, val);
+                }}
+              />
+            )}
+            {hasLockedWaypoints && !isReadOnly && onChangeIntent && allowRouteReset && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="edge-reset-route"
+                onClick={() => onChangeIntent(edge.id, 'auto')}
+                className="w-full gap-2"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Verlauf zurücksetzen
+              </Button>
+            )}
+          </div>
+        </InspectorSection>
         {canEditEndpoints && (
-          <InspectorSection title="Anschlüsse" defaultOpen>
+          <InspectorSection
+            title="Anschlüsse"
+            summary={endpointsSummary}
+            open={endpointsOpen}
+            onOpenChange={setEndpointsOpen}
+          >
             <div className="flex flex-col gap-3" data-testid="edge-endpoints-section">
               <div className="flex flex-col">
                 <label className="insp-field__label" htmlFor="edge-source-endpoint">
@@ -401,86 +629,102 @@ export function EdgeInspector({
             </div>
           </InspectorSection>
         )}
-        <InspectorSection title="Basisdaten" defaultOpen>
-          <div className="flex flex-col gap-3">
-            <InspectorNumberField
-              id="length-input"
-              label="Länge (m)"
-              help={
-                typeof edge.data?.length !== 'number'
-                  ? 'Aus dem Kabelweg geschätzt — ein eigener Wert überschreibt die Schätzung dauerhaft.'
-                  : edge.data.lengthIsAssumption === true
-                    ? 'Planungsannahme aus der Vorlage (kein Messwert) — nach dem Verlegen den echten Wert eintragen.'
-                    : undefined
-              }
-              min="0.1"
-              step="0.1"
-              isFloat={true}
-              value={edge.data?.length ?? lengthEstimateM ?? 3}
-              rules={[COMMON_RULES.strictlyPositive]}
-              onValidChange={(val) => {
-                if (isReadOnly) return;
-                onChangeLength(edge.id, val);
-              }}
-            />
-            {!isAc && showFuseSize && (
-              <InspectorNumberField
-                id="fuse-input"
-                label="Sicherung (A)"
-                help={
-                  maxFuse > 0 ? (
-                    <>
-                      Empfohlen: max. {maxFuse} A für {storedCs} mm²
-                      {hasOwnConditions ? ' (gewählte Verlegebedingungen)' : ''}.
-                    </>
-                  ) : undefined
-                }
-                isFloat
-                min="0"
-                value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
-                onValidChange={(val) => {
-                  if (isReadOnly) return;
-                  onChangeFuseSize?.(edge.id, val);
-                }}
-              />
-            )}
-            {isAc && showFuseSize && (
-              <InspectorNumberField
-                id="ac-fuse-input"
-                label="Bemessungsstrom In (A)"
-                help={
-                  maxFuse > 0 ? (
-                    <>
-                      Empfohlen: max. {maxFuse} A für {storedCs} mm².
-                    </>
-                  ) : undefined
-                }
-                isFloat
-                min="1"
-                value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
-                onValidChange={(val) => {
-                  if (isReadOnly) return;
-                  onChangeFuseSize?.(edge.id, val);
-                }}
-              />
-            )}
-            {hasLockedWaypoints && !isReadOnly && onChangeIntent && allowRouteReset && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="edge-reset-route"
-                onClick={() => onChangeIntent(edge.id, 'auto')}
-                className="w-full gap-2"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Verlauf zurücksetzen
-              </Button>
-            )}
-          </div>
-        </InspectorSection>
+        {draggableSegments.length > 0 && (
+          <InspectorSection
+            title="Kabelverlauf"
+            summary={draggableSegments.length === 1 ? '1 Segment' : `${draggableSegments.length} Segmente`}
+          >
+            <div className="flex flex-col gap-2" data-testid="edge-segment-nudge-section">
+              <p className="text-xs text-muted-foreground">
+                Segmente schrittweise um {PLANNER_SNAP_GRID[0]} px auf dem Raster verschieben.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {draggableSegments.map((segment, idx) => {
+                  const segmentNumber = idx + 1;
+                  const isHorizontal = segment.orientation === 'horizontal';
+                  return (
+                    <li
+                      key={`${segment.index}-${segment.orientation}`}
+                      className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1"
+                    >
+                      <span className="min-w-0 text-xs font-medium text-foreground">
+                        Segment {segmentNumber}{' '}
+                        <span className="font-normal text-muted-foreground">
+                          ({isHorizontal ? 'horizontal' : 'vertikal'})
+                        </span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isHorizontal ? (
+                          <>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'up')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-up`}
+                              aria-label={`Segment ${segmentNumber} nach oben verschieben`}
+                              onClick={() => handleNudgeSegment(segment, -PLANNER_SNAP_GRID[1], 'up')}
+                            >
+                              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'down')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-down`}
+                              aria-label={`Segment ${segmentNumber} nach unten verschieben`}
+                              onClick={() => handleNudgeSegment(segment, PLANNER_SNAP_GRID[1], 'down')}
+                            >
+                              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'left')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-left`}
+                              aria-label={`Segment ${segmentNumber} nach links verschieben`}
+                              onClick={() => handleNudgeSegment(segment, -PLANNER_SNAP_GRID[0], 'left')}
+                            >
+                              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'right')
+                              )}
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-right`}
+                              aria-label={`Segment ${segmentNumber} nach rechts verschieben`}
+                              onClick={() => handleNudgeSegment(segment, PLANNER_SNAP_GRID[0], 'right')}
+                            >
+                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </InspectorSection>
+        )}
         {showIntent && (
           <InspectorSection title="Automatik & Routing" summary={intentSummary}>
             <div className="flex flex-col gap-3">
@@ -505,7 +749,7 @@ export function EdgeInspector({
                       value={choice.value}
                       data-testid={`edge-intent-${choice.value}`}
                       title={choice.hint}
-                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground hover:bg-accent aria-checked:border-accent aria-checked:bg-accent aria-checked:text-foreground"
+                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-control-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground hover:bg-accent aria-checked:border-primary aria-checked:bg-accent aria-checked:text-foreground"
                     >
                       {choice.label}
                     </RadioCardOption>
@@ -533,7 +777,7 @@ export function EdgeInspector({
                   step="0.05"
                   isFloat={true}
                   value={edge.data?.fuseOffset ?? 0}
-                  rules={[COMMON_RULES.positive]}
+                  rules={buildEdgeSchemaRules('fuseOffset', 'm')}
                   onValidChange={(val) => {
                     if (isReadOnly) return;
                     onChangeFuseOffset?.(edge.id, val);
@@ -547,7 +791,7 @@ export function EdgeInspector({
                 <InspectorField
                   controlId="fuse-type-select"
                   label="Sicherungs-Bauform"
-                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
+                  help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Littelfuse/Blue Sea; MRBF spannungsabhängig bis 58 V; gPV 10×38 mm bis 1 000 V DC / 10 kA für PV-Stränge 1–30 A). Standard-ATO/MIDI/MEGA/ANL gelten nur bis 32 V DC."
                   afterHelp={(() => {
                     const selectedType = isFuseType(edge.data?.fuseType) ? edge.data.fuseType : null;
                     const explicitMaxV =
@@ -604,12 +848,12 @@ export function EdgeInspector({
                 <InspectorNumberField
                   id="fuse-i2-input"
                   label="Prüfstrom I₂ (A, Datenblatt)"
-                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
+                  help="Konventioneller Auslösestrom aus dem Datenblatt. Leer bzw. 0 = Produktnorm der Bauform (ATO, gPV und Class T sind belegt). Für MIDI/MEGA/ANL/MRBF ohne Datenblatt bleibt die I₂-Prüfung offen — der Planer erfindet keinen Wert."
                   isFloat
                   min="0"
                   allowEmpty
                   value={edge.data?.i2A ?? ''}
-                  rules={[COMMON_RULES.positive]}
+                  rules={buildEdgeSchemaRules('i2A', 'A', { allowZero: true })}
                   onValidChange={(val) => {
                     if (isReadOnly) return;
                     onChangeFuseI2?.(edge.id, val);
@@ -736,8 +980,8 @@ export function EdgeInspector({
                   {acComposition && (
                     <p className="text-xs text-muted-foreground">
                       Mehrleiter: <strong className="text-foreground">{acComposition.label}</strong> — L/N je{' '}
-                      {acComposition.phase} mm², PE = {acComposition.protectiveEarth} mm² (IEC 60364-5-54,
-                      Tabelle 54.2).
+                      {formatDeDecimal(acComposition.phase)} mm², PE ={' '}
+                      {formatDeDecimal(acComposition.protectiveEarth)} mm² (IEC 60364-5-54, Tabelle 54.2).
                     </p>
                   )}
 
@@ -747,10 +991,10 @@ export function EdgeInspector({
                       {tripAssessment.verdict !== 'not-modeled' && tripAssessment.iaA !== null && (
                         <p className="mt-1 text-muted-foreground">
                           Ia = {Math.round(tripAssessment.iaA)} A · Zs zulässig ≤{' '}
-                          {tripAssessment.zsMaxOhm?.toFixed(2).replace('.', ',')} Ω · Leitungsanteil ≈{' '}
-                          {tripAssessment.cableLoopOhm.toFixed(2).replace('.', ',')} Ω (Annahme vorgelagert ≈{' '}
-                          {String(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM).replace('.', ',')} Ω ohne FI-Deckung —
-                          die Plan-Hinweise werten die tatsächliche Speisung mit FI-Feld aus).
+                          {tripAssessment.zsMaxOhm !== null ? formatDeFixed(tripAssessment.zsMaxOhm, 2) : ''}{' '}
+                          Ω · Leitungsanteil ≈ {formatDeFixed(tripAssessment.cableLoopOhm, 2)} Ω (Annahme
+                          vorgelagert ≈ {formatDeDecimal(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM)} Ω ohne FI-Deckung
+                          — die Plan-Hinweise werten die tatsächliche Speisung mit FI-Feld aus).
                         </p>
                       )}
                     </div>
@@ -797,7 +1041,7 @@ export function EdgeInspector({
                     cableConditions?.assessment !== 'manufacturer-data' && {
                       testId: 'cable-ampacity-basis',
                       content:
-                        'Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die Herstellerangabe I_z aus dem Kabel-Datenblatt eintragen.',
+                        'Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die zulässige Strombelastbarkeit aus dem Kabel-Datenblatt eintragen.',
                     },
                   ]}
                 >
@@ -820,7 +1064,7 @@ export function EdgeInspector({
                         </option>
                       ))}
                       <option value="custom">Eigene Werte (Temperatur / Bündelung / Leitungstyp)</option>
-                      <option value="datasheet">Herstellerangabe I_z aus Datenblatt</option>
+                      <option value="datasheet">Herstellerangabe zur Strombelastbarkeit (Datenblatt)</option>
                     </select>
                   )}
                 </InspectorField>
@@ -834,9 +1078,7 @@ export function EdgeInspector({
                       isFloat
                       step="1"
                       value={conditionFields.ambientC ?? 30}
-                      rules={[
-                        { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
-                      ]}
+                      rules={buildEdgeSchemaRules('ambientC', '°C')}
                       onValidChange={(val) => patchConditions({ ambientC: val })}
                     />
                     <InspectorNumberField
@@ -844,12 +1086,7 @@ export function EdgeInspector({
                       label="Stromkreise im Bündel (1–9)"
                       step="1"
                       value={conditionFields.bundledCircuits ?? 1}
-                      rules={[
-                        {
-                          validate: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
-                          message: 'Ganze Zahl 1…9.',
-                        },
-                      ]}
+                      rules={buildEdgeSchemaRules('bundledCircuits')}
                       onValidChange={(val) => patchConditions({ bundledCircuits: val })}
                     />
                     <div className="col-span-2 flex flex-col">
@@ -872,12 +1109,12 @@ export function EdgeInspector({
                     {conditionFields.installationCondition === 'datasheet' && (
                       <InspectorNumberField
                         id="cable-datasheet-iz"
-                        label="I_z laut Datenblatt (A)"
+                        label="Zulässige Strombelastbarkeit laut Datenblatt (A)"
                         wrapperClassName="col-span-2"
                         isFloat
                         step="1"
                         value={conditionFields.manufacturerIzA ?? 0}
-                        rules={[COMMON_RULES.strictlyPositive]}
+                        rules={buildEdgeSchemaRules('manufacturerIzA', 'A')}
                         onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
                       />
                     )}
@@ -891,8 +1128,8 @@ export function EdgeInspector({
                 )}
                 {!conditionError && conditionIz !== null && (
                   <p className="text-xs text-muted-foreground">
-                    I_z für {storedCs} mm²:{' '}
-                    <strong className="text-foreground">{conditionIz.toFixed(1).replace('.', ',')} A</strong>
+                    Zulässige Strombelastbarkeit für {storedCs} mm²:{' '}
+                    <strong className="text-foreground">{formatFixedDe(conditionIz, 1)} A</strong>
                     {conditionMaxFuse !== null && ` · größte zulässige Sicherung ${conditionMaxFuse} A`}.
                   </p>
                 )}

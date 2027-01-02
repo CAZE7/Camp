@@ -20,7 +20,7 @@ export function NativeSelect({ className, wrapperClassName, children, ...props }
       <select
         data-slot="native-select"
         className={cn(
-          'min-h-11 w-full cursor-pointer appearance-none rounded-none border border-control-border bg-bone py-2 pr-9 pl-2.5 text-sm text-ink transition-colors hover:border-rule-strong hover:bg-surface-hover focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive',
+          'min-h-11 w-full cursor-pointer appearance-none rounded-none border border-control-border bg-bone py-2 pr-9 pl-2.5 text-sm text-ink transition-colors hover:border-ink hover:bg-surface-hover focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive',
           className
         )}
         {...props}

@@ -1,17 +1,15 @@
 import type { Metadata } from 'next';
 
 import { metadataFor } from '@/app/seoMetadata';
-import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
 import { SeoPage } from '@/components/seo/SeoPage';
-import { bildZuSchemaKnoten, freigegebeneBilder } from '@/lib/seo/bildSitemap';
 import { CONTENT_PAGES } from '@/lib/seo/content';
 import { pageByPath } from '@/lib/seo/inventory';
 import { itemListNode, pageNodeId, webApplicationNode } from '@/lib/seo/jsonLd';
 import { buildLadeboosterItemListItems } from '@/lib/seo/ladeboosterGeraete';
+import { structuredDataImagesForPage } from '@/lib/seo/previewImages';
 import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import type { SeoPageContent } from '@/lib/seo/types';
-import { siteUrl } from '@/lib/site';
 
 /**
  * app/camper-elektrik/ladebooster/page.tsx — eigene statische Route für den
@@ -47,12 +45,7 @@ export default function LadeboosterPage() {
    */
   const ladeboosterApp = pageByPath(LADEBOOSTER_PAGE.path)?.webApplication;
   const deepLink = toolDeepLinkByPath(LADEBOOSTER_PAGE.path);
-  const bilder = freigegebeneBilder().filter((bild) => bild.seite === LADEBOOSTER_PAGE.path);
-  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
-  const screenshot =
-    bildKnoten.length > 0
-      ? bildKnoten
-      : siteUrl(LADEBOOSTER_PAGE.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
+  const { media: screenshot } = structuredDataImagesForPage(LADEBOOSTER_PAGE);
   const zusatzKnoten = [
     webApplicationNode({
       path: LADEBOOSTER_PAGE.path,

@@ -4,6 +4,7 @@ import { Position } from '@xyflow/react';
 import { type DcdcChargerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
 import { ElectricTerminal } from './ElectricTerminal';
+import { formatNumberDe } from './formatNumber';
 import { isDcdcControlSignal, type DcdcControlSignal } from '../../lib/alternator';
 
 const DCDC_CONTROL_SIGNAL_LABELS: Record<DcdcControlSignal, string> = {
@@ -19,11 +20,25 @@ const DcdcChargerNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<DcdcChargerNodeData>) {
-  const extraMetrics = isDcdcControlSignal(data.controlSignal) ? (
-    <div data-testid="dcdc-control-signal">
-      Steuersignal: {DCDC_CONTROL_SIGNAL_LABELS[data.controlSignal]}
-    </div>
-  ) : null;
+  const outputVoltageV =
+    typeof data.outputVoltageV === 'number' && Number.isFinite(data.outputVoltageV) && data.outputVoltageV > 0
+      ? data.outputVoltageV
+      : null;
+  const controlSignal = isDcdcControlSignal(data.controlSignal) ? data.controlSignal : null;
+
+  const extraMetrics =
+    outputVoltageV !== null || controlSignal !== null ? (
+      <>
+        {outputVoltageV !== null && (
+          <div data-testid="dcdc-output-voltage">Ausgang: {formatNumberDe(outputVoltageV)} V</div>
+        )}
+        {controlSignal !== null && (
+          <div data-testid="dcdc-control-signal">
+            Steuersignal: {DCDC_CONTROL_SIGNAL_LABELS[controlSignal]}
+          </div>
+        )}
+      </>
+    ) : null;
 
   return (
     <ChargerNodeShell

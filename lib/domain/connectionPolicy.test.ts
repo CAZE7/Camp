@@ -4,11 +4,14 @@ import type { PlannerNodeType } from '../../components/nodes/types';
 import {
   ELECTRIC_NODE_TYPES,
   NON_CONNECTABLE_NODE_TYPES,
+  WATER_GRAY_SOURCE_TYPES,
+  WATER_GRAY_TARGET_TYPES,
   WATER_NODE_TYPES,
   allowedPoleForNode,
   busbarRoleOf,
   handlePolarity,
   isConnectableNodeType,
+  isGrayWaterBackflow,
 } from './connectionPolicy';
 import { SOLAR_NODE_TYPES } from './handleDomains';
 
@@ -147,12 +150,19 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     expect(handlePolarity(undefined)).toBeNull();
   });
 
-  it('Sammelschienen-Rolle: data.role schlägt Label, sonst unknown', () => {
+  it('Sammelschienen-Rolle: data.role schlägt Label, Zweipol-Begriffe schlagen Plus/Minus, sonst unknown', () => {
     expect(busbarRoleOf({ role: 'positive' })).toBe('positive');
     expect(busbarRoleOf({ role: 'negative' })).toBe('negative');
+    expect(busbarRoleOf({ role: 'dual' })).toBe('dual');
     expect(busbarRoleOf({ label: 'Plus-Schiene' })).toBe('positive');
     expect(busbarRoleOf({ label: 'Minus-Schiene' })).toBe('negative');
+    expect(busbarRoleOf({ label: 'Blue Sea DualBus Plus 150A' })).toBe('dual');
+    expect(busbarRoleOf({ label: 'Zweipolige Sammelschiene Plus' })).toBe('dual');
+    expect(busbarRoleOf({ label: 'Blue Sea ST Blade 6-fach (Plus/Minus)' })).toBe('dual');
+    expect(busbarRoleOf({ label: 'Sammelschiene (+/-)' })).toBe('dual');
     expect(busbarRoleOf({ role: 'positive', label: 'Minus-Schiene' })).toBe('positive');
+    expect(busbarRoleOf({ role: 'positive', label: 'Blue Sea DualBus Plus 150A' })).toBe('positive');
+    expect(busbarRoleOf({ label: 'Blue Sea PowerBar 600A' })).toBe('unknown');
     expect(busbarRoleOf({})).toBe('unknown');
     expect(busbarRoleOf(undefined)).toBe('unknown');
   });
@@ -164,9 +174,39 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     expect(allowedPoleForNode('mainSwitch')).toBe('plus');
     expect(allowedPoleForNode('busbar', { role: 'positive' })).toBe('plus');
     expect(allowedPoleForNode('busbar', { role: 'negative' })).toBe('minus');
+    expect(allowedPoleForNode('busbar', { role: 'dual' })).toBeNull();
+    expect(allowedPoleForNode('busbar', { label: 'Blue Sea DualBus Plus 150A' })).toBeNull();
     expect(allowedPoleForNode('busbar', { label: 'Minus-Schiene' })).toBe('minus');
     expect(allowedPoleForNode('busbar', {})).toBeNull();
     expect(allowedPoleForNode('battery', {})).toBeNull();
     expect(allowedPoleForNode('consumer', {})).toBeNull();
+  });
+
+  it('isGrayWaterBackflow blockiert Abwasser-Ausgänge auf Nicht-Grauwasser-Ziele', () => {
+    for (const type of [...WATER_GRAY_SOURCE_TYPES, ...WATER_GRAY_TARGET_TYPES]) {
+      expect(WATER_NODE_TYPES).toContain(type);
+    }
+
+    const nonGrayTargets = WATER_NODE_TYPES.filter((type) => !WATER_GRAY_TARGET_TYPES.includes(type));
+    for (const sourceType of WATER_GRAY_SOURCE_TYPES) {
+      for (const targetType of nonGrayTargets) {
+        expect(isGrayWaterBackflow(sourceType, targetType), `${sourceType} -> ${targetType}`).toBe(true);
+      }
+      for (const grayTarget of WATER_GRAY_TARGET_TYPES) {
+        expect(isGrayWaterBackflow(sourceType, grayTarget), `${sourceType} -> ${grayTarget}`).toBe(false);
+      }
+    }
+
+    const nonGraySources = WATER_NODE_TYPES.filter((type) => !WATER_GRAY_SOURCE_TYPES.includes(type));
+    for (const sourceType of nonGraySources) {
+      for (const targetType of WATER_NODE_TYPES) {
+        expect(isGrayWaterBackflow(sourceType, targetType), `${sourceType} -> ${targetType}`).toBe(false);
+      }
+    }
+
+    expect(isGrayWaterBackflow(undefined, 'freshWaterTank')).toBe(false);
+    expect(isGrayWaterBackflow('grayWaterTank', undefined)).toBe(false);
+    expect(isGrayWaterBackflow('', 'sink')).toBe(false);
+    expect(isGrayWaterBackflow('sink', '')).toBe(false);
   });
 });

@@ -358,7 +358,7 @@ describe('Sidebar Component', () => {
       expect(screen.queryByText('Victron LiFePO4 12,8V 100Ah Smart')).not.toBeInTheDocument();
     });
 
-    it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
+    it('zeigt Eigene Modelle als semantische Liste an und erlaubt Pfeilnavigation, Umbenennen und Löschen ohne Listbox-Verstoß', () => {
       window.localStorage.setItem(
         'elektroplaner-custom-presets-v1',
         JSON.stringify([
@@ -388,19 +388,47 @@ describe('Sidebar Component', () => {
       );
       try {
         render(<Sidebar />);
+        const customSection = screen.getByTestId('sidebar-custom-presets-section');
         expect(screen.getByRole('button', { name: /Eigene Modelle/i })).toBeInTheDocument();
-        expect(screen.getByText('Mein Lynx Custom')).toBeInTheDocument();
 
-        // Rename custom preset
+        // Semantische Liste statt role="listbox" mit unzulässigen Kind-Buttons
+        const customList = within(customSection).getByRole('list', { name: 'Eigene Modelle' });
+        const customItems = within(customList).getAllByRole('listitem');
+        expect(customItems).toHaveLength(1);
+        expect(within(customSection).queryByRole('listbox')).not.toBeInTheDocument();
+        expect(within(customSection).queryByRole('option')).not.toBeInTheDocument();
+
+        const customTileButton = within(customItems[0]!).getByRole('button', {
+          name: /Hinzufügen: Mein Lynx Custom\./,
+        });
+        expect(customTileButton).not.toHaveAttribute('role');
+        expect(customTileButton).not.toHaveAttribute('aria-selected');
+
+        // Fokus markiert die Zeile per data-selected und Pfeilnavigation funktioniert
+        act(() => {
+          customTileButton.focus();
+        });
+        expect(customTileButton).toHaveAttribute('data-selected', 'true');
+        fireEvent.keyDown(customTileButton, { key: 'ArrowUp' });
+        expect(document.activeElement).not.toBe(customTileButton);
+        expect(document.activeElement).toHaveAttribute('data-testid', 'sidebar-item');
+        fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+        expect(document.activeElement).toBe(customTileButton);
+
+        // Rename custom preset (Formular sitzt gültig im <li>)
         fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameForm = within(customList).getByTestId('custom-preset-rename-form');
+        expect(renameForm.closest('li')).toBeInTheDocument();
         const renameInput = screen.getByLabelText(/Neuer Name für Mein Lynx Custom/i);
         fireEvent.change(renameInput, { target: { value: 'Mein Lynx 1000A' } });
         fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
         expect(screen.getByText('Mein Lynx 1000A')).toBeInTheDocument();
+        expect(screen.getByTestId('custom-preset-rename')).toHaveFocus();
 
-        // Delete custom preset
+        // Delete custom preset — leere Liste wird nicht mehr gerendert
         fireEvent.click(screen.getByTestId('custom-preset-delete'));
         expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
+        expect(within(customSection).queryByRole('list', { name: 'Eigene Modelle' })).not.toBeInTheDocument();
       } finally {
         window.localStorage.removeItem('elektroplaner-custom-presets-v1');
       }
@@ -565,6 +593,138 @@ describe('Sidebar Component', () => {
           deleteBtn.focus();
         });
         fireEvent.click(deleteBtn);
+
+        expect(screen.getByText(/Keine Treffer für/)).toBeInTheDocument();
+        const resetButtons = screen.getAllByRole('button', { name: 'Filter zurücksetzen' });
+        const emptyStateResetBtn = resetButtons[resetButtons.length - 1]!;
+        expect(emptyStateResetBtn).toHaveFocus();
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
+    it('bewegt den Fokus auf die benachbarte Zeile, wenn ein umbenanntes eigenes Modell aus dem aktiven Suchfilter fällt', () => {
+      window.localStorage.setItem(
+        CUSTOM_PRESETS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            id: 'custom:filter-a',
+            type: 'battery',
+            mode: 'electric',
+            label: 'FilterMatch Alpha',
+            manufacturer: 'Eigenbau',
+            model: 'Alpha',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '100 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'custom:filter-b',
+            type: 'battery',
+            mode: 'electric',
+            label: 'FilterMatch Beta',
+            manufacturer: 'Eigenbau',
+            model: 'Beta',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '200 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:01.000Z',
+            updatedAt: '2026-01-01T00:00:01.000Z',
+          },
+        ])
+      );
+      resetCustomPresetsCacheForTests();
+      try {
+        render(<Sidebar />);
+        const searchInput = screen.getByPlaceholderText('Komponente suchen…');
+        fireEvent.change(searchInput, { target: { value: 'FilterMatch' } });
+
+        const customSection = screen.getByTestId('sidebar-custom-presets-section');
+        const renameButtons = within(customSection).getAllByTestId('custom-preset-rename');
+        expect(renameButtons).toHaveLength(2);
+
+        fireEvent.click(renameButtons[0]!);
+        const renameInput = screen.getByLabelText(/Neuer Name für FilterMatch Alpha/i);
+        fireEvent.change(renameInput, { target: { value: 'Anderer Name' } });
+        fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
+
+        const remainingRows = within(customSection).getAllByTestId('sidebar-item');
+        expect(remainingRows).toHaveLength(1);
+        expect(remainingRows[0]).toHaveTextContent('FilterMatch Beta');
+        expect(remainingRows[0]).toHaveFocus();
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
+    it('bewegt den Fokus auf „Verwalten“ oder „Filter zurücksetzen“, wenn das letzte gefilterte eigene Modell beim Umbenennen verschwindet', () => {
+      window.localStorage.setItem(
+        CUSTOM_PRESETS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            id: 'custom:filter-solar',
+            type: 'battery',
+            mode: 'electric',
+            label: 'SolarSpeicher Eigenbau',
+            manufacturer: 'Eigenbau',
+            model: 'S1',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '100 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'custom:filter-only',
+            type: 'battery',
+            mode: 'electric',
+            label: 'UnikatRenameZ888',
+            manufacturer: 'Eigenbau',
+            model: 'Z888',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '100 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:01.000Z',
+            updatedAt: '2026-01-01T00:00:01.000Z',
+          },
+        ])
+      );
+      resetCustomPresetsCacheForTests();
+      try {
+        // Fall 1: Andere Katalogtreffer ("Solar") bleiben sichtbar -> Fokus auf „Verwalten“
+        const { unmount } = render(<Sidebar />);
+        const searchInput = screen.getByPlaceholderText('Komponente suchen…');
+        fireEvent.change(searchInput, { target: { value: 'Solar' } });
+
+        fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameInput = screen.getByLabelText(/Neuer Name für SolarSpeicher Eigenbau/i);
+        fireEvent.change(renameInput, { target: { value: 'Heck-Batterie' } });
+        fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
+
+        expect(screen.getByTestId('sidebar-manage-custom-presets')).toHaveFocus();
+        unmount();
+
+        // Fall 2: Einziger Suchtreffer verschwindet -> Fokus auf „Filter zurücksetzen“
+        render(<Sidebar />);
+        const searchInput2 = screen.getByPlaceholderText('Komponente suchen…');
+        fireEvent.change(searchInput2, { target: { value: 'UnikatRenameZ888' } });
+
+        fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameInput2 = screen.getByLabelText(/Neuer Name für UnikatRenameZ888/i);
+        fireEvent.change(renameInput2, { target: { value: 'OhneTrefferAkku' } });
+        fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
 
         expect(screen.getByText(/Keine Treffer für/)).toBeInTheDocument();
         const resetButtons = screen.getAllByRole('button', { name: 'Filter zurücksetzen' });

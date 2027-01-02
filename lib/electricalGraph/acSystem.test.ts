@@ -4,6 +4,7 @@ import {
   buildAcSystem,
   findAcBackfeedFindings,
   isInterlockedTransferSwitch,
+  isShoreOnlyConsumer230v,
   resolveAcSourceForLoad,
 } from './acSystem';
 import type { Edge, Node } from '../domain/graph';
@@ -441,6 +442,123 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
         acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
       ]);
       expect(singleSourceBothInputs).toEqual([]);
+    });
+  });
+
+  describe('isShoreOnlyConsumer230v — reine Landstrom-Lasten von Batteriebedarf trennen', () => {
+    it('erkennt direkte Landstrom-Verdrahtung und explizite acSourceId auf shorePower', () => {
+      const directNodes = [node('shore', 'shorePower'), node('heater', 'consumer230v', { watts: 2000 })];
+      const directEdges = [acEdge('e1', 'shore', 'heater')];
+      expect(isShoreOnlyConsumer230v('heater', directNodes, directEdges)).toBe(true);
+      expect(isShoreOnlyConsumer230v('shore', directNodes, directEdges)).toBe(false);
+
+      // Explizite acSourceId auf shorePower bleibt rein landstromgespeist, selbst wenn ein WR im Plan existiert
+      const explicitNodes = [
+        node('shore', 'shorePower'),
+        node('inv', 'inverter'),
+        node('heater', 'consumer230v', { watts: 2000, acSourceId: 'shore' }),
+      ];
+      expect(isShoreOnlyConsumer230v('heater', explicitNodes, [])).toBe(true);
+
+      // Einzelne AC-Quelle im Plan = shorePower → unverdrahtete Last eindeutig Landstrom
+      expect(isShoreOnlyConsumer230v('heater', directNodes, [])).toBe(true);
+    });
+
+    it('trennt gemischte Pläne (Landstrom-Kreis + WR-Kreis) und behält mehrdeutige/konfliktbehaftete Lasten konservativ im Batteriebedarf', () => {
+      const nodes = [
+        node('shore', 'shorePower'),
+        node('inv', 'inverter'),
+        node('boiler', 'consumer230v', { watts: 1200 }),
+        node('coffee', 'consumer230v', { watts: 1000 }),
+        node('unassigned', 'consumer230v', { watts: 500 }),
+      ];
+      const edges = [
+        acEdge('e1', 'shore', 'boiler'),
+        acEdge('e2', 'shore', 'inv', { targetHandle: 'ac_in' }),
+        acEdge('e3', 'inv', 'coffee', { sourceHandle: 'plus' }),
+      ];
+
+      expect(isShoreOnlyConsumer230v('boiler', nodes, edges)).toBe(true);
+      expect(isShoreOnlyConsumer230v('coffee', nodes, edges)).toBe(false);
+      // Unverdrahtet bei zwei AC-Quellen → mehrdeutig → konservativ false (Regel M)
+      expect(isShoreOnlyConsumer230v('unassigned', nodes, edges)).toBe(false);
+      // Ohne jede AC-Quelle im Plan → konservativ false
+      expect(isShoreOnlyConsumer230v('unassigned', [node('unassigned', 'consumer230v')], [])).toBe(false);
+    });
+
+    it('bleibt konservativ false bei Paralleleinspeisung, physischer WR-Leitung trotz acSourceId und Kombi-WR', () => {
+      // Paralleleinspeisung (shore + inv direkt auf Last)
+      const dualNodes = [node('shore', 'shorePower'), node('inv', 'inverter'), node('tv', 'consumer230v')];
+      const dualEdges = [acEdge('e1', 'shore', 'tv'), acEdge('e2', 'inv', 'tv')];
+      expect(isShoreOnlyConsumer230v('tv', dualNodes, dualEdges)).toBe(false);
+
+      // Physisch am WR verdrahtet, auch wenn acSourceId logisch auf shore zeigt
+      const mismatchNodes = [
+        node('shore', 'shorePower'),
+        node('inv', 'inverter'),
+        node('tv', 'consumer230v', { acSourceId: 'shore' }),
+      ];
+      expect(isShoreOnlyConsumer230v('tv', mismatchNodes, [acEdge('e1', 'inv', 'tv')])).toBe(false);
+
+      // Kombi-WR (hasTransferSwitch) kann im Autarkiebetrieb aus der Batterie speisen
+      const combiNodes = [
+        node('shore', 'shorePower'),
+        node('mp', 'inverter', { hasTransferSwitch: true }),
+        node('tv', 'consumer230v'),
+      ];
+      const combiEdges = [
+        acEdge('e1', 'shore', 'mp', { targetHandle: 'ac_in' }),
+        acEdge('e2', 'mp', 'tv', { sourceHandle: 'plus' }),
+      ];
+      expect(isShoreOnlyConsumer230v('tv', combiNodes, combiEdges)).toBe(false);
+    });
+
+    it('prüft verriegelte Netzvorrangschaltung (ATS) anhand ihrer tatsächlichen Eingangs-Quellen', () => {
+      const baseNodes = [
+        node('shore', 'shorePower'),
+        node('inv', 'inverter'),
+        node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: true }),
+        node('socket', 'consumer230v', { watts: 1500 }),
+      ];
+
+      // ATS mit Landstrom + WR → kann aus Batterie speisen → false
+      expect(
+        isShoreOnlyConsumer230v('socket', baseNodes, [
+          acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+          acEdge('e2', 'inv', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+          acEdge('e3', 'ats', 'socket', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+        ])
+      ).toBe(false);
+
+      // ATS mit ausschließlich Landstrom am Eingang → true
+      expect(
+        isShoreOnlyConsumer230v('socket', baseNodes, [
+          acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+          acEdge('e3', 'ats', 'socket', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+        ])
+      ).toBe(true);
+
+      // ATS ohne verdrahtete Eingänge → fail-closed false
+      expect(
+        isShoreOnlyConsumer230v('socket', baseNodes, [
+          acEdge('e3', 'ats', 'socket', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+        ])
+      ).toBe(false);
+
+      // ATS mit Powerstation am Eingang → false
+      const psNodes = [
+        node('shore', 'shorePower'),
+        node('ps', 'powerstation'),
+        node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: true }),
+        node('socket', 'consumer230v', { watts: 1500 }),
+      ];
+      expect(
+        isShoreOnlyConsumer230v('socket', psNodes, [
+          acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+          acEdge('e2', 'ps', 'ats', { sourceHandle: 'ac_out', targetHandle: 'ac_inv_in' }),
+          acEdge('e3', 'ats', 'socket', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+        ])
+      ).toBe(false);
     });
   });
 });

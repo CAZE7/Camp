@@ -1,43 +1,7 @@
-'use client';
-
-import { lazy, Suspense } from 'react';
-import type { ComponentType, LazyExoticComponent } from 'react';
-
 import { getCalculatorSummary } from '@/lib/calculatorSummaries';
 import type { CalculatorId } from '@/lib/seo/types';
 
-const CALCULATORS: Record<CalculatorId, LazyExoticComponent<ComponentType>> = {
-  kabelquerschnitt: lazy(() =>
-    import('@/components/elektrik/KabelquerschnittRechner').then((module) => ({
-      default: module.KabelquerschnittRechner,
-    }))
-  ),
-  spannungsabfall: lazy(() =>
-    import('@/components/rechner/SpannungsabfallRechner').then((module) => ({
-      default: module.SpannungsabfallRechner,
-    }))
-  ),
-  batteriekapazitaet: lazy(() =>
-    import('@/components/rechner/BatteriekapazitaetRechner').then((module) => ({
-      default: module.BatteriekapazitaetRechner,
-    }))
-  ),
-  solaranlage: lazy(() =>
-    import('@/components/rechner/SolaranlageRechner').then((module) => ({
-      default: module.SolaranlageRechner,
-    }))
-  ),
-  wechselrichter: lazy(() =>
-    import('@/components/rechner/WechselrichterRechner').then((module) => ({
-      default: module.WechselrichterRechner,
-    }))
-  ),
-  ladebooster: lazy(() =>
-    import('@/components/rechner/LadeboosterRechner').then((module) => ({
-      default: module.LadeboosterRechner,
-    }))
-  ),
-};
+import { CalculatorClientLoader } from './CalculatorClientLoader';
 
 export function CalculatorSummaryFallback({ calculator }: { calculator: CalculatorId }) {
   const summary = getCalculatorSummary(calculator);
@@ -92,12 +56,15 @@ export function CalculatorSummaryFallback({ calculator }: { calculator: Calculat
   );
 }
 
-/** Lädt genau den Rechner, den der Abschnitt tatsächlich rendert. */
+/**
+ * Server-Einstieg: rendert die Standard-Referenzrechnung auf dem Server und
+ * übergibt sie als Suspense-Fallback an den schlanken Client-Loader.
+ */
 export function CalculatorRenderer({ calculator }: { calculator: CalculatorId }) {
-  const Calculator = CALCULATORS[calculator];
   return (
-    <Suspense fallback={<CalculatorSummaryFallback calculator={calculator} />}>
-      <Calculator />
-    </Suspense>
+    <CalculatorClientLoader
+      calculator={calculator}
+      fallback={<CalculatorSummaryFallback calculator={calculator} />}
+    />
   );
 }

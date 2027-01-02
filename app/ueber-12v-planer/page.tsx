@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { metadataFor } from '@/app/seoMetadata';
 import { SeoPage } from '@/components/seo/SeoPage';
 import { UEBER_12V_PLANER_CONTENT } from '@/lib/seo/content/ueber-12v-planer';
+import { dataCatalogNode } from '@/lib/seo/jsonLd';
 
 /**
  * app/ueber-12v-planer/page.tsx — Vertrauensseite: Projekt, Methodik,
@@ -14,5 +15,5 @@ import { UEBER_12V_PLANER_CONTENT } from '@/lib/seo/content/ueber-12v-planer';
 export const metadata: Metadata = metadataFor(UEBER_12V_PLANER_CONTENT);
 
 export default function Ueber12vPlanerPage() {
-  return <SeoPage page={UEBER_12V_PLANER_CONTENT} />;
+  return <SeoPage page={UEBER_12V_PLANER_CONTENT} extraJsonLdNodes={[dataCatalogNode()]} />;
 }

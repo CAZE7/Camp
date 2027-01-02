@@ -22,7 +22,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
-  contentRevision: '2026-10',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'kernantwort',
@@ -49,7 +49,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       heading: 'Auf einen Blick',
       list: {
         items: [
-          'Fahrzeug: Kastenwagen (Ducato-Basis)',
+          'Fahrzeug: Kastenwagen (Mercedes Sprinter)',
           'Bordnetz: 12 V DC, LiFePO4 200 Ah, 90 % DoD',
           'Ladung: Ladebooster 30 A DC-DC + Solar 500 Wp MPPT',
           'Verbraucher: Kühlbox, Standheizungsgebläse, Beleuchtung, Wasserpumpe',
@@ -142,7 +142,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
       id: 'grenzen',
       heading: 'Grenzen dieser Dokumentation',
       body: [
-        'Diese Dokumentation gilt für den eigenen Fahrzeugtyp (Kastenwagen, Ducato-Basis). Andere Fahrzeuge können andere Einbauräume und Leitungswege haben.',
+        'Diese Dokumentation gilt für den eigenen Fahrzeugtyp (Kastenwagen, Mercedes Sprinter). Andere Fahrzeuge können andere Einbauräume und Leitungswege haben.',
         'Sie ersetzt keine Prüfung durch eine Elektrofachkraft, insbesondere nicht bei der 230-V-Anlage.',
         'Alle Angaben basieren auf eigenen Messungen und dem eigenen 12V-Planer; keine Garantie auf Übertragbarkeit.',
       ],
@@ -253,7 +253,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
     },
   ],
   assumptions: [
-    'Fahrzeug: Kastenwagen auf Ducato-Basis.',
+    'Fahrzeug: Kastenwagen (Mercedes Sprinter).',
     'Bordnetzspannung: 12 V Nennspannung, niedrigste Betriebsspannung 10,7 V.',
     'Sicherheitsmarge: 20 % auf alle berechneten Werte.',
     'Spannungsfall: max. 3 % (0,36 V bei 12 V).',

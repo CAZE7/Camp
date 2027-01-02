@@ -15,17 +15,32 @@
 
 import { STANDARD_MCB_RATINGS_A } from '../acProtection';
 import { FUSE_MAX_UNPROTECTED_LENGTH_M, STANDARD_FUSE_SIZES, VDE_SIZES } from '../electrical';
-import { cableIzFor } from '../cableConditions';
+import { cableIzFor, clearDatasheetOnCrossSectionChange, tableCableIzFor } from '../cableConditions';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import type { Node } from '../domain/graph';
 import { findingDedupeKey, type PlannerErrorSeverity } from '../planner/plannerError';
-import { FUSE_TYPE_LABELS, isFuseType, maxCurrentAOfFuseType, maxVoltageVOfFuseType } from '../shortCircuit';
-import { mm2 } from '../units';
+import {
+  FUSE_SPECS,
+  FUSE_TYPE_LABELS,
+  isFuseType,
+  isFuseTypeRatedForCurrent,
+  maxCurrentAOfFuseType,
+  maxVoltageVOfFuseType,
+} from '../shortCircuit';
+import {
+  solarArrayTopologyOf,
+  solarEdgeFuseFloorOf,
+  type SolarArrayTopology,
+  type SolarEdgeFuseStatus,
+} from '../solar';
+import { mm2, toNumber } from '../units';
 
 import {
   bundledCircuitsFor,
   cableConditionsFor,
+  createPassContext,
+  dcReturnPairsFor,
   verificationOptions,
   type PassContext,
   type VerificationOptions,
@@ -34,14 +49,13 @@ import { isOvercurrentProtection } from './deviceClasses';
 import { isCoverageEvent } from './events';
 import { buildConductionGraph, labelOfNode, nominalVoltageOfCable, type PlanEdge } from './graph';
 import { sortedCables, upstreamChain, type OvercurrentPlacement, type UpstreamDevice } from './pathSearch';
-import {
-  SELECTIVITY_RATIO_HEURISTIC,
-  effectiveAmpacityA,
-  voltageDropPercent,
-  voltageDropVolts,
-} from './physics';
+import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA, voltageDropBudgetPercent } from './physics';
 import { verifyPlan } from './pipeline';
-import { selectSegmentSources } from './powerPath';
+import {
+  findAcModePathsToComponent,
+  findLowestDropPathToComponent,
+  type VoltageDropPathResult,
+} from './powerPath';
 import { buildPortGraph, type PortGraph } from './topology';
 import type {
   AuditEvent,
@@ -71,6 +85,10 @@ const EPSILON = 1e-9;
 
 /** Mindest-Nennstrom für die 1,6:1-Selektivitätsheuristik (wie `ampacity.ts`). */
 const MIN_SELECTIVITY_UPSTREAM_A = 16;
+
+/** Klartext-Hinweis im Review-Dialog, wenn eine Datenblatt-Strombelastbarkeit verworfen wird. */
+const DATASHEET_CLEARED_REASON =
+  'Datenblatt-Strombelastbarkeit wurde zurückgesetzt, da sich der Leitungsquerschnitt geändert hat.';
 
 /** Atomares Kanten-Patch-Payload für die Übernahme im Store. */
 export interface AutoFixEdgePatch {
@@ -166,13 +184,44 @@ type FuseCatalogResult =
       ratings: readonly number[];
       isAc: boolean;
       fuseTypeLabel: string | null;
+      minCurrentA: number | null;
       maxCurrentA: number | null;
     }
   | {
       kind: 'voltage-exceeded';
       fuseTypeLabel: string;
       maxVoltageV: number;
-      systemVoltageV: number;
+      edgeVoltageV: number;
+      isSolar?: boolean;
+    }
+  | {
+      kind: 'unresolved-voltage';
+      fuseTypeLabel: string | null;
+      status: CableModel['dcIslandStatus'];
+      solarStatus?: SolarEdgeFuseStatus;
+    };
+
+type FuseCoordinationResult =
+  | {
+      kind: 'matched';
+      rating: number;
+    }
+  | {
+      kind: 'below-min-current';
+      fuseTypeLabel: string;
+      minCurrentA: number;
+      minRequiredA: number;
+      maxAllowedA: number;
+    }
+  | {
+      kind: 'above-max-current';
+      fuseTypeLabel: string;
+      maxCurrentA: number;
+      minRequiredA: number;
+    }
+  | {
+      kind: 'no-coordinated-rating';
+      minStandardFuse: number | null;
     };
 
 function formatDe(value: number, decimals = 1): string {
@@ -318,12 +367,19 @@ function nextVdeCrossSection(currentMm2: number): number | null {
 }
 
 /** Berechnet `I_z` für eine Leitung bei gegebenem Querschnitt unter denselben Lauf-/Kabelbedingungen. */
-function effectiveIzForEdge(context: PassContext, edgeId: string, crossSectionMm2: number): number | null {
+function effectiveIzForEdge(
+  context: PassContext,
+  edgeId: string,
+  crossSectionMm2: number,
+  options?: { useTableAmpacity?: boolean }
+): number | null {
   const own = cableConditionsFor(context, edgeId);
   if (own.kind === 'invalid') return null;
   if (own.kind === 'resolved') {
     try {
-      return cableIzFor(crossSectionMm2, own.conditions).correctedIz;
+      return options?.useTableAmpacity
+        ? tableCableIzFor(crossSectionMm2, own.conditions).correctedIz
+        : cableIzFor(crossSectionMm2, own.conditions).correctedIz;
     } catch {
       return null;
     }
@@ -349,7 +405,9 @@ function smallestVdeCrossSectionForCurrent(
 ): { size: number; izA: number } | null {
   for (const size of VDE_SIZES) {
     if (size < minMm2 - EPSILON) continue;
-    const izA = effectiveIzForEdge(context, edgeId, size);
+    const izA = effectiveIzForEdge(context, edgeId, size, {
+      useTableAmpacity: size > minMm2 + EPSILON,
+    });
     if (izA !== null && izA + EPSILON >= requiredA) {
       return { size, izA };
     }
@@ -370,8 +428,13 @@ function smallestVdeCrossSectionAtLeast(currentMm2: number, requiredMm2: number)
 /**
  * Bestimmt den zulässigen Nennstrom-Katalog für eine Kante:
  * - 230-V-AC-Leitungen: IEC 60898-1 (`STANDARD_MCB_RATINGS_A`)
- * - DC-/Solar-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch Bauform-Nennstrom
- *   und Bauform-Spannungsgrenze (`FUSE_SPECS` / `fuseMaxVoltageV`).
+ * - Solar-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch den vollen
+ *   Bauform-Nennstrombereich (`minCurrentA`–`maxCurrentA` aus `FUSE_SPECS`)
+ *   und die Bauform-Spannungsgrenze gegen die PV-Kalt-Leerlaufspannung
+ *   (`solarFuseContext.coldVocV`, ohne stillen Rückfall auf `Vmp`).
+ * - DC-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch den vollen
+ *   Bauform-Nennstrombereich und die Bauform-Spannungsgrenze gegen die
+ *   kantenspezifische Inselspannung (`nominalVoltageOfCable`).
  */
 function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogResult {
   const cable = context.graph.cableById.get(edge.id);
@@ -381,6 +444,7 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
       ratings: STANDARD_MCB_RATINGS_A,
       isAc: true,
       fuseTypeLabel: null,
+      minCurrentA: null,
       maxCurrentA: null,
     };
   }
@@ -388,6 +452,47 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
   const rawFuseType = edge.data?.fuseType;
   const validFuseType = isFuseType(rawFuseType) ? rawFuseType : null;
   const fuseTypeLabel = validFuseType ? FUSE_TYPE_LABELS[validFuseType] : null;
+  const isSolar = cable?.carrier === 'solar';
+  let edgeVoltageV: number;
+
+  if (isSolar) {
+    const pvContext = cable.solarFuseContext;
+    if (!pvContext || pvContext.status !== 'resolved') {
+      return {
+        kind: 'unresolved-voltage',
+        fuseTypeLabel,
+        status: undefined,
+        solarStatus: pvContext?.status ?? 'unresolved-topology',
+      };
+    }
+    edgeVoltageV = pvContext.coldVocV;
+  } else {
+    if (
+      cable &&
+      (cable.dcIslandStatus === 'voltage-conflict' ||
+        cable.dcIslandStatus === 'unassigned-bank-topology' ||
+        cable.dcIslandVoltageV === null)
+    ) {
+      return {
+        kind: 'unresolved-voltage',
+        fuseTypeLabel,
+        status: cable.dcIslandStatus,
+      };
+    }
+
+    edgeVoltageV = cable
+      ? nominalVoltageOfCable(cable, context.graph.systemVoltageV)
+      : context.graph.systemVoltageV;
+
+    if (!Number.isFinite(edgeVoltageV) || edgeVoltageV <= 0) {
+      return {
+        kind: 'unresolved-voltage',
+        fuseTypeLabel,
+        status: cable?.dcIslandStatus,
+      };
+    }
+  }
+
   const explicitMaxV =
     typeof edge.data?.fuseMaxVoltageV === 'number' &&
     Number.isFinite(edge.data.fuseMaxVoltageV) &&
@@ -395,28 +500,29 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
       ? edge.data.fuseMaxVoltageV
       : null;
   const maxVoltageV = explicitMaxV ?? (validFuseType ? maxVoltageVOfFuseType(validFuseType) : null);
-  const systemVoltageV = context.graph.systemVoltageV;
 
-  if (maxVoltageV !== null && systemVoltageV > maxVoltageV + EPSILON) {
+  if (maxVoltageV !== null && edgeVoltageV > maxVoltageV + EPSILON) {
     return {
       kind: 'voltage-exceeded',
       fuseTypeLabel: fuseTypeLabel ?? 'Gewählte Sicherungsbauform',
       maxVoltageV,
-      systemVoltageV,
+      edgeVoltageV,
+      isSolar,
     };
   }
 
+  const minCurrentA = validFuseType ? FUSE_SPECS[validFuseType].minCurrentA : null;
   const maxCurrentA = validFuseType ? maxCurrentAOfFuseType(validFuseType) : null;
-  const ratings =
-    maxCurrentA !== null
-      ? STANDARD_FUSE_SIZES.filter((rating) => rating <= maxCurrentA + EPSILON)
-      : STANDARD_FUSE_SIZES;
+  const ratings = validFuseType
+    ? STANDARD_FUSE_SIZES.filter((rating) => isFuseTypeRatedForCurrent(validFuseType, rating))
+    : STANDARD_FUSE_SIZES;
 
   return {
     kind: 'ok',
     ratings,
     isAc: false,
     fuseTypeLabel,
+    minCurrentA,
     maxCurrentA,
   };
 }
@@ -443,6 +549,91 @@ function smallestRatingAtLeast(ratings: readonly number[], minRequiredA: number)
     }
   }
   return null;
+}
+
+/**
+ * Prüft, ob im zulässigen Bauform-Katalog ein koordinierbarer Sicherungswert
+ * existiert, und liefert andernfalls einen strukturierten Eskalationsgrund
+ * (z. B. Unterschreitung von `minCurrentA` oder Überschreitung von `maxCurrentA`).
+ */
+function selectCoordinatedFuseFromCatalog(
+  catalog: Extract<FuseCatalogResult, { kind: 'ok' }>,
+  minRequiredA: number,
+  maxAllowedA: number
+): FuseCoordinationResult {
+  const matched = coordinatedOvercurrentRating(catalog.ratings, minRequiredA, maxAllowedA);
+  if (matched !== null) {
+    return { kind: 'matched', rating: matched };
+  }
+  const requiredStandardRating = catalog.isAc
+    ? smallestRatingAtLeast(STANDARD_MCB_RATINGS_A, minRequiredA)
+    : smallestRatingAtLeast(STANDARD_FUSE_SIZES, minRequiredA);
+  if (
+    catalog.minCurrentA !== null &&
+    requiredStandardRating !== null &&
+    requiredStandardRating < catalog.minCurrentA - EPSILON &&
+    maxAllowedA < catalog.minCurrentA - EPSILON
+  ) {
+    return {
+      kind: 'below-min-current',
+      fuseTypeLabel: catalog.fuseTypeLabel ?? 'Gewählte Sicherungsbauform',
+      minCurrentA: catalog.minCurrentA,
+      minRequiredA,
+      maxAllowedA,
+    };
+  }
+  const minStandardFuse = smallestRatingAtLeast(catalog.ratings, minRequiredA);
+  if (minStandardFuse === null && catalog.fuseTypeLabel !== null && catalog.maxCurrentA !== null) {
+    return {
+      kind: 'above-max-current',
+      fuseTypeLabel: catalog.fuseTypeLabel,
+      maxCurrentA: catalog.maxCurrentA,
+      minRequiredA,
+    };
+  }
+  return { kind: 'no-coordinated-rating', minStandardFuse };
+}
+
+function formatVoltageExceededNote(
+  catalog: Extract<FuseCatalogResult, { kind: 'voltage-exceeded' }>
+): string {
+  if (catalog.isSolar) {
+    return `Bauform-Spannungsgrenze überschritten: ${catalog.fuseTypeLabel} ist nur bis ${formatDe(catalog.maxVoltageV, 0)} V DC zugelassen (PV-Kalt-Leerlaufspannung ${formatDe(catalog.edgeVoltageV, 2)} V bei −20 °C, Modellannahme). Bitte PV-geeignete Sicherung manuell wählen oder Bauform („fuseType“) leeren und Datenblattwerte (fuseMaxVoltageV / fuseBreakingCapacity) eintragen.`;
+  }
+  return `Bauform-Spannungsgrenze überschritten: ${catalog.fuseTypeLabel} ist nur bis ${formatDe(catalog.maxVoltageV, 0)} V DC zugelassen (Inselspannung ${formatDe(catalog.edgeVoltageV)} V). Bitte Sicherungsbauform manuell wechseln (z. B. MRBF oder Class T).`;
+}
+
+function formatUnresolvedVoltageNote(
+  catalog: Extract<FuseCatalogResult, { kind: 'unresolved-voltage' }>
+): string {
+  if (catalog.solarStatus !== undefined) {
+    if (catalog.solarStatus === 'missing-voc') {
+      return 'PV-Kalt-Leerlaufspannung nicht bestimmbar (Modul-Voc fehlt): Automatische Sicherungsanpassung wurde blockiert. Bitte die Datenblatt-Leerlaufspannung (Voc) an jedem Solarmodul eintragen.';
+    }
+    if (catalog.solarStatus === 'uncomputable-voc') {
+      return 'PV-Kalt-Leerlaufspannung nicht berechenbar: Automatische Sicherungsanpassung wurde blockiert. Bitte Leerlaufspannung (Voc) und negativen Temperaturkoeffizienten der Solarmodule prüfen.';
+    }
+    return 'PV-Sicherungskontext nicht eindeutig bestimmbar: Automatische Sicherungsanpassung wurde blockiert. Bitte PV-Topologie und Modul-Datenblattwerte (Voc, Isc) prüfen.';
+  }
+  if (catalog.status === 'voltage-conflict') {
+    return 'Inselspannung nicht eindeutig (Spannungskonflikt): Automatische Sicherungsanpassung wurde blockiert. Bitte Batterien oder DC-DC-Wandler unterschiedlicher Nennspannung trennen bzw. eine einheitliche Spannung festlegen.';
+  }
+  if (catalog.status === 'no-battery') {
+    return 'Ausgangsspannung des DC-DC-Wandlers fehlt: Automatische Sicherungsanpassung wurde blockiert. Bitte die Nenn-Ausgangsspannung (V) am speisenden DC-DC-Wandler eintragen.';
+  }
+  return 'Inselspannung nicht eindeutig (Banktopologie unentschieden): Automatische Sicherungsanpassung wurde blockiert. Bitte die Batteriebank-Topologie (parallel, seriell oder seriell-parallel) im Batterie-Inspektor festlegen.';
+}
+
+function formatMinCurrentEscalationNote(
+  escalation: Extract<FuseCoordinationResult, { kind: 'below-min-current' }>
+): string {
+  return `Bauform-Mindeststrom unterschritten: ${escalation.fuseTypeLabel} beginnt im Katalog erst ab ${escalation.minCurrentA} A, die Leitung erlaubt hier jedoch nur ${formatDe(escalation.minRequiredA)} A bis ${formatDe(escalation.maxAllowedA)} A. Bitte Sicherungsbauform manuell auf eine für kleinere Ströme geeignete Bauform umstellen (z. B. ATO / Flachsicherung).`;
+}
+
+function formatMaxCurrentEscalationNote(
+  escalation: Extract<FuseCoordinationResult, { kind: 'above-max-current' }>
+): string {
+  return `Bauform-Stromgrenze überschritten: ${escalation.fuseTypeLabel} ist auf maximal ${escalation.maxCurrentA} A begrenzt, der benötigte Betriebsstrom beträgt jedoch ${formatDe(escalation.minRequiredA)} A. Bitte Sicherungsbauform manuell auf eine höher belastbare Bauform umstellen (z. B. MIDI, MEGA, ANL, MRBF oder Class T).`;
 }
 
 /**
@@ -511,20 +702,27 @@ function downstreamSelectivityFloorMap(
 /**
  * Findet die zugehörige DC-/Solar-Minus-Rückleitung(en) einer positiven Leitung,
  * damit Querschnittserhöhungen auf Hin- und Rückleiter symmetrisch bleiben.
+ *
+ * DC-Kanten delegieren an den gemeinsamen Rückleiter-Resolver
+ * (`dcReturnPairsFor`, `lib/electricalGraph/dcReturnPairs.ts`), damit auch
+ * Shunt-geführte und Split-Busbar-Hauptstränge symmetrisch angehoben werden.
  */
 function findPairedNegativeReturnEdgeIds(context: PassContext, posEdgeId: string): readonly string[] {
   const posCable = context.graph.cableById.get(posEdgeId);
   if (!posCable) return [];
-  if (posCable.carrier !== 'dc' && posCable.carrier !== 'solar') return [];
   if (posCable.from.polarity !== 'positive' || posCable.to.polarity !== 'positive') return [];
 
-  const cables = sortedCables(context.graph);
+  if (posCable.carrier === 'dc') {
+    return dcReturnPairsFor(context).negativeEdgeIdsByPositiveEdgeId.get(posEdgeId) ?? [];
+  }
 
-  // 1. Direkter Paar-Treffer: gleiche Endknoten {from, to}, negative Polarität, gleicher Träger.
+  if (posCable.carrier !== 'solar') return [];
+
+  // Solar-Rückleiter: direkte Endpunkt-Paarung (eigene Domänenregeln).
   const directMatches: string[] = [];
-  for (const cable of cables) {
+  for (const cable of sortedCables(context.graph)) {
     if (cable.edgeId === posEdgeId) continue;
-    if (cable.carrier !== posCable.carrier) continue;
+    if (cable.carrier !== 'solar') continue;
     if (cable.from.polarity !== 'negative' || cable.to.polarity !== 'negative') continue;
     const sameOrder = cable.from.nodeId === posCable.from.nodeId && cable.to.nodeId === posCable.to.nodeId;
     const reverseOrder = cable.from.nodeId === posCable.to.nodeId && cable.to.nodeId === posCable.from.nodeId;
@@ -532,28 +730,7 @@ function findPairedNegativeReturnEdgeIds(context: PassContext, posEdgeId: string
       directMatches.push(cable.edgeId);
     }
   }
-  if (directMatches.length > 0) return directMatches;
-
-  // 2. Eindeutige Rückleitung an einem Verbraucher oder Wandler (z. B. über Shunt/Minus-Schiene).
-  const targetNodeId = posCable.to.nodeId;
-  const targetComp = context.graph.components.get(targetNodeId);
-  if (targetComp && (targetComp.behavior.kind === 'LOAD' || targetComp.behavior.kind === 'CONVERTER')) {
-    const endpointMatches: string[] = [];
-    for (const cable of cables) {
-      if (cable.edgeId === posEdgeId) continue;
-      if (cable.carrier !== posCable.carrier) continue;
-      if (cable.from.polarity !== 'negative' || cable.to.polarity !== 'negative') continue;
-      const touchesTarget = cable.from.nodeId === targetNodeId || cable.to.nodeId === targetNodeId;
-      if (!touchesTarget) continue;
-      const otherNodeId = cable.from.nodeId === targetNodeId ? cable.to.nodeId : cable.from.nodeId;
-      const otherComp = context.graph.components.get(otherNodeId);
-      if (otherComp?.behavior.kind === 'REFERENCE') continue;
-      endpointMatches.push(cable.edgeId);
-    }
-    if (endpointMatches.length === 1) return endpointMatches;
-  }
-
-  return [];
+  return directMatches;
 }
 
 function buildPairedReturnSteps(
@@ -581,128 +758,6 @@ function buildPairedReturnSteps(
   return steps;
 }
 
-function dropPercentOfCable(context: PassContext, cable: CableModel): number | null {
-  if (
-    cable.lengthM === null ||
-    cable.crossSectionMm2 === null ||
-    cable.currentA === null ||
-    !Number.isFinite(cable.lengthM) ||
-    cable.lengthM < 0 ||
-    !Number.isFinite(cable.crossSectionMm2) ||
-    cable.crossSectionMm2 <= 0 ||
-    !Number.isFinite(cable.currentA) ||
-    cable.currentA < 0
-  ) {
-    return null;
-  }
-  const nominalV = nominalVoltageOfCable(cable, context.graph.systemVoltageV);
-  if (!Number.isFinite(nominalV) || nominalV <= 0) return null;
-  const dropV = voltageDropVolts({
-    lengthM: cable.lengthM,
-    crossSectionMm2: cable.crossSectionMm2,
-    currentA: cable.currentA,
-    temperatureC: context.options.voltageDropTemperatureC,
-    currentPathFactor: 2,
-  });
-  return voltageDropPercent(dropV, nominalV);
-}
-
-interface PathStep {
-  edgeId: string;
-  dropPercent: number;
-}
-
-/**
- * Rekonstruiert den günstigsten DC-/Solar-Pluspfad zum Verbraucher (identisch zu
- * `powerPath.ts` inkl. `selectSegmentSources`), um die Kante mit dem größten
- * Einzel-Spannungsfall deterministisch zu identifizieren.
- */
-function findLowestDropPathToLoad(
-  context: PassContext,
-  portGraph: PortGraph,
-  loadNodeId: string
-): readonly PathStep[] | null {
-  const load = context.graph.components.get(loadNodeId);
-  if (!load) return null;
-  const targetPorts = [...load.ports]
-    .filter((port) => port.domain === 'DC_ELV' && port.polarity === 'positive')
-    .sort((a, b) => a.key.localeCompare(b.key));
-  if (targetPorts.length === 0) return null;
-
-  let bestSteps: PathStep[] | null = null;
-  let bestTotal = Number.POSITIVE_INFINITY;
-
-  for (const targetPort of targetPorts) {
-    const sources = selectSegmentSources(context, portGraph, targetPort.key);
-    if (sources.size === 0) continue;
-
-    const best = new Map<string, number>();
-    const previous = new Map<string, { from: string; edgeId: string | null; percent: number }>();
-    const done = new Set<string>();
-    const frontier: Array<{ key: string; cost: number }> = [];
-
-    for (const key of [...sources].sort((a, b) => a.localeCompare(b))) {
-      best.set(key, 0);
-      frontier.push({ key, cost: 0 });
-    }
-
-    while (frontier.length > 0) {
-      frontier.sort((a, b) => (a.cost === b.cost ? a.key.localeCompare(b.key) : a.cost - b.cost));
-      const current = frontier.shift();
-      if (!current || done.has(current.key)) continue;
-      done.add(current.key);
-      if (current.key === targetPort.key) break;
-
-      for (const adj of portGraph.adjacency.get(current.key) ?? []) {
-        let nextKey: string;
-        let added = 0;
-        let usedEdgeId: string | null = null;
-        if (adj.kind === 'series') {
-          nextKey = adj.to;
-        } else {
-          if (!adj.cableId) continue;
-          const cable = context.graph.cableById.get(adj.cableId);
-          if (!cable) continue;
-          if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
-          if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
-          const drop = dropPercentOfCable(context, cable);
-          if (drop === null) continue;
-          nextKey = adj.to;
-          added = drop;
-          usedEdgeId = cable.edgeId;
-        }
-        if (done.has(nextKey)) continue;
-        const candidate = current.cost + added;
-        const known = best.get(nextKey);
-        if (known === undefined || candidate < known - 1e-12) {
-          best.set(nextKey, candidate);
-          previous.set(nextKey, { from: current.key, edgeId: usedEdgeId, percent: added });
-          frontier.push({ key: nextKey, cost: candidate });
-        }
-      }
-    }
-
-    const total = best.get(targetPort.key);
-    if (total === undefined) continue;
-    if (total < bestTotal - 1e-12) {
-      const steps: PathStep[] = [];
-      let cursor = targetPort.key;
-      while (previous.has(cursor)) {
-        const step = previous.get(cursor);
-        if (!step) break;
-        if (step.edgeId !== null) {
-          steps.unshift({ edgeId: step.edgeId, dropPercent: step.percent });
-        }
-        cursor = step.from;
-      }
-      bestTotal = total;
-      bestSteps = steps;
-    }
-  }
-
-  return bestSteps;
-}
-
 function getTracker(map: Map<string, EdgeChangeTracker>, edgeId: string): EdgeChangeTracker {
   let entry = map.get(edgeId);
   if (!entry) {
@@ -722,8 +777,15 @@ function applyCandidateMutation(
     const edge = workingEdgeById.get(step.edgeId);
     if (!edge?.data) continue;
     let stepChanged = false;
+    let clearedDatasheet = false;
     if (step.crossSection !== undefined && edge.data.crossSection !== step.crossSection) {
-      edge.data.crossSection = step.crossSection;
+      const invalidated = clearDatasheetOnCrossSectionChange(
+        edge.data,
+        edge.data.crossSection,
+        step.crossSection
+      );
+      edge.data = { ...invalidated.data, crossSection: step.crossSection };
+      clearedDatasheet = invalidated.cleared;
       stepChanged = true;
     }
     if (step.fuseSize !== undefined && edge.data.fuseSize !== step.fuseSize) {
@@ -741,6 +803,9 @@ function applyCandidateMutation(
       const tracker = getTracker(trackers, edge.id);
       tracker.ruleIds.add(step.ruleId);
       tracker.reasons.add(step.reason);
+      if (clearedDatasheet) {
+        tracker.reasons.add(DATASHEET_CLEARED_REASON);
+      }
       mutated = true;
     }
   }
@@ -816,12 +881,7 @@ export function computeAutoFixPlan(
     const passMutations: CandidateMutation[] = [];
 
     const graph = buildConductionGraph(nodes, workingEdges, { context: resolvedOptions.context });
-    const context: PassContext = {
-      nodes,
-      edges: workingEdges,
-      graph,
-      options: resolvedOptions,
-    };
+    const context = createPassContext(nodes, workingEdges, graph, resolvedOptions);
     const portGraph = buildPortGraph(graph);
 
     const recordAndApply = (mutation: CandidateMutation): boolean => {
@@ -925,9 +985,14 @@ export function computeAutoFixPlan(
 
     // 1c. VDR-002 (kumulierter Pfad-Spannungsfall — nach eventuellen 1a/1b-Änderungen neu verifizieren,
     //     damit VDR-002 niemals auf veralteten Vor-Pass-Daten eine bereits korrigierte Leitung doppelt hochstuft).
+    const sortVdr002Events = (a: AuditEvent, b: AuditEvent): number => {
+      const entityCmp = a.entity.id.localeCompare(b.entity.id);
+      if (entityCmp !== 0) return entityCmp;
+      return (a.counterexample?.[0] ?? '').localeCompare(b.counterexample?.[0] ?? '');
+    };
     let vdr002Events = violations
       .filter((event) => event.ruleId === 'VDR-002-voltage-drop-path' && event.entity.kind === 'node')
-      .sort((a, b) => a.entity.id.localeCompare(b.entity.id));
+      .sort(sortVdr002Events);
 
     let vdr002Context = context;
     let vdr002PortGraph = portGraph;
@@ -941,35 +1006,67 @@ export function computeAutoFixPlan(
             event.ruleId === 'VDR-002-voltage-drop-path' &&
             event.entity.kind === 'node'
         )
-        .sort((a, b) => a.entity.id.localeCompare(b.entity.id));
+        .sort(sortVdr002Events);
       if (vdr002Events.length > 0) {
         const refreshedGraph = buildConductionGraph(nodes, workingEdges, {
           context: resolvedOptions.context,
         });
-        vdr002Context = {
-          nodes,
-          edges: workingEdges,
-          graph: refreshedGraph,
-          options: resolvedOptions,
-        };
+        vdr002Context = createPassContext(nodes, workingEdges, refreshedGraph, resolvedOptions);
         vdr002PortGraph = buildPortGraph(refreshedGraph);
       }
     }
 
+    const selectViolatingAcPath = (event: AuditEvent): VoltageDropPathResult | null => {
+      const acBudget = event.allowedLimit ?? voltageDropBudgetPercent('standard', 'ac');
+      const violatingModePaths = findAcModePathsToComponent(
+        vdr002Context,
+        vdr002PortGraph,
+        event.entity.id
+      ).filter(
+        (entry) =>
+          entry.path !== null && entry.path.steps.length > 0 && entry.path.totalPercent > acBudget + EPSILON
+      );
+      if (violatingModePaths.length === 0) return null;
+
+      const counterexampleSource = event.counterexample?.[0];
+      if (counterexampleSource) {
+        const matched = violatingModePaths.find((entry) => {
+          const firstFromNodeId = entry.path?.steps[0]?.cable.from.nodeId;
+          return (
+            firstFromNodeId !== undefined &&
+            labelOfNode(vdr002Context.graph, firstFromNodeId) === counterexampleSource
+          );
+        });
+        if (matched?.path) return matched.path;
+      }
+
+      violatingModePaths.sort((a, b) => {
+        const diff = (b.path?.totalPercent ?? 0) - (a.path?.totalPercent ?? 0);
+        if (Math.abs(diff) > EPSILON) return diff;
+        return a.mode.localeCompare(b.mode);
+      });
+      return violatingModePaths[0]?.path ?? null;
+    };
+
     const steppedInThisPassForVdr002 = new Set<string>();
     for (const event of vdr002Events) {
-      const steps = findLowestDropPathToLoad(vdr002Context, vdr002PortGraph, event.entity.id);
-      if (!steps || steps.length === 0) continue;
+      const domain = event.allowedLimit === voltageDropBudgetPercent('standard', 'ac') ? 'AC_LV' : 'DC_ELV';
+      const path =
+        domain === 'AC_LV'
+          ? selectViolatingAcPath(event)
+          : findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id, domain);
+      if (!path || path.steps.length === 0) continue;
 
-      const ranked = [...steps].sort((a, b) => {
+      const ranked = [...path.steps].sort((a, b) => {
         const diff = b.dropPercent - a.dropPercent;
         if (Math.abs(diff) > EPSILON) return diff;
-        return a.edgeId.localeCompare(b.edgeId);
+        return a.cable.edgeId.localeCompare(b.cable.edgeId);
       });
 
       for (const candidateStep of ranked) {
-        if (steppedInThisPassForVdr002.has(candidateStep.edgeId)) break;
-        const edge = workingEdgeById.get(candidateStep.edgeId);
+        const candidateEdgeId = candidateStep.cable.edgeId;
+        if (steppedInThisPassForVdr002.has(candidateEdgeId)) break;
+        const edge = workingEdgeById.get(candidateEdgeId);
         const currentMm2 = edge?.data?.crossSection;
         if (!edge || !edge.data || typeof currentMm2 !== 'number' || !Number.isFinite(currentMm2)) continue;
         const nextSize = nextVdeCrossSection(currentMm2);
@@ -1007,6 +1104,15 @@ export function computeAutoFixPlan(
       }
       return selectivityFloorCache.get(edgeId) ?? 0;
     };
+    let solarTopologyCache: SolarArrayTopology | null = null;
+    const getSolarFuseFloorA = (edge: PlanEdge): number => {
+      const cable = context.graph.cableById.get(edge.id);
+      if (cable?.carrier !== 'solar') return 0;
+      if (solarTopologyCache === null) {
+        solarTopologyCache = solarArrayTopologyOf(nodes, workingEdges);
+      }
+      return toNumber(solarEdgeFuseFloorOf(nodes, edge, workingEdges, solarTopologyCache));
+    };
 
     for (const event of edgeViolations) {
       if (event.ruleId !== 'AMP-001-ib-in-iz') continue;
@@ -1038,47 +1144,55 @@ export function computeAutoFixPlan(
         if (!hasOwnFuse) continue;
         const catalog = fuseCatalogForEdge(context, edge);
         if (catalog.kind === 'voltage-exceeded') {
-          manualNotes.set(
-            manualNoteKey(event.ruleId, 'edge', edge.id),
-            `Bauform-Spannungsgrenze überschritten: ${catalog.fuseTypeLabel} ist nur bis ${formatDe(catalog.maxVoltageV, 0)} V DC zugelassen (Systemspannung ${formatDe(catalog.systemVoltageV)} V). Bitte Sicherungsbauform manuell wechseln (z. B. MRBF oder Class T).`
-          );
+          manualNotes.set(manualNoteKey(event.ruleId, 'edge', edge.id), formatVoltageExceededNote(catalog));
+          continue;
+        }
+        if (catalog.kind === 'unresolved-voltage') {
+          manualNotes.set(manualNoteKey(event.ruleId, 'edge', edge.id), formatUnresolvedVoltageNote(catalog));
           continue;
         }
 
-        const nextFuse = coordinatedOvercurrentRating(catalog.ratings, ib, currentIz);
-        if (nextFuse !== null) {
-          if (edge.data.fuseSize !== nextFuse) {
+        const solarFloorA = getSolarFuseFloorA(edge);
+        const minFuseA = Math.max(ib, solarFloorA);
+        const usesSolarFloor = solarFloorA > ib + EPSILON;
+        const coordination = selectCoordinatedFuseFromCatalog(catalog, minFuseA, currentIz);
+        if (coordination.kind === 'matched') {
+          if (edge.data.fuseSize !== coordination.rating) {
             const mutation: CandidateMutation = {
-              key: `amp001-fuse-up:${edge.id}:${nextFuse}`,
+              key: `amp001-fuse-up:${edge.id}:${coordination.rating}`,
               ruleId: event.ruleId,
               entityKind: 'edge',
               entityId: edge.id,
               steps: [
                 {
                   edgeId: edge.id,
-                  fuseSize: nextFuse,
+                  fuseSize: coordination.rating,
                   clearI2A: true,
                   ruleId: event.ruleId,
-                  reason: `Koordiniert Sicherungsschutz: ${nextFuse}-A-Sicherung deckt den Betriebsstrom von ${formatDe(ib)} A ab.`,
+                  reason: usesSolarFloor
+                    ? `Koordiniert PV-Sicherungsschutz: ${coordination.rating}-A-Sicherung erfüllt die PV-Mindestabsicherung von ${formatDe(solarFloorA)} A (1,5625 × Isc).`
+                    : `Koordiniert Sicherungsschutz: ${coordination.rating}-A-Sicherung deckt den Betriebsstrom von ${formatDe(ib)} A ab.`,
                 },
               ],
             };
             recordAndApply(mutation);
           }
-        } else {
+        } else if (coordination.kind === 'below-min-current') {
+          manualNotes.set(
+            manualNoteKey(event.ruleId, 'edge', edge.id),
+            formatMinCurrentEscalationNote(coordination)
+          );
+          continue;
+        } else if (coordination.kind === 'above-max-current') {
+          manualNotes.set(
+            manualNoteKey(event.ruleId, 'edge', edge.id),
+            formatMaxCurrentEscalationNote(coordination)
+          );
+          continue;
+        } else if (coordination.minStandardFuse !== null) {
           // Falls kein passender Sicherungswert ≤ I_z existiert: Querschnitt + Sicherung gemeinsam anheben,
           // aber nur innerhalb des zulässigen Katalogs der installierten Bauform.
-          const minStandardFuse = smallestRatingAtLeast(catalog.ratings, ib);
-          if (minStandardFuse === null) {
-            if (catalog.fuseTypeLabel !== null && catalog.maxCurrentA !== null) {
-              manualNotes.set(
-                manualNoteKey(event.ruleId, 'edge', edge.id),
-                `Bauform-Stromgrenze überschritten: ${catalog.fuseTypeLabel} ist auf maximal ${catalog.maxCurrentA} A begrenzt, der benötigte Betriebsstrom beträgt jedoch ${formatDe(ib)} A. Bitte Sicherungsbauform manuell auf eine höher belastbare Bauform umstellen (z. B. MIDI, MEGA, ANL, MRBF oder Class T).`
-              );
-            }
-            continue;
-          }
-
+          const minStandardFuse = coordination.minStandardFuse;
           const targetCross = smallestVdeCrossSectionForCurrent(
             context,
             edge.id,
@@ -1098,7 +1212,9 @@ export function computeAutoFixPlan(
                   fuseSize: minStandardFuse,
                   clearI2A: true,
                   ruleId: event.ruleId,
-                  reason: `Koordiniert Querschnitt und Sicherung: ${minStandardFuse}-A-Sicherung deckt ${formatDe(ib)} A Betriebsstrom ab und bleibt unter der neuen Belastbarkeit von ${formatDe(targetCross.izA)} A.`,
+                  reason: usesSolarFloor
+                    ? `Koordiniert PV-Querschnitt und Sicherung: ${minStandardFuse}-A-Sicherung erfüllt die PV-Mindestabsicherung von ${formatDe(solarFloorA)} A (1,5625 × Isc) und bleibt unter der neuen Belastbarkeit von ${formatDe(targetCross.izA)} A.`
+                    : `Koordiniert Querschnitt und Sicherung: ${minStandardFuse}-A-Sicherung deckt ${formatDe(ib)} A Betriebsstrom ab und bleibt unter der neuen Belastbarkeit von ${formatDe(targetCross.izA)} A.`,
                 },
                 ...buildPairedReturnSteps(context, workingEdgeById, edge.id, targetCross.size, event.ruleId),
               ],
@@ -1112,30 +1228,53 @@ export function computeAutoFixPlan(
 
         if (hasOwnFuse && ib <= currentIz + EPSILON) {
           const catalog = fuseCatalogForEdge(context, edge);
-          if (catalog.kind === 'ok') {
-            const selectivityFloorA = getSelectivityFloorA(edge.id);
-            const minFuseA = Math.max(ib, selectivityFloorA);
-            const reducedFuse = coordinatedOvercurrentRating(catalog.ratings, minFuseA, currentIz);
-            if (reducedFuse !== null && reducedFuse !== edge.data.fuseSize) {
-              const mutation: CandidateMutation = {
-                key: `amp001-fuse-down:${edge.id}:${reducedFuse}`,
-                ruleId: event.ruleId,
-                entityKind: 'edge',
-                entityId: edge.id,
-                steps: [
-                  {
-                    edgeId: edge.id,
-                    fuseSize: reducedFuse,
-                    clearI2A: true,
-                    ruleId: event.ruleId,
-                    reason: `Koordiniert Sicherungsschutz: ${reducedFuse}-A-Sicherung bleibt unter der zulässigen Belastbarkeit von ${formatDe(currentIz)} A.`,
-                  },
-                ],
-              };
-              if (recordAndApply(mutation)) {
-                continue;
-              }
+          if (catalog.kind === 'voltage-exceeded') {
+            manualNotes.set(manualNoteKey(event.ruleId, 'edge', edge.id), formatVoltageExceededNote(catalog));
+            continue;
+          }
+          if (catalog.kind === 'unresolved-voltage') {
+            manualNotes.set(
+              manualNoteKey(event.ruleId, 'edge', edge.id),
+              formatUnresolvedVoltageNote(catalog)
+            );
+            continue;
+          }
+
+          const selectivityFloorA = getSelectivityFloorA(edge.id);
+          const solarFloorA = getSolarFuseFloorA(edge);
+          const minFuseA = Math.max(ib, selectivityFloorA, solarFloorA);
+          const coordination = selectCoordinatedFuseFromCatalog(catalog, minFuseA, currentIz);
+          if (coordination.kind === 'matched' && coordination.rating !== edge.data.fuseSize) {
+            const mutation: CandidateMutation = {
+              key: `amp001-fuse-down:${edge.id}:${coordination.rating}`,
+              ruleId: event.ruleId,
+              entityKind: 'edge',
+              entityId: edge.id,
+              steps: [
+                {
+                  edgeId: edge.id,
+                  fuseSize: coordination.rating,
+                  clearI2A: true,
+                  ruleId: event.ruleId,
+                  reason: `Koordiniert Sicherungsschutz: ${coordination.rating}-A-Sicherung bleibt unter der zulässigen Belastbarkeit von ${formatDe(currentIz)} A.`,
+                },
+              ],
+            };
+            if (recordAndApply(mutation)) {
+              continue;
             }
+          } else if (coordination.kind === 'below-min-current') {
+            manualNotes.set(
+              manualNoteKey(event.ruleId, 'edge', edge.id),
+              formatMinCurrentEscalationNote(coordination)
+            );
+            continue;
+          } else if (coordination.kind === 'above-max-current') {
+            manualNotes.set(
+              manualNoteKey(event.ruleId, 'edge', edge.id),
+              formatMaxCurrentEscalationNote(coordination)
+            );
+            continue;
           }
         }
 
@@ -1295,6 +1434,14 @@ export function computeAutoFixPlan(
 
     const tracker = trackers.get(edgeId);
     const reasons = tracker ? [...tracker.reasons] : [];
+    if (
+      crossSectionChanged &&
+      clearDatasheetOnCrossSectionChange(initialData, initialData.crossSection, finalData.crossSection)
+        .cleared &&
+      !reasons.includes(DATASHEET_CLEARED_REASON)
+    ) {
+      reasons.push(DATASHEET_CLEARED_REASON);
+    }
     const ruleIds = tracker ? [...tracker.ruleIds].sort((a, b) => a.localeCompare(b)) : [];
 
     edgeDiffs.push({
@@ -1346,9 +1493,14 @@ export function simulateAutoFixSelection(
   const simulatedEdges = edges.map((edge) => {
     const patch = patchByEdgeId.get(edge.id);
     if (!patch) return edge;
-    const nextData: CableEdgeData = { ...(edge.data ?? {}) };
-    if (patch.crossSection !== undefined) {
-      nextData.crossSection = patch.crossSection;
+    let nextData: CableEdgeData = { ...(edge.data ?? {}) };
+    if (patch.crossSection !== undefined && patch.crossSection !== nextData.crossSection) {
+      const invalidated = clearDatasheetOnCrossSectionChange(
+        nextData,
+        nextData.crossSection,
+        patch.crossSection
+      );
+      nextData = { ...invalidated.data, crossSection: patch.crossSection };
     }
     if (patch.fuseSize !== undefined) {
       nextData.fuseSize = patch.fuseSize;

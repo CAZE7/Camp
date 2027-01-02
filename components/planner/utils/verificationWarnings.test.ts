@@ -257,13 +257,16 @@ describe('verificationReportFor — der Plan wird geprüft, nicht geglättet', (
   });
 
   it('meldet die Energiebilanz-Lücke und die 230-V-Modellgrenzen als Hinweise ohne Fokus', () => {
-    // Der Landstrom-Plan hat keine Aufbaubatterie: Die Engine sagt das als
-    // »nicht entscheidbar« — sie erfindet keine Kapazität und meldet auch
-    // keinen Pass. Zusätzlich weist NET-003 je Gruppe aus, was das
-    // Single-Line-Modell an 230 V NICHT prüfen kann. Anklickbar ist keiner
-    // dieser Hinweise (sie betreffen den Plan, kein Bauteil).
+    // Der Landstrom-Plan hat keinen Massepunkt (GND-001-Verstoß im Fahrzeugkontext)
+    // und keine Aufbaubatterie: Die Engine sagt das als »nicht entscheidbar« —
+    // sie erfindet keine Kapazität und meldet auch keinen Pass. Zusätzlich weist
+    // NET-003 je Gruppe aus, was das Single-Line-Modell an 230 V NICHT prüfen kann.
+    // Anklickbar ist keiner dieser Hinweise (sie betreffen den Plan, kein Bauteil).
     const warnings = verificationWarnings(plan(shorePlan()));
-    expect(warnings).toHaveLength(4);
+    expect(warnings).toHaveLength(5);
+    const chassisBond = warnings.filter((w) => w.ruleId === 'GND-001-chassis-bond-cross-section');
+    expect(chassisBond).toHaveLength(1);
+    expect(chassisBond[0]?.focusId).toBeUndefined();
     const energy = warnings.filter((w) => w.ruleId === 'PWR-001-energy-balance');
     expect(energy).toHaveLength(1);
     expect(energy[0]?.type).toBe('info');

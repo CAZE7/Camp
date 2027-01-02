@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { pageByPath } from '@/lib/seo/inventory';
+import { buildPinterestSaveUrl, pinCardsForPath } from '@/lib/seo/pinCards';
 
 import GuidesOverview from './page';
 
@@ -55,5 +56,37 @@ describe('Guides-Übersicht', () => {
     const spur = screen.getByRole('navigation', { name: 'Pfad' });
     expect(spur).toBeInTheDocument();
     expect(spur.querySelector('a[href="/"]')).not.toBeNull();
+  });
+
+  it('rendert die zugeordnete Pinterest-Merkkarte samt Save- und PNG-Download-Link', () => {
+    const [pin] = pinCardsForPath('/guides/');
+    expect(pin).toBeDefined();
+    if (!pin) return;
+
+    render(<GuidesOverview />);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Merkkarte zum Speichern' })).toBeInTheDocument();
+    const image = screen.getByRole('img', { name: pin.alt });
+    expect(image).toHaveAttribute('src', `/pins/${pin.filename}`);
+
+    const saveLink = screen.getByRole('link', { name: `Auf Pinterest merken: ${pin.title}` });
+    expect(saveLink).toHaveAttribute('href', buildPinterestSaveUrl(pin));
+
+    const downloadLink = screen.getByRole('link', { name: `PNG herunterladen: ${pin.title}` });
+    expect(downloadLink).toHaveAttribute('href', `/pins/${pin.filename}`);
+    expect(downloadLink).toHaveAttribute('download', pin.filename);
+  });
+
+  it('rendert den Abschluss-Hinweis als helles redaktionelles Callout statt bg-surface-inverted', () => {
+    render(<GuidesOverview />);
+
+    const heading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Den Fahrplan in einen Schaltplan übersetzen.',
+    });
+    const section = heading.closest('section');
+    expect(section).not.toBeNull();
+    expect(section).toHaveClass('border', 'border-rule', 'bg-bone', 'text-ink');
+    expect(section).not.toHaveClass('bg-surface-inverted');
   });
 });

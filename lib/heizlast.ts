@@ -48,6 +48,12 @@ const AUFHEIZZUSCHLAG = 1.3;
 /** Referenz-Außentemperatur für die Extremwetterlast [°C]. */
 export const REFERENZ_AUSSENTEMPERATUR_C = -10;
 
+/** Diskrete Armaflex-Dämmstärken (mm) im Heizlast-Rechner (`/tools/heizung/`). */
+export const HEIZUNG_INSULATION_THICKNESS_OPTIONS = [0, 6, 19, 25, 32] as const;
+
+/** Standard-Armaflex-Dämmstärke (mm) im Heizlast-Rechner. */
+export const DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM: (typeof HEIZUNG_INSULATION_THICKNESS_OPTIONS)[number] = 19;
+
 /**
  * Thermodynamische Modellkonstanten der Heizlast-Rechnung — eine Quelle für
  * Berechnung und maschinenlesbare Referenzdatensätze (`/data/heater-catalog.json`).

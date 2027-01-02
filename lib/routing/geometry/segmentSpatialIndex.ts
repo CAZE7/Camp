@@ -32,6 +32,7 @@ const CELL_COORD_BIAS = 0x2000000; // 2^25
 const CELL_COORD_STRIDE = 0x4000000; // 2^26
 const MAX_GRID_CELLS_PER_ITEM = 4096;
 const MAX_GRID_CELLS_PER_QUERY = 4096;
+const GRID_EPS = EPS;
 
 const packedCellKey = (cx: number, cy: number): number =>
   (cx + CELL_COORD_BIAS) * CELL_COORD_STRIDE + (cy + CELL_COORD_BIAS);
@@ -178,7 +179,7 @@ export class SpatialGridIndex<T extends SpatialBounds> {
     const n = this.items.length;
     if (n === 0) return;
 
-    const pad = Math.max(0, padding) + EPS;
+    const pad = Math.max(0, padding) + GRID_EPS;
     const qMinX = minX - pad;
     const qMaxX = maxX + pad;
     const qMinY = minY - pad;
@@ -254,6 +255,261 @@ export class SpatialGridIndex<T extends SpatialBounds> {
       if (visited[idx] === stamp) continue;
       visited[idx] = stamp;
       const item = this.items[idx]!;
+      if (item.maxX < qMinX || item.minX > qMaxX || item.maxY < qMinY || item.minY > qMaxY) {
+        continue;
+      }
+      outIndices.push(idx);
+    }
+  }
+
+  /** Convenience query for a segment expanded by `padding` in all directions. */
+  querySegmentInto(
+    segment: Segment,
+    padding: number,
+    outIndices: number[],
+    scratch: SpatialQueryScratch
+  ): void {
+    const [a, b] = segment;
+    this.queryBoundsInto(
+      Math.min(a.x, b.x),
+      Math.max(a.x, b.x),
+      Math.min(a.y, b.y),
+      Math.max(a.y, b.y),
+      padding,
+      outIndices,
+      scratch
+    );
+  }
+}
+
+/**
+ * Mutable uniform spatial grid for bounded items supporting incremental
+ * `insert` and `remove` with slot ID reuse.
+ *
+ * Pure and framework-free; per-item updates touch only the affected grid cells
+ * (or the `overflow` list for non-finite / unpackable / wide-span items),
+ * avoiding full index rebuilds in iterative nudging loops.
+ */
+export class MutableSpatialGridIndex<T extends SpatialBounds> {
+  private readonly slots: (T | undefined)[] = [];
+  private readonly slotCellKeys: (number[] | null | undefined)[] = [];
+  private readonly freeSlots: number[] = [];
+  private readonly cells = new Map<number, number[]>();
+  private readonly overflow: number[] = [];
+  private readonly cellSize: number;
+  private activeCount = 0;
+
+  constructor(cellSize: number = SPATIAL_CELL_SIZE) {
+    this.cellSize = cellSize;
+  }
+
+  /** Slot-indexed storage (freed slots hold `undefined`). */
+  get items(): readonly (T | undefined)[] {
+    return this.slots;
+  }
+
+  /** Number of currently active (inserted and not removed) items. */
+  get size(): number {
+    return this.activeCount;
+  }
+
+  /** Upper bound on slot indices (`items.length`), useful for scratch sizing. */
+  get slotCapacity(): number {
+    return this.slots.length;
+  }
+
+  /** Inserts `item` into the grid and returns its assigned slot ID. */
+  insert(item: T): number {
+    let slot: number;
+    if (this.freeSlots.length > 0) {
+      slot = this.freeSlots.pop()!;
+      this.slots[slot] = item;
+    } else {
+      slot = this.slots.length;
+      this.slots.push(item);
+      this.slotCellKeys.push(undefined);
+    }
+    this.activeCount++;
+
+    if (
+      !Number.isFinite(item.minX) ||
+      !Number.isFinite(item.maxX) ||
+      !Number.isFinite(item.minY) ||
+      !Number.isFinite(item.maxY)
+    ) {
+      this.overflow.push(slot);
+      this.slotCellKeys[slot] = null;
+      return slot;
+    }
+
+    const minCx = Math.floor(item.minX / this.cellSize);
+    const maxCx = Math.floor(item.maxX / this.cellSize);
+    const minCy = Math.floor(item.minY / this.cellSize);
+    const maxCy = Math.floor(item.maxY / this.cellSize);
+    const spanX = maxCx - minCx + 1;
+    const spanY = maxCy - minCy + 1;
+    if (
+      !isPackableCell(minCx) ||
+      !isPackableCell(maxCx) ||
+      !isPackableCell(minCy) ||
+      !isPackableCell(maxCy) ||
+      spanX <= 0 ||
+      spanY <= 0 ||
+      spanX * spanY > MAX_GRID_CELLS_PER_ITEM
+    ) {
+      this.overflow.push(slot);
+      this.slotCellKeys[slot] = null;
+      return slot;
+    }
+
+    const keys: number[] = [];
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const key = packedCellKey(cx, cy);
+        const bucket = this.cells.get(key);
+        if (bucket) {
+          bucket.push(slot);
+        } else {
+          this.cells.set(key, [slot]);
+        }
+        keys.push(key);
+      }
+    }
+    this.slotCellKeys[slot] = keys;
+    return slot;
+  }
+
+  /** Removes the item at `slot` from its grid cells or overflow list and frees `slot` for reuse. */
+  remove(slot: number): void {
+    if (slot < 0 || slot >= this.slots.length || this.slots[slot] === undefined) return;
+    this.slots[slot] = undefined;
+    this.activeCount--;
+
+    const keys = this.slotCellKeys[slot];
+    this.slotCellKeys[slot] = undefined;
+
+    if (keys === null) {
+      const idx = this.overflow.indexOf(slot);
+      if (idx !== -1) {
+        const last = this.overflow.pop()!;
+        if (idx < this.overflow.length) this.overflow[idx] = last;
+      }
+    } else if (keys !== undefined) {
+      for (let ki = 0; ki < keys.length; ki++) {
+        const key = keys[ki]!;
+        const bucket = this.cells.get(key);
+        if (!bucket) continue;
+        const idx = bucket.indexOf(slot);
+        if (idx !== -1) {
+          const last = bucket.pop()!;
+          if (idx < bucket.length) bucket[idx] = last;
+          if (bucket.length === 0) this.cells.delete(key);
+        }
+      }
+    }
+
+    this.freeSlots.push(slot);
+  }
+
+  /**
+   * Collects slot indices of all active items whose bounding box intersects
+   * `[minX - padding, maxX + padding] × [minY - padding, maxY + padding]`
+   * (with `EPS` tolerance to prevent cell-boundary misses).
+   */
+  queryBoundsInto(
+    minX: number,
+    maxX: number,
+    minY: number,
+    maxY: number,
+    padding: number,
+    outIndices: number[],
+    scratch: SpatialQueryScratch
+  ): void {
+    outIndices.length = 0;
+    if (this.activeCount === 0) return;
+
+    const slotCount = this.slots.length;
+    const pad = Math.max(0, padding) + GRID_EPS;
+    const qMinX = minX - pad;
+    const qMaxX = maxX + pad;
+    const qMinY = minY - pad;
+    const qMaxY = maxY + pad;
+
+    if (
+      !Number.isFinite(qMinX) ||
+      !Number.isFinite(qMaxX) ||
+      !Number.isFinite(qMinY) ||
+      !Number.isFinite(qMaxY)
+    ) {
+      for (let i = 0; i < slotCount; i++) {
+        if (this.slots[i] !== undefined) outIndices.push(i);
+      }
+      return;
+    }
+
+    const minCx = Math.floor(qMinX / this.cellSize);
+    const maxCx = Math.floor(qMaxX / this.cellSize);
+    const minCy = Math.floor(qMinY / this.cellSize);
+    const maxCy = Math.floor(qMaxY / this.cellSize);
+    const spanX = maxCx - minCx + 1;
+    const spanY = maxCy - minCy + 1;
+
+    if (
+      !isPackableCell(minCx) ||
+      !isPackableCell(maxCx) ||
+      !isPackableCell(minCy) ||
+      !isPackableCell(maxCy) ||
+      spanX <= 0 ||
+      spanY <= 0 ||
+      spanX * spanY > MAX_GRID_CELLS_PER_QUERY
+    ) {
+      for (let i = 0; i < slotCount; i++) {
+        const item = this.slots[i];
+        if (item === undefined) continue;
+        if (item.maxX < qMinX || item.minX > qMaxX || item.maxY < qMinY || item.minY > qMaxY) {
+          continue;
+        }
+        outIndices.push(i);
+      }
+      return;
+    }
+
+    if (scratch.visited.length < slotCount) {
+      scratch.visited = new Uint32Array(slotCount);
+      scratch.stamp = 0;
+    }
+    let stamp = ++scratch.stamp;
+    if (stamp === 0xffffffff) {
+      scratch.visited.fill(0);
+      stamp = 1;
+      scratch.stamp = 1;
+    }
+    const visited = scratch.visited;
+
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const bucket = this.cells.get(packedCellKey(cx, cy));
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const idx = bucket[bi]!;
+          if (visited[idx] === stamp) continue;
+          visited[idx] = stamp;
+          const item = this.slots[idx];
+          if (item === undefined) continue;
+          if (item.maxX < qMinX || item.minX > qMaxX || item.maxY < qMinY || item.minY > qMaxY) {
+            continue;
+          }
+          outIndices.push(idx);
+        }
+      }
+    }
+
+    for (let oi = 0; oi < this.overflow.length; oi++) {
+      const idx = this.overflow[oi]!;
+      if (visited[idx] === stamp) continue;
+      visited[idx] = stamp;
+      const item = this.slots[idx];
+      if (item === undefined) continue;
       if (item.maxX < qMinX || item.minX > qMaxX || item.maxY < qMinY || item.minY > qMaxY) {
         continue;
       }

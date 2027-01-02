@@ -239,6 +239,91 @@ describe('focusElement — nur die geänderte Auswahl erzeugt neue Objekte', () 
       window.removeEventListener('planner-focus-element', onFocus);
     }
   });
+
+  it('Wasser-Modus: Fokussieren einer Wasserleitung hebt die Auswahl am Wasserknoten auf und bleibt beim Wiederholen No-op', () => {
+    usePlannerStore.setState({ viewMode: 'water' });
+    usePlannerStore.getState().focusElement('w1', 'node');
+    const afterNode = usePlannerStore.getState();
+    expect(afterNode.waterNodes[0]?.selected).toBe(true);
+    expect(afterNode.selectedNodes.map((node) => node.id)).toEqual(['w1']);
+
+    usePlannerStore.getState().focusElement('we1', 'edge');
+    const afterPipe = usePlannerStore.getState();
+    expect(afterPipe.waterEdges[0]?.selected).toBe(true);
+    expect(afterPipe.waterNodes[0]?.selected).toBe(false);
+    expect(afterPipe.selectedEdges.map((edge) => edge.id)).toEqual(['we1']);
+    expect(afterPipe.selectedNodes).toHaveLength(0);
+    // Unbeteiligte Elektro-Listen behalten ihre Identität (Rule Q).
+    expect(afterPipe.nodes).toBe(afterNode.nodes);
+    expect(afterPipe.edges).toBe(afterNode.edges);
+
+    // Wiederholter Fokus derselben Wasserleitung ist ein No-op.
+    usePlannerStore.getState().focusElement('we1', 'edge');
+    expect(usePlannerStore.getState()).toBe(afterPipe);
+  });
+
+  it('Wasser-Modus: Fokussieren eines Wasserknotens hebt die Auswahl an der Wasserleitung auf und bleibt beim Wiederholen No-op', () => {
+    usePlannerStore.setState({ viewMode: 'water' });
+    usePlannerStore.getState().focusElement('we1', 'edge');
+    const afterPipe = usePlannerStore.getState();
+    expect(afterPipe.waterEdges[0]?.selected).toBe(true);
+    expect(afterPipe.selectedEdges.map((edge) => edge.id)).toEqual(['we1']);
+
+    usePlannerStore.getState().focusElement('w1', 'node');
+    const afterNode = usePlannerStore.getState();
+    expect(afterNode.waterNodes[0]?.selected).toBe(true);
+    expect(afterNode.waterEdges[0]?.selected).toBe(false);
+    expect(afterNode.selectedNodes.map((node) => node.id)).toEqual(['w1']);
+    expect(afterNode.selectedEdges).toHaveLength(0);
+    // Unbeteiligte Elektro-Listen behalten ihre Identität (Rule Q).
+    expect(afterNode.nodes).toBe(afterPipe.nodes);
+    expect(afterNode.edges).toBe(afterPipe.edges);
+
+    // Wiederholter Fokus desselben Wasserknotens ist ein No-op.
+    usePlannerStore.getState().focusElement('w1', 'node');
+    expect(usePlannerStore.getState()).toBe(afterNode);
+  });
+
+  it('Wasser-Modus: bereinigt veraltete Gegen-Auswahl auch dann, wenn das Ziel schon in selectedEdges/selectedNodes liegt', () => {
+    const selectedWaterNode = { ...usePlannerStore.getState().waterNodes[0]!, selected: true };
+    const selectedWaterEdge = { ...usePlannerStore.getState().waterEdges[0]!, selected: true };
+
+    // Ziel-Leitung bereits fokussiert, aber Wasserknoten trägt noch `selected: true`.
+    usePlannerStore.setState({
+      viewMode: 'water',
+      waterNodes: [selectedWaterNode],
+      waterEdges: [selectedWaterEdge],
+      selectedNodes: [],
+      selectedEdges: [selectedWaterEdge],
+    });
+    const beforeEdgeFocus = usePlannerStore.getState();
+    usePlannerStore.getState().focusElement('we1', 'edge');
+    const afterEdgeFocus = usePlannerStore.getState();
+    expect(afterEdgeFocus).not.toBe(beforeEdgeFocus);
+    expect(afterEdgeFocus.waterNodes[0]?.selected).toBe(false);
+    expect(afterEdgeFocus.waterEdges).toBe(beforeEdgeFocus.waterEdges);
+    expect(afterEdgeFocus.selectedEdges).toBe(beforeEdgeFocus.selectedEdges);
+    expect(afterEdgeFocus.nodes).toBe(beforeEdgeFocus.nodes);
+    expect(afterEdgeFocus.edges).toBe(beforeEdgeFocus.edges);
+
+    // Ziel-Knoten bereits fokussiert, aber Wasserleitung trägt noch `selected: true`.
+    usePlannerStore.setState({
+      viewMode: 'water',
+      waterNodes: [selectedWaterNode],
+      waterEdges: [selectedWaterEdge],
+      selectedNodes: [selectedWaterNode],
+      selectedEdges: [],
+    });
+    const beforeNodeFocus = usePlannerStore.getState();
+    usePlannerStore.getState().focusElement('w1', 'node');
+    const afterNodeFocus = usePlannerStore.getState();
+    expect(afterNodeFocus).not.toBe(beforeNodeFocus);
+    expect(afterNodeFocus.waterEdges[0]?.selected).toBe(false);
+    expect(afterNodeFocus.waterNodes).toBe(beforeNodeFocus.waterNodes);
+    expect(afterNodeFocus.selectedNodes).toBe(beforeNodeFocus.selectedNodes);
+    expect(afterNodeFocus.nodes).toBe(beforeNodeFocus.nodes);
+    expect(afterNodeFocus.edges).toBe(beforeNodeFocus.edges);
+  });
 });
 
 /**

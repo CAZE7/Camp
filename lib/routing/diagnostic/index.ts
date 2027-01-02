@@ -12,12 +12,7 @@
 
 // ── Typen ───────────────────────────────────────────────────────────────────
 
-export type {
-  DiagnosticStateId,
-  DiagnosticStateSnapshot,
-  RoutingMetrics,
-  RoutingDiagnosticExport,
-} from './types';
+export type { DiagnosticStateSnapshot, RoutingMetrics } from './types';
 
 export { DIAGNOSTIC_SCHEMA_VERSION } from './types';
 

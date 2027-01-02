@@ -46,9 +46,14 @@ import {
   busbarRoleOf,
   handlePolarity,
   isConnectableNodeType,
+  isGrayWaterBackflow,
   type ConnectionMode,
 } from './domain/connectionPolicy';
-import { canConnectBatteriesInSeries, chemistriesParallelSafe } from './autoWire/primitives';
+import {
+  batteryVoltagesCompatible,
+  canConnectBatteriesInSeries,
+  chemistriesParallelSafe,
+} from './autoWire/primitives';
 import { findAcBackfeedFindings } from './electricalGraph/acSystem';
 
 /**
@@ -84,6 +89,7 @@ export type ConnectionRejectionReason =
   | 'polarity-mismatch'
   | 'solar-requires-mppt'
   | 'incompatible-battery-chemistry'
+  | 'incompatible-battery-voltage'
   | 'busbar-short-circuit'
   | 'ac-dual-source-backfeed'
   | 'duplicate-edge';
@@ -128,7 +134,7 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
   }
 
   if (viewMode === 'water') {
-    if (sourceNode.type === 'grayWaterTank' && targetNode.type === 'sink') {
+    if (isGrayWaterBackflow(sourceNode.type, targetNode.type)) {
       return { allowed: false, reason: 'water-direction' };
     }
   } else {
@@ -201,6 +207,9 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
     if (sourceNode.type === 'battery' && targetNode.type === 'battery') {
       if (!chemistriesParallelSafe(sourceNode, targetNode)) {
         return { allowed: false, reason: 'incompatible-battery-chemistry' };
+      }
+      if (!batteryVoltagesCompatible(sourceNode, targetNode)) {
+        return { allowed: false, reason: 'incompatible-battery-voltage' };
       }
     }
 

@@ -47,12 +47,32 @@ import { cancelAutoFit, requestAutoFit } from '../../../lib/planner/viewportInte
 
 export type EntryPlanNotice = { type: 'success' | 'error' | 'info'; message: string } | null;
 
+function hasPersistedSchematicPayload(raw: string | null): boolean {
+  if (raw === null) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return false;
+    }
+    const state = (parsed as { state?: unknown }).state;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      return false;
+    }
+    const persistedState = state as { nodes?: unknown; waterNodes?: unknown };
+    return Array.isArray(persistedState.nodes) || Array.isArray(persistedState.waterNodes);
+  } catch {
+    return true;
+  }
+}
+
 function hasPersistedPlan(): boolean {
   try {
+    if (window.localStorage.getItem(PROJECT_LIBRARY_MANIFEST_KEY) !== null) {
+      return true;
+    }
     return (
-      window.localStorage.getItem(PLANNER_STORAGE_KEY) !== null ||
-      window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY) !== null ||
-      window.localStorage.getItem(PROJECT_LIBRARY_MANIFEST_KEY) !== null
+      hasPersistedSchematicPayload(window.localStorage.getItem(PLANNER_STORAGE_KEY)) ||
+      hasPersistedSchematicPayload(window.localStorage.getItem(LEGACY_PLANNER_STORAGE_KEY))
     );
   } catch {
     return false;
@@ -102,8 +122,11 @@ export function usePlannerEntryPlan(): {
    * Anwendung ihren Einstiegszustand zeigt und wann den fertigen Plan.
    */
   entryPending: boolean;
+  /** `true`, wenn ein geteilter Plan (`#plan=…`) beim Einstieg geladen wurde. */
+  sharedPlanActive: boolean;
 } {
   const [notice, setNotice] = useState<EntryPlanNotice>(null);
+  const [sharedPlanActive, setSharedPlanActive] = useState(false);
   /**
    * Lebenslauf-Sperre über drei Zustände — NICHT „schon gestartet“.
    *
@@ -275,6 +298,20 @@ export function usePlannerEntryPlan(): {
       return applied;
     };
 
+    /**
+     * „Lag beim Öffnen schon ein Plan im Speicher?“ — VOR jedem `await`
+     * gemessen.
+     *
+     * Die Zustand-Persistenz schreibt den (noch leeren) Plan in derselben
+     * Mikrotask-Kette nach `localStorage`, sobald der erste `await` den
+     * Einstieg verlässt. Ein späteres `hasPersistedPlan()` sieht dann diesen
+     * frisch geschriebenen Leerstand und hält den Starter für „schon
+     * vorhanden“ — der Beispielplan lädt nie (Ist-Befund 2026-11-10, im
+     * Browser gemessen: `persisted: true, nodes: 0`). Der Wert wird deshalb
+     * hier einmal festgehalten und unten nur noch gelesen.
+     */
+    const persistedAtEntry = hasPersistedPlan();
+
     const loadSharedPlan = async (): Promise<boolean> => {
       if (!window.location.hash.includes('plan=')) return false;
       const result = await decodeSharePlan(window.location.hash);
@@ -282,11 +319,29 @@ export function usePlannerEntryPlan(): {
       // und kein Aufräumen der Adresse — das entscheidet der aktuelle Lauf.
       if (!alive) return true;
       if (!result.ok) {
-        setNotice({
-          type: 'error',
-          message: `Geteilter Plan konnte nicht geladen werden: ${result.errors.join(' ')} Dein aktueller Plan bleibt unverändert.`,
-        });
         clearEntryFromUrl();
+        const current = usePlannerStore.getState();
+        if (
+          shouldLoadStarterPlan({
+            hasPersistedPlan: persistedAtEntry,
+            nodeCount: current.nodes.length,
+            waterNodeCount: current.waterNodes.length,
+            hasEntryPlan: false,
+          })
+        ) {
+          if (applyTemplateOrNotify(STARTER_TEMPLATE_ID)) {
+            scheduleFit();
+            setNotice({
+              type: 'error',
+              message: `Geteilter Plan konnte nicht geladen werden: ${result.errors.join(' ')} Stattdessen wurde das Standard-Beispiel geladen.`,
+            });
+          }
+        } else {
+          setNotice({
+            type: 'error',
+            message: `Geteilter Plan konnte nicht geladen werden: ${result.errors.join(' ')} Dein aktueller Plan bleibt unverändert.`,
+          });
+        }
         return true;
       }
       if (isReadOnlyShareHash(window.location.hash)) {
@@ -294,6 +349,7 @@ export function usePlannerEntryPlan(): {
         // die Ersetzen-Rückfrage sowie Sperrprüfungen des eigenen Plans und
         // überschreibt weder localStorage noch die Projektbibliothek.
         usePlannerStore.getState().enterReadOnlyShare(result.plan);
+        setSharedPlanActive(true);
         scheduleFit();
         if (result.warnings.length > 0) {
           setNotice({
@@ -342,6 +398,7 @@ export function usePlannerEntryPlan(): {
         });
         return true;
       }
+      setSharedPlanActive(true);
       setHasOnboarded(true);
       scheduleFit();
       setNotice({
@@ -353,20 +410,6 @@ export function usePlannerEntryPlan(): {
       });
       return true;
     };
-
-    /**
-     * „Lag beim Öffnen schon ein Plan im Speicher?“ — VOR jedem `await`
-     * gemessen.
-     *
-     * Die Zustand-Persistenz schreibt den (noch leeren) Plan in derselben
-     * Mikrotask-Kette nach `localStorage`, sobald der erste `await` den
-     * Einstieg verlässt. Ein späteres `hasPersistedPlan()` sieht dann diesen
-     * frisch geschriebenen Leerstand und hält den Starter für „schon
-     * vorhanden“ — der Beispielplan lädt nie (Ist-Befund 2026-11-10, im
-     * Browser gemessen: `persisted: true, nodes: 0`). Der Wert wird deshalb
-     * hier einmal festgehalten und unten nur noch gelesen.
-     */
-    const persistedAtEntry = hasPersistedPlan();
 
     /**
      * Einstieg entschieden — ab hier zeigt die Fläche ihren endgültigen Plan.
@@ -411,8 +454,7 @@ export function usePlannerEntryPlan(): {
           targetTemplate !== undefined && isSameAsCurrentPlan(targetTemplate.nodes, targetTemplate.edges);
         const accepted = alreadyLoaded || (await awaitConfirm('Die Vorlage'));
         if (!alive) return;
-        if (accepted) {
-          applyTemplateOrNotify(templateId);
+        if (accepted && applyTemplateOrNotify(templateId)) {
           setHasOnboarded(true);
           scheduleFit();
           setNotice(vorlagenMeldung(targetLabel, templateId));
@@ -433,12 +475,13 @@ export function usePlannerEntryPlan(): {
             hasEntryPlan: false,
           })
         ) {
-          applyTemplateOrNotify(STARTER_TEMPLATE_ID);
-          scheduleFit();
-          setNotice({
-            type: 'info',
-            message: `Unbekannte Vorlage „${rawTemplateParam.trim()}“ — stattdessen wurde das Standard-Beispiel geladen. Über „Vorlage laden“ kannst du wählen.`,
-          });
+          if (applyTemplateOrNotify(STARTER_TEMPLATE_ID)) {
+            scheduleFit();
+            setNotice({
+              type: 'info',
+              message: `Unbekannte Vorlage „${rawTemplateParam.trim()}“ — stattdessen wurde das Standard-Beispiel geladen. Über „Vorlage laden“ kannst du wählen.`,
+            });
+          }
         } else {
           setNotice({
             type: 'error',
@@ -458,13 +501,14 @@ export function usePlannerEntryPlan(): {
           hasEntryPlan: false,
         })
       ) {
-        applyTemplateOrNotify(STARTER_TEMPLATE_ID);
-        scheduleFit();
-        setNotice({
-          type: 'info',
-          message:
-            'Beispiel geladen: klassisches Kastenwagen-Setup (100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster) — bereits automatisch verbunden und angeordnet. Werte anklicken und anpassen oder über „Vorlage laden“ neu starten.',
-        });
+        if (applyTemplateOrNotify(STARTER_TEMPLATE_ID)) {
+          scheduleFit();
+          setNotice({
+            type: 'info',
+            message:
+              'Beispiel geladen: klassisches Kastenwagen-Setup (100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster) — bereits automatisch verbunden und angeordnet. Werte anklicken und anpassen oder über „Vorlage laden“ neu starten.',
+          });
+        }
       }
       // Auch der Fall „nichts zu laden" (eigener Plan im Speicher, leere
       // Adresszeile) endet hier — dann steht der Plan bereits auf der Fläche.
@@ -482,5 +526,5 @@ export function usePlannerEntryPlan(): {
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  return { notice, dismissNotice, entryPending };
+  return { notice, dismissNotice, entryPending, sharedPlanActive };
 }

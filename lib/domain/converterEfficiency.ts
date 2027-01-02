@@ -13,6 +13,11 @@
 
 import { reachableNodeIds, type Edge, type Node } from './graph';
 import { edgeDomainOf } from './handleDomains';
+export {
+  createShoreOnlyAcContext,
+  isShoreOnlyConsumer230v,
+  type ShoreOnlyAcContext,
+} from '../electricalGraph/acSystem';
 
 /** Wandler-Kategorien mit eigenem kanonischem Standard-Wirkungsgrad. */
 export type ConverterEfficiencyKind =

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import type { Edge } from '@xyflow/react';
 import {
   createDiagnosticSession,
   setActiveDiagnosticSession,
@@ -6,9 +7,12 @@ import {
   enableRoutingDiagnostics,
   clearDiagnosticSessions,
 } from './index';
+import type { SnapshotNodeInput, SnapshotEdgeInput } from './snapshot';
 import { routeAllCables } from '../../../components/edges/utils/routeAll';
 import { GOLDEN_PLANS } from '../../../scripts/goldenmaster/plans';
 import { performAutoWiring } from '../../autoWire';
+import type { CableEdgeData } from '../../domain/cableEdgeData';
+import type { PlannerFlowNode } from '../../../components/nodes/types';
 import type { RoutableNode } from '../../../components/edges/utils/nodeGeometry';
 import type { RouteEdgeRef } from '../../../components/edges/utils/routeAll';
 
@@ -83,5 +87,22 @@ describe('Routing Pipeline Diagnostic Integration', () => {
     expect(routes.size).toBe(edges.length);
 
     expect(getActiveDiagnosticSession()).toBeNull();
+  });
+
+  it('erlaubt direkte strukturelle Zuweisung von Pipeline- und Store-Typen ohne Casts', () => {
+    const asSnapshotNodesFromPlanner = (nodes: PlannerFlowNode[]): readonly SnapshotNodeInput[] => nodes;
+    const asSnapshotEdgesFromCable = (edges: Edge<CableEdgeData>[]): readonly SnapshotEdgeInput[] => edges;
+    const asSnapshotNodesFromRoutable = (nodes: RoutableNode[]): readonly SnapshotNodeInput[] => nodes;
+    const asSnapshotEdgesFromRouteRef = (edges: RouteEdgeRef[]): readonly SnapshotEdgeInput[] => edges;
+
+    const plannerNodes: PlannerFlowNode[] = [];
+    const cableEdges: Edge<CableEdgeData>[] = [];
+    const routableNodes: RoutableNode[] = [];
+    const routeEdgeRefs: RouteEdgeRef[] = [];
+
+    expect(asSnapshotNodesFromPlanner(plannerNodes)).toEqual([]);
+    expect(asSnapshotEdgesFromCable(cableEdges)).toEqual([]);
+    expect(asSnapshotNodesFromRoutable(routableNodes)).toEqual([]);
+    expect(asSnapshotEdgesFromRouteRef(routeEdgeRefs)).toEqual([]);
   });
 });

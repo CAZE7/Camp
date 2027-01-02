@@ -261,12 +261,12 @@ test.describe('Mobiles Onboarding-Chrome & gefilterte Schritt-3-Vorschau', () =>
     expect(step3Footer!.height).toBeLessThan(80);
 
     const cableRuns = dialog.getByTestId('onboarding-cable-runs');
-    await expect(cableRuns).toContainText('Batterie → Busbar (Hauptstrang)');
+    await expect(cableRuns).toContainText('Batterie → Sammelschiene (Hauptstrang)');
     await expect(cableRuns).toContainText('0,5 m');
     await expect(cableRuns).not.toContainText('Ladebooster');
     await expect(cableRuns).not.toContainText('MPPT-Regler');
     await expect(cableRuns).not.toContainText('Verbraucher-Abzweige');
-    await expect(cableRuns).not.toContainText('Wechselrichter → Busbar');
+    await expect(cableRuns).not.toContainText('Wechselrichter → Sammelschiene');
 
     const createBtn = actions.getByRole('button', { name: 'Schaltplan erstellen' });
     await expect(createBtn).toBeVisible();

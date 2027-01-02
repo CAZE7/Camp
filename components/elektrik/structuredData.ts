@@ -12,8 +12,7 @@
  * steht auch in der strukturierten Beschreibung.
  */
 
-import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
-import { bildZuSchemaKnoten, freigegebeneBilder } from '@/lib/seo/bildSitemap';
+import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { pageByPath } from '@/lib/seo/inventory';
 import {
   breadcrumbNode,
@@ -25,7 +24,7 @@ import {
   webPageNode,
 } from '@/lib/seo/jsonLd';
 import type { JsonLdGraph } from '@/lib/seo/jsonLd';
-import { siteUrl } from '@/lib/site';
+import { structuredDataImagesForPage } from '@/lib/seo/previewImages';
 
 import { APPLICATION_FEATURES, ELEKTRIK_FAQ, PAGE_DESCRIPTION, PAGE_H1 } from './electricContent';
 
@@ -43,10 +42,10 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
   const breadcrumbId = pageNodeId(ELEKTRIK_PLANUNG_PATH, 'breadcrumb');
   const page = pageByPath(ELEKTRIK_PLANUNG_PATH);
   const contentRevision = page?.contentRevision;
-  const bilder = freigegebeneBilder().filter((bild) => bild.seite === ELEKTRIK_PLANUNG_PATH);
-  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
-  const screenshot =
-    bildKnoten.length > 0 ? bildKnoten : siteUrl(page?.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
+  const { webPageImages, media: screenshot } = structuredDataImagesForPage({
+    path: ELEKTRIK_PLANUNG_PATH,
+    ogImage: page?.ogImage,
+  });
 
   return jsonLdGraph([
     webPageNode({
@@ -55,15 +54,18 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
       description: PAGE_DESCRIPTION,
       ...(contentRevision ? { dateModified: contentRevision } : {}),
       mainEntityId: applicationId,
-      hasPartIds: [faqId, breadcrumbId],
+      hasPartIds: [applicationId, faqId, breadcrumbId],
       breadcrumbId,
+      images: webPageImages,
     }),
     breadcrumbNode({
       path: ELEKTRIK_PLANUNG_PATH,
-      items: [
-        { name: 'Startseite', path: '/' },
-        { name: 'Elektrik-Planung', path: ELEKTRIK_PLANUNG_PATH },
-      ],
+      items: page
+        ? breadcrumbsFor(page)
+        : [
+            { name: 'Startseite', path: '/' },
+            { name: PAGE_H1, path: ELEKTRIK_PLANUNG_PATH },
+          ],
     }),
     webApplicationNode({
       path: ELEKTRIK_PLANUNG_PATH,

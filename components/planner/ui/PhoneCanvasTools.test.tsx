@@ -6,6 +6,7 @@ import { PhoneCanvasTools } from './PhoneCanvasTools';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { PHONE_LANDSCAPE_QUERY } from './breakpoints';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { PLANNER_DISABLED_COPY } from '../../../store/plannerCapabilities';
 import type { PlannerFlowNode } from '../../../store/slices/types';
 import type { Domain } from '../utils/domainFilter';
 
@@ -546,12 +547,50 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     const displayOptions = screen.getByTestId('phone-display-options');
     const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
     expect(backboneBtn).toBeDisabled();
-    expect(backboneBtn.getAttribute('aria-label')).toContain('Hauptstromkreis');
-    expect(displayOptions).toHaveTextContent('Nur im Detailplan verfügbar');
+    expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(backboneBtn).toHaveAttribute(
+      'aria-label',
+      `Hauptstromkreis — ${PLANNER_DISABLED_COPY.detailPlanOnlyReason}`
+    );
+    expect(displayOptions).toHaveTextContent(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
 
     fireEvent.click(backboneBtn);
     expect(usePlannerStore.getState().backboneGrouping).toBe(true);
     expect(screen.getByRole('button', { name: '12V' })).not.toBeDisabled();
+  });
+
+  it('zeigt im schreibgeschützten Teilen-Modus den Schreibschutz-Hinweis statt des Detailplan-Hinweises für Hauptstromkreis', () => {
+    for (const planView of ['detail', 'single-line'] as const) {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView,
+        readOnlyShare: true,
+        backboneGrouping: true,
+      });
+      const { unmount } = renderPhoneCanvasTools();
+
+      fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+
+      const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+      expect(backboneBtn).toBeDisabled();
+      expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+      expect(backboneBtn).toHaveAttribute(
+        'aria-label',
+        `Hauptstromkreis — ${PLANNER_DISABLED_COPY.readOnlyReason}`
+      );
+      expect(screen.getByTestId('backbone-grouping-disabled-note')).toHaveTextContent(
+        PLANNER_DISABLED_COPY.readOnlyReason
+      );
+      expect(screen.getByTestId('backbone-grouping-disabled-note')).not.toHaveTextContent(
+        PLANNER_DISABLED_COPY.detailPlanOnlyReason
+      );
+
+      fireEvent.click(backboneBtn);
+      expect(usePlannerStore.getState().backboneGrouping).toBe(true);
+      unmount();
+    }
+
+    usePlannerStore.setState({ readOnlyShare: false, planView: 'detail' });
   });
 });
 
@@ -832,6 +871,93 @@ describe('PhoneCanvasTools — Bereichs-Tablist (WCAG 4.1.2 / 2.1.1)', () => {
       expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(waterTab.id);
     } finally {
       spy.mockRestore();
+    }
+  });
+});
+
+describe('PhoneCanvasTools — Zentrale Sperrbegründungen (title)', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      selectedNodes: [],
+      selectedEdges: [],
+      plannerMode: 'planung',
+      viewMode: 'electric',
+      planView: 'detail',
+      focusMode: false,
+      readOnlyShare: false,
+      canUndo: false,
+      canRedo: false,
+    });
+  });
+
+  it('setzt title auf mobile-undo, mobile-redo und phone-open-detail bei leerer Historie bzw. Auswahl und entfernt ihn im aktiven Zustand', () => {
+    const { rerender } = renderPhoneCanvasTools();
+
+    const undoBtn = screen.getByTestId('mobile-undo');
+    const redoBtn = screen.getByTestId('mobile-redo');
+    const detailBtn = screen.getByTestId('phone-open-detail');
+
+    expect(undoBtn).toBeDisabled();
+    expect(undoBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noUndoReason);
+    expect(redoBtn).toBeDisabled();
+    expect(redoBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noRedoReason);
+    expect(detailBtn).toBeDisabled();
+    expect(detailBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noSelectionReason);
+    expect(detailBtn).toHaveAttribute('aria-label', 'Details: Eigenschaften der Auswahl öffnen');
+
+    act(() => {
+      usePlannerStore.setState({
+        canUndo: true,
+        canRedo: true,
+        selectedNodes: [sampleNode('n1')],
+      });
+    });
+    rerender(
+      <PhoneCanvasTools
+        zoomPercent={100}
+        onFitView={vi.fn()}
+        onOpenDetail={vi.fn()}
+        activeDomains={new Set<Domain>(['DC_12V'])}
+        onToggleDomain={vi.fn()}
+      />
+    );
+
+    expect(undoBtn).not.toBeDisabled();
+    expect(undoBtn).not.toHaveAttribute('title');
+    expect(redoBtn).not.toBeDisabled();
+    expect(redoBtn).not.toHaveAttribute('title');
+    expect(detailBtn).not.toBeDisabled();
+    expect(detailBtn).not.toHaveAttribute('title');
+    expect(detailBtn).toHaveAttribute('aria-label', 'Details (1): Eigenschaften der Auswahl öffnen');
+  });
+
+  it('zeigt im schreibgeschützten Modus Schreibschutz-title auf Undo/Redo, behält aber Auswahl-title auf phone-open-detail (auch in Einlinien-Ansicht)', () => {
+    for (const planView of ['detail', 'single-line', 'circuits'] as const) {
+      usePlannerStore.setState({
+        readOnlyShare: true,
+        viewMode: 'electric',
+        planView,
+        canUndo: true,
+        canRedo: false,
+        selectedNodes: [],
+        selectedEdges: [],
+      });
+
+      const { unmount } = renderPhoneCanvasTools();
+
+      const undoBtn = screen.getByTestId('mobile-undo');
+      const redoBtn = screen.getByTestId('mobile-redo');
+      const detailBtn = screen.getByTestId('phone-open-detail');
+
+      expect(undoBtn).toBeDisabled();
+      expect(undoBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+      expect(redoBtn).toBeDisabled();
+      expect(redoBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+      expect(detailBtn).toBeDisabled();
+      expect(detailBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noSelectionReason);
+      expect(detailBtn).toHaveAttribute('aria-label', 'Details: Eigenschaften der Auswahl öffnen');
+
+      unmount();
     }
   });
 });

@@ -9,6 +9,7 @@ import {
   collectProtectionSummary,
   countWaterBoilers,
   countWaterPumps,
+  isDistributorFuseNode,
   isSolarNode,
   summarizeDcdcChargers,
   summarizeSolarNodes,
@@ -160,5 +161,167 @@ describe('planSummary — Schutzorgane ohne Doppelzählung', () => {
     expect(summary.fusedDcEdges).toHaveLength(1);
     expect(summary.acProtectionEdges).toEqual([{ edgeId: 'e-ac', kind: 'rcbo', ratingA: 16 }]);
     expect(summary.totalCount).toBe(3);
+  });
+
+  it('erfindet bei AC-Kanten ohne gültigen Nennstrom (fuseSize) keinen 16-A-Schalter', () => {
+    const nodes: Node[] = [
+      { id: 'inv', type: 'inverter', position: { x: 0, y: 0 }, data: { continuousPower: 1200 } },
+      { id: 'c230', type: 'consumer230v', position: { x: 300, y: 0 }, data: { watts: 500 } },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-ac-missing',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', acProtection: { kind: 'rcbo' } },
+      },
+      {
+        id: 'e-ac-zero',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: 0, acProtection: { kind: 'mcb' } },
+      },
+      {
+        id: 'e-ac-neg',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: -16, acProtection: { kind: 'rcbo' } },
+      },
+      {
+        id: 'e-ac-nan',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: Number.NaN, acProtection: { kind: 'mcb' } },
+      },
+      {
+        id: 'e-ac-rated',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: 10, acProtection: { kind: 'mcb' } },
+      },
+    ];
+
+    const summary = collectProtectionSummary(nodes, edges);
+    expect(summary.acProtectionEdges).toEqual([{ edgeId: 'e-ac-rated', kind: 'mcb', ratingA: 10 }]);
+    expect(summary.totalCount).toBe(1);
+  });
+
+  it('klassifiziert blue-sea-st-blade-12 bei 0 Abgängen, 1 Abgang und umbenanntem Label als Sicherungsverteiler', () => {
+    const fuseBlockZeroBranches: Node = {
+      id: 'fb-0',
+      type: 'fuse',
+      position: { x: 0, y: 0 },
+      data: {
+        presetId: 'blue-sea-st-blade-12',
+        label: 'Blue Sea ST Blade 12-fach',
+        model: 'ST Blade Fuse Block 12 Circuits (5026)',
+        rating: 100,
+        fuseType: 'ato',
+      },
+    };
+    const renamedFuseBlock: Node = {
+      id: 'fb-renamed',
+      type: 'fuse',
+      position: { x: 100, y: 0 },
+      data: {
+        presetId: 'blue-sea-st-blade-12',
+        label: '12V Verbraucherpanel',
+        rating: 100,
+        fuseType: 'ato',
+      },
+    };
+    const consumer: Node = {
+      id: 'c-1',
+      type: 'consumer',
+      position: { x: 250, y: 0 },
+      data: { label: 'Kühlbox', watts: 60 },
+    };
+
+    expect(isDistributorFuseNode(fuseBlockZeroBranches, 0)).toBe(true);
+    expect(isDistributorFuseNode(fuseBlockZeroBranches, 1)).toBe(true);
+    expect(isDistributorFuseNode(renamedFuseBlock, 0)).toBe(true);
+
+    // 0 Abgänge: kein Inline-Sicherungsknoten
+    const zeroBranchSummary = collectProtectionSummary([fuseBlockZeroBranches], []);
+    expect(zeroBranchSummary.inlineFuseNodeIds.has('fb-0')).toBe(false);
+    expect(zeroBranchSummary.inlineFuses).toHaveLength(0);
+    expect(zeroBranchSummary.totalCount).toBe(0);
+
+    // 1 Abgang: bleibt Verteiler und behält die 15-A-Zweigsicherung auf der Ausgangskante
+    const oneBranchEdges: Edge[] = [
+      {
+        id: 'e-branch-15a',
+        source: 'fb-0',
+        target: 'c-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', fuseSize: 15, fuseType: 'ato' },
+      },
+    ];
+    const oneBranchSummary = collectProtectionSummary([fuseBlockZeroBranches, consumer], oneBranchEdges);
+    expect(oneBranchSummary.inlineFuseNodeIds.has('fb-0')).toBe(false);
+    expect(oneBranchSummary.inlineFuses).toHaveLength(0);
+    expect(oneBranchSummary.fusedDcEdges).toEqual([
+      {
+        edgeId: 'e-branch-15a',
+        source: 'fb-0',
+        target: 'c-1',
+        ratingA: 15,
+        fuseType: 'ato',
+      },
+    ]);
+    expect(oneBranchSummary.totalCount).toBe(1);
+
+    // Umbenanntes Label ohne Verteiler-Schlüsselwörter bleibt über presetId ein Verteiler
+    const renamedSummary = collectProtectionSummary([renamedFuseBlock], []);
+    expect(renamedSummary.inlineFuseNodeIds.has('fb-renamed')).toBe(false);
+    expect(renamedSummary.inlineFuses).toHaveLength(0);
+  });
+
+  it('erkennt Mehrfach-Sicherungsblöcke über Textmuster, behält aber blue-sea-mrbf-250a als Einzelsicherung', () => {
+    expect(isDistributorFuseNode({ data: { label: 'ATO Sicherungsblock' } }, 0)).toBe(true);
+    expect(isDistributorFuseNode({ data: { label: 'Flachsicherung 6-fach' } }, 1)).toBe(true);
+    expect(isDistributorFuseNode({ data: { model: 'ST Blade Fuse Block 12 Circuits (5026)' } }, 0)).toBe(
+      true
+    );
+
+    const mrbfNode: Node = {
+      id: 'mrbf-1',
+      type: 'fuse',
+      position: { x: 0, y: 0 },
+      data: {
+        presetId: 'blue-sea-mrbf-250a',
+        label: 'Blue Sea MRBF Polsicherung 250A',
+        manufacturer: 'Blue Sea Systems',
+        model: 'MRBF Terminal Fuse Block + 250A',
+        rating: 250,
+        fuseType: 'mrbf',
+      },
+    };
+    const busbar: Node = {
+      id: 'bus-1',
+      type: 'busbar',
+      position: { x: 200, y: 0 },
+      data: { label: 'Sammelschiene' },
+    };
+    const edges: Edge[] = [
+      {
+        id: 'e-mrbf-out',
+        source: 'mrbf-1',
+        target: 'bus-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', fuseSize: 250, fuseType: 'mrbf' },
+      },
+    ];
+
+    expect(isDistributorFuseNode(mrbfNode, 0)).toBe(false);
+    expect(isDistributorFuseNode(mrbfNode, 1)).toBe(false);
+
+    const summary = collectProtectionSummary([mrbfNode, busbar], edges);
+    expect(summary.inlineFuseNodeIds.has('mrbf-1')).toBe(true);
+    expect(summary.inlineFuses).toEqual([{ nodeId: 'mrbf-1', ratingA: 250, fuseType: 'mrbf' }]);
+    expect(summary.fusedDcEdges).toHaveLength(0);
+    expect(summary.totalCount).toBe(1);
   });
 });

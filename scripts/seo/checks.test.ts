@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
+import { pageByPath } from '../../lib/seo/inventory';
+import { findNonTrailingSlashSiteUrls, resolveRichText } from '../../lib/seo/llms';
+import { buildPinterestSaveUrl, type PinCard } from '../../lib/seo/pinCards';
 import {
   calculatorBundlesLoaded,
+  checkAppIconsAndManifest,
   checkCalculatorBundles,
   checkCapabilityParity,
   checkContentRevisionTime,
@@ -18,6 +23,7 @@ import {
   checkLlmsFullPriorityOrder,
   checkMarkdownNonStub,
   checkPage,
+  checkRenderedPinCards,
   checkSitemap,
   checkStructuredData,
   checkUnexpandedTemplateTokens,
@@ -167,11 +173,114 @@ describe('checkPage', () => {
     expect(
       checkPage('f', SAUBERE_SEITE, { ...OPTIONS, expectedOgType: 'article' }).map((f) => f.rule)
     ).toContain('vorschaukarte');
+    const authorUrl = `${ORIGIN}${BASE}/ueber-12v-planer/#autor`;
     const articleHtml = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      `<meta property="og:type" content="article"/><meta property="article:author" content="${authorUrl}"/>`
+    );
+    expect(
+      checkPage('f', articleHtml, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      })
+    ).toEqual([]);
+  });
+
+  it('prüft article:author auf Artikel- und Nicht-Artikel-Seiten', () => {
+    const authorUrl = `${ORIGIN}${BASE}/ueber-12v-planer/#autor`;
+    const articleWithoutAuthor = SAUBERE_SEITE.replace(
       '<meta property="og:type" content="website"/>',
       '<meta property="og:type" content="article"/>'
     );
-    expect(checkPage('f', articleHtml, { ...OPTIONS, expectedOgType: 'article' })).toEqual([]);
+    expect(
+      checkPage('f', articleWithoutAuthor, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    const articleWithBrandAuthor = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      '<meta property="og:type" content="article"/><meta property="article:author" content="12V-Planer"/>'
+    );
+    expect(
+      checkPage('f', articleWithBrandAuthor, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    const articleWithDuplicateAuthor = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      `<meta property="og:type" content="article"/><meta property="article:author" content="${authorUrl}"/><meta property="article:author" content="${authorUrl}"/>`
+    );
+    expect(
+      checkPage('f', articleWithDuplicateAuthor, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    const websiteWithArticleAuthor = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      `<meta property="og:type" content="website"/><meta property="article:author" content="${authorUrl}"/>`
+    );
+    expect(
+      checkPage('f', websiteWithArticleAuthor, { ...OPTIONS, expectedOgType: 'website' }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+  });
+
+  it('prüft mehrere og:image-Einträge deterministisch samt HTTPS/Basis-Pfad und genau einem twitter:image', () => {
+    const multiOgHtml = SAUBERE_SEITE.replace(
+      `<meta property="og:image" content="${ORIGIN}${BASE}/og/seite.png"/>
+<meta property="og:image:alt" content="Vorschaubild"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>`,
+      `<meta property="og:image" content="${ORIGIN}${BASE}/pins/pin-1.png"/>
+<meta property="og:image:width" content="1000"/>
+<meta property="og:image:height" content="1500"/>
+<meta property="og:image:alt" content="Pin-Vorschau"/>
+<meta property="og:image" content="${ORIGIN}${BASE}/og/seite.png"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta property="og:image:alt" content="Vorschaubild"/>`
+    );
+
+    const expectedOgImages = [
+      { url: `${ORIGIN}${BASE}/pins/pin-1.png`, alt: 'Pin-Vorschau', width: 1000, height: 1500 },
+      { url: `${ORIGIN}${BASE}/og/seite.png`, alt: 'Vorschaubild', width: 1200, height: 630 },
+    ];
+    const multiOptions = {
+      ...OPTIONS,
+      expectedOgImages,
+      expectedTwitterImage: `${ORIGIN}${BASE}/og/seite.png`,
+      expectedTwitterImageAlt: 'Vorschaubild',
+    };
+
+    expect(checkPage('f', multiOgHtml, multiOptions)).toEqual([]);
+
+    // Falsche Reihenfolge wird erkannt
+    expect(
+      checkPage('f', multiOgHtml, {
+        ...multiOptions,
+        expectedOgImages: [expectedOgImages[1]!, expectedOgImages[0]!],
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    // Zweites og:image außerhalb des Basis-Pfads wird erkannt
+    const wrongSecondBase = multiOgHtml.replace(`${BASE}/og/seite.png`, '/og/seite.png');
+    expect(checkPage('f', wrongSecondBase, multiOptions).map((f) => f.rule)).toContain('og-bild-pfad');
+
+    // Zweites twitter:image bleibt verboten
+    const duplicateTwitter = multiOgHtml.replace(
+      `<meta name="twitter:image" content="${ORIGIN}${BASE}/og/seite.png"/>`,
+      `<meta name="twitter:image" content="${ORIGIN}${BASE}/pins/pin-1.png"/><meta name="twitter:image" content="${ORIGIN}${BASE}/og/seite.png"/>`
+    );
+    expect(checkPage('f', duplicateTwitter, multiOptions).map((f) => f.rule)).toContain('vorschaukarte');
   });
 });
 
@@ -323,6 +432,7 @@ describe('checkStructuredData', () => {
         name: 'Überschrift',
         description: 'Beschreibung der Testseite.',
         isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#webapplication` }],
       },
       {
         '@type': 'BreadcrumbList',
@@ -333,6 +443,7 @@ describe('checkStructuredData', () => {
       },
       {
         '@type': 'WebApplication',
+        '@id': `${ORIGIN}${BASE}/seite/#webapplication`,
         name: 'Überschrift',
         description: 'Beschreibung der Testseite.',
         url: `${ORIGIN}${BASE}/seite/`,
@@ -684,7 +795,142 @@ describe('checkStructuredData', () => {
     ).toContain('json-ld-date-modified-verboten');
   });
 
-  it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets inkl. license, version und dateModified', () => {
+  it('prüft Bild-Parität von WebPage.image, TechArticle.image und WebApplication.screenshot gegen expectedPrimaryImageUrl', () => {
+    const expectedPin = `${ORIGIN}${BASE}/pins/kabelquerschnitt-12v.png`;
+    const fallbackImage = `${ORIGIN}${BASE}/og/12v-planer.png`;
+    const makeDoc = (images: { webPage?: unknown; article?: unknown; screenshot?: unknown }) =>
+      graph([
+        {
+          '@type': 'WebPage',
+          '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+          url: `${ORIGIN}${BASE}/seite/`,
+          name: 'Titel',
+          description: 'Beschreibung.',
+          isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+          hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#webapplication` }],
+          ...(images.webPage !== undefined ? { image: images.webPage } : {}),
+        },
+        {
+          '@type': 'TechArticle',
+          '@id': `${ORIGIN}${BASE}/seite/#article`,
+          url: `${ORIGIN}${BASE}/seite/`,
+          headline: 'Titel',
+          description: 'Beschreibung.',
+          inLanguage: 'de-DE',
+          author: { '@id': `${ORIGIN}${BASE}/#author` },
+          publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+          mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/seite/#webpage` },
+          about: {
+            '@type': 'DefinedTerm',
+            '@id': `${ORIGIN}${BASE}/#topic-test`,
+            name: 'Test',
+            description: 'Beschreibung.',
+          },
+          ...(images.article !== undefined ? { image: images.article } : {}),
+        },
+        {
+          '@type': 'WebApplication',
+          '@id': `${ORIGIN}${BASE}/seite/#webapplication`,
+          url: `${ORIGIN}${BASE}/seite/`,
+          name: 'Titel',
+          description: 'Beschreibung.',
+          applicationCategory: 'UtilityApplication',
+          operatingSystem: 'All',
+          browserRequirements: 'HTML5, JavaScript',
+          softwareVersion: '1.1.0',
+          softwareHelp: [
+            {
+              '@type': 'CreativeWork',
+              name: 'Methodik',
+              url: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+            },
+          ],
+          featureList: ['Rechnen'],
+          publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+          author: { '@id': `${ORIGIN}${BASE}/#author` },
+          isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+          mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/seite/#webpage` },
+          offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+          ...(images.screenshot !== undefined ? { screenshot: images.screenshot } : {}),
+        },
+      ]);
+
+    const matching = makeDoc({
+      webPage: [{ '@type': 'ImageObject', url: expectedPin, contentUrl: expectedPin }],
+      article: expectedPin,
+      screenshot: expectedPin,
+    });
+    expect(
+      checkStructuredData('f', matching, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPrimaryImageUrl: expectedPin,
+      })
+    ).toEqual([]);
+
+    const drifted = makeDoc({
+      webPage: undefined,
+      article: fallbackImage,
+      screenshot: fallbackImage,
+    });
+    const bildFindings = checkStructuredData('f', drifted, {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedPrimaryImageUrl: expectedPin,
+    }).filter((finding) => finding.rule === 'json-ld-bild');
+    expect(bildFindings).toHaveLength(3);
+    expect(bildFindings.map((finding) => finding.message)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('WebPage.image'),
+        expect.stringContaining('TechArticle.image'),
+        expect.stringContaining('WebApplication.screenshot'),
+      ])
+    );
+  });
+
+  it('verlangt WebApplication-@id in WebPage.hasPart, sobald WebApplication vorhanden ist', () => {
+    const missingHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/rechner/#webpage`,
+        url: `${ORIGIN}${BASE}/rechner/`,
+        name: 'Rechner',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/rechner/#breadcrumb` }],
+      },
+      {
+        '@type': 'WebApplication',
+        '@id': `${ORIGIN}${BASE}/rechner/#webapplication`,
+        url: `${ORIGIN}${BASE}/rechner/`,
+        name: 'Rechner',
+        description: 'Beschreibung.',
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        softwareVersion: '1.1.0',
+        softwareHelp: [
+          {
+            '@type': 'CreativeWork',
+            name: 'Methodik',
+            url: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+          },
+        ],
+        featureList: ['Rechnen'],
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/rechner/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+      },
+    ]);
+
+    const findings = checkStructuredData('f', missingHasPart, { origin: ORIGIN, basePath: BASE });
+    expect(findings.map((finding) => finding.rule)).toContain('json-ld-haspart');
+  });
+
+  it('prüft DataCatalog auf Katalog-Routen inkl. Pflichtfelder und weist DataCatalog auf Nicht-Katalog-Routen zurück', () => {
     const datasetUrl = `${ORIGIN}${BASE}/data/capabilities.json`;
     const spdxLicense = 'https://spdx.org/licenses/ISC.html';
     const validCatalog = graph([
@@ -730,8 +976,45 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', validCatalog, {
         origin: ORIGIN,
         basePath: BASE,
-        expectedTypes: ['WebPage'],
+        expectedTypes: ['WebPage', 'DataCatalog'],
         expectedDatasetUrls: [datasetUrl],
+      })
+    ).toEqual([]);
+
+    // Non-catalog indexable route: DataCatalog without inventory declaration triggers json-ld-inventar.
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+      }).map((f) => f.rule)
+    ).toContain('json-ld-inventar');
+
+    // Non-catalog route with forbidDataCatalog: rejects DataCatalog via json-ld-datacatalog.
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidDataCatalog: true,
+      }).map((f) => f.rule)
+    ).toContain('json-ld-datacatalog');
+
+    // Non-catalog route without DataCatalog passes with forbidDataCatalog.
+    const pageWithoutCatalog = graph([
+      {
+        '@type': 'WebPage',
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Überschrift',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', pageWithoutCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+        forbidDataCatalog: true,
       })
     ).toEqual([]);
 
@@ -748,7 +1031,7 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', validCatalog, {
         origin: ORIGIN,
         basePath: BASE,
-        expectedTypes: ['WebPage'],
+        expectedTypes: ['WebPage', 'DataCatalog'],
         expectedDatasetUrls: [datasetUrl, `${ORIGIN}${BASE}/data/templates.json`],
       }).map((f) => f.rule)
     ).toContain('json-ld-datacatalog');
@@ -1357,6 +1640,43 @@ describe('Calculator-Code-Split', () => {
     ).toEqual([]);
   });
 
+  it('meldet geleakte Rechner-Referenzrechnungen und Berechnungsmodule in rechnerfreien Routen-Bundles', () => {
+    const summaryLeakChunks: Record<string, string> = {
+      '/chunks/article.js': 'const label = "Standard-Referenzrechnung";',
+      '/chunks/calculators.js': 'console.log("leer");',
+    };
+    const summaryFindings = checkCalculatorBundles('out/article/index.html', page, {
+      resolveChunk: (source) => summaryLeakChunks[source] ?? null,
+    });
+    expect(summaryFindings.map((finding) => finding.rule)).toContain('rechner-summary-bundle');
+
+    // Auch auf einer Rechnerseite darf die serverseitige Referenzrechnung nicht ins Client-JS rutschen.
+    const summaryOnCalcRoute = checkCalculatorBundles('out/rechner/batteriekapazitaet/index.html', page, {
+      resolveChunk: (source) => summaryLeakChunks[source] ?? null,
+      allowed: ['batteriekapazitaet'],
+    });
+    expect(summaryOnCalcRoute.map((finding) => finding.rule)).toContain('rechner-summary-bundle');
+
+    const sizingLeakChunks: Record<string, string> = {
+      '/chunks/article.js':
+        'throw new Error("VDE_SIZES ist leer"); throw new Error("VDE_BATTERY_DOD kennt sie nicht");',
+      '/chunks/calculators.js': 'console.log("leer");',
+    };
+    const sizingFindings = checkCalculatorBundles('out/article/index.html', page, {
+      resolveChunk: (source) => sizingLeakChunks[source] ?? null,
+    });
+    expect(sizingFindings).toHaveLength(2);
+    expect(sizingFindings.every((finding) => finding.rule === 'rechner-sizing-bundle')).toBe(true);
+
+    // Auf einer Seite mit erlaubtem Rechner dürfen Berechnungsmodule im Initial-Bundle stehen.
+    expect(
+      checkCalculatorBundles('out/elektrik-planung/index.html', page, {
+        resolveChunk: (source) => sizingLeakChunks[source] ?? null,
+        allowed: ['kabelquerschnitt'],
+      })
+    ).toEqual([]);
+  });
+
   it('hält die gemessene Erstaufbaugröße innerhalb eines klaren Seitenbudgets', () => {
     expect(checkInitialScriptBudget('out/article/index.html', 700 * 1024, 700 * 1024)).toEqual([]);
     expect(checkInitialScriptBudget('out/article/index.html', 701 * 1024, 700 * 1024)[0]?.rule).toBe(
@@ -1701,6 +2021,32 @@ describe('checkCapabilityParity', () => {
     expect(findings.every((f) => f.rule === 'capability-voltage-parity')).toBe(true);
   });
 
+  it('meldet veraltete 12-V- und 230-V-Anlage-Phrasen ohne 24 V und 48 V, akzeptiert aber vollständige und Leitungs-Formulierungen', () => {
+    const staleCompact = checkCapabilityParity(
+      'out/ki-assistent/index.html',
+      '<p>12V- und 230V-Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.</p>'
+    );
+    expect(staleCompact.map((f) => f.rule)).toEqual(['capability-voltage-parity']);
+
+    const staleHyphenated = checkCapabilityParity(
+      'out/elektrik-planung/index.html',
+      '<p>Der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.</p>'
+    );
+    expect(staleHyphenated.map((f) => f.rule)).toEqual(['capability-voltage-parity']);
+
+    const validFull = checkCapabilityParity(
+      'out/ki-assistent/index.html',
+      '<p>12-V-, 24-V-, 48-V- und 230-V-Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.</p>'
+    );
+    expect(validFull).toEqual([]);
+
+    const validWiring = checkCapabilityParity(
+      'out/camper-elektrik/kabelquerschnitt/index.html',
+      '<p>12-V- und 230-V-Leitungen getrennt verlegen.</p>'
+    );
+    expect(validWiring).toEqual([]);
+  });
+
   it('meldet veraltete 3-Vorlagen-Angaben', () => {
     const staleTemplates =
       '<title>Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer</title>' +
@@ -1826,6 +2172,57 @@ describe('checkCapabilityParity', () => {
         checkStaleCalculators: false,
       })
     ).toEqual([]);
+  });
+
+  it('meldet veraltete Hardware-Preset-Anzahlen und akzeptiert den aktuellen Katalogstand sowie unbeteiligte Zahlen', () => {
+    const stalePresets = [
+      `<p>Interaktiver Elektroplaner: ${HARDWARE_PRESETS.length + 2} Hardware-Presets, 40 Prüfregeln.</p>`,
+      '<p>Katalog mit 99 Hardware-Presets und Stückliste.</p>',
+    ].join('\n');
+
+    const findings = checkCapabilityParity('out/planer/index.html', stalePresets, {
+      checkStaleVoltages: false,
+      checkStaleTemplates: false,
+      checkStaleAmpacityCeiling: false,
+      checkStaleCalculators: false,
+      checkStaleSolarModel: false,
+    });
+    expect(findings.length).toBe(2);
+    expect(findings.every((f) => f.rule === 'capability-hardware-presets-parity')).toBe(true);
+
+    // Abschaltbar über checkStaleHardwarePresets: false
+    expect(
+      checkCapabilityParity('out/planer/index.html', stalePresets, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: false,
+        checkStaleSolarModel: false,
+        checkStaleHardwarePresets: false,
+      })
+    ).toEqual([]);
+
+    // Aktueller Katalogstand und fremde Zahlen lösen keine Fehlalarme aus.
+    const clean = [
+      `<p>Interaktiver Elektroplaner: ${HARDWARE_PRESETS.length} Hardware-Presets, 40 Prüfregeln.</p>`,
+      '<p>Kuratierte Hardware-Presets für 105 Ah Batterien oder 105 Wp Solarmodule.</p>',
+    ].join('\n');
+    expect(
+      checkCapabilityParity('out/planer/index.html', clean, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: false,
+        checkStaleSolarModel: false,
+      })
+    ).toEqual([]);
+  });
+
+  it('hält die /planer/-Beschreibung im Inventar synchron mit HARDWARE_PRESETS.length', () => {
+    const planerEntry = pageByPath('/planer/');
+    expect(planerEntry).toBeDefined();
+    expect(planerEntry!.description).toContain(`${HARDWARE_PRESETS.length} Hardware-Presets`);
+    expect(checkCapabilityParity('lib/seo/inventory.ts', planerEntry!.description)).toEqual([]);
   });
 });
 
@@ -1973,5 +2370,152 @@ describe('checkUnexpandedTemplateTokens & checkEmptyMarkdownTables', () => {
     ]);
     expect(findings[0]?.message).toContain('Zeile 3');
     expect(findings[1]?.message).toContain('Zeile 8');
+  });
+});
+
+describe('checkRenderedPinCards', () => {
+  const TEST_PIN: PinCard = {
+    id: 'guide-holzausbau',
+    filename: 'guide-holzausbau.png',
+    layout: 'cheatsheet',
+    route: '/guides/holzausbau/',
+    eyebrow: '12V-PLANER · MÖBELBAU',
+    title: 'Holzausbau im Camper: 6 Schritte',
+    subtitle: 'Möbelbau kompakt.',
+    alt: 'Spickzettel Holzausbau im Camper',
+    caption: 'Die 6 Schritte auf einen Blick.',
+    pinDescription: 'Holzausbau im Camper in 6 Schritten — 12v-planer.de.',
+  };
+
+  const escapeAttr = (value: string) => value.replaceAll('&', '&amp;');
+
+  it('meldet bei leerer Pin-Liste keinen Befund', () => {
+    expect(checkRenderedPinCards('out/impressum/index.html', '<main></main>', [], '')).toEqual([]);
+  });
+
+  it('akzeptiert gerenderte Pin-Bilder und HTML-maskierte Pinterest-Save-Links ohne und mit SITE_BASE_PATH', () => {
+    const saveUrlRoot = buildPinterestSaveUrl(TEST_PIN, '');
+    const htmlRoot = `<main><img src="/pins/${TEST_PIN.filename}" alt="${TEST_PIN.alt}" /><a href="${escapeAttr(saveUrlRoot)}">Merken</a></main>`;
+    expect(checkRenderedPinCards('out/guides/holzausbau/index.html', htmlRoot, [TEST_PIN], '')).toEqual([]);
+
+    const saveUrlPrefixed = buildPinterestSaveUrl(TEST_PIN, '/Camp');
+    const htmlPrefixed = `<main><img src="/Camp/pins/${TEST_PIN.filename}" alt="${TEST_PIN.alt}" /><a href="${escapeAttr(saveUrlPrefixed)}">Merken</a></main>`;
+    expect(
+      checkRenderedPinCards('out/guides/holzausbau/index.html', htmlPrefixed, [TEST_PIN], '/Camp')
+    ).toEqual([]);
+  });
+
+  it('meldet fehlende Pin-Bilder und fehlende Pinterest-Save-Links als Fehler', () => {
+    const findings = checkRenderedPinCards(
+      'out/guides/holzausbau/index.html',
+      '<main><h1>Ohne Pin</h1></main>',
+      [TEST_PIN],
+      ''
+    );
+    expect(findings).toHaveLength(2);
+    expect(findings.every((finding) => finding.severity === 'fehler')).toBe(true);
+    expect(findings.map((finding) => finding.rule)).toEqual(['pin-karte-bild', 'pin-karte-save-link']);
+  });
+
+  it('erkennt fehlenden SITE_BASE_PATH-Präfix bei Pin-Bild und Pinterest-Save-Link', () => {
+    const unprefixedSaveUrl = buildPinterestSaveUrl(TEST_PIN, '');
+    const htmlWithoutBase = `<main><img src="/pins/${TEST_PIN.filename}" alt="${TEST_PIN.alt}" /><a href="${escapeAttr(unprefixedSaveUrl)}">Merken</a></main>`;
+    const findings = checkRenderedPinCards(
+      'out/guides/holzausbau/index.html',
+      htmlWithoutBase,
+      [TEST_PIN],
+      '/Camp'
+    );
+    expect(findings.map((finding) => finding.rule)).toEqual(['pin-karte-bild', 'pin-karte-save-link']);
+  });
+});
+
+describe('Trailing-Slash-Prüfung für LLMs & JSON (findNonTrailingSlashSiteUrls)', () => {
+  it('erkennt Seiten-URLs ohne Trailing Slash und akzeptiert kanonische Seiten- sowie Datei-URLs', () => {
+    const sample = [
+      'OK Root: https://12v-planer.de/',
+      'OK Seite: https://12v-planer.de/planer/?template=kastenwagen',
+      'OK Datei: https://12v-planer.de/data/capabilities.json',
+      'OK LLMs: https://12v-planer.de/llms.txt',
+      'OK MD: https://12v-planer.de/camper-elektrik/kabelquerschnitt.md',
+      'BAD Root: "https://12v-planer.de"',
+      'BAD Seite: [Planer](https://12v-planer.de/planer)',
+      'BAD Query: https://12v-planer.de/tools/heizung?vehicle=ducato-l2h2',
+    ].join('\n');
+
+    expect(findNonTrailingSlashSiteUrls(sample)).toEqual([
+      'https://12v-planer.de',
+      'https://12v-planer.de/planer',
+      'https://12v-planer.de/tools/heizung?vehicle=ducato-l2h2',
+    ]);
+  });
+
+  it('normalisiert interne RichText-Seitenlinks automatisch auf Trailing Slash', () => {
+    expect(resolveRichText('Siehe [Heizung](/tools/heizung) und [Daten](/data/capabilities.json).', '')).toBe(
+      'Siehe [Heizung](https://12v-planer.de/tools/heizung/) und [Daten](https://12v-planer.de/data/capabilities.json).'
+    );
+  });
+
+  it('meldet fehlende Trailing Slashes über checkLlmsArtifact als Fehler', () => {
+    const badLlms = '# 12V-Planer\n- [Planer](https://12v-planer.de/planer)\n';
+    const findings = checkLlmsArtifact('out/llms.txt', badLlms, badLlms, []);
+    expect(findings.some((finding) => finding.rule === 'llms-trailing-slash')).toBe(true);
+  });
+});
+
+describe('checkAppIconsAndManifest', () => {
+  const validHtml =
+    '<!doctype html><html><head>' +
+    '<link rel="icon" href="/favicon.ico" type="image/x-icon" sizes="48x48"/>' +
+    '<link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any"/>' +
+    '<link rel="apple-touch-icon" href="/apple-icon.png" sizes="180x180" type="image/png"/>' +
+    '<link rel="manifest" href="/manifest.webmanifest"/>' +
+    '</head><body></body></html>';
+  const validManifest = JSON.stringify({
+    name: '12V-Planer',
+    short_name: '12V-Planer',
+    start_url: '/',
+    icons: [
+      { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+  });
+  const validPaths = [
+    '/favicon.ico',
+    '/icon.svg',
+    '/apple-icon.png',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/manifest.webmanifest',
+  ];
+
+  it('besteht bei vollständigen Favicon-, Apple-Touch-Icon- und Manifest-Einträgen', () => {
+    expect(
+      checkAppIconsAndManifest({
+        rootFile: 'out/index.html',
+        rootHtml: validHtml,
+        manifestFile: 'out/manifest.webmanifest',
+        manifestRaw: validManifest,
+        exportPaths: validPaths,
+      })
+    ).toEqual([]);
+  });
+
+  it('meldet fehlende Assets, Head-Links oder kaputte Manifest-Icon-Ziele als Fehler', () => {
+    const findings = checkAppIconsAndManifest({
+      rootFile: 'out/index.html',
+      rootHtml: '<html><head></head><body></body></html>',
+      manifestFile: 'out/manifest.webmanifest',
+      manifestRaw: JSON.stringify({ start_url: '/planer', icons: [{ src: '/missing.png' }] }),
+      exportPaths: ['/icon.svg'],
+    });
+    const rules = findings.map((finding) => finding.rule);
+    expect(rules).toContain('app-icon-asset-fehlt');
+    expect(rules).toContain('favicon-ico-verweis');
+    expect(rules).toContain('apple-touch-icon');
+    expect(rules).toContain('manifest-link');
+    expect(rules).toContain('manifest-start-url');
+    expect(rules).toContain('manifest-icon-ziel');
   });
 });

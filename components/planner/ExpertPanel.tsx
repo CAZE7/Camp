@@ -192,7 +192,7 @@ export function ExpertPanel({ open, onOpenChange, phoneSheet = false }: ExpertPa
           title="Hilfe und Fachwissen öffnen"
         >
           {/* Die Auswahl wird über den Text angekündigt – ohne ablenkende Daueranimation. */}
-          <span className="expert-fab__icon relative flex h-8 w-8 items-center justify-center rounded border border-copper/40 bg-copper/10 transition-colors group-hover:bg-copper/15">
+          <span className="expert-fab__icon relative flex h-8 w-8 items-center justify-center">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -215,10 +215,10 @@ export function ExpertPanel({ open, onOpenChange, phoneSheet = false }: ExpertPa
             <span className="text-xs leading-tight font-bold text-ink-soft">{fabHint}</span>
           </span>
 
-          {/* Notification dot */}
+          {/* Selection indicator */}
           {hasSelection && (
             <span
-              className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-surface-panel bg-oxide text-on-signal shadow-md"
+              className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-[2px] border border-rule-strong bg-oxide text-on-signal"
               aria-hidden="true"
             >
               <Info size={12} strokeWidth={2.5} />

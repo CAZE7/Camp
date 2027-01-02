@@ -18,7 +18,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
-import { HANDLE_HIT_TARGET_SCREEN_PX } from '../components/planner/utils/handleHitTargets';
+import {
+  HANDLE_HIT_TARGET_SCREEN_PX,
+  HANDLE_MIN_TARGET_SCREEN_PX,
+} from '../components/planner/utils/handleHitTargets';
 
 const css = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
 const ast = postcss.parse(css, { from: 'app/planer/planner.css' });
@@ -57,16 +60,21 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
     ).toEqual([]);
   });
 
-  it('hält die 60-plan-px-Portbox und legt eine zoomfeste 44-px-Trefferschicht darüber', () => {
+  it('hält die 60-plan-px-Portbox, erzwingt 24-px-Mindestmaß (WCAG 2.5.8) und legt eine zoomfeste Trefferschicht darüber', () => {
     let width: string | undefined;
     let height: string | undefined;
     let portSize: string | undefined;
     let screenSize: string | undefined;
+    let minScreenSize: string | undefined;
+    let connectableMinWidth: string | undefined;
+    let connectableMinHeight: string | undefined;
     let targetWidth: string | undefined;
     let targetHeight: string | undefined;
     let targetPointerEvents: string | undefined;
     let handlePointerEvents: string | undefined;
     let nonConnectablePointerEvents: string | undefined;
+    let multiportHandleHeight: string | undefined;
+    let multiportTargetHeight: string | undefined;
 
     ast.walkRules(/^\.react-flow__handle$/, (rule) => {
       rule.walkDecls('width', (decl) => {
@@ -83,19 +91,28 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
       rule.walkDecls('--planner-hit-target-screen-size', (decl) => {
         screenSize = decl.value;
       });
+      rule.walkDecls('--planner-handle-min-screen-size', (decl) => {
+        minScreenSize = decl.value;
+      });
     });
     ast.walkRules(/^\.planner-shell \.react-flow__handle\.connectable::before$/, (rule) => {
       rule.walkDecls('width', (decl) => {
         targetWidth = decl.value;
       });
       rule.walkDecls('height', (decl) => {
-        targetHeight = decl.value;
+        targetHeight = decl.value.replace(/\s+/g, ' ').trim();
       });
       rule.walkDecls('pointer-events', (decl) => {
         targetPointerEvents = decl.value;
       });
     });
     ast.walkRules(/^\.planner-shell \.react-flow__handle\.connectable$/, (rule) => {
+      rule.walkDecls('min-width', (decl) => {
+        connectableMinWidth = decl.value;
+      });
+      rule.walkDecls('min-height', (decl) => {
+        connectableMinHeight = decl.value;
+      });
       rule.walkDecls('pointer-events', (decl) => {
         handlePointerEvents = decl.value;
       });
@@ -105,18 +122,66 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
         nonConnectablePointerEvents = decl.value;
       });
     });
+    ast.walkRules(/^\[data-multiport-handles='true'\] \.react-flow__handle$/, (rule) => {
+      rule.walkDecls('height', (decl) => {
+        multiportHandleHeight = decl.value;
+      });
+    });
+    ast.walkRules(
+      /^\.planner-shell \[data-multiport-handles='true'\] \.react-flow__handle\.connectable::before$/,
+      (rule) => {
+        rule.walkDecls('height', (decl) => {
+          multiportTargetHeight = decl.value.replace(/\s+/g, ' ').trim();
+        });
+      }
+    );
 
     expect(width).toBe('var(--planner-handle-hit-size)');
     expect(height).toBe('var(--planner-handle-hit-size)');
     expect(portSize).toBe('60px');
     expect(screenSize).toBe(`${HANDLE_HIT_TARGET_SCREEN_PX}px`);
+    expect(minScreenSize).toBe(`${HANDLE_MIN_TARGET_SCREEN_PX}px`);
+    expect(connectableMinWidth).toBe(
+      'calc(var(--planner-handle-min-screen-size) / var(--planner-viewport-zoom, 1))'
+    );
+    expect(connectableMinHeight).toBe(
+      'calc(var(--planner-handle-min-screen-size) / var(--planner-viewport-zoom, 1))'
+    );
     expect(targetWidth).toBe('calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1))');
     expect(targetHeight).toBe(
-      'calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1))'
+      'calc( var(--planner-hit-target-screen-height, var(--planner-hit-target-screen-size)) / var(--planner-viewport-zoom, 1) )'
     );
     expect(targetPointerEvents).toBe('auto');
     expect(handlePointerEvents).toBe('none');
     expect(nonConnectablePointerEvents).toBe('none');
+    expect(multiportHandleHeight).toBe('48px');
+    expect(multiportTargetHeight).toBe(
+      'calc( var(--planner-hit-target-screen-height, var(--planner-handle-min-screen-size)) / var(--planner-viewport-zoom, 1) )'
+    );
+  });
+
+  it('verankert den sichtbaren 8-px-Polpunkt relativ zu 50 % der Handle-Box auf der Kartenkante', () => {
+    const expectedDotOffsets: Record<(typeof HANDLE_SIDES)[number], { prop: string; value: string }> = {
+      left: { prop: 'left', value: '50%' },
+      right: { prop: 'left', value: '-50%' },
+      top: { prop: 'top', value: '50%' },
+      bottom: { prop: 'top', value: '-50%' },
+    };
+    const dotOffsets: Partial<Record<(typeof HANDLE_SIDES)[number], string>> = {};
+    for (const side of HANDLE_SIDES) {
+      const { prop } = expectedDotOffsets[side];
+      ast.walkRules(new RegExp(`^\\.react-flow__handle-${side} > div$`), (rule) => {
+        rule.walkDecls(prop, (decl) => {
+          dotOffsets[side] = decl.value;
+        });
+      });
+    }
+    expect(dotOffsets).toEqual({
+      left: '50%',
+      right: '-50%',
+      top: '50%',
+      bottom: '-50%',
+    });
   });
 
   it('hält auch den transparenten SVG-Kanten-Trefferstrich bei jedem Zoom 44 px breit', () => {

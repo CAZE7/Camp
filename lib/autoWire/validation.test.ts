@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Node } from '../domain/graph';
-import { isHouseBattery, reachesHouseBattery } from './validation';
+import { isHouseBattery, looksLikeMinusBusbar, looksLikePlusBusbar, reachesHouseBattery } from './validation';
 
 /**
  * Pfadprüfung „Ladebooster erreicht eine Aufbaubatterie" (Regel E2 / TOPO-002).
@@ -102,5 +102,27 @@ describe('reachesHouseBattery', () => {
     const p = plan();
     const edges = [{ source: 'booster', target: 'plusRail' }];
     expect(reachesHouseBattery('booster', [p.booster, p.plusRail], edges)).toBe(false);
+  });
+});
+
+describe('looksLikePlusBusbar / looksLikeMinusBusbar', () => {
+  const busbar = (id: string, data: Record<string, unknown> = {}): Node => node(id, 'busbar', data);
+
+  it('delegiert an busbarRoleOf, sodass zweipolige Sammelschienen nie als einpolige Plus-Schiene gelten', () => {
+    const dualWithPlusName = busbar('dual-1', { role: 'dual', label: 'Blue Sea DualBus Plus 150A' });
+    expect(looksLikePlusBusbar(dualWithPlusName)).toBe(false);
+    expect(looksLikeMinusBusbar(dualWithPlusName)).toBe(false);
+
+    const dualByLabel = busbar('dual-2', { label: 'Blue Sea DualBus Plus 150A' });
+    expect(looksLikePlusBusbar(dualByLabel)).toBe(false);
+    expect(looksLikeMinusBusbar(dualByLabel)).toBe(false);
+
+    const plusBus = busbar('pos-1', { role: 'positive', label: 'Minus-Schiene' });
+    expect(looksLikePlusBusbar(plusBus)).toBe(true);
+    expect(looksLikeMinusBusbar(plusBus)).toBe(false);
+
+    const minusBus = busbar('neg-1', { role: 'negative', label: 'Plus-Schiene' });
+    expect(looksLikePlusBusbar(minusBus)).toBe(false);
+    expect(looksLikeMinusBusbar(minusBus)).toBe(true);
   });
 });

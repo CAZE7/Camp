@@ -53,7 +53,12 @@ import {
 } from '../../lib/eblRetrofit';
 import { EBL_SHUNT_ROUTINGS, EBL_TRENNRELAIS_MODES } from '../../lib/domain/electroblock';
 import { DEFAULT_HEATER, HEATER_CATALOG } from '../../lib/heaterCatalog';
-import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
+import {
+  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+  HEIZLAST_CONSTANTS,
+  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+  REFERENZ_AUSSENTEMPERATUR_C,
+} from '../../lib/heizlast';
 import {
   INVERTER_LOAD_CATEGORIES,
   INVERTER_SURGE_MULTIPLIER_MAX,
@@ -80,11 +85,16 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
-import { LLMS_CALCULATION_DISCLAIMER, VERIFICATION_PASS_NAMES } from '../../lib/seo/llms';
+import {
+  LLMS_CALCULATION_DISCLAIMER,
+  VERIFICATION_PASS_NAMES,
+  findNonTrailingSlashSiteUrls,
+} from '../../lib/seo/llms';
 import {
   CANONICAL_PLANNER_TEMPLATE_IDS,
   EXAMPLE_PLANNER_TEMPLATE_ID,
   TOOL_DEEP_LINKS,
+  VEHICLE_TEMPLATE_IDS,
   toolDeepLinkById,
   toolDeepLinkExampleUrl,
   toolDeepLinkTemplateUrl,
@@ -100,8 +110,13 @@ import {
   SOLAR_REGIONS,
   SOLAR_REGION_IDS,
 } from '../../lib/solarIrradiance';
-import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
+  DEFAULT_MPPT_EFFICIENCY,
+  DEFAULT_YIELD_KWH_PER_KWP_DAY,
+  KWP_REFERENCE_WATTS,
+} from '../../lib/solarSizing';
+import {
+  DEFAULT_SYSTEM_VOLTAGE,
   VDE_BATTERY_DOD,
   VDE_CHARGE_DERATING_FACTOR,
   VDE_DISCHARGE_VOLTAGE_FACTOR,
@@ -235,7 +250,7 @@ export function buildCapabilitiesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'capabilities',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -567,6 +582,17 @@ export function buildCapabilitiesDataset(buildId: string) {
             bounds: SOLAR_BOUNDS.deratePercent,
             description: 'Verschattungs- oder Ausrichtungsabschlag.',
           },
+          {
+            name: 'mpptEfficiency',
+            type: 'number',
+            unit: '1',
+            required: false,
+            urlParam: false,
+            default: DEFAULT_MPPT_EFFICIENCY,
+            bounds: { min: 0.01, max: 1 },
+            description:
+              'Wirkungsgrad des MPPT-Solarladereglers (nur Bibliotheksparameter, kein URL-Query-Parameter).',
+          },
         ],
         outputs: [
           { name: 'regionId', unit: 'regionId' },
@@ -583,13 +609,13 @@ export function buildCapabilitiesDataset(buildId: string) {
         formulas: {
           effectiveYield: `E_eff = (yieldKwhPerKwpDay ?? SOLAR_REGIONS[region].monthlyYieldKwhPerKwpDay[(month ?? (winterDesign ? ${DEFAULT_WINTER_MONTH} : ${DEFAULT_SUMMER_MONTH})) - 1]) * (1 - deratePercent / 100)`,
           seasonFactor: `f_saison = baseYieldKwhPerKwpDay / ${REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY}`,
-          requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
-          effectiveChargeVoltageV: 'U_bat = 12.8 * (systemVoltageV / 12)',
-          expectedChargeCurrentA: 'I_bat = (recommendedPeakWatts * 0.95) / U_bat',
+          requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000 * ${DEFAULT_MPPT_EFFICIENCY})) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
+          effectiveChargeVoltageV: `U_bat = ${Number(DEFAULT_SYSTEM_VOLTAGE)} * (systemVoltageV / 12)`,
+          expectedChargeCurrentA: `I_bat = (recommendedPeakWatts * ${DEFAULT_MPPT_EFFICIENCY}) / U_bat`,
         },
         modelLimits: [
           'Fünf europäische Reiseregionen (SOLAR_REGIONS) bilden statische 12-Monats-Flachdachwerte (0° Dachneigung) ab; lokale Neigung, Azimut und Verschattung werden über yieldKwhPerKwpDay und deratePercent abgebildet.',
-          'Batterieseitiger MPPT-Ladestrom rechnet mit 12,8 V Nennspannung je 12-V-Systemstufe und 95 % MPPT-Wirkungsgrad.',
+          `Der MPPT-Wirkungsgrad von ${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} % gilt sowohl für den batterieseitigen Solarertrag (requiredPeakWatts, monthlyCoverage) als auch für den batterieseitigen MPPT-Ladestrom (expectedChargeCurrentA, gerechnet mit ${Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE')} V Nennspannung je 12-V-Systemstufe).`,
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
       },
@@ -756,39 +782,66 @@ export function buildCapabilitiesDataset(buildId: string) {
         datasetUrl: siteUrl('/data/heater-catalog.json'),
         inputs: [
           {
+            name: 'vehicle',
+            type: 'string',
+            unit: 'vehicleId',
+            required: false,
+            urlParam: true,
+            default: DEFAULT_VEHICLE_TEMPLATE.id,
+            enum: [...VEHICLE_TEMPLATE_IDS],
+            description: 'Fahrzeugvorlage zur Vorauswahl der Innenmaße (URL-Query-Parameter ?vehicle=...).',
+          },
+          {
+            name: 'heater',
+            type: 'string',
+            unit: 'heaterId',
+            required: false,
+            urlParam: true,
+            default: DEFAULT_HEATER.id,
+            enum: HEATER_CATALOG.map((heater) => heater.id),
+            description:
+              'Heizgerätemodell aus dem Katalog (/data/heater-catalog.json) für die Leistungs- und Taktungsprüfung.',
+          },
+          {
             name: 'vehicle.length',
             type: 'number',
             unit: 'm',
             required: true,
-            description: 'Innenlänge des Laderaums in Metern.',
+            urlParam: false,
+            description: 'Innenlänge des Laderaums in Metern (kein URL-Query-Parameter).',
           },
           {
             name: 'vehicle.width',
             type: 'number',
             unit: 'm',
             required: true,
-            description: 'Innenbreite des Laderaums in Metern.',
+            urlParam: false,
+            description: 'Innenbreite des Laderaums in Metern (kein URL-Query-Parameter).',
           },
           {
             name: 'vehicle.height',
             type: 'number',
             unit: 'm',
             required: true,
-            description: 'Innenhöhe des Laderaums in Metern.',
+            urlParam: false,
+            description: 'Innenhöhe des Laderaums in Metern (kein URL-Query-Parameter).',
           },
           {
             name: 'insulationThicknessMm',
             type: 'number',
             unit: 'mm',
             required: true,
-            bounds: { min: 0, max: 100 },
-            description: 'Armaflex-Dämmstärke in Millimetern (0 = ungedämmt).',
+            urlParam: true,
+            default: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+            enum: [...HEIZUNG_INSULATION_THICKNESS_OPTIONS],
+            description: 'Armaflex-Dämmstärke in Millimetern (0 = ungedämmt; 5 diskrete Stufen).',
           },
           {
             name: 'tempInsideC',
             type: 'number',
             unit: '°C',
             required: true,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.tempInsideC,
             description: 'Gewünschte Innentemperatur in °C.',
           },
@@ -797,6 +850,7 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'number',
             unit: '°C',
             required: true,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.tempOutsideC,
             description: 'Auslegungs-Außentemperatur in °C.',
           },
@@ -805,6 +859,7 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'number',
             unit: 'm²',
             required: true,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.windowAreaM2,
             description: 'Summe der Glasflächen in m².',
           },
@@ -813,6 +868,7 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'number',
             unit: '%',
             required: true,
+            urlParam: true,
             bounds: HEIZUNG_BOUNDS.insulationCoveragePercent,
             description: 'Anteil der gedämmten Innenfläche in Prozent.',
           },
@@ -821,6 +877,7 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'boolean',
             unit: 'boolean',
             required: false,
+            urlParam: true,
             default: false,
             description: `Aufheizzuschlag (Faktor ${HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG}).`,
           },
@@ -1008,7 +1065,7 @@ export function buildCableSizingTablesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'cable-sizing-tables',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1055,7 +1112,7 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'battery-solar-constants',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1069,6 +1126,8 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
       PEUKERT_EXPONENT: { ...PEUKERT_EXPONENT },
       VDE_CHARGE_DERATING_FACTOR,
       VDE_SOLAR_VMP_VOLTAGE: Number(VDE_SOLAR_VMP_VOLTAGE),
+      DEFAULT_SYSTEM_VOLTAGE: Number(DEFAULT_SYSTEM_VOLTAGE),
+      DEFAULT_MPPT_EFFICIENCY,
       DEFAULT_YIELD_KWH_PER_KWP_DAY,
       SOLAR_REGIONS: SOLAR_REGIONS.map((region) => ({
         ...region,
@@ -1094,8 +1153,10 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
       batteryChargeCurrentA: `I_lade = (dailyEnergyWh / (systemVoltageV * chargeWindowHours)) * ${VDE_CHARGE_DERATING_FACTOR}`,
       solarEffectiveYieldKwhPerKwpDay: `E_eff = (yieldKwhPerKwpDay ?? SOLAR_REGIONS[region].monthlyYieldKwhPerKwpDay[(month ?? (winterDesign ? ${DEFAULT_WINTER_MONTH} : ${DEFAULT_SUMMER_MONTH})) - 1]) * (1 - deratePercent / 100)`,
       solarSeasonFactor: `f_saison = baseYieldKwhPerKwpDay / ${REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY}`,
-      solarRequiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
+      solarRequiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000 * ${DEFAULT_MPPT_EFFICIENCY})) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
       solarEffectiveMppVoltageV: `U_mpp = ${VDE_SOLAR_VMP_VOLTAGE} * (systemVoltageV / 12)`,
+      solarEffectiveChargeVoltageV: `U_bat = ${Number(DEFAULT_SYSTEM_VOLTAGE)} * (systemVoltageV / 12)`,
+      solarExpectedChargeCurrentA: `I_bat = (recommendedPeakWatts * ${DEFAULT_MPPT_EFFICIENCY}) / U_bat`,
       inverterDcInputAmps: `I_dc = continuousWatts / (systemVoltageV * ${VDE_DISCHARGE_VOLTAGE_FACTOR} * ${VDE_INVERTER_EFFICIENCY})`,
     },
   };
@@ -1106,7 +1167,7 @@ export function buildHeaterCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'heater-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1146,7 +1207,7 @@ export function buildLadeboosterCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'ladebooster-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1178,6 +1239,7 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'label',
     'designator',
     'role',
+    'presetId',
     'capacity',
     'capacityWh',
     'chemistry',
@@ -1187,9 +1249,12 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'amps',
     'alternatorAmps',
     'rating',
+    'fused',
     'fuseSlots',
     'branchFuseRating',
     'fuseType',
+    'fuseBreakingCapacity',
+    'fuseMaxVoltageV',
     'i2A',
     'hours',
     'hoursPerDay',
@@ -1200,6 +1265,7 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'maxDcInAmps',
     'maxDcOutAmps',
     'efficiency',
+    'controlSignal',
     'loadCategory',
     'loadClass',
     'unswitched',
@@ -1221,6 +1287,7 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'chargerAmps',
     'chargerEfficiency',
     'hasTransferSwitch',
+    'interlocked',
     'transferSwitchAmps',
     'acInputLimitAmps',
     'eblModel',
@@ -1269,6 +1336,8 @@ export function buildTemplatesDataset(buildId: string) {
         crossSectionMm2?: number;
         fuseSizeA?: number;
         fuseType?: string;
+        fuseBreakingCapacity?: number;
+        fuseMaxVoltageV?: number;
         i2A?: number;
         edgeDomain?: string;
         acProtection?: Record<string, unknown>;
@@ -1294,6 +1363,20 @@ export function buildTemplatesDataset(buildId: string) {
       }
       if (typeof edge.data?.fuseType === 'string' && edge.data.fuseType.length > 0) {
         edgeSummary.fuseType = edge.data.fuseType;
+      }
+      if (
+        typeof edge.data?.fuseBreakingCapacity === 'number' &&
+        Number.isFinite(edge.data.fuseBreakingCapacity) &&
+        edge.data.fuseBreakingCapacity > 0
+      ) {
+        edgeSummary.fuseBreakingCapacity = edge.data.fuseBreakingCapacity;
+      }
+      if (
+        typeof edge.data?.fuseMaxVoltageV === 'number' &&
+        Number.isFinite(edge.data.fuseMaxVoltageV) &&
+        edge.data.fuseMaxVoltageV > 0
+      ) {
+        edgeSummary.fuseMaxVoltageV = edge.data.fuseMaxVoltageV;
       }
       if (typeof edge.data?.i2A === 'number') {
         edgeSummary.i2A = edge.data.i2A;
@@ -1326,7 +1409,7 @@ export function buildTemplatesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'templates',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1415,7 +1498,7 @@ export function buildVerificationRulesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'verification-rules',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1466,7 +1549,7 @@ export function buildHardwarePresetsDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'hardware-presets',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1510,7 +1593,7 @@ export function buildWaterRulesDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'water-rules',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1587,7 +1670,7 @@ export function buildEblRetrofitCatalogDataset(buildId: string) {
     schemaVersion: DATA_SCHEMA_VERSION,
     buildId,
     site: SITE_NAME,
-    source: SITE_ORIGIN,
+    source: siteUrl('/'),
     dataset: 'ebl-retrofit-catalog',
     disclaimer: PLANNING_AID_DISCLAIMER,
     modelLimits: [
@@ -1679,9 +1762,10 @@ export function validateExportedDatasets(
       continue;
     }
 
+    const raw = readFileSync(filePath, 'utf8');
     let parsed: unknown;
     try {
-      parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+      parsed = JSON.parse(raw);
     } catch (error) {
       findings.push({
         severity: 'fehler',
@@ -1745,6 +1829,16 @@ export function validateExportedDatasets(
         file: filePath,
         rule: 'data-model-limits',
         message: `modelLimits muss ein nicht-leeres Array sein.`,
+      });
+    }
+
+    const nonTrailingUrls = findNonTrailingSlashSiteUrls(raw);
+    if (nonTrailingUrls.length > 0) {
+      findings.push({
+        severity: 'fehler',
+        file: filePath,
+        rule: 'data-trailing-slash',
+        message: `Seiten-URL(s) ohne Trailing Slash in /data/${fileName}: ${nonTrailingUrls.join(', ')}`,
       });
     }
 

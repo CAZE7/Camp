@@ -13,6 +13,7 @@
  * Kein React, keine App-Importe (ARCHITECTURE-RULES Rule A/B).
  */
 
+import { buildUtmDestinationUrl, resolvePinTarget } from '../pinterest/pinTarget';
 import { SITE_BASE_PATH, siteUrl } from '../site';
 import manifest from './pins.manifest.json';
 
@@ -60,10 +61,15 @@ export function pinCardsForPath(path: string): readonly PinCard[] {
 /**
  * Erzeugt eine cookiefreie Pinterest-Save-Intent-URL (`pinterest.com/pin/create/button/`)
  * für eine Pin-Karte ohne externes Skript (`pinit.js`).
+ *
+ * Die Ziel-URL trägt die kanonischen DACH-UTM-Parameter (`utm_source=pinterest`,
+ * `utm_medium=organic`, `utm_campaign=<board_slug>`) sowie bei Vorlagen-Pins
+ * konsistent zu `lib/pinterest/batchGenerator.ts` den `template`-Parameter.
  */
 export function buildPinterestSaveUrl(pin: PinCard, basePath: string = SITE_BASE_PATH): string {
+  const target = resolvePinTarget(pin);
   const params = new URLSearchParams({
-    url: siteUrl(pin.route, basePath),
+    url: buildUtmDestinationUrl(target.routePath, target.board.slug, target.templateId, basePath),
     media: siteUrl(`/pins/${pin.filename}`, basePath),
     description: pin.pinDescription,
   });

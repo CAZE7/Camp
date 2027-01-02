@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BatteryBankSection } from './BatteryBankSection';
+import { InspectorReadOnlyContext } from './InspectorSection';
 import { type NodeDataPatch, type PlannerFlowNode, type TypedNode } from '../nodes/types';
 import { deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
 import { getSystemVoltage } from '../../lib/vde-standards';
@@ -196,11 +197,145 @@ describe('BatteryBankSection — AUD-001 Bank-Erklärung in der Oberfläche', ()
     expect(summary.textContent).toContain('4 Batterien');
   });
 
+  it('lehnt Werte außerhalb 1–64 für bankSeries und bankParallel mit Alert ab und setzt bei Blur zurück', () => {
+    const b1 = battery('b1', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+
+    render(<BatteryBankSection node={asBatteryNode(b1)} nodes={[b1]} onUpdateNodeData={onUpdateNodeData} />);
+
+    const seriesInput = screen.getByLabelText('In Reihe (S)') as HTMLInputElement;
+    const parallelInput = screen.getByLabelText('Parallel (P)') as HTMLInputElement;
+
+    fireEvent.focus(seriesInput);
+    fireEvent.change(seriesInput, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(seriesInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Wert muss zwischen 1 und 64 liegen.');
+
+    fireEvent.blur(seriesInput);
+    expect(seriesInput.value).toBe('2');
+    expect(seriesInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.focus(parallelInput);
+    fireEvent.change(parallelInput, { target: { value: '65' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(parallelInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Wert muss zwischen 1 und 64 liegen.');
+
+    fireEvent.blur(parallelInput);
+    expect(parallelInput.value).toBe('2');
+    expect(parallelInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('lehnt Dezimalzahlen für bankSeries und bankParallel mit Ganzzahl-Hinweis ab', () => {
+    const b1 = battery('b1', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+
+    render(<BatteryBankSection node={asBatteryNode(b1)} nodes={[b1]} onUpdateNodeData={onUpdateNodeData} />);
+
+    const seriesInput = screen.getByLabelText('In Reihe (S)') as HTMLInputElement;
+    const parallelInput = screen.getByLabelText('Parallel (P)') as HTMLInputElement;
+
+    fireEvent.focus(seriesInput);
+    fireEvent.change(seriesInput, { target: { value: '2.5' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(seriesInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte eine ganze Zahl eingeben.');
+
+    fireEvent.blur(seriesInput);
+    expect(seriesInput.value).toBe('2');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.focus(parallelInput);
+    fireEvent.change(parallelInput, { target: { value: '2,5' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(parallelInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte eine ganze Zahl eingeben.');
+
+    fireEvent.blur(parallelInput);
+    expect(parallelInput.value).toBe('2');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('schreibt beim bewussten Leeren undefined ohne Fehlermeldung und ohne Blur-Rollback', () => {
+    const b1 = battery('b1', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+
+    render(<BatteryBankSection node={asBatteryNode(b1)} nodes={[b1]} onUpdateNodeData={onUpdateNodeData} />);
+
+    const seriesInput = screen.getByLabelText('In Reihe (S)') as HTMLInputElement;
+    const parallelInput = screen.getByLabelText('Parallel (P)') as HTMLInputElement;
+
+    fireEvent.focus(seriesInput);
+    fireEvent.change(seriesInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('b1', { bankSeries: undefined });
+    expect(seriesInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.blur(seriesInput);
+    expect(seriesInput.value).toBe('');
+
+    fireEvent.focus(parallelInput);
+    fireEvent.change(parallelInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('b1', { bankParallel: undefined });
+    expect(parallelInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.blur(parallelInput);
+    expect(parallelInput.value).toBe('');
+  });
+
+  it('sperrt die Matrix-Felder im Read-Only-Modus über InspectorReadOnlyContext', () => {
+    const b1 = battery('b1', {
+      nominalVoltage: 12,
+      bankId: '24V-Bank',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    });
+
+    render(
+      <InspectorReadOnlyContext.Provider value={true}>
+        <BatteryBankSection node={asBatteryNode(b1)} nodes={[b1]} onUpdateNodeData={onUpdateNodeData} />
+      </InspectorReadOnlyContext.Provider>
+    );
+
+    expect(screen.getByLabelText('In Reihe (S)')).toBeDisabled();
+    expect(screen.getByLabelText('Parallel (P)')).toBeDisabled();
+  });
+
   it('erklärt Starterbatterien statt Bank-Felder anzubieten', () => {
     const node = battery('starter', { role: 'starter' });
     render(<BatteryBankSection node={asBatteryNode(node)} onUpdateNodeData={onUpdateNodeData} />);
     expect(screen.queryByLabelText('Verschaltung')).toBeNull();
     expect(screen.getByText(/nicht Teil der Aufbaubank/i)).toBeTruthy();
+  });
+
+  it('zeigt bei gemischten Bank-Spannungen keine erfundene Spannung und kein null V an', () => {
+    const b1 = battery('b1', { nominalVoltage: 12, bankId: 'Mix', bankTopology: 'series' });
+    const b2 = battery('b2', { nominalVoltage: 24, bankId: 'Mix', bankTopology: 'series' });
+    render(
+      <BatteryBankSection node={asBatteryNode(b1)} nodes={[b1, b2]} onUpdateNodeData={onUpdateNodeData} />
+    );
+    const summary = screen.getByTestId('battery-bank-summary');
+    expect(summary.textContent).toContain('Unklar (abweichende Spannungen)');
+    expect(summary.textContent).not.toContain('24 V');
+    expect(summary.textContent).not.toContain('null V');
   });
 });
 

@@ -69,7 +69,7 @@ describe('personNode', () => {
       url: siteUrl('/ueber-12v-planer/#autor', ''),
       jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
       description:
-        'Selbstausbauer und Betreiber von 12v-planer.de; Praxiserfahrung aus dem eigenen Ausbau eines Ducato L2H2 mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
+        'Selbstausbauer und Betreiber von 12v-planer.de; nach dem gemeinsamen Ausbau eines VW T6 mit seinem Vater baut er aktuell einen Mercedes Sprinter aus – mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
       knowsLanguage: 'de',
       knowsAbout: [
         'Camper-Selbstausbau',
@@ -99,6 +99,12 @@ describe('organizationNode', () => {
     expect(node['@type']).toBe('Organization');
     expect(node['@id']).toBe(siteNodeId('organization', ''));
     expect(node['name']).toBe(SITE_NAME);
+    expect(node['alternateName']).toEqual([
+      '12v-planer.de',
+      '12V Planer',
+      'Elektroplaner Camper',
+      'elektroplaner-camper.de',
+    ]);
     expect(node['url']).toBe(siteUrl('/', ''));
     expect(node['founder']).toEqual({ '@id': siteNodeId('author', '') });
     expect(node['knowsLanguage']).toBe('de');
@@ -381,12 +387,12 @@ describe('techArticleNode', () => {
       },
     });
 
-    const topicWithoutPath = topicAboutNode(topicOf('ausbau'));
+    const topicWithoutPath = topicAboutNode(topicOf('rechtliches'));
     expect(topicWithoutPath).toEqual({
       '@type': 'DefinedTerm',
-      '@id': siteNodeId('topic-ausbau'),
-      name: topicOf('ausbau').label,
-      description: topicOf('ausbau').summary,
+      '@id': siteNodeId('topic-rechtliches'),
+      name: topicOf('rechtliches').label,
+      description: topicOf('rechtliches').summary,
     });
     expect('url' in topicWithoutPath).toBe(false);
     expect('inDefinedTermSet' in topicWithoutPath).toBe(false);

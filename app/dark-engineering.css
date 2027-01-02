@@ -557,3 +557,44 @@
   color: var(--de-text-high);
   vector-effect: non-scaling-stroke;
 }
+
+/* ---- 16. PRINT — Light-Paper Token Reset -------------------------------- */
+@media print {
+  :root,
+  html.dark,
+  :root[data-theme='dark-engineering'] {
+    color-scheme: light;
+
+    --de-canvas-base: #ffffff;
+    --de-surface-0: #ffffff;
+    --de-surface-1: #fafafa;
+    --de-surface-2: #ffffff;
+    --de-surface-overlay: #ffffff;
+
+    --de-rule: #cfd4d8;
+    --de-rule-strong: #9aa2aa;
+    --de-rule-highlight: #7a838b;
+
+    --de-text-high: #16181a;
+    --de-text-med: #3d434a;
+    --de-text-low: #525960;
+    --de-text-dim: #5c646b;
+
+    --de-accent: #8a3d1d;
+    --de-accent-hover: #8a3d1d;
+    --de-accent-active: #8a3d1d;
+
+    --de-ok: #1e6b4f;
+    --de-warn: #8a5a0a;
+    --de-error: #b3261e;
+    --de-error-bg: #ffffff;
+    --de-error-border: #b3261e;
+    --de-warn-bg: #ffffff;
+    --de-warn-border: #8a5a0a;
+    --de-ok-bg: #ffffff;
+    --de-ok-border: #1e6b4f;
+
+    --de-canvas-grid: #cfd4d8;
+    --de-canvas-grid-strong: #9aa2aa;
+  }
+}

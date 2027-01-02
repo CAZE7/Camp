@@ -58,17 +58,30 @@ describe('ShuntNode Component', () => {
     expect(screen.getByText('Dauerstrom: nicht angegeben')).toBeInTheDocument();
   });
 
-  it('renders rating when provided and allows inline editing', () => {
+  it('renders rating when provided and allows inline editing with a native label', () => {
     render(<ShuntNode id="shunt-1" data={{ rating: 500 }} />);
     const ratingDiv = screen.getByText('Dauerstrom: 500 A');
     expect(ratingDiv).toBeInTheDocument();
 
     fireEvent.doubleClick(ratingDiv);
-    const input = screen.getByDisplayValue('500');
+    const input = screen.getByLabelText(/Dauerstrom:.*A/) as HTMLInputElement;
+    expect(input.value).toBe('500');
     fireEvent.change(input, { target: { value: '300' } });
     fireEvent.blur(input);
 
     expect(mockUpdateNodeData).toHaveBeenCalledWith('shunt-1', { rating: 300 });
+  });
+
+  it('allows inline label editing with a native sr-only label', () => {
+    render(<ShuntNode id="shunt-1" data={{ label: 'SmartShunt' }} />);
+    fireEvent.doubleClick(screen.getByText('SmartShunt'));
+
+    const input = screen.getByLabelText('Batteriemonitor (Shunt) Bezeichnung') as HTMLInputElement;
+    expect(input.value).toBe('SmartShunt');
+    fireEvent.change(input, { target: { value: 'Victron SmartShunt 500A' } });
+    fireEvent.blur(input);
+
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('shunt-1', { label: 'Victron SmartShunt 500A' });
   });
 
   it('applies selected styling when selected is true', () => {

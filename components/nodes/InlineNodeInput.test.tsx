@@ -61,5 +61,44 @@ describe('InlineNodeInput', () => {
     expect(label?.getAttribute('for')).toBe(input.id);
     expect(label?.textContent).toContain('Ladeleistung:');
     expect(label?.textContent).toContain('A');
+    const prefixSpan = label?.querySelector('span');
+    expect(prefixSpan?.className).not.toContain('sr-only');
+  });
+
+  it('versteckt das Präfix bei variant="metric" und hideLabel visuell mit sr-only und behält das native Label', () => {
+    const onChange = vi.fn();
+
+    render(
+      <InlineNodeInput
+        variant="metric"
+        label="Sammelschienen-Belastbarkeit"
+        unit="A"
+        hideLabel
+        className="min-h-8 w-16 rounded border border-border px-1 text-xs"
+        value="1000"
+        onChange={onChange}
+        onBlur={vi.fn()}
+        onKeyDown={vi.fn()}
+      />
+    );
+
+    const input = screen.getByLabelText(/Sammelschienen-Belastbarkeit.*A/) as HTMLInputElement;
+    expect(input).toBeInTheDocument();
+    expect(input.value).toBe('1000');
+    expect(input.className).toContain('min-h-8');
+
+    const label = input.closest('label');
+    expect(label).not.toBeNull();
+    expect(label?.getAttribute('for')).toBe(input.id);
+
+    const spans = label?.querySelectorAll('span') ?? [];
+    expect(spans).toHaveLength(2);
+    expect(spans[0]?.textContent).toBe('Sammelschienen-Belastbarkeit');
+    expect(spans[0]?.className).toContain('sr-only');
+    expect(spans[1]?.textContent).toBe('A');
+    expect(spans[1]?.className).not.toContain('sr-only');
+
+    fireEvent.change(input, { target: { value: '800' } });
+    expect(onChange).toHaveBeenCalledWith('800');
   });
 });

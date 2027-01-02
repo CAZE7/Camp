@@ -10,15 +10,11 @@
  * (`components/seo/LadeboosterVergleichBehavior.tsx`).
  */
 
-import type { Edge, Node } from './domain/graph';
 import {
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
   normalizeEfficiencyFraction,
 } from './domain/converterEfficiency';
-import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import { STANDARD_FUSE_SIZES } from './electrical';
-import { normalizeBatteryChemistry } from './peukert';
-import { toNumber, volts } from './units';
 
 /** Standard-Fahrzeug-Grundlast (Steuergeräte, Licht, Lüftung) in Ampere. */
 export const DEFAULT_VEHICLE_BASE_LOAD_AMPS = 20;
@@ -182,145 +178,4 @@ export function recommendMinimumFuseAmps(currentA: number): number | null {
  */
 export function isDcdcControlSignal(value: unknown): value is DcdcControlSignal {
   return typeof value === 'string' && (DCDC_CONTROL_SIGNALS as readonly string[]).includes(value);
-}
-
-const DECOUPLING_CONVERTER_TYPES = new Set(['dcdcCharger', 'inverter', 'acBatteryCharger']);
-
-const isStarterBattery = (node: Node): boolean => {
-  const data = node.data as Record<string, unknown> | undefined;
-  if (data?.role === 'starter') return true;
-  if (data?.role === 'house') return false;
-  return typeof data?.label === 'string' && /start/i.test(data.label);
-};
-
-const explicitNominalVoltageOf = (node: Node): number | null => {
-  const raw = (node.data as Record<string, unknown> | undefined)?.nominalVoltage;
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
-  return raw;
-};
-
-const chemistryDefaultVoltageOf = (node: Node): number => {
-  const chemistry = normalizeBatteryChemistry((node.data as Record<string, unknown> | undefined)?.chemistry);
-  return chemistry === 'AGM' || chemistry === 'Gel' || chemistry === 'Blei' ? 12.0 : 12.8;
-};
-
-/**
- * Ermittelt die Eingangs- (Starterseite) und Ausgangsspannung (Aufbauseite)
- * eines DC-DC-Ladeboosters anhand der verbundenen Batterien.
- *
- * - Durchläuft DC-Kanten per BFS ab dem Eingang (`edge.target === chargerId`)
- *   bzw. Ausgang (`edge.source === chargerId`), ohne über Wandler hinweg zu
- *   queren.
- * - Ohne Kanten oder ohne erreichbare Batterie auf einer Seite greift der
- *   Fallback auf Starter- bzw. Aufbaubatterien im Plan.
- * - Trägt KEINE der verbundenen Batterien eine explizite `nominalVoltage`,
- *   liefert die Funktion `{ vIn: fallbackSystemVoltageV, vOut: fallbackSystemVoltageV }`
- *   (Verhältnis 1,0 — abwärtskompatibel für bestehende 12-V-Pläne ohne
- *   explizite Spannungsangabe).
- */
-export function resolveDcdcSideVoltages(
-  chargerId: string,
-  nodes: readonly Node[],
-  edges?: readonly Edge[],
-  fallbackSystemVoltageV = 12.8
-): { vIn: number; vOut: number } {
-  const safeFallback =
-    Number.isFinite(fallbackSystemVoltageV) && fallbackSystemVoltageV > 0 ? fallbackSystemVoltageV : 12.8;
-  const nodeById = new Map(nodes.map((n) => [n.id, n]));
-
-  const isDcEdge = (edge: Edge): boolean => {
-    const domain = (edge.data as { edgeDomain?: string } | undefined)?.edgeDomain;
-    return domain !== 'AC_230V' && domain !== 'Solar';
-  };
-
-  const isNegativeHandle = (handle: string | null | undefined): boolean =>
-    handle === 'minus' || handle === 'output_n';
-
-  // Gemeinsame Minus-Sammelschienen verbinden Starter- und Aufbauseite
-  // galvanisch; die Seiten-Auflösung folgt daher ausschließlich Plus- bzw.
-  // unspezifizierten DC-Kanten.
-  const isPositiveOrUnspecifiedDcEdge = (edge: Edge): boolean =>
-    isDcEdge(edge) && !isNegativeHandle(edge.sourceHandle) && !isNegativeHandle(edge.targetHandle);
-
-  const findSideBatteries = (side: 'input' | 'output'): Node[] => {
-    const found: Node[] = [];
-    if (edges && edges.length > 0) {
-      const visited = new Set<string>([chargerId]);
-      const queue: string[] = [];
-      for (const edge of edges) {
-        if (!isPositiveOrUnspecifiedDcEdge(edge)) continue;
-        if (side === 'input' && edge.target === chargerId && !visited.has(edge.source)) {
-          visited.add(edge.source);
-          queue.push(edge.source);
-        } else if (side === 'output' && edge.source === chargerId && !visited.has(edge.target)) {
-          visited.add(edge.target);
-          queue.push(edge.target);
-        }
-      }
-      while (queue.length > 0) {
-        const currentId = queue.shift();
-        if (currentId === undefined) break;
-        const current = nodeById.get(currentId);
-        if (!current) continue;
-        if (current.type === 'battery') {
-          found.push(current);
-          continue;
-        }
-        if (DECOUPLING_CONVERTER_TYPES.has(current.type ?? '')) continue;
-        for (const edge of edges) {
-          if (!isPositiveOrUnspecifiedDcEdge(edge)) continue;
-          const otherId =
-            edge.source === currentId ? edge.target : edge.target === currentId ? edge.source : null;
-          if (otherId === null || visited.has(otherId)) continue;
-          visited.add(otherId);
-          queue.push(otherId);
-        }
-      }
-    }
-    if (found.length > 0) return found;
-    const batteries = nodes.filter((n) => n.type === 'battery');
-    return side === 'input'
-      ? batteries.filter(isStarterBattery)
-      : batteries.filter((b) => !isStarterBattery(b));
-  };
-
-  const hasSeriesDeclaration = nodes.some((node) => {
-    if (node.type !== 'battery') return false;
-    const topology = (node.data as { bankTopology?: unknown } | undefined)?.bankTopology;
-    return topology === 'series' || topology === 'series-parallel';
-  });
-
-  const bankVoltageOf = (battery: Node): number | null => {
-    if (!hasSeriesDeclaration) return null;
-    const bankModel = deriveBatteryBanks(nodes, volts(chemistryDefaultVoltageOf(battery)));
-    const bankId = bankModel.bankOfBattery.get(battery.id);
-    if (!bankId) return null;
-    const bank = bankModel.banks.find((candidate) => candidate.id === bankId);
-    if (!bank || !bank.declared) return null;
-    if (bank.topology !== 'series' && bank.topology !== 'series-parallel') return null;
-    return toNumber(bank.nominalVoltage);
-  };
-
-  const resolvedVoltageOf = (batteries: readonly Node[]): number | null => {
-    for (const battery of batteries) {
-      const bankV = bankVoltageOf(battery);
-      if (bankV !== null) return bankV;
-    }
-    return batteries.map(explicitNominalVoltageOf).find((v): v is number => v !== null) ?? null;
-  };
-
-  const inputBatteries = findSideBatteries('input');
-  const outputBatteries = findSideBatteries('output');
-
-  const inExplicit = resolvedVoltageOf(inputBatteries);
-  const outExplicit = resolvedVoltageOf(outputBatteries);
-
-  if (inExplicit === null && outExplicit === null) {
-    return { vIn: safeFallback, vOut: safeFallback };
-  }
-
-  const vIn = inExplicit ?? (inputBatteries[0] ? chemistryDefaultVoltageOf(inputBatteries[0]) : 12.0);
-  const vOut =
-    outExplicit ?? (outputBatteries[0] ? chemistryDefaultVoltageOf(outputBatteries[0]) : safeFallback);
-  return { vIn, vOut };
 }

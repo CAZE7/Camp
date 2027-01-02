@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useState, useId, useRef } from 'react';
-import { getNumericFieldBounds } from '../../lib/nodeSchema';
+import { getEdgeNumericFieldBounds } from '../../lib/edgeSchema';
+import { getNumericFieldBounds, type NumericFieldBounds } from '../../lib/nodeSchema';
 import { parseDecimalString } from '../../lib/units';
 
 export type ValidationRule = {
@@ -34,27 +35,27 @@ export interface SchemaRuleOptions {
    * erlaubt (z. B. Pflichtfelder wie Leistung, Kapazität oder Nennstrom).
    */
   strictlyPositive?: boolean;
+  /**
+   * Erlaubt `0` als Reset-Wert auch dann, wenn das Schema `allowZero: false`
+   * setzt (z. B. Prüfstrom `i2A`, bei dem `0` den Datenblattwert zurücksetzt).
+   */
+  allowZero?: boolean;
 }
 
-/**
- * Leitet Eingabe-Validierungsregeln direkt aus `NODE_DATA_SCHEMA` ab, damit
- * Live-UI und Persistenz-Schema dieselben Grenzen erzwingen.
- */
-export function buildSchemaRules(
-  nodeType: string,
-  field: string,
+function buildRulesFromBounds(
+  bounds: NumericFieldBounds | null,
   unit?: string,
   options?: SchemaRuleOptions
 ): ValidationRule[] {
-  const bounds = getNumericFieldBounds(nodeType, field);
   if (!bounds) {
     return options?.strictlyPositive ? [COMMON_RULES.strictlyPositive] : [];
   }
 
   const rules: ValidationRule[] = [];
   const unitSuffix = unit ? ` ${unit}` : '';
+  const effectiveAllowZero = options?.allowZero === true ? true : bounds.allowZero;
   const mustBeStrictlyPositive =
-    bounds.min === 0 && (!bounds.allowZero || options?.strictlyPositive === true);
+    bounds.min === 0 && (!effectiveAllowZero || options?.strictlyPositive === true);
 
   if (mustBeStrictlyPositive) {
     rules.push(COMMON_RULES.strictlyPositive);
@@ -75,7 +76,7 @@ export function buildSchemaRules(
       validate: (v: number) => v >= min && v <= max,
       message: `Wert muss zwischen ${formatSchemaNumber(min)} und ${formatSchemaNumber(max)}${unitSuffix} liegen.`,
     });
-    if (!bounds.allowZero && min < 0 && max > 0) {
+    if (!effectiveAllowZero && min < 0 && max > 0) {
       rules.push({
         validate: (v: number) => v !== 0,
         message: 'Wert darf nicht 0 sein.',
@@ -95,7 +96,7 @@ export function buildSchemaRules(
       });
     }
   }
-  if (!bounds.allowZero && (bounds.min === undefined || bounds.min < 0)) {
+  if (!effectiveAllowZero && (bounds.min === undefined || bounds.min < 0)) {
     rules.push({
       validate: (v: number) => v !== 0,
       message: 'Wert darf nicht 0 sein.',
@@ -110,6 +111,31 @@ export function buildSchemaRules(
   }
 
   return rules;
+}
+
+/**
+ * Leitet Eingabe-Validierungsregeln direkt aus `NODE_DATA_SCHEMA` ab, damit
+ * Live-UI und Persistenz-Schema dieselben Grenzen erzwingen.
+ */
+export function buildSchemaRules(
+  nodeType: string,
+  field: string,
+  unit?: string,
+  options?: SchemaRuleOptions
+): ValidationRule[] {
+  return buildRulesFromBounds(getNumericFieldBounds(nodeType, field), unit, options);
+}
+
+/**
+ * Leitet Eingabe-Validierungsregeln direkt aus `EDGE_DATA_SCHEMA` ab, damit
+ * Live-UI und Persistenz-Schema dieselben Grenzen erzwingen.
+ */
+export function buildEdgeSchemaRules(
+  field: string,
+  unit?: string,
+  options?: SchemaRuleOptions
+): ValidationRule[] {
+  return buildRulesFromBounds(getEdgeNumericFieldBounds(field), unit, options);
 }
 
 interface ValidatingInputProps extends Omit<

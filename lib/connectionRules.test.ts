@@ -24,8 +24,18 @@ const nodes = new Map<string, ConnectionNode>(
     node('gray', 'grayWaterTank'),
     node('gray2', 'grayWaterTank'),
     node('fresh', 'freshWaterTank'),
+    node('fresh2', 'freshWaterTank'),
     node('sink', 'sink'),
+    node('sink2', 'sink'),
+    node('shower', 'shower'),
+    node('shower2', 'shower'),
     node('pump', 'pump'),
+    node('accumulator', 'accumulator'),
+    node('preFilter', 'preFilter'),
+    node('boiler', 'boiler'),
+    node('mixingValve', 'mixingValve'),
+    node('drinkingFilter', 'drinkingFilter'),
+    node('frostDrain', 'frostDrain'),
     // AUDIT V1: Typen, die der Planer nicht (oder nicht hier) kennt.
     node('roofwin', 'roofWindow'),
     node('conduit', 'conduit'),
@@ -112,12 +122,32 @@ describe('ARCH-002 — Verbindungsregeln als reine Funktion (lib/connectionRules
     expect(check(conn('bat', 'con', 'minus', 'minus'), { activeEdges: existing })).toBe(true);
   });
 
-  it('Wasser-Modus: Grauwasser → Spüle ist blockiert, Rest erlaubt', () => {
-    expect(check(conn('gray', 'sink'), { viewMode: 'water' })).toBe(false);
-    // Vorher stand hier `conn('gray', 'gray')` → true: dieselbe Knoten-ID auf
-    // beiden Seiten, also ein Self-Loop. Der Test belegte damit unbeabsichtigt
-    // das fail-open-Verhalten (AUDIT V1). Erlaubt ist eine echte Verbindung.
+  it('Wasser-Modus: Grauwasser-Ausgänge dürfen nur in einen Grauwassertank führen', () => {
+    const graySources = ['gray', 'sink', 'shower'] as const;
+    const nonGrayTargets = [
+      'fresh',
+      'pump',
+      'accumulator',
+      'preFilter',
+      'boiler',
+      'mixingValve',
+      'drinkingFilter',
+      'frostDrain',
+      'sink2',
+      'shower2',
+    ] as const;
+
+    for (const source of graySources) {
+      for (const target of nonGrayTargets) {
+        expect(check(conn(source, target), { viewMode: 'water' }), `${source} -> ${target}`).toBe(false);
+      }
+    }
+
+    // Erlaubte Verbindungen: Frischwasser-Pfad, Abfluss in Grauwassertank, Dual-Tank-Verkettung
     expect(check(conn('fresh', 'pump'), { viewMode: 'water' })).toBe(true);
+    expect(check(conn('fresh', 'fresh2'), { viewMode: 'water' })).toBe(true);
+    expect(check(conn('sink', 'gray'), { viewMode: 'water' })).toBe(true);
+    expect(check(conn('shower', 'gray'), { viewMode: 'water' })).toBe(true);
     expect(check(conn('gray', 'gray2'), { viewMode: 'water' })).toBe(true);
   });
 });
@@ -204,6 +234,67 @@ describe('V1 — Verbindungsregeln sind deny-by-default', () => {
     expect(check(conn('minusRail', 'plusRail', 'minus', 'minus'))).toBe(false);
     // Positivkontrolle: gleiche Rolle und unbekannte Rolle bleiben erlaubt.
     expect(check(conn('plusRail', 'unlabeledRail', 'plus', 'plus'))).toBe(true);
+  });
+
+  it('erzwingt DC-Polaritätsregeln für ein- und zweipolige Sammelschienen nach Preset-Wechsel', () => {
+    const swapNodes = new Map<string, ConnectionNode>(
+      [
+        node('bat', 'battery'),
+        node('powerBarNeg', 'busbar', {
+          label: 'Blue Sea PowerBar 600A',
+          role: 'negative',
+          rating: 600,
+          presetId: 'blue-sea-powerbar-600a',
+        }),
+        node('powerBarPos', 'busbar', {
+          label: 'Blue Sea PowerBar 600A',
+          role: 'positive',
+          rating: 600,
+          presetId: 'blue-sea-powerbar-600a',
+        }),
+        node('dualBus', 'busbar', {
+          label: 'Blue Sea DualBus Plus 150A',
+          role: 'dual',
+          rating: 150,
+          presetId: 'blue-sea-dualbus-plus-150a',
+        }),
+      ].map((n) => [n.id, n])
+    );
+    const evalSwap = (connection: ReturnType<typeof conn>) =>
+      evaluateConnection({
+        connection,
+        getNode: (id) => swapNodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      });
+
+    // Negative PowerBar 600A: Minus erlaubt, Plus abgelehnt
+    expect(evalSwap(conn('bat', 'powerBarNeg', 'minus', 'minus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'powerBarNeg', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+
+    // Positive PowerBar 600A: Plus erlaubt, Minus abgelehnt
+    expect(evalSwap(conn('bat', 'powerBarPos', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'powerBarPos', 'minus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+
+    // Plus-PowerBar ↔ Minus-PowerBar bleibt Kurzschluss
+    expect(evalSwap(conn('powerBarPos', 'powerBarNeg', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'busbar-short-circuit',
+    });
+
+    // DualBus Plus 150A (role: 'dual'): beide Pole erlaubt, Kreuzpolung weiter blockiert
+    expect(evalSwap(conn('bat', 'dualBus', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'dualBus', 'minus', 'minus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'dualBus', 'plus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
   });
 
   it('Polarität kommt aus der Rollen-Tabelle, nicht aus dem Handle-Namen', () => {
@@ -393,11 +484,32 @@ describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
     });
   });
 
-  it('meldet Grauwasser → Spüle als water-direction', () => {
-    expect(evalConn(conn('gray', 'sink'), { viewMode: 'water' })).toEqual({
-      allowed: false,
-      reason: 'water-direction',
-    });
+  it('meldet Grauwasser-Rückfluss aus Tank, Spüle oder Dusche als water-direction', () => {
+    const graySources = ['gray', 'sink', 'shower'] as const;
+    const nonGrayTargets = [
+      'fresh',
+      'pump',
+      'accumulator',
+      'preFilter',
+      'boiler',
+      'mixingValve',
+      'drinkingFilter',
+      'frostDrain',
+      'sink2',
+      'shower2',
+    ] as const;
+
+    for (const source of graySources) {
+      for (const target of nonGrayTargets) {
+        expect(evalConn(conn(source, target), { viewMode: 'water' }), `${source} -> ${target}`).toEqual({
+          allowed: false,
+          reason: 'water-direction',
+        });
+      }
+      expect(evalConn(conn(source, 'gray2'), { viewMode: 'water' }), `${source} -> gray2`).toEqual({
+        allowed: true,
+      });
+    }
   });
 
   it('meldet AC/DC-Mischung als ac-dc-mismatch', () => {
@@ -439,6 +551,42 @@ describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
 
   it('meldet inkompatible Batterie-Chemien als incompatible-battery-chemistry', () => {
     expect(evalConn(conn('lifelife', 'agm', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'incompatible-battery-chemistry',
+    });
+  });
+
+  it('meldet ungleiche Nennspannungen bei parallelen Batterien als incompatible-battery-voltage', () => {
+    const voltageNodes = new Map<string, ConnectionNode>([
+      ['b12', node('b12', 'battery', { chemistry: 'LiFePO4', nominalVoltage: 12.8 })],
+      ['b12b', node('b12b', 'battery', { chemistry: 'LiFePO4', nominalVoltage: 12.8 })],
+      ['b24', node('b24', 'battery', { chemistry: 'LiFePO4', nominalVoltage: 25.6 })],
+      ['b24agm', node('b24agm', 'battery', { chemistry: 'AGM', nominalVoltage: 24 })],
+    ]);
+    const evalV = (c: ReturnType<typeof conn>) =>
+      evaluateConnection({
+        connection: c,
+        getNode: (id) => voltageNodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      });
+
+    // 12,8 V LiFePO4 ‖ 25,6 V LiFePO4 → blockiert als incompatible-battery-voltage
+    expect(evalV(conn('b12', 'b24', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'incompatible-battery-voltage',
+    });
+    expect(evalV(conn('b12', 'b24', 'minus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'incompatible-battery-voltage',
+    });
+
+    // Gleiche Nennspannung + gleiche Chemie + gleiche Polarität → erlaubt
+    expect(evalV(conn('b12', 'b12b', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalV(conn('b12', 'b12b', 'minus', 'minus'))).toEqual({ allowed: true });
+
+    // Bei abweichender Chemie bleibt incompatible-battery-chemistry vorrangig
+    expect(evalV(conn('b12', 'b24agm', 'plus', 'plus'))).toEqual({
       allowed: false,
       reason: 'incompatible-battery-chemistry',
     });

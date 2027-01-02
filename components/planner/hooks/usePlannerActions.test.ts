@@ -14,8 +14,18 @@ import {
   type PlannerProjectContent,
 } from '../../../store/projectFile';
 import type { ProjectSnapshotStore } from '../../../store/projectLibraryDb';
-import type { MinimalStorage } from '../../../lib/storageKeys';
-import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
+import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../../../lib/storageKeys';
+import { sanitizeCustomPresetList, type CustomHardwarePreset } from '../../../lib/domain/customPresets';
+import {
+  addCustomPresetToLibrary,
+  resetCustomPresetsCacheForTests,
+  useCustomPresets,
+} from '../../sidebar/useCustomPresets';
+import {
+  clearCableRoutes,
+  publishCableRouteFinalValidation,
+  publishCableRouteGeneration,
+} from '../../edges/utils/cableRouteStore';
 import { validateFinalRouting } from '../../../lib/routing/finalValidation';
 
 const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(false));
@@ -340,6 +350,298 @@ describe('usePlannerActions — Projekt öffnen (.json) mit Projektbibliothek', 
     const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
     expect(feedback?.type).toBe('success');
     expect(feedback?.message).toContain('Projekt „plan.json“ geöffnet');
+  });
+});
+
+describe('usePlannerActions — Projekt öffnen mit Custom-Presets (Commit & Store-Sync)', () => {
+  function setupLibrary(options?: { indexedDbAvailable?: boolean }) {
+    const indexedDbAvailable = options?.indexedDbAvailable ?? true;
+    const manifestMap = new Map<string, string>();
+    const manifestStorage: MinimalStorage = {
+      getItem: (k) => manifestMap.get(k) ?? null,
+      setItem: (k, v) => {
+        manifestMap.set(k, v);
+      },
+      removeItem: (k) => {
+        manifestMap.delete(k);
+      },
+    };
+    const records = new Map<string, PlannerProjectContent>();
+    const snapshotStore: ProjectSnapshotStore = {
+      isAvailable: () => indexedDbAvailable,
+      openCheck: () =>
+        indexedDbAvailable ? Promise.resolve() : Promise.reject(new Error('IndexedDB unavailable')),
+      get: (id) => {
+        const found = records.get(id);
+        return Promise.resolve(found ? sanitizePlannerProjectContent(found) : null);
+      },
+      put: (id, content) => {
+        records.set(id, sanitizePlannerProjectContent(content));
+        return Promise.resolve();
+      },
+      delete: (id) => {
+        records.delete(id);
+        return Promise.resolve();
+      },
+    };
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+  }
+
+  function makeCustomPreset(id: string, label: string, model = 'LF280K'): CustomHardwarePreset {
+    const { presets } = sanitizeCustomPresetList([
+      {
+        id,
+        type: 'battery',
+        label,
+        manufacturer: 'EVE',
+        model,
+        data: { capacity: 280, nominalVoltage: 12.8 },
+      },
+    ]);
+    const preset = presets[0];
+    if (!preset) {
+      throw new Error('Test custom preset fixture failed validation');
+    }
+    return preset;
+  }
+
+  function projectJsonWithCustomPresets(customPresets: CustomHardwarePreset[]): string {
+    return serializePlannerProject({
+      viewMode: 'electric',
+      season: 'winter',
+      nodes: [
+        {
+          id: 'imported-bat',
+          type: 'battery',
+          position: { x: 80, y: 80 },
+          data: {
+            label: 'Forum-Batterie',
+            capacity: 280,
+            voltage: 12,
+            presetId: customPresets[0]?.id,
+          },
+        },
+      ],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      customPresets,
+    });
+  }
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+    resetCustomPresetsCacheForTests();
+    usePlannerStore.getState().exitReadOnlyShare();
+    usePlannerStore.getState().clearPlan();
+    setupLibrary({ indexedDbAvailable: true });
+    await useProjectLibraryStore.getState().initialize();
+  });
+
+  it('aktualisiert aktive useCustomPresets-Subscriber nach bestätigtem Import als neues Projekt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('shared-bat-new', 'Geteilte 280Ah Batterie');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'shared-new.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('new');
+
+    const { result: presetsHook } = renderHook(() => useCustomPresets());
+    expect(presetsHook.current.presets).toEqual([]);
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    expect(presetsHook.current.presets.map((p) => p.id)).toEqual(['shared-bat-new']);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toContain('shared-bat-new');
+  });
+
+  it('aktualisiert aktive Subscriber bei „replace“ und behält lokale Presets mit gleicher ID unverändert', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const localPreset = addCustomPresetToLibrary({
+      type: 'battery',
+      label: 'Meine bearbeitete Batterie',
+      manufacturer: 'Eigenbau',
+      model: 'Local-Edit',
+      data: { capacity: 310, nominalVoltage: 12.8 },
+    });
+    const conflictingPreset = makeCustomPreset(localPreset.id, 'Fremde Batterie', 'Remote-Overwrite');
+    const newPreset = makeCustomPreset('shared-bat-replace', 'Neue Replace-Batterie');
+
+    pickTextFile.mockResolvedValueOnce({
+      name: 'shared-replace.json',
+      text: projectJsonWithCustomPresets([conflictingPreset, newPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('replace');
+
+    const { result: presetsHook } = renderHook(() => useCustomPresets());
+    expect(presetsHook.current.presets).toHaveLength(1);
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    expect(presetsHook.current.presets).toHaveLength(2);
+    expect(presetsHook.current.presets.find((p) => p.id === localPreset.id)?.label).toBe(
+      'Meine bearbeitete Batterie'
+    );
+    expect(presetsHook.current.presets.find((p) => p.id === localPreset.id)?.model).toBe('Local-Edit');
+    expect(presetsHook.current.presets.find((p) => p.id === 'shared-bat-replace')?.label).toBe(
+      'Neue Replace-Batterie'
+    );
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn der Importdialog abgebrochen wird', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('cancelled-preset', 'Abgebrochenes Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'cancelled.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('cancel');
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const { result: presetsHook } = renderHook(() => useCustomPresets());
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    expect(presetsHook.current.presets).toEqual([]);
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn requestConfirm abgelehnt wird', async () => {
+    setupLibrary({ indexedDbAvailable: false });
+    await useProjectLibraryStore.getState().initialize();
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+
+    const importedPreset = makeCustomPreset('declined-confirm-preset', 'Abgelehntes Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'declined.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestConfirm.mockResolvedValueOnce(false);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn importProjectAsNew fehlschlägt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('failed-library-preset', 'Fehlgeschlagenes Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'failed-lib.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('new');
+    vi.spyOn(useProjectLibraryStore.getState(), 'importProjectAsNew').mockResolvedValueOnce(null);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn canMutatePlan vor dem Commit entfällt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('readonly-race-preset', 'ReadOnly-Race-Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'readonly-race.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockImplementationOnce(() => {
+      usePlannerStore.getState().enterReadOnlyShare({
+        viewMode: 'electric',
+        season: 'summer',
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+      return Promise.resolve('replace');
+    });
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    act(() => {
+      usePlannerStore.getState().exitReadOnlyShare();
+    });
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn importProject false zurückgibt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('rejected-import-preset', 'Abgelehnter Plan');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'rejected-import.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('replace');
+    vi.spyOn(usePlannerStore.getState(), 'importProject').mockReturnValueOnce(false);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 });
 
@@ -1933,5 +2235,256 @@ describe('usePlannerActions — Zentrale Sperrbegründungen über alle Zustände
     expect(align?.title).toBe(PLANNER_DISABLED_COPY.alignMinSelectionReason);
     expect(distribute?.disabled).toBe(true);
     expect(distribute?.title).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
+  });
+
+  it('setzt exportMenuDisabled und autoWireMenuDisabled bei laufenden Aktionen, während exportDisabled und autoWireDisabled auf gefülltem Plan false bleiben', async () => {
+    let resolveExport!: (val: { type: 'success' | 'error' | 'info'; message: string }) => void;
+    exportPlanImageMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExport = resolve;
+        })
+    );
+
+    const { result, unmount } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    // Ruhezustand auf gefülltem Elektrikplan: alle vier Flags false.
+    expect(result.current.busy).toBeNull();
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.exportMenuDisabled).toBe(false);
+    expect(result.current.autoWireMenuDisabled).toBe(false);
+
+    // Laufender Export (`busy === 'export'`): beide Menü-Flags true, Toolbar-Flags unverändert false.
+    let exportPromise!: Promise<void>;
+    act(() => {
+      exportPromise = result.current.exportImage();
+    });
+    expect(result.current.busy).toBe('export');
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.exportMenuDisabled).toBe(true);
+    expect(result.current.autoWireMenuDisabled).toBe(true);
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      resolveExport({ type: 'success', message: 'fertig' });
+      await exportPromise;
+    });
+    expect(result.current.busy).toBeNull();
+    expect(result.current.exportMenuDisabled).toBe(false);
+    expect(result.current.autoWireMenuDisabled).toBe(false);
+
+    // Nicht-Export-Aktion (`busy === 'wire'`): nur autoWireMenuDisabled true, Export bleibt frei.
+    act(() => {
+      result.current.runAutoWire();
+    });
+    expect(result.current.busy).toBe('wire');
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.exportMenuDisabled).toBe(false);
+    expect(result.current.autoWireMenuDisabled).toBe(true);
+
+    unmount();
+  });
+
+  it('sperrt Layout- und Kabeloptimierungs-Einträge in Werkzeuge und Überlauf für alle aktiven busy-Zustände mit busyReason/busyHint', async () => {
+    vi.useFakeTimers();
+    try {
+      publishCableRouteGeneration({
+        hash: 'busy-test-hash',
+        generation: 1,
+        revision: 1,
+        allowed: true,
+        converged: true,
+        state: 'valid',
+      });
+
+      let resolveExport!: (val: { type: 'success' | 'error' | 'info'; message: string }) => void;
+      exportPlanImageMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveExport = resolve;
+          })
+      );
+
+      let resolveLayoutV2!: (val: { applied: boolean; engine?: 'elk' | 'grid'; reason?: string }) => void;
+      const originalOnLayoutV2 = usePlannerStore.getState().onLayoutV2;
+      const originalOnLayout = usePlannerStore.getState().onLayout;
+      const onLayoutV2Spy = vi.fn(
+        () =>
+          new Promise<{ applied: boolean; engine?: 'elk' | 'grid'; reason?: string }>((resolve) => {
+            resolveLayoutV2 = resolve;
+          })
+      );
+      const onLayoutSpy = vi.fn();
+      usePlannerStore.setState({
+        onLayoutV2: onLayoutV2Spy as never,
+        onLayout: onLayoutSpy as never,
+      });
+
+      const { result, unmount } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      const assertLayoutAndRoutingBusy = (expectedBusy: string) => {
+        expect(result.current.busy).toBe(expectedBusy);
+        expect(result.current.layoutMenuDisabled).toBe(true);
+        expect(result.current.optimizeRoutingMenuDisabled).toBe(true);
+        for (const menuGroups of [result.current.menus.werkzeuge, result.current.overflow]) {
+          const layoutV2 = findItem(menuGroups, (i) => i.testId === 'action-layout-v2-menu');
+          const gridLayout = findItem(menuGroups, (i) => i.testId === 'action-layout');
+          const optimizeRouting = findItem(menuGroups, (i) => i.testId === 'action-optimize-routing');
+          expect(layoutV2?.disabled).toBe(true);
+          expect(layoutV2?.title).toBe(PLANNER_DISABLED_COPY.busyReason);
+          expect(layoutV2?.hint).toBe(PLANNER_DISABLED_COPY.busyHint);
+          expect(gridLayout?.disabled).toBe(true);
+          expect(gridLayout?.title).toBe(PLANNER_DISABLED_COPY.busyReason);
+          expect(gridLayout?.hint).toBe(PLANNER_DISABLED_COPY.busyHint);
+          expect(optimizeRouting?.disabled).toBe(true);
+          expect(optimizeRouting?.title).toBe(PLANNER_DISABLED_COPY.busyReason);
+          expect(optimizeRouting?.hint).toBe(PLANNER_DISABLED_COPY.busyHint);
+        }
+      };
+
+      const assertLayoutAndRoutingReady = () => {
+        expect(result.current.busy).toBeNull();
+        expect(result.current.layoutMenuDisabled).toBe(false);
+        expect(result.current.optimizeRoutingMenuDisabled).toBe(false);
+      };
+
+      try {
+        assertLayoutAndRoutingReady();
+
+        // 1. busy === 'export'
+        let exportPromise!: Promise<void>;
+        act(() => {
+          exportPromise = result.current.exportImage();
+        });
+        assertLayoutAndRoutingBusy('export');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+          resolveExport({ type: 'success', message: 'fertig' });
+          await exportPromise;
+        });
+        assertLayoutAndRoutingReady();
+
+        // 2. busy === 'wire'
+        act(() => {
+          result.current.runAutoWire();
+        });
+        assertLayoutAndRoutingBusy('wire');
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        assertLayoutAndRoutingReady();
+
+        // 3. busy === 'layout'
+        act(() => {
+          result.current.runGridLayout();
+        });
+        assertLayoutAndRoutingBusy('layout');
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        assertLayoutAndRoutingReady();
+
+        // 4. busy === 'layoutV2'
+        let layoutV2Promise!: Promise<void>;
+        act(() => {
+          layoutV2Promise = result.current.runLayoutV2();
+        });
+        assertLayoutAndRoutingBusy('layoutV2');
+        await act(async () => {
+          resolveLayoutV2({ applied: true, engine: 'elk' });
+          await layoutV2Promise;
+        });
+        assertLayoutAndRoutingReady();
+
+        // 5. busy === 'check'
+        act(() => {
+          result.current.runCheck();
+        });
+        assertLayoutAndRoutingBusy('check');
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        assertLayoutAndRoutingReady();
+      } finally {
+        unmount();
+        usePlannerStore.setState({
+          onLayoutV2: originalOnLayoutV2,
+          onLayout: originalOnLayout,
+        });
+      }
+    } finally {
+      clearCableRoutes();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignoriert parallele runLayoutV2- und runGridLayout-Aufrufe während eines laufenden Layout-Laufs und behält busy bis zum Abschluss', async () => {
+    let resolveLayoutV2!: (val: { applied: boolean; engine?: 'elk' | 'grid'; reason?: string }) => void;
+    const originalOnLayoutV2 = usePlannerStore.getState().onLayoutV2;
+    const originalOnLayout = usePlannerStore.getState().onLayout;
+    const onLayoutV2Spy = vi.fn(
+      () =>
+        new Promise<{ applied: boolean; engine?: 'elk' | 'grid'; reason?: string }>((resolve) => {
+          resolveLayoutV2 = resolve;
+        })
+    );
+    const onLayoutSpy = vi.fn();
+    usePlannerStore.setState({
+      onLayoutV2: onLayoutV2Spy as never,
+      onLayout: onLayoutSpy as never,
+    });
+
+    const { result, unmount } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    try {
+      let firstRun!: Promise<void>;
+      let secondRun!: Promise<void>;
+      act(() => {
+        firstRun = result.current.runLayoutV2();
+        // Synchroner zweiter Aufruf im selben Tick und Raster-Layout mitten im Lauf
+        secondRun = result.current.runLayoutV2();
+        result.current.runGridLayout();
+      });
+
+      await act(async () => {
+        await secondRun;
+      });
+
+      expect(onLayoutV2Spy).toHaveBeenCalledTimes(1);
+      expect(onLayoutSpy).not.toHaveBeenCalled();
+      expect(result.current.busy).toBe('layoutV2');
+
+      // Weiterer Aufruf nach dem Render bleibt ebenfalls blockiert
+      act(() => {
+        void result.current.runLayoutV2();
+        result.current.runGridLayout();
+      });
+      expect(onLayoutV2Spy).toHaveBeenCalledTimes(1);
+      expect(onLayoutSpy).not.toHaveBeenCalled();
+      expect(result.current.busy).toBe('layoutV2');
+
+      await act(async () => {
+        resolveLayoutV2({ applied: true, engine: 'elk' });
+        await firstRun;
+      });
+
+      expect(result.current.busy).toBeNull();
+      expect(result.current.layoutMenuDisabled).toBe(false);
+    } finally {
+      unmount();
+      usePlannerStore.setState({
+        onLayoutV2: originalOnLayoutV2,
+        onLayout: originalOnLayout,
+      });
+    }
   });
 });

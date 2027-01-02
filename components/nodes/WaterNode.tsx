@@ -1,7 +1,8 @@
 'use client';
 import React from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type PlannerNodeProps, type WaterNodeData } from './types';
+import { WaterTerminal } from './WaterTerminal';
 
 function formatWaterNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1).replace('.', ',');
@@ -91,62 +92,24 @@ const WaterNode = function ({ data, isConnectable, selected, type }: PlannerNode
       )}
 
       {/* Target handle (Input) */}
-      <Handle
+      <WaterTerminal
+        nodeType={type}
+        id="in"
         type="target"
         position={Position.Left}
-        id="in"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+        top="50%"
+      />
 
       {/* Source handle (Output) */}
-      <Handle
+      <WaterTerminal
+        nodeType={type}
+        id="out"
         type="source"
         position={Position.Right}
-        id="out"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+        top="50%"
+      />
     </div>
   );
 };

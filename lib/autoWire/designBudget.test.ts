@@ -428,4 +428,105 @@ describe('evaluateDesignBudget — DC-Backbone-Verteilung (Hauptschalter, Plus/M
     expect(verdict.notAssessable.some((msg) => msg.includes('Smart Shunt'))).toBe(true);
     expect(verdict.assessment).toBe('not-assessable');
   });
+
+  describe('Sicherungsverteiler (fusedBusbar) im DC-Backbone', () => {
+    const fusedBusbarBackbonePlan = (options: { rating?: unknown } = {}) => {
+      const nodes: Node[] = [
+        battery({ bmsContinuousDischarge: 200, bmsContinuousCharge: 200 }),
+        {
+          id: 'sw',
+          type: 'mainSwitch',
+          position: { x: 150, y: 0 },
+          data: { label: 'Hauptschalter', rating: 300 },
+        },
+        {
+          id: 'shunt',
+          type: 'shunt',
+          position: { x: 150, y: 120 },
+          data: { label: 'Smart Shunt', rating: 500 },
+        },
+        {
+          id: 'lynx',
+          type: 'fusedBusbar',
+          position: { x: 320, y: 60 },
+          data: {
+            label: 'Lynx Distributor',
+            ...(options.rating !== undefined ? { rating: options.rating } : {}),
+          },
+        },
+        {
+          id: 'inv',
+          type: 'inverter',
+          position: { x: 600, y: 60 },
+          data: { label: '1500-W-Wechselrichter', continuousPower: 1500, watts: 1500 },
+        },
+      ];
+      const cable = (
+        id: string,
+        source: string,
+        target: string,
+        sourceHandle: string,
+        targetHandle: string,
+        extra = {}
+      ): CableEdge => ({
+        id,
+        source,
+        target,
+        sourceHandle,
+        targetHandle,
+        data: { edgeDomain: 'DC_12V', crossSection: 120, length: 0.5, ...extra },
+      });
+      const edges: CableEdge[] = [
+        cable('e-bat-sw', 'bat', 'sw', 'plus', 'plus', { fuseSize: 200 }),
+        cable('e-sw-lynx', 'sw', 'lynx', 'plus', 'plus'),
+        cable('e-bat-shunt', 'bat', 'shunt', 'minus', 'minus'),
+        cable('e-shunt-lynx', 'shunt', 'lynx', 'minus', 'minus'),
+        cable('e-lynx-inv-plus', 'lynx', 'inv', 'slot-1-plus', 'plus'),
+        cable('e-lynx-inv-minus', 'lynx', 'inv', 'slot-1-minus', 'minus'),
+      ];
+      return { nodes, edges };
+    };
+
+    it('erkennt überlasteten 100-A-Sicherungsverteiler als Engpass und meldet AUTO-BUDGET-001', () => {
+      const { nodes, edges } = fusedBusbarBackbonePlan({ rating: 100 });
+      const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+
+      expect(verdict.requiredCurrent).toBeGreaterThan(140);
+      expect(verdict.componentLimit).toBe(100);
+      expect(verdict.budget.limitedBy).toBe('component');
+      expect(verdict.budget.allowedCurrent).toBe(100);
+      expect(verdict.feasibility.feasible).toBe(false);
+      expect(verdict.assessment).toBe('critical');
+
+      const collector = createConflictCollector();
+      addDesignBudgetConflicts(nodes, edges, SYS_VOLTAGE, 'bat', collector);
+      const conflict = collector
+        .report()
+        .conflicts.find((item) => item.ruleId === DESIGN_BUDGET_RULES.otherLimit);
+      expect(conflict).toBeDefined();
+      expect(conflict?.message).toContain('100 A');
+    });
+
+    it('meldet fehlende Dauerstrom-Angabe am Sicherungsverteiler einmalig in notAssessable', () => {
+      const { nodes, edges } = fusedBusbarBackbonePlan({ rating: undefined });
+      const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+
+      const lynxNotices = verdict.notAssessable.filter((msg) => msg.includes('Lynx Distributor'));
+      expect(lynxNotices).toHaveLength(1);
+      expect(lynxNotices[0]).toContain('Sicherungsverteiler „Lynx Distributor“');
+      expect(lynxNotices[0]).toContain('zulässiger Dauerstrom fehlt');
+      expect(verdict.assessment).toBe('not-assessable');
+    });
+
+    it('verwirft ungültigen Dauerstrom am Sicherungsverteiler ohne doppelte Fehlend-Meldung', () => {
+      const { nodes, edges } = fusedBusbarBackbonePlan({ rating: '100 A' });
+      const verdict = evaluateDesignBudget(nodes, edges, SYS_VOLTAGE, 'bat');
+
+      expect(
+        verdict.notAssessable.some((msg) => msg.includes('Bauteil „lynx“') && msg.includes('rating'))
+      ).toBe(true);
+      expect(verdict.notAssessable.some((msg) => msg.includes('zulässiger Dauerstrom fehlt'))).toBe(false);
+      expect(verdict.assessment).toBe('not-assessable');
+    });
+  });
 });
