@@ -678,21 +678,33 @@ const KASTENWAGEN_EDGE_DATA: Record<string, CableEdgeData> = {
 export const TEMPLATE_KASTENWAGEN = {
   nodes: [
     ...cloneTemplateNodes(TEMPLATE_ALLROUNDER.nodes).map((node) => {
-      if (node.id === 'solar-1') {
+      const layoutOverrides: Record<string, { x: number; y: number }> = {
+        'busbar-minus': { x: 380, y: 660 },
+        'ground-1': { x: 380, y: 860 },
+        'fusebox-1': { x: 700, y: 200 },
+        'inverter-1': { x: 700, y: 460 },
+        'cons-fridge': { x: 1040, y: 40 },
+        'cons-pump': { x: 1040, y: 240 },
+        'cons-light': { x: 1040, y: 440 },
+        'cons-230v': { x: 1040, y: 640 },
+      };
+      const nextPos = layoutOverrides[node.id];
+      const positioned = nextPos ? { ...node, position: nextPos } : node;
+      if (positioned.id === 'solar-1') {
         return {
-          ...node,
-          data: { ...node.data, label: '200W Solar', watts: 200, amps: 11.1, isc: 11.7 },
+          ...positioned,
+          data: { ...positioned.data, label: '200W Solar', watts: 200, amps: 11.1, isc: 11.7 },
         };
       }
-      if (node.id === 'fusebox-1') {
-        return { ...node, data: { ...node.data, rating: 40, fuseType: 'mrbf' } };
+      if (positioned.id === 'fusebox-1') {
+        return { ...positioned, data: { ...positioned.data, rating: 40, fuseType: 'mrbf' } };
       }
-      return node;
+      return positioned;
     }),
     {
       id: 'shunt-1',
       type: 'shunt',
-      position: { x: 230, y: 620 },
+      position: { x: 80, y: 660 },
       data: { label: 'Smart Shunt', rating: 500 },
     },
   ] as Node[],
@@ -775,7 +787,7 @@ export const TEMPLATE_AUTARK_24V = {
     {
       id: 'shunt-1',
       type: 'shunt',
-      position: { x: 230, y: 688 },
+      position: { x: 80, y: 800 },
       data: { label: 'Smart Shunt', rating: 500 },
     },
     {
@@ -1099,7 +1111,7 @@ export const TEMPLATE_AUTARK_48V = {
     {
       id: 'shunt-1',
       type: 'shunt',
-      position: { x: 230, y: 688 },
+      position: { x: 80, y: 800 },
       data: { label: 'Smart Shunt', rating: 500 },
     },
     {
@@ -1417,19 +1429,19 @@ export const TEMPLATE_NVS_230V = {
     {
       id: 'ac-charger-1',
       type: 'acBatteryCharger',
-      position: { x: 380, y: 160 },
+      position: { x: 380, y: 120 },
       data: { label: '230-V-Ladegerät 20 A', amps: 20 },
     },
     {
       id: 'busbar-plus',
       type: 'busbar',
-      position: { x: 380, y: 340 },
+      position: { x: 380, y: 360 },
       data: { label: 'Plus Busbar', rating: 250 },
     },
     {
       id: 'busbar-minus',
       type: 'busbar',
-      position: { x: 380, y: 520 },
+      position: { x: 380, y: 580 },
       data: { label: 'Minus Busbar', rating: 250 },
     },
     {
@@ -1450,7 +1462,7 @@ export const TEMPLATE_NVS_230V = {
       position: { x: 980, y: 120 },
       data: { label: '230-V-Steckdosenkreis', watts: 500, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 720 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 780 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1630,7 +1642,7 @@ export const TEMPLATE_EBL_RETROFIT = {
     {
       id: 'shunt-1',
       type: 'shunt',
-      position: { x: 230, y: 688 },
+      position: { x: 80, y: 800 },
       data: { label: 'Smart Shunt', rating: 500 },
     },
     {
@@ -1654,19 +1666,19 @@ export const TEMPLATE_EBL_RETROFIT = {
     {
       id: 'busbar-plus',
       type: 'busbar',
-      position: { x: 640, y: 496 },
+      position: { x: 660, y: 496 },
       data: { label: 'Plus Busbar', rating: 250 },
     },
     {
       id: 'busbar-minus',
       type: 'busbar',
-      position: { x: 640, y: 688 },
+      position: { x: 660, y: 700 },
       data: { label: 'Minus Busbar', rating: 250 },
     },
     {
       id: 'ebl-block',
       type: 'electroblock',
-      position: { x: 900, y: 240 },
+      position: { x: 960, y: 240 },
       data: {
         label: DEFAULT_EBL_MODEL.label,
         presetId: DEFAULT_EBL_MODEL.id,
@@ -1685,22 +1697,22 @@ export const TEMPLATE_EBL_RETROFIT = {
     {
       id: 'cons-fridge',
       type: 'consumer',
-      position: { x: 1180, y: 80 },
+      position: { x: 1280, y: 60 },
       data: { label: 'Kompressorkühlschrank', watts: 60, hours: 8 },
     },
     {
       id: 'cons-heat',
       type: 'consumer',
-      position: { x: 1180, y: 240 },
+      position: { x: 1280, y: 240 },
       data: { label: 'Standheizung', watts: 40, hours: 4 },
     },
     {
       id: 'cons-light',
       type: 'consumer',
-      position: { x: 1180, y: 400 },
+      position: { x: 1280, y: 420 },
       data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 640, y: 880 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 660, y: 900 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {

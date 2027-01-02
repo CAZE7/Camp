@@ -40,7 +40,9 @@ export type AutoWireConflictKind =
   /** Mehr Zweige als freie Sicherungsplätze am Sicherungsverteiler — Überlauf auf Durchgangsklemme. */
   | 'fused-busbar-slot-overflow'
   /** 230-V-Verbraucher an AC-Quelle ohne deklarierten 30-mA-FI/RCBO-Schutz. */
-  | 'missing-ac-rcd';
+  | 'missing-ac-rcd'
+  /** Nutzer-Querschnitt oder -Sicherung musste wegen Sicherheits-/Spannungsfallregel vergrößert werden. */
+  | 'upsized-user-edge';
 
 export type AutoWireConflictSeverity = 'info' | 'warning' | 'critical';
 

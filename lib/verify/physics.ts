@@ -49,6 +49,7 @@ import {
   VOLTAGE_DROP_PCT_TARGET,
   type InsulationClass,
 } from '../electrical';
+import { PX_PER_METER } from '../units';
 import type { LoadClass } from './types';
 
 // ============================================================================
@@ -185,6 +186,154 @@ export function voltageDropBudgetPercent(loadClass: LoadClass, carrier?: 'dc' | 
 
 /** Obere Meldegrenze der Spannungsfall-Stufen (kritisch) — Modellwert. */
 export const VOLTAGE_DROP_PCT_ALARM = VOLTAGE_DROP_PCT_CRITICAL;
+
+export interface EffectiveCableLengthInput {
+  rawLength: unknown;
+  lengthIsAssumption?: boolean;
+  routeLengthPx?: number;
+  sourcePosition?: { x?: number; y?: number };
+  targetPosition?: { x?: number; y?: number };
+  /** Optionaler Fallback in m, wenn weder Länge noch Geometrie vorhanden sind (`null` ohne Fallback). */
+  fallbackMeters?: number;
+  /** Wenn `true` (Standard in `verifyPlan`), muss die Knoten-Distanz > 0 sein. */
+  requirePositivePositionDistance?: boolean;
+}
+
+export interface EffectiveCableLengthResult {
+  lengthM: number | null;
+  lengthIsAssumption: boolean;
+}
+
+/**
+ * Gemeinsame Single-Source-of-Truth-Längenauflösung für Schaltbild (`CableEdge`),
+ * Kabelplan (`bom.ts`), Prüfbericht (`lib/verify/graph.ts`) und AutoWire:
+ *
+ *   1. Explizite `edge.data.length` (ohne `lengthIsAssumption`) gewinnt immer.
+ *   2. Bei Planungsannahmen (`lengthIsAssumption === true`) gilt das konservative
+ *      Maximum aus gespeicherter Annahme und gezeichneter/gerouteter Länge.
+ *   3. Ohne gespeicherte Länge zählt die geroutete Länge (`routeLengthPx / PX_PER_METER`),
+ *      danach der geometrische Endpunktabstand und zuletzt optional `fallbackMeters`.
+ */
+export function resolveEffectiveCableLengthM(input: EffectiveCableLengthInput): EffectiveCableLengthResult {
+  const {
+    rawLength,
+    lengthIsAssumption = false,
+    routeLengthPx,
+    sourcePosition,
+    targetPosition,
+    fallbackMeters,
+    requirePositivePositionDistance = false,
+  } = input;
+
+  const storedM =
+    typeof rawLength === 'number' && Number.isFinite(rawLength) && rawLength >= 0 ? rawLength : undefined;
+  const routedM =
+    typeof routeLengthPx === 'number' && Number.isFinite(routeLengthPx) && routeLengthPx >= 0
+      ? routeLengthPx / PX_PER_METER
+      : undefined;
+
+  if (storedM !== undefined) {
+    if (lengthIsAssumption) {
+      return {
+        lengthM: routedM !== undefined ? Math.max(storedM, routedM) : storedM,
+        lengthIsAssumption: true,
+      };
+    }
+    return { lengthM: storedM, lengthIsAssumption: false };
+  }
+
+  if (routedM !== undefined) {
+    return { lengthM: routedM, lengthIsAssumption: true };
+  }
+
+  if (
+    sourcePosition &&
+    targetPosition &&
+    typeof sourcePosition.x === 'number' &&
+    typeof sourcePosition.y === 'number' &&
+    typeof targetPosition.x === 'number' &&
+    typeof targetPosition.y === 'number' &&
+    Number.isFinite(sourcePosition.x) &&
+    Number.isFinite(sourcePosition.y) &&
+    Number.isFinite(targetPosition.x) &&
+    Number.isFinite(targetPosition.y)
+  ) {
+    const distancePx = Math.hypot(targetPosition.x - sourcePosition.x, targetPosition.y - sourcePosition.y);
+    if (Number.isFinite(distancePx) && (!requirePositivePositionDistance || distancePx > 0)) {
+      return { lengthM: distancePx / PX_PER_METER, lengthIsAssumption: true };
+    }
+  }
+
+  if (fallbackMeters !== undefined) {
+    return { lengthM: fallbackMeters, lengthIsAssumption: true };
+  }
+
+  return { lengthM: null, lengthIsAssumption };
+}
+
+export interface EdgeVoltageDropInput {
+  isAC: boolean;
+  currentA: number;
+  lengthM: number;
+  crossSectionMm2: number;
+  nominalVoltageV: number;
+  cumulativeDropVolts?: number;
+  temperatureC?: number;
+  currentPathFactor?: CurrentPathFactor;
+}
+
+export interface EdgeVoltageDropResult {
+  ownDropV: number;
+  ownDropPercentage: number;
+  cumulativeDropPercentage: number;
+  totalDropPercentage: number;
+  limitPercent: number;
+  hasDropError: boolean;
+}
+
+/**
+ * Gemeinsame Single-Source-of-Truth-Spannungsfallberechnung für Schaltbild,
+ * Kabelplan und Prüfbericht:
+ * Hin- und Rückleiter (`currentPathFactor = 2`), 70 °C Leitertemperatur,
+ * Grenzwert 3 % bei 12 V DC bzw. 2 % bei 230 V AC.
+ */
+export function calculateEdgeVoltageDrop(input: EdgeVoltageDropInput): EdgeVoltageDropResult {
+  const {
+    isAC,
+    currentA,
+    lengthM,
+    crossSectionMm2,
+    nominalVoltageV,
+    cumulativeDropVolts = 0,
+    temperatureC = VOLTAGE_DROP_DESIGN_TEMPERATURE_C,
+    currentPathFactor = 2,
+  } = input;
+
+  const ownDropV =
+    crossSectionMm2 > 0 && lengthM >= 0 && currentA >= 0
+      ? voltageDropVolts({
+          currentA,
+          lengthM,
+          crossSectionMm2,
+          temperatureC,
+          currentPathFactor,
+        })
+      : 0;
+  const ownDropPercentage = nominalVoltageV > 0 ? voltageDropPercent(ownDropV, nominalVoltageV) : 0;
+  const cumulativeDropPercentage =
+    nominalVoltageV > 0 ? voltageDropPercent(cumulativeDropVolts, nominalVoltageV) : 0;
+  const totalDropPercentage = ownDropPercentage + cumulativeDropPercentage;
+  const limitPercent = voltageDropLimitPercent(isAC ? 'AC_230V' : 'DC_12V');
+
+  return {
+    ownDropV,
+    ownDropPercentage,
+    cumulativeDropPercentage,
+    totalDropPercentage,
+    limitPercent,
+    hasDropError: totalDropPercentage > limitPercent,
+  };
+}
 
 // ============================================================================
 // 3. THERMISCHE BELASTBARKEIT (I_z)

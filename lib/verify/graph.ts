@@ -41,7 +41,8 @@ import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { isFuseType, type FuseType } from '../shortCircuit';
 import { resolveSolarEdgeFuseContext, solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
-import { PX_PER_METER, parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
+import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
+import { resolveEffectiveCableLengthM } from './physics';
 import { getBaseBatteryVoltage, getHandleDomain, isStarterBatteryNode } from '../vde-standards';
 import { isBusbarFused } from '../domain/connectionPolicy';
 import {
@@ -639,48 +640,15 @@ function resolveCableLengthForGraph(
   routeLengthPxByEdgeId: RouteLengthPxByEdgeId | undefined
 ): { lengthM: number | null; lengthIsAssumption: boolean } {
   const explicit = parseQuantity(data?.length, meters);
-  if (explicit !== null) {
-    return {
-      lengthM: toNumber(explicit),
-      lengthIsAssumption: data?.lengthIsAssumption === true,
-    };
-  }
-
   const routedPx = lookupRoutedLengthPx(routeLengthPxByEdgeId, edgeId);
-  if (routedPx !== undefined) {
-    return {
-      lengthM: routedPx / PX_PER_METER,
-      lengthIsAssumption: true,
-    };
-  }
-
-  const srcPos = sourceNode.position;
-  const tgtPos = targetNode.position;
-  if (
-    srcPos &&
-    tgtPos &&
-    typeof srcPos.x === 'number' &&
-    typeof srcPos.y === 'number' &&
-    typeof tgtPos.x === 'number' &&
-    typeof tgtPos.y === 'number' &&
-    Number.isFinite(srcPos.x) &&
-    Number.isFinite(srcPos.y) &&
-    Number.isFinite(tgtPos.x) &&
-    Number.isFinite(tgtPos.y)
-  ) {
-    const distancePx = Math.hypot(tgtPos.x - srcPos.x, tgtPos.y - srcPos.y);
-    if (Number.isFinite(distancePx) && distancePx > 0) {
-      return {
-        lengthM: distancePx / PX_PER_METER,
-        lengthIsAssumption: true,
-      };
-    }
-  }
-
-  return {
-    lengthM: null,
+  return resolveEffectiveCableLengthM({
+    rawLength: explicit !== null ? toNumber(explicit) : undefined,
     lengthIsAssumption: data?.lengthIsAssumption === true,
-  };
+    routeLengthPx: routedPx,
+    sourcePosition: sourceNode.position,
+    targetPosition: targetNode.position,
+    requirePositivePositionDistance: true,
+  });
 }
 
 /** Spannungsbasis einer Leitung für die ΔU-Prozentrechnung. */

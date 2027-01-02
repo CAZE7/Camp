@@ -4,7 +4,6 @@ import {
   assessCableSelection,
   getEdgeDomain,
   MAX_MODELED_CROSS_SECTION_MM2,
-  voltageDropLimitPercent,
   type CableSelection,
 } from '../../../lib/electrical';
 import { cableSizingFor } from '../../../lib/cableConditions';
@@ -15,8 +14,7 @@ import {
   type CableCurrentModel,
 } from '../../../lib/electricalGraph/currentFlow';
 import { solarDropBasisVoltageOf, solarPanelEndOf, type SolarArrayTopology } from '../../../lib/solar';
-import { PX_PER_METER } from '../../../lib/units';
-import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2 } from '../../../lib/materials';
+import { calculateEdgeVoltageDrop, resolveEffectiveCableLengthM } from '../../../lib/verify/physics';
 
 /**
  * Einheitliche Spannungsfall-Berechnung für Kabel-Kanten.
@@ -44,33 +42,18 @@ export function resolveCableLength(
   fallbackMeters = 1,
   lengthIsAssumption = false
 ): CableLengthResolution {
-  const storedM =
-    typeof rawLength === 'number' && Number.isFinite(rawLength) && rawLength >= 0 ? rawLength : undefined;
-  const routedM =
-    typeof routeLengthPx === 'number' && Number.isFinite(routeLengthPx) && routeLengthPx >= 0
-      ? routeLengthPx / PX_PER_METER
-      : undefined;
-
-  if (storedM !== undefined) {
-    if (lengthIsAssumption) {
-      return {
-        length: routedM !== undefined ? Math.max(storedM, routedM) : storedM,
-        estimated: true,
-      };
-    }
-    return { length: storedM, estimated: false };
-  }
-
-  if (routedM !== undefined) {
-    return { length: routedM, estimated: true };
-  }
-
-  if (sourcePosition && targetPosition) {
-    const distancePx = Math.hypot(targetPosition.x - sourcePosition.x, targetPosition.y - sourcePosition.y);
-    if (Number.isFinite(distancePx)) return { length: distancePx / PX_PER_METER, estimated: true };
-  }
-
-  return { length: fallbackMeters, estimated: true };
+  const resolved = resolveEffectiveCableLengthM({
+    rawLength,
+    lengthIsAssumption,
+    routeLengthPx,
+    sourcePosition,
+    targetPosition,
+    fallbackMeters,
+  });
+  return {
+    length: resolved.lengthM ?? fallbackMeters,
+    estimated: resolved.lengthIsAssumption,
+  };
 }
 
 export type EdgeDropInputs = {
@@ -375,16 +358,17 @@ export function hasVoltageDropError(
     cumulativeDropVolts: number;
   }
 ): { totalDropPercentage: number; hasDropError: boolean } {
-  const { I, length, crossSection, sysVoltage, cumulativeDropVolts } = input;
-  const ownDrop = (I * (length * 2)) / (COPPER_CONDUCTIVITY_70C_MS_PER_MM2 * crossSection);
-  const ownPct = sysVoltage > 0 ? (ownDrop / sysVoltage) * 100 : 0;
-  const pathPct = sysVoltage > 0 ? (cumulativeDropVolts / sysVoltage) * 100 : 0;
-  const totalDropPercentage = ownPct + pathPct;
-
-  // BEFUND K-2 (Behebung 2026-11-06): Die Grenze kam hier als Literal 3 und
-  // in `calculateCrossSection` als 4,6 V (2 % von 230 V) — dieselbe Leitung
-  // wurde also mit zwei Maßstäben gemessen. Jetzt gilt für AC dieselbe Grenze,
-  // mit der dimensioniert wird; DC bleibt bei 3 % (byte-gleich).
-  const limit = voltageDropLimitPercent(input.isAC ? 'AC_230V' : 'DC_12V');
-  return { totalDropPercentage, hasDropError: totalDropPercentage > limit };
+  const { isAC, I, length, crossSection, sysVoltage, cumulativeDropVolts } = input;
+  const result = calculateEdgeVoltageDrop({
+    isAC,
+    currentA: I,
+    lengthM: length,
+    crossSectionMm2: crossSection,
+    nominalVoltageV: sysVoltage,
+    cumulativeDropVolts,
+  });
+  return {
+    totalDropPercentage: result.totalDropPercentage,
+    hasDropError: result.hasDropError,
+  };
 }

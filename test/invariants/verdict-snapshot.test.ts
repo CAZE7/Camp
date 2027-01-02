@@ -83,13 +83,14 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Datenblattwerte (statt unzulässiger 25-A-Class-T-Bauform) ist AMP-004 wieder
     // erfüllt; ohne hinterlegtes I₂ bleibt AMP-002 ehrlich UNVERIFIABLE (INCOMPLETE).
     // 70-°C-Abgleich + Vollkreis-DC-Rückleiterprüfung aktualisieren den Zertifikat-Hash.
+    // Bug-2-Fix (Nutzer-Hauptsicherung und -Querschnitt bleiben erhalten):
+    // AMP-005-selectivity|UNVERIFIABLE entfällt (passed 22 → 23, unprovable 2 → 1).
     verdict: 'INCOMPLETE',
-    certificateHash: '981961c3a0780a74',
-    decisionRatio: 0.9166666666666666,
-    coverage: { passed: 22, failed: 0, unprovable: 2, notApplicable: 16 },
+    certificateHash: 'fe8cfa00e604992f',
+    decisionRatio: 0.9583333333333334,
+    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 16 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|UNVERIFIABLE': 1,
     },
   },
   solar: {
@@ -200,13 +201,14 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // nachgelagerten 30-mA-RCBO-Abgang → 2 VIOLATION-Events (`failed` 2 → 3,
     // `notApplicable` 9 → 8).
     // 70-°C-Abgleich + Vollkreis-DC-Rückleiterprüfung aktualisieren den Zertifikat-Hash.
+    // Bug-2-Fix (Nutzer-Sicherungen und Class-T-Bauform werden nicht mehr geschrumpft):
+    // AMP-002|UNVERIFIABLE 4 → 0, AMP-004|VIOLATION 3 → 1 (passed 26 → 27, unprovable 3 → 2).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '1d5481d17e5c44ee',
-    decisionRatio: 0.90625,
-    coverage: { passed: 26, failed: 3, unprovable: 3, notApplicable: 8 },
+    certificateHash: '6336ca88ca58b19b',
+    decisionRatio: 0.9375,
+    coverage: { passed: 27, failed: 3, unprovable: 2, notApplicable: 8 },
     eventCounts: {
-      'AMP-002-i2-vs-iz|UNVERIFIABLE': 4,
-      'AMP-004-breaking-capacity|VIOLATION': 3,
+      'AMP-004-breaking-capacity|VIOLATION': 1,
       'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
