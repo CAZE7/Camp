@@ -31,6 +31,48 @@ test.describe('Ladebooster-Vergleich', () => {
     await expect(page.getByText('53 A · 30 % (Reserve)', { exact: true })).toBeVisible();
   });
 
+  test('bricht bei 320 px Breite ohne horizontalen Überlauf um (WCAG 1.4.10)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/camper-elektrik/ladebooster/');
+
+    await expect(
+      page.getByRole('heading', { name: 'Ladebooster im Vergleich: 30, 60 oder 90 A?' })
+    ).toBeVisible();
+
+    const initialOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(initialOverflow.scrollWidth).toBeLessThanOrEqual(initialOverflow.clientWidth);
+
+    const devices = page.locator('article.lb-device');
+    const count = await devices.count();
+    expect(count).toBeGreaterThan(0);
+
+    for (let index = 0; index < count; index += 1) {
+      const card = devices.nth(index);
+      await expect(card).toBeVisible();
+      const box = await card.boundingBox();
+      expect(box).not.toBeNull();
+      if (box) {
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+      }
+    }
+
+    const details = page.locator('details.lb-vertiefung');
+    const detailsCount = await details.count();
+    for (let index = 0; index < detailsCount; index += 1) {
+      await details.nth(index).locator('> summary').click();
+    }
+
+    const expandedOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(expandedOverflow.scrollWidth).toBeLessThanOrEqual(expandedOverflow.clientWidth);
+  });
+
   test('setzt bei Kurzentscheidung-Sprung den aktiven Klassenfilter zurück und scrollt zum Gerät', async ({
     page,
   }) => {
