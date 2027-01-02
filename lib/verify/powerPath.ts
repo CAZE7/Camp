@@ -109,6 +109,43 @@ interface DropTrace {
   };
 }
 
+function cableDropPercent(context: PassContext, cable: CableModel): number | null {
+  if (
+    cable.lengthM === null ||
+    cable.crossSectionMm2 === null ||
+    cable.currentA === null ||
+    !Number.isFinite(cable.lengthM) ||
+    cable.lengthM < 0 ||
+    !Number.isFinite(cable.crossSectionMm2) ||
+    cable.crossSectionMm2 <= 0 ||
+    !Number.isFinite(cable.currentA) ||
+    cable.currentA < 0
+  ) {
+    return null;
+  }
+  const nominalV = nominalVoltageOfCable(cable, context.graph.systemVoltageV);
+  if (!Number.isFinite(nominalV) || nominalV <= 0) return null;
+  const dropV = voltageDropVolts({
+    lengthM: cable.lengthM,
+    crossSectionMm2: cable.crossSectionMm2,
+    currentA: cable.currentA,
+    temperatureC: context.options.voltageDropTemperatureC,
+    currentPathFactor: 2,
+  });
+  return voltageDropPercent(dropV, nominalV);
+}
+
+function buildCableDropPercentMap(context: PassContext): ReadonlyMap<string, number> {
+  const dropByCableId = new Map<string, number>();
+  for (const cable of context.graph.cables) {
+    const percent = cableDropPercent(context, cable);
+    if (percent !== null) {
+      dropByCableId.set(cable.edgeId, percent);
+    }
+  }
+  return dropByCableId;
+}
+
 function dropOfCable(context: PassContext, cable: CableModel): DropTrace | null {
   if (
     cable.lengthM === null ||
@@ -320,6 +357,55 @@ function traversalStateKey(portKey: string, lastWasSeries: boolean): string {
   return `${portKey}|${lastWasSeries ? '1' : '0'}`;
 }
 
+function isTraversablePowerCable(cable: CableModel, isAcSegment: boolean): boolean {
+  if (isAcSegment) {
+    return (
+      cable.carrier === 'ac' && isAcLinePolarity(cable.from.polarity) && isAcLinePolarity(cable.to.polarity)
+    );
+  }
+  return (
+    (cable.carrier === 'dc' || cable.carrier === 'solar') &&
+    cable.from.polarity === 'positive' &&
+    cable.to.polarity === 'positive'
+  );
+}
+
+function classifySegmentSource(
+  context: PassContext,
+  port: PortRef,
+  isAcSegment: boolean
+): 'primary' | 'converter' | null {
+  if (isAcSegment) {
+    if (port.domain !== 'AC_LV' || port.polarity !== 'line') return null;
+    const component = context.graph.components.get(port.nodeId);
+    if (component?.behavior.kind === 'SOURCE' && component.behavior.carrier === 'ac') {
+      return 'primary';
+    }
+    if (
+      component?.behavior.kind === 'CONVERTER' &&
+      port.role === 'source' &&
+      component.behavior.outputDomain === 'AC_LV'
+    ) {
+      return 'converter';
+    }
+    return null;
+  }
+  if (port.polarity !== 'positive') return null;
+  const component = context.graph.components.get(port.nodeId);
+  if (component?.behavior.kind === 'SOURCE') {
+    return 'primary';
+  }
+  if (
+    component?.behavior.kind === 'CONVERTER' &&
+    port.role === 'source' &&
+    (component.behavior.outputDomain === 'DC_ELV' ||
+      (component.behavior.dcOutputSource === true && port.handleId === 'dc_out_plus'))
+  ) {
+    return 'converter';
+  }
+  return null;
+}
+
 /**
  * Bestimmt die strukturell erreichbaren primären Quellen (`SOURCE`) und
  * Wandlerausgänge (`CONVERTER` mit `role: 'source'`) für `targetPortKey`
@@ -341,34 +427,17 @@ export function selectSegmentSourceGroups(
     { key: targetPortKey, lastWasSeries: false },
   ];
 
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (!current) continue;
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head]!;
+    head += 1;
 
     const port = portGraph.ports.get(current.key);
-    if (isAcSegment) {
-      if (port && port.domain === 'AC_LV' && port.polarity === 'line') {
-        const component = context.graph.components.get(port.nodeId);
-        if (component?.behavior.kind === 'SOURCE' && component.behavior.carrier === 'ac') {
-          primarySources.add(port.key);
-        } else if (
-          component?.behavior.kind === 'CONVERTER' &&
-          port.role === 'source' &&
-          component.behavior.outputDomain === 'AC_LV'
-        ) {
-          converterSources.add(port.key);
-        }
-      }
-    } else if (port && port.polarity === 'positive') {
-      const component = context.graph.components.get(port.nodeId);
-      if (component?.behavior.kind === 'SOURCE') {
+    if (port) {
+      const role = classifySegmentSource(context, port, isAcSegment);
+      if (role === 'primary') {
         primarySources.add(port.key);
-      } else if (
-        component?.behavior.kind === 'CONVERTER' &&
-        port.role === 'source' &&
-        (component.behavior.outputDomain === 'DC_ELV' ||
-          (component.behavior.dcOutputSource === true && port.handleId === 'dc_out_plus'))
-      ) {
+      } else if (role === 'converter') {
         converterSources.add(port.key);
       }
     }
@@ -381,14 +450,7 @@ export function selectSegmentSourceGroups(
       } else {
         if (edge.kind !== 'cable' || !edge.cableId) continue;
         const cable = context.graph.cableById.get(edge.cableId);
-        if (!cable) continue;
-        if (isAcSegment) {
-          if (cable.carrier !== 'ac') continue;
-          if (!isAcLinePolarity(cable.from.polarity) || !isAcLinePolarity(cable.to.polarity)) continue;
-        } else {
-          if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
-          if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
-        }
+        if (!cable || !isTraversablePowerCable(cable, isAcSegment)) continue;
         nextLastWasSeries = false;
       }
       const nextState = traversalStateKey(edge.to, nextLastWasSeries);
@@ -399,6 +461,72 @@ export function selectSegmentSourceGroups(
   }
 
   return { primarySources, converterSources };
+}
+
+interface MutableSegmentSourceGroups {
+  primarySources: Set<string>;
+  converterSources: Set<string>;
+}
+
+/**
+ * Berechnet je Port alle strukturell erreichbaren Primär- und Wandlerquellen
+ * per Rückwärts-BFS ab jeder Kandidatenquelle. Da der Port-Graph ungerichtet
+ * ist und die Regel „keine zwei aufeinanderfolgenden `series`-Kanten“ sowie
+ * alle Kantenfilter symmetrisch sind, ist das Ergebnis identisch zu
+ * `selectSegmentSourceGroups` für jeden Ziel-Port.
+ */
+function buildSourceReachabilityByPort(
+  context: PassContext,
+  portGraph: PortGraph,
+  isAcSegment: boolean
+): ReadonlyMap<string, SegmentSourceGroups> {
+  const reachabilityByPort = new Map<string, MutableSegmentSourceGroups>();
+
+  for (const sourcePort of portGraph.ports.values()) {
+    const role = classifySegmentSource(context, sourcePort, isAcSegment);
+    if (role === null) continue;
+
+    const seen = new Set<string>([traversalStateKey(sourcePort.key, false)]);
+    const queue: Array<{ key: string; lastWasSeries: boolean }> = [
+      { key: sourcePort.key, lastWasSeries: false },
+    ];
+    let head = 0;
+
+    while (head < queue.length) {
+      const current = queue[head]!;
+      head += 1;
+
+      let groups = reachabilityByPort.get(current.key);
+      if (!groups) {
+        groups = { primarySources: new Set<string>(), converterSources: new Set<string>() };
+        reachabilityByPort.set(current.key, groups);
+      }
+      if (role === 'primary') {
+        groups.primarySources.add(sourcePort.key);
+      } else {
+        groups.converterSources.add(sourcePort.key);
+      }
+
+      for (const edge of portGraph.adjacency.get(current.key) ?? []) {
+        let nextLastWasSeries: boolean;
+        if (edge.kind === 'series') {
+          if (current.lastWasSeries) continue;
+          nextLastWasSeries = true;
+        } else {
+          if (edge.kind !== 'cable' || !edge.cableId) continue;
+          const cable = context.graph.cableById.get(edge.cableId);
+          if (!cable || !isTraversablePowerCable(cable, isAcSegment)) continue;
+          nextLastWasSeries = false;
+        }
+        const nextState = traversalStateKey(edge.to, nextLastWasSeries);
+        if (seen.has(nextState)) continue;
+        seen.add(nextState);
+        queue.push({ key: edge.to, lastWasSeries: nextLastWasSeries });
+      }
+    }
+  }
+
+  return reachabilityByPort;
 }
 
 /**
@@ -423,6 +551,156 @@ export function selectSegmentSources(
   return primarySources.size > 0 ? primarySources : converterSources;
 }
 
+interface FrontierEntry {
+  key: string;
+  lastWasSeries: boolean;
+  state: string;
+  cost: number;
+}
+
+function compareFrontier(a: FrontierEntry, b: FrontierEntry): number {
+  return a.cost === b.cost ? a.state.localeCompare(b.state) : a.cost - b.cost;
+}
+
+function heapPush(heap: FrontierEntry[], entry: FrontierEntry): void {
+  heap.push(entry);
+  let idx = heap.length - 1;
+  while (idx > 0) {
+    const parentIdx = (idx - 1) >> 1;
+    const parent = heap[parentIdx]!;
+    if (compareFrontier(entry, parent) >= 0) break;
+    heap[idx] = parent;
+    heap[parentIdx] = entry;
+    idx = parentIdx;
+  }
+}
+
+function heapPop(heap: FrontierEntry[]): FrontierEntry {
+  const min = heap[0]!;
+  const last = heap.pop()!;
+  if (heap.length > 0) {
+    heap[0] = last;
+    let idx = 0;
+    const len = heap.length;
+    while (true) {
+      const leftIdx = idx * 2 + 1;
+      const rightIdx = leftIdx + 1;
+      let smallestIdx = idx;
+      if (leftIdx < len && compareFrontier(heap[leftIdx]!, heap[smallestIdx]!) < 0) {
+        smallestIdx = leftIdx;
+      }
+      if (rightIdx < len && compareFrontier(heap[rightIdx]!, heap[smallestIdx]!) < 0) {
+        smallestIdx = rightIdx;
+      }
+      if (smallestIdx === idx) break;
+      heap[idx] = heap[smallestIdx]!;
+      heap[smallestIdx] = last;
+      idx = smallestIdx;
+    }
+  }
+  return min;
+}
+
+interface DijkstraTree {
+  best: ReadonlyMap<string, number>;
+  previous: ReadonlyMap<string, { fromState: string; cable: CableModel | null; percent: number }>;
+  firstSettledStateByPort: ReadonlyMap<string, string>;
+}
+
+function runVoltageDropDijkstra(
+  context: PassContext,
+  portGraph: PortGraph,
+  isAcSegment: boolean,
+  sortedSources: readonly string[],
+  options: {
+    stopAtPortKey?: string;
+    cableDropPercentMap?: ReadonlyMap<string, number>;
+  } = {}
+): DijkstraTree {
+  const best = new Map<string, number>();
+  // Auch bauteilinterne Durchführungen (kind 'series') werden als Schritt
+  // festgehalten, damit die Rückverfolgung den GESAMTEN Pfad rekonstruiert und
+  // nicht am ersten Zwischenknoten abbricht.
+  const previous = new Map<string, { fromState: string; cable: CableModel | null; percent: number }>();
+  const done = new Set<string>();
+  const firstSettledStateByPort = new Map<string, string>();
+  const frontier: FrontierEntry[] = [];
+
+  for (const key of sortedSources) {
+    const state = traversalStateKey(key, false);
+    best.set(state, 0);
+    heapPush(frontier, { key, lastWasSeries: false, state, cost: 0 });
+  }
+
+  const { stopAtPortKey, cableDropPercentMap } = options;
+
+  while (frontier.length > 0) {
+    const current = heapPop(frontier);
+    if (done.has(current.state)) continue;
+    done.add(current.state);
+    if (!firstSettledStateByPort.has(current.key)) {
+      firstSettledStateByPort.set(current.key, current.state);
+    }
+    if (stopAtPortKey !== undefined && current.key === stopAtPortKey) {
+      break;
+    }
+
+    for (const edge of portGraph.adjacency.get(current.key) ?? []) {
+      let nextKey: string;
+      let nextLastWasSeries: boolean;
+      let added = 0;
+      let usedCable: CableModel | null = null;
+      if (edge.kind === 'series') {
+        if (current.lastWasSeries) continue;
+        nextKey = edge.to;
+        nextLastWasSeries = true;
+      } else {
+        if (edge.kind !== 'cable' || !edge.cableId) continue;
+        const cable = context.graph.cableById.get(edge.cableId);
+        if (!cable || !isTraversablePowerCable(cable, isAcSegment)) continue;
+        const dropPercent = cableDropPercentMap
+          ? cableDropPercentMap.get(cable.edgeId)
+          : (cableDropPercent(context, cable) ?? undefined);
+        if (dropPercent === undefined) continue; // Datenlücke: Kante ist nicht traversierbar
+        nextKey = edge.to;
+        nextLastWasSeries = false;
+        added = dropPercent;
+        usedCable = cable;
+      }
+      const nextState = traversalStateKey(nextKey, nextLastWasSeries);
+      if (done.has(nextState)) continue;
+      const candidate = current.cost + added;
+      const known = best.get(nextState);
+      if (known === undefined || candidate < known - 1e-12) {
+        best.set(nextState, candidate);
+        previous.set(nextState, { fromState: current.state, cable: usedCable, percent: added });
+        heapPush(frontier, {
+          key: nextKey,
+          lastWasSeries: nextLastWasSeries,
+          state: nextState,
+          cost: candidate,
+        });
+      }
+    }
+  }
+
+  return { best, previous, firstSettledStateByPort };
+}
+
+function reconstructPathFromTree(tree: DijkstraTree, targetPortKey: string): VoltageDropPathResult | null {
+  const targetState = tree.firstSettledStateByPort.get(targetPortKey);
+  if (targetState === undefined) return null;
+  const steps: VoltageDropPathStep[] = [];
+  let cursor = targetState;
+  while (tree.previous.has(cursor)) {
+    const step = tree.previous.get(cursor)!;
+    if (step.cable) steps.push({ cable: step.cable, dropPercent: step.percent });
+    cursor = step.fromState;
+  }
+  steps.reverse();
+  return { steps, totalPercent: tree.best.get(targetState) ?? 0 };
+}
+
 /**
  * Günstigster Pfad (kleinster ΔU) von einem expliziten oder automatisch
  * gewählten Quellensatz zu einem Ziel-Port. Nur Leitungen mit vollständigen
@@ -445,80 +723,11 @@ function bestPathTo(
   const sources = explicitSources ?? selectSegmentSources(context, portGraph, targetPortKey);
   if (sources.size === 0) return null;
 
-  const best = new Map<string, number>();
-  // Auch bauteilinterne Durchführungen (kind 'series') werden als Schritt
-  // festgehalten, damit die Rückverfolgung den GESAMTEN Pfad rekonstruiert und
-  // nicht am ersten Zwischenknoten abbricht.
-  const previous = new Map<string, { fromState: string; cable: CableModel | null; percent: number }>();
-  const done = new Set<string>();
-  const frontier: Array<{ key: string; lastWasSeries: boolean; state: string; cost: number }> = [];
-  for (const key of [...sources].sort((a, b) => a.localeCompare(b))) {
-    const state = traversalStateKey(key, false);
-    best.set(state, 0);
-    frontier.push({ key, lastWasSeries: false, state, cost: 0 });
-  }
-
-  let targetState: string | null = null;
-
-  while (frontier.length > 0) {
-    frontier.sort((a, b) => (a.cost === b.cost ? a.state.localeCompare(b.state) : a.cost - b.cost));
-    const current = frontier.shift();
-    if (!current || done.has(current.state)) continue;
-    done.add(current.state);
-    if (current.key === targetPortKey) {
-      targetState = current.state;
-      break;
-    }
-
-    for (const edge of portGraph.adjacency.get(current.key) ?? []) {
-      let nextKey: string;
-      let nextLastWasSeries: boolean;
-      let added = 0;
-      let usedCable: CableModel | null = null;
-      if (edge.kind === 'series') {
-        if (current.lastWasSeries) continue;
-        nextKey = edge.to;
-        nextLastWasSeries = true;
-      } else {
-        if (edge.kind !== 'cable' || !edge.cableId) continue;
-        const cable = context.graph.cableById.get(edge.cableId);
-        if (!cable) continue;
-        if (isAcSegment) {
-          if (cable.carrier !== 'ac') continue;
-          if (!isAcLinePolarity(cable.from.polarity) || !isAcLinePolarity(cable.to.polarity)) continue;
-        } else {
-          if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
-          if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
-        }
-        const drop = dropOfCable(context, cable);
-        if (drop === null) continue; // Datenlücke: Kante ist nicht traversierbar
-        nextKey = edge.to;
-        nextLastWasSeries = false;
-        added = drop.percent;
-        usedCable = cable;
-      }
-      const nextState = traversalStateKey(nextKey, nextLastWasSeries);
-      if (done.has(nextState)) continue;
-      const candidate = current.cost + added;
-      const known = best.get(nextState);
-      if (known === undefined || candidate < known - 1e-12) {
-        best.set(nextState, candidate);
-        previous.set(nextState, { fromState: current.state, cable: usedCable, percent: added });
-        frontier.push({ key: nextKey, lastWasSeries: nextLastWasSeries, state: nextState, cost: candidate });
-      }
-    }
-  }
-
-  if (targetState === null) return null;
-  const steps: VoltageDropPathStep[] = [];
-  let cursor = targetState;
-  while (previous.has(cursor)) {
-    const step = previous.get(cursor);
-    if (!step) break;
-    if (step.cable) steps.unshift({ cable: step.cable, dropPercent: step.percent });
-    cursor = step.fromState;
-  }
-  return { steps, totalPercent: best.get(targetState) ?? 0 };
+  const sortedSources = [...sources].sort((a, b) => a.localeCompare(b));
+  const tree = runVoltageDropDijkstra(context, portGraph, isAcSegment, sortedSources, {
+    stopAtPortKey: targetPortKey,
+  });
+  return reconstructPathFromTree(tree, targetPortKey);
 }
 
 function findLowestDropPathForPorts(
@@ -641,12 +850,48 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
   const ruleId = 'VDR-002-voltage-drop-path' as const;
   const events: AuditEvent[] = [];
   let evaluated = 0;
-  const portGraph = buildPortGraph(context.graph);
 
   const loads = [...context.graph.components.values()]
     .filter((component) => component.behavior.kind === 'LOAD' || component.behavior.kind === 'CONVERTER')
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   if (loads.length === 0) return passedCheck(ruleId, 0);
+
+  const portGraph = context.portGraph ?? buildPortGraph(context.graph);
+  const cableDropPercentMap = buildCableDropPercentMap(context);
+  const dijkstraTreeCache = new Map<string, DijkstraTree>();
+  let dcReachability: ReadonlyMap<string, SegmentSourceGroups> | null = null;
+  let acReachability: ReadonlyMap<string, SegmentSourceGroups> | null = null;
+
+  const getDijkstraTree = (isAcSegment: boolean, sources: ReadonlySet<string>): DijkstraTree => {
+    const sortedSources = [...sources].sort((a, b) => a.localeCompare(b));
+    const cacheKey = `${isAcSegment ? 'ac' : 'dc'}|${sortedSources.join('\0')}`;
+    let tree = dijkstraTreeCache.get(cacheKey);
+    if (!tree) {
+      tree = runVoltageDropDijkstra(context, portGraph, isAcSegment, sortedSources, {
+        cableDropPercentMap,
+      });
+      dijkstraTreeCache.set(cacheKey, tree);
+    }
+    return tree;
+  };
+
+  const bestCachedPathForPorts = (
+    targetPorts: readonly PortRef[],
+    isAcSegment: boolean,
+    explicitSources: ReadonlySet<string>
+  ): VoltageDropPathResult | null => {
+    if (explicitSources.size === 0) return null;
+    const tree = getDijkstraTree(isAcSegment, explicitSources);
+    let best: VoltageDropPathResult | null = null;
+    for (const port of targetPorts) {
+      const candidate = reconstructPathFromTree(tree, port.key);
+      if (!candidate) continue;
+      if (!best || candidate.totalPercent < best.totalPercent - 1e-12) {
+        best = candidate;
+      }
+    }
+    return best;
+  };
 
   const emitPathFindings = (
     load: CircuitComponent,
@@ -740,13 +985,55 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
     // getrennt mit ihrem eigenen Budget geprüft, ohne DC- und AC-Kanten zu mischen.
     const dcPorts = dcPositiveTargetPorts(load);
     if (dcPorts.length > 0) {
-      const bestDc = findLowestDropPathForPorts(context, portGraph, dcPorts);
+      if (!dcReachability) {
+        dcReachability = buildSourceReachabilityByPort(context, portGraph, false);
+      }
+      let bestDc: VoltageDropPathResult | null = null;
+      for (const port of dcPorts) {
+        const groups = dcReachability.get(port.key);
+        if (!groups) continue;
+        const sources = groups.primarySources.size > 0 ? groups.primarySources : groups.converterSources;
+        if (sources.size === 0) continue;
+        const tree = getDijkstraTree(false, sources);
+        const candidate = reconstructPathFromTree(tree, port.key);
+        if (!candidate) continue;
+        if (!bestDc || candidate.totalPercent < bestDc.totalPercent - 1e-12) {
+          bestDc = candidate;
+        }
+      }
       emitPathFindings(load, undefined, bestDc, '');
     }
 
     const acPorts = acLineTargetPorts(load);
     if (acPorts.length > 0) {
-      const acModePaths = evaluateAcModePathsForPorts(context, portGraph, acPorts);
+      if (!acReachability) {
+        acReachability = buildSourceReachabilityByPort(context, portGraph, true);
+      }
+      const primarySources = new Set<string>();
+      const converterSources = new Set<string>();
+      for (const port of acPorts) {
+        const groups = acReachability.get(port.key);
+        if (!groups) continue;
+        for (const key of groups.primarySources) primarySources.add(key);
+        for (const key of groups.converterSources) converterSources.add(key);
+      }
+
+      const acModePaths: AcModeVoltageDropPath[] = [];
+      if (primarySources.size > 0) {
+        acModePaths.push({
+          mode: 'shore',
+          sources: primarySources,
+          path: bestCachedPathForPorts(acPorts, true, primarySources),
+        });
+      }
+      if (converterSources.size > 0) {
+        acModePaths.push({
+          mode: 'inverter',
+          sources: converterSources,
+          path: bestCachedPathForPorts(acPorts, true, converterSources),
+        });
+      }
+
       if (acModePaths.length === 0) {
         emitPathFindings(load, 'ac', null, '');
       } else {
