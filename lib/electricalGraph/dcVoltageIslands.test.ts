@@ -873,5 +873,222 @@ describe('lib/electricalGraph/dcVoltageIslands', () => {
       expect(outIsland.cellVoltageV).toBeNull();
       expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toBeUndefined();
     });
+
+    it('akzeptiert 12-V-DC-DC-Lader an einer 12,8-V-LiFePO4-Powerstation und behält 12,8 V als Nennspannung bei', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: '12V Ladebooster',
+          amps: 30,
+          efficiency: 90,
+          outputVoltageV: 12,
+        }),
+        makeNode('ps', 'powerstation', {
+          label: 'LiFePO4 Powerstation',
+          capacityWh: 1024,
+          nominalVoltage: 12.8,
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in-p', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+        makeEdge('out-p', 'dcdc', 'ps', 'dc_out_plus', 'dc_in_plus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 12.8 });
+      const outIsland = model.islandById.get(model.converterOutputIslandId.get('dcdc')!)!;
+
+      expect(outIsland.status).toBe('no-battery');
+      expect(outIsland.nominalVoltageV).toBe(12.8);
+      expect(outIsland.cellVoltageV).toBe(12.8);
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toEqual({
+        vIn: 12,
+        vOut: 12.8,
+      });
+    });
+  });
+
+  describe('DC-DC-Ausgangsspannung auf batteriegestützten Inseln (Spannungsklassen)', () => {
+    it.each([
+      { outputVoltageV: 24, batteryVoltageV: 12, chemistry: 'AGM', label: '24V-Lader an 12V-AGM-Batterie' },
+      {
+        outputVoltageV: 48,
+        batteryVoltageV: 12.8,
+        chemistry: 'LiFePO4',
+        label: '48V-Lader an 12,8V-LiFePO4-Batterie',
+      },
+      {
+        outputVoltageV: 6,
+        batteryVoltageV: 80,
+        chemistry: 'LiFePO4',
+        label: 'unbekannte Nicht-Standard-Spannungen (6V an 80V)',
+      },
+    ])(
+      'meldet voltage-conflict bei $label (auch mit systemVoltageOverrideV)',
+      ({ outputVoltageV, batteryVoltageV, chemistry }) => {
+        const nodes: Node[] = [
+          makeNode('starter', 'battery', {
+            label: 'Starterbatterie',
+            role: 'starter',
+            nominalVoltage: 12,
+            capacity: 80,
+            chemistry: 'AGM',
+          }),
+          makeNode('dcdc', 'dcdcCharger', {
+            label: `Booster ${outputVoltageV}V`,
+            amps: 15,
+            efficiency: 90,
+            outputVoltageV,
+          }),
+          makeNode('house', 'battery', {
+            label: 'Aufbaubatterie',
+            role: 'house',
+            nominalVoltage: batteryVoltageV,
+            capacity: 100,
+            chemistry,
+          }),
+        ];
+        const edges: Edge<CableEdgeData>[] = [
+          makeEdge('in-p', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+          makeEdge('out-p', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+        ];
+
+        const model = resolveDcVoltageIslands(nodes, edges);
+        const outIsland = model.islandById.get(model.converterOutputIslandId.get('dcdc')!)!;
+
+        expect(outIsland.status).toBe('voltage-conflict');
+        expect(outIsland.nominalVoltageV).toBeNull();
+        expect(outIsland.cellVoltageV).toBeNull();
+        expect(outIsland.supplyingBank).toBeNull();
+        expect(outIsland.role).toBeNull();
+        expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toBeUndefined();
+
+        // Explizites systemVoltageOverrideV darf keinen realen DC-DC-Konflikt überdecken
+        const overrideModel = resolveDcVoltageIslands(nodes, edges, { systemVoltageOverrideV: 12 });
+        const overrideOut = overrideModel.islandById.get(overrideModel.converterOutputIslandId.get('dcdc')!)!;
+        expect(overrideOut.status).toBe('voltage-conflict');
+        expect(overrideOut.nominalVoltageV).toBeNull();
+      }
+    );
+
+    it.each([
+      { outputVoltageV: 12, batteryVoltageV: 12.8 },
+      { outputVoltageV: 24, batteryVoltageV: 25.6 },
+      { outputVoltageV: 48, batteryVoltageV: 51.2 },
+    ])(
+      'akzeptiert klassengleichen $outputVoltageV-V-DC-DC-Lader an $batteryVoltageV-V-LiFePO4-Batterie',
+      ({ outputVoltageV, batteryVoltageV }) => {
+        const nodes: Node[] = [
+          makeNode('starter', 'battery', {
+            label: 'Starterbatterie',
+            role: 'starter',
+            nominalVoltage: 12,
+            capacity: 80,
+            chemistry: 'AGM',
+          }),
+          makeNode('dcdc', 'dcdcCharger', {
+            label: `Booster ${outputVoltageV}V`,
+            amps: 30,
+            efficiency: 90,
+            outputVoltageV,
+          }),
+          makeNode('house', 'battery', {
+            label: 'Aufbaubatterie',
+            role: 'house',
+            nominalVoltage: batteryVoltageV,
+            capacity: 100,
+            chemistry: 'LiFePO4',
+          }),
+        ];
+        const edges: Edge<CableEdgeData>[] = [
+          makeEdge('in-p', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+          makeEdge('out-p', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+        ];
+
+        const model = resolveDcVoltageIslands(nodes, edges);
+        const outIsland = model.islandById.get(model.converterOutputIslandId.get('dcdc')!)!;
+
+        expect(outIsland.status).toBe('resolved');
+        expect(outIsland.nominalVoltageV).toBe(batteryVoltageV);
+        expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toEqual({
+          vIn: 12,
+          vOut: batteryVoltageV,
+        });
+      }
+    );
+
+    it('ignoriert fehlendes outputVoltageV auf batteriegestützten Inseln (z. B. variabler Lader / Altpläne)', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: 'Variabler Ladebooster',
+          amps: 30,
+          efficiency: 90,
+        }),
+        makeNode('house', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          nominalVoltage: 12.8,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in-p', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+        makeEdge('out-p', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges);
+      const outIsland = model.islandById.get(model.converterOutputIslandId.get('dcdc')!)!;
+
+      expect(outIsland.status).toBe('resolved');
+      expect(outIsland.nominalVoltageV).toBe(12.8);
+    });
+
+    it('meldet voltage-conflict wenn zwei DC-DC-Lader mit unterschiedlichen Spannungsklassen dieselbe Batterieinsel speisen', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc1', 'dcdcCharger', { label: 'Booster 12V', amps: 20, outputVoltageV: 12 }),
+        makeNode('dcdc2', 'dcdcCharger', { label: 'Booster 24V', amps: 15, outputVoltageV: 24 }),
+        makeNode('bus', 'busbar', { label: 'Aufbau Plus', role: 'positive' }),
+        makeNode('house', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          nominalVoltage: 12.8,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in1', 'starter', 'dcdc1', 'plus', 'dc_in_plus'),
+        makeEdge('in2', 'starter', 'dcdc2', 'plus', 'dc_in_plus'),
+        makeEdge('out1', 'dcdc1', 'bus', 'dc_out_plus', 'plus'),
+        makeEdge('out2', 'dcdc2', 'bus', 'dc_out_plus', 'plus'),
+        makeEdge('bus-house', 'bus', 'house', 'plus', 'plus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges);
+      const outIsland = model.islandById.get(model.converterOutputIslandId.get('dcdc1')!)!;
+
+      expect(outIsland.status).toBe('voltage-conflict');
+      expect(outIsland.nominalVoltageV).toBeNull();
+    });
   });
 });

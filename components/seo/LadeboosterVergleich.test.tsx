@@ -154,6 +154,17 @@ describe('LadeboosterVergleich — fertige Scan-Schicht', () => {
     const doppelt = texte.filter((text, index) => texte.indexOf(text) !== index);
     expect(doppelt, doppelt.slice(0, 3).join('\n---\n')).toEqual([]);
   });
+
+  it('rendert Einsatzfall-Kategorien im Klartext ohne „01 //“-Präfixe', () => {
+    const { container } = render(<LadeboosterVergleich />);
+    const indices = Array.from(container.querySelectorAll('.lb-verdict__index')).map((el) =>
+      (el.textContent ?? '').trim()
+    );
+    expect(indices).toEqual(['Einstieg', 'Sweet Spot', 'Mein Setup', 'Große Bänke']);
+    for (const label of indices) {
+      expect(label).not.toContain('//');
+    }
+  });
 });
 
 /** Das Stylesheet gehört nur noch auf diese Route, nicht in die globale Kopfzeile. */

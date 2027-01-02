@@ -917,4 +917,41 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       }
     });
   });
+
+  describe('transferSwitchAmps-Validierung (strikt positiv, > 0 bis 1000 A)', () => {
+    it.each(['inverter', 'powerstation', 'transferSwitch'] as const)(
+      'erzwingt allowZero: false auf %s und rettet Alt-Pläne mit transferSwitchAmps: 0',
+      (nodeType) => {
+        expect(getNumericFieldBounds(nodeType, 'transferSwitchAmps')).toEqual({
+          min: 0,
+          max: 1_000,
+          allowZero: false,
+        });
+
+        for (const validValue of [0.5, 10, 16, 32, 1_000]) {
+          expect(isNodeDataFieldValid(nodeType, 'transferSwitchAmps', validValue)).toBe(true);
+          const sanitized = sanitizeNodeDataBySchema(nodeType, {
+            label: 'Testgerät',
+            transferSwitchAmps: validValue,
+          });
+          expect(sanitized.removedFields).toEqual([]);
+          expect(sanitized.data.transferSwitchAmps).toBe(validValue);
+        }
+
+        for (const invalidValue of [0, -1, 1_001, Number.NaN, '16']) {
+          expect(isNodeDataFieldValid(nodeType, 'transferSwitchAmps', invalidValue)).toBe(false);
+          const sanitized = sanitizeNodeDataBySchema(nodeType, {
+            label: 'Alt-Gerät',
+            transferSwitchAmps: invalidValue,
+            zukunftsFeld: 'bleibt-erhalten',
+          });
+          expect(sanitized.removedFields).toEqual(['transferSwitchAmps']);
+          expect(sanitized.data).toEqual({
+            label: 'Alt-Gerät',
+            zukunftsFeld: 'bleibt-erhalten',
+          });
+        }
+      }
+    );
+  });
 });

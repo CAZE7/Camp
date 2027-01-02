@@ -661,14 +661,12 @@ export function ExpertPanelDrawer({
 
   const content = (
     <>
-      {/* Header — sticky, Token-Farben (bg-ink / text-bone) in hell und dunkel. */}
-      <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 bg-ink px-5 py-4 text-bone">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border-bone/25 bg-bone/10">
-          <currentKnowledge.icon size={17} aria-hidden="true" />
-        </span>
+      {/* Header — sticky, theme-safe Oberflächen- und Text-Tokens in hell und dunkel. */}
+      <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b border-border bg-surface-panel px-5 py-4 text-foreground">
+        <currentKnowledge.icon size={18} className="shrink-0 text-copper" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-black break-words text-bone">{currentKnowledge.title}</h3>
-          <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-bone/80 uppercase">
+          <h3 className="text-sm font-black break-words text-foreground">{currentKnowledge.title}</h3>
+          <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-muted-foreground uppercase">
             {domainCapabilities.hasElectricalVerification ? 'Fachwissen & Normen' : 'Wasserplan · Hilfe'}
           </p>
         </div>
@@ -676,7 +674,7 @@ export function ExpertPanelDrawer({
           type="button"
           data-testid="expert-panel-close"
           onClick={onClose}
-          className="flex h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-bone transition-colors hover:bg-bone/15 hover:text-bone focus-visible:ring-2 focus-visible:ring-bone focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-copper focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
           aria-label="Panel schließen"
         >
           <svg

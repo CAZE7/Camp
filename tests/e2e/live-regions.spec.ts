@@ -147,27 +147,133 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     // PlannerMessageSlot ist während des offenen Dialogs ausgeblendet
     await expect(page.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
 
-    // Lokale persistente Status-Region im Dialog existiert vor dem Klick
+    // Lokale persistente Status-Region im Dialog existiert vor dem Klick (zunächst sr-only)
     const bomStatus = dialog.getByTestId('bom-copy-status');
     await expect(bomStatus).toHaveAttribute('role', 'status');
     await expect(bomStatus).toHaveAttribute('aria-live', 'polite');
     await expect(bomStatus).toHaveAttribute('aria-atomic', 'true');
     await expect(bomStatus).toHaveText('');
+    await expect(bomStatus).toHaveClass(/\bsr-only\b/);
 
-    // Forum-Zusammenfassung kopieren
+    // Forum-Zusammenfassung kopieren -> sichtbare Bestätigungspille ohne Fokusverlust
     const exportTrigger = dialog.getByTestId('bom-export-menu-trigger');
     await exportTrigger.click();
     const copyMdBtn = dialog.getByTestId('bom-copy-markdown');
     await copyMdBtn.click();
     await expect(bomStatus).toHaveText('Forum-Zusammenfassung in die Zwischenablage kopiert.');
+    await expect(bomStatus).not.toHaveClass(/\bsr-only\b/);
+    const mdStatusBox = await bomStatus.boundingBox();
+    expect(mdStatusBox).not.toBeNull();
+    expect(mdStatusBox!.height).toBeGreaterThan(16);
     await expect(exportTrigger).toBeFocused();
 
-    // JSON kopieren
+    // JSON kopieren -> aktualisiert sichtbare Bestätigungspille
     await exportTrigger.click();
     const copyJsonBtn = dialog.getByTestId('bom-copy-json');
     await copyJsonBtn.click();
     await expect(bomStatus).toHaveText('Stückliste als JSON in die Zwischenablage kopiert.');
+    await expect(bomStatus).not.toHaveClass(/\bsr-only\b/);
     await expect(exportTrigger).toBeFocused();
+
+    // Nach 2,5 s kehrt bom-copy-status automatisch in sr-only zurück
+    await expect(bomStatus).toHaveClass(/\bsr-only\b/, { timeout: 6_000 });
+  });
+
+  test('BOMModal: „Prüfung öffnen“ erscheint im gesperrten Zustand und öffnet Prüfung auf Desktop und Mobil', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440' && testInfo.project.name !== 'mobile-375',
+      'BOM-Prüfungs-CTA wird auf Desktop (1440px) und Mobil (375px) geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        'elektroplaner-planner-v1',
+        JSON.stringify({
+          state: {
+            nodes: [
+              {
+                id: 'bat-crit-1',
+                type: 'battery',
+                position: { x: 160, y: 160 },
+                data: { label: 'Aufbaubatterie', capacity: 200 },
+              },
+              {
+                id: 'inv-crit-1',
+                type: 'inverter',
+                position: { x: 460, y: 160 },
+                data: { label: 'Wechselrichter', watts: 2000 },
+              },
+            ],
+            edges: [
+              {
+                id: 'edge-crit-1',
+                source: 'bat-crit-1',
+                target: 'inv-crit-1',
+                sourceHandle: 'plus',
+                targetHandle: 'plus',
+                type: 'cable',
+                data: { length: 2, crossSection: 1.5, edgeDomain: 'DC_12V' },
+              },
+            ],
+            waterNodes: [],
+            waterEdges: [],
+            viewMode: 'electric',
+            season: 'summer',
+            isSidebarOpen: true,
+          },
+          version: 1,
+        })
+      );
+      localStorage.setItem(
+        'elektroplaner-preferences-v1',
+        JSON.stringify({ state: { calculatedSolarWatts: 0, hasOnboarded: true }, version: 2 })
+      );
+    });
+
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+      timeout: 30_000,
+    });
+
+    if (testInfo.project.name === 'mobile-375') {
+      await page.getByTestId('nav-tab-mehr').click();
+      await page.getByTestId('action-bom').click();
+    } else {
+      await page.getByRole('button', { name: 'Stückliste' }).click();
+    }
+
+    const dialog = page.getByRole('dialog', { name: 'Stückliste' });
+    await expect(dialog).toBeVisible();
+
+    const releaseStatus = dialog.getByTestId('bom-release-status');
+    await expect(releaseStatus).toHaveAttribute('data-status', 'gesperrt');
+
+    const openWarningsBtn = releaseStatus.getByTestId('bom-open-warnings');
+    await expect(openWarningsBtn).toBeVisible();
+    await expect(openWarningsBtn).toHaveText('Prüfung öffnen');
+    const btnBox = await openWarningsBtn.boundingBox();
+    expect(btnBox).not.toBeNull();
+    expect(btnBox!.height).toBeGreaterThanOrEqual(44);
+
+    // Kein horizontaler Überlauf im Dialog-Scrollbereich
+    const hasOverflow = await dialog
+      .getByTestId('bom-scroll-body')
+      .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    expect(hasOverflow).toBe(false);
+
+    await openWarningsBtn.click();
+    await expect(dialog).not.toBeVisible();
+
+    if (testInfo.project.name === 'mobile-375') {
+      await expect(page.getByTestId('phone-check-verdict')).toBeVisible();
+      await expect(page.getByTestId('nav-tab-pruefung')).toHaveAttribute('aria-current', 'page');
+    } else {
+      await expect(page.getByRole('dialog', { name: 'Planungsprüfung' })).toBeVisible();
+    }
   });
 
   test('Sidebar-Markenfilter und Suche aktualisieren lokale role="status"-Region ohne Fokusverlust oder PlannerMessageSlot', async ({

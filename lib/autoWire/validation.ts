@@ -8,6 +8,12 @@ import { type CableEdge, labelOf } from './primitives';
 // lib/autoWire/validation.ts — Topologie-Klassifikation: Starterbatterie, Busbars,
 // Solar-/AC-Kanten. Wird von sizing UND routing gebraucht (M6-6).
 
+export const isDcSupplyOriginType = (type: string | undefined): boolean =>
+  type === 'battery' || type === 'powerstation' || type === 'shorePower';
+
+export const isAcSupplyOriginType = (type: string | undefined): boolean =>
+  type === 'shorePower' || type === 'inverter' || type === 'powerstation';
+
 export const isVoltageDropStopType = (type: string | undefined): boolean =>
   type === 'battery' ||
   type === 'powerstation' ||
@@ -18,6 +24,9 @@ export const isVoltageDropStopType = (type: string | undefined): boolean =>
   type === 'mpptController' ||
   type === 'dcdcCharger' ||
   type === 'acBatteryCharger';
+
+export const isAcVoltageDropStopType = (type: string | undefined): boolean =>
+  isAcSupplyOriginType(type) || isVoltageDropStopType(type);
 
 /**
  * AUDIT AUTO-003: Explizites role-Feld gewinnt über die Label-Heuristik —

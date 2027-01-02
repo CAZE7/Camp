@@ -227,7 +227,7 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 980, y: 540 },
       data: { label: '230V Steckdose', watts: 300, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 816 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -473,7 +473,7 @@ export const TEMPLATE_AUTARK = {
       position: { x: 980, y: 540 },
       data: { label: 'E-Bike-Lader / Reisekocher (230 V)', watts: 500, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -838,7 +838,7 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1000, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1167,7 +1167,7 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1800, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1417,7 +1417,7 @@ export const TEMPLATE_NVS_230V = {
     {
       id: 'ac-charger-1',
       type: 'acBatteryCharger',
-      position: { x: 380, y: 60 },
+      position: { x: 380, y: 160 },
       data: { label: '230-V-Ladegerät 20 A', amps: 20 },
     },
     {
@@ -1450,7 +1450,7 @@ export const TEMPLATE_NVS_230V = {
       position: { x: 980, y: 120 },
       data: { label: '230-V-Steckdosenkreis', watts: 500, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 660 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 720 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1700,7 +1700,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       position: { x: 1180, y: 400 },
       data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 640, y: 660 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 640, y: 880 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {

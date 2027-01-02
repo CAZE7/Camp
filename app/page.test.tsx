@@ -75,6 +75,23 @@ describe('Home Page', () => {
     expect(within(main).getAllByRole('link', { name: /Ausbau-Fahrplan/ }).length).toBeGreaterThan(0);
     expect(within(main).getByRole('link', { name: /Holzausbau in sechs Schritten/ })).toBeInTheDocument();
   });
+
+  it('rendert Inhaltsverzeichnis ohne 01–03-Kästchen und Abschluss-CTA als flaches bg-bone-Callout', () => {
+    render(<Home />);
+
+    const index = screen.getByRole('navigation', { name: /Inhaltsverzeichnis der Startseite/i });
+    expect(index.textContent).not.toContain('01—03');
+    expect(index.querySelector('.lg\\:h-10.lg\\:w-10')).toBeNull();
+
+    const ctaHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Vom Überblick zum eigenen Schaltplan.',
+    });
+    const ctaSection = ctaHeading.closest('section');
+    expect(ctaSection).not.toBeNull();
+    expect(ctaSection).toHaveClass('border', 'border-rule', 'bg-bone', 'text-ink');
+    expect(ctaSection).not.toHaveClass('bg-surface-inverted');
+  });
 });
 
 /**

@@ -757,4 +757,64 @@ describe('ElectricalSnapshot dcVoltageIslands & resolveDcVoltageForElement', () 
     expect(resolveDcVoltageForElement(unassignedSnapshot, { edgeId: 'eu-1' })).toBeUndefined();
     expect(resolveDcVoltageForElement(unassignedSnapshot, { nodeId: 'ubus' })).toBeUndefined();
   });
+
+  it('isolates 48 V DC upstream drop from 230 V AC inverter outputs in getSnapshotCumulativeDrop and calculatePathVoltageDrop', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '48V Bank', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4', role: 'house' },
+      },
+      {
+        id: 'inv-48',
+        type: 'inverter',
+        position: { x: 250, y: 0 },
+        data: { label: 'WR 3000W', watts: 3000, continuousPower: 3000 },
+      },
+      {
+        id: 'ac-load',
+        type: 'consumer230v',
+        position: { x: 500, y: 0 },
+        data: { label: 'Heizlüfter', watts: 2000 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-dc-48',
+        source: 'bat-48',
+        target: 'inv-48',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 8, crossSection: 6, fuseSize: 80, fuseType: 'mega' },
+      },
+      {
+        id: 'e-ac-230',
+        source: 'inv-48',
+        target: 'ac-load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 10, crossSection: 2.5, fuseSize: 16 },
+      },
+    ];
+
+    resetStore(nodes, edges);
+    const state = usePlannerStore.getState();
+    const snapshot = getElectricalSnapshot(state);
+
+    const dcDropAtInv = getSnapshotCumulativeDrop(snapshot, 'inv-48', 'DC_12V');
+    const acDropAtInv = getSnapshotCumulativeDrop(snapshot, 'inv-48', 'AC_230V');
+
+    expect(Number(dcDropAtInv)).toBeGreaterThan(2);
+    expect(Number(acDropAtInv)).toBe(0);
+    // Repeat lookup hits the per-(nodeId, domain) cache without cross-contamination
+    expect(getSnapshotCumulativeDrop(snapshot, 'inv-48', 'DC_12V')).toBe(dcDropAtInv);
+    expect(getSnapshotCumulativeDrop(snapshot, 'inv-48', 'AC_230V')).toBe(acDropAtInv);
+
+    expect(Number(state.calculatePathVoltageDrop('inv-48', nodes, edges, 'DC_12V'))).toBeCloseTo(
+      Number(dcDropAtInv),
+      6
+    );
+    expect(Number(state.calculatePathVoltageDrop('inv-48', nodes, edges, 'AC_230V'))).toBe(0);
+  });
 });

@@ -1079,6 +1079,17 @@
   .node-card--error::before {
     background: var(--error);
   }
+  .node-card--warning {
+    border-color: var(--warn);
+  }
+  .node-card--warning.node-card--selected {
+    border-color: var(--warn);
+    outline-color: var(--warn);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 25%, transparent);
+  }
+  .node-card--warning::before {
+    background: var(--warn);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

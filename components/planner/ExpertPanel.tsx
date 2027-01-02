@@ -192,7 +192,7 @@ export function ExpertPanel({ open, onOpenChange, phoneSheet = false }: ExpertPa
           title="Hilfe und Fachwissen öffnen"
         >
           {/* Die Auswahl wird über den Text angekündigt – ohne ablenkende Daueranimation. */}
-          <span className="expert-fab__icon relative flex h-8 w-8 items-center justify-center rounded border border-copper/40 bg-copper/10 transition-colors group-hover:bg-copper/15">
+          <span className="expert-fab__icon relative flex h-8 w-8 items-center justify-center">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"

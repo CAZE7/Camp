@@ -20,6 +20,7 @@ import {
   Network,
   Package,
   PanelRight,
+  PlugZap,
   Plus,
   FolderOpen,
   Redo2,
@@ -34,7 +35,6 @@ import {
   Snowflake,
   Trash2,
   Undo2,
-  Wand2,
   Zap,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -1235,7 +1235,7 @@ export function usePlannerActions({
           items: [
             {
               label: 'Automatisch verbinden',
-              icon: Wand2,
+              icon: PlugZap,
               hint: automationHints.autoWire,
               title: disabledReasons.autoWire,
               testId: 'action-autowire-menu',
