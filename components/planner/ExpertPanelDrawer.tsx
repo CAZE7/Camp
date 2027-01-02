@@ -532,14 +532,14 @@ function LiveRecommendationCard({
         </h4>
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col rounded border border-border bg-surface-raised p-2.5">
-            <span className="text-muted-ink mb-1 text-xs font-semibold">Kabelquerschnitt</span>
+            <span className="mb-1 text-xs font-semibold text-ink-soft">Kabelquerschnitt</span>
             <span className="font-display text-lg font-bold text-ink">
               {String(crossSection).replace('.', ',')}{' '}
-              <span className="text-muted-ink text-xs font-bold">mm²</span>
+              <span className="text-xs font-bold text-ink-soft">mm²</span>
             </span>
           </div>
           <div className="flex flex-col rounded border border-border bg-surface-raised p-2.5">
-            <span className="text-muted-ink mb-1 text-xs font-semibold">Sicherung</span>
+            <span className="mb-1 text-xs font-semibold text-ink-soft">Sicherung</span>
             <span className="font-display text-lg font-bold text-ink">{fuseLabel}</span>
           </div>
           <div className="col-span-2 flex items-center justify-between rounded border border-border bg-surface-raised p-2">

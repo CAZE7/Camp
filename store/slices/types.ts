@@ -243,7 +243,7 @@ export interface PlannerState {
   setVehicleTemplateId: (vehicleTemplateId: string | null) => void;
 
   waterWarning: string | null;
-  setWaterWarning: (warning: string | null) => void;
+  setWaterWarning: (warning: string | null, autoClearMs?: number) => void;
 
   firstTappedHandle: { nodeId: string; handleId: string; handleType: string } | null;
   setFirstTappedHandle: (
@@ -259,6 +259,7 @@ export interface PlannerState {
   selectedEdges: Edge[];
   setSelectedNodes: (nodes: PlannerFlowNode[]) => void;
   setSelectedEdges: (edges: Edge[]) => void;
+  clearSelection: () => void;
 
   highlightedNodeId: string | null;
   highlightedEdgeId: string | null;

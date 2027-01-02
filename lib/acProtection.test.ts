@@ -9,6 +9,7 @@ import {
   cableLoopContributionOhm,
   describeAcProtection,
   evaluateAcEdgeProtection,
+  evaluateNodeRcdBadgeStatus,
   guaranteedTripCurrentA,
   maxLoopImpedanceOhm,
   protectiveEarthCrossSectionMm2,
@@ -474,5 +475,121 @@ describe('STANDARD_MCB_RATINGS_A (IEC 60898-1)', () => {
     for (let i = 1; i < STANDARD_MCB_RATINGS_A.length; i += 1) {
       expect(STANDARD_MCB_RATINGS_A[i]!).toBeGreaterThan(STANDARD_MCB_RATINGS_A[i - 1]!);
     }
+  });
+});
+
+describe('evaluateNodeRcdBadgeStatus', () => {
+  it('meldet missing bei fehlendem oder deaktiviertem RCD und ignoriert veraltete rcdType-/Nachweisfelder', () => {
+    expect(evaluateNodeRcdBadgeStatus({ sourceKind: 'inverter' })).toEqual({
+      status: 'missing',
+      label: 'RCD (30mA): Fehlt',
+    });
+    expect(
+      evaluateNodeRcdBadgeStatus({
+        hasRcd: false,
+        rcdType: 'B',
+        rcdProofNoSmoothDc: true,
+        sourceKind: 'inverter',
+      })
+    ).toEqual({
+      status: 'missing',
+      label: 'RCD (30mA): Fehlt',
+    });
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: undefined, rcdType: 'AC', sourceKind: 'shore' })).toEqual({
+      status: 'missing',
+      label: 'RCD (30mA): Nein',
+    });
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: false, rcdType: 'A', sourceKind: 'shore' })).toEqual({
+      status: 'missing',
+      label: 'RCD (30mA): Nein',
+    });
+  });
+
+  it('meldet Typ AC als invalid für Wechselrichter/Powerstation und Landstrom (auch mit Nachweis)', () => {
+    expect(
+      evaluateNodeRcdBadgeStatus({
+        hasRcd: true,
+        rcdType: 'AC',
+        rcdProofNoSmoothDc: true,
+        sourceKind: 'inverter',
+      })
+    ).toEqual({
+      status: 'invalid',
+      label: 'RCD (30mA): Typ AC (unzulässig)',
+    });
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: true, rcdType: 'AC', sourceKind: 'shore' })).toEqual({
+      status: 'invalid',
+      label: 'RCD (30mA): Typ AC (unzulässig)',
+    });
+  });
+
+  it('meldet fehlende, unbekannte oder nicht-string rcdType-Werte als unverified mit Typ ungeklärt', () => {
+    for (const sourceKind of ['inverter', 'shore'] as const) {
+      for (const badType of [undefined, null, '', 'X', 42, {}]) {
+        expect(evaluateNodeRcdBadgeStatus({ hasRcd: true, rcdType: badType, sourceKind })).toEqual({
+          status: 'unverified',
+          label: 'RCD (30mA): Typ ungeklärt',
+        });
+      }
+    }
+  });
+
+  it('bewertet Typ A und F an Wechselrichter/Powerstation nur mit Herstellernachweis als ok', () => {
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: true, rcdType: 'A', sourceKind: 'inverter' })).toEqual({
+      status: 'unverified',
+      label: 'RCD (30mA): Typ A (ungeprüft)',
+    });
+    expect(
+      evaluateNodeRcdBadgeStatus({
+        hasRcd: true,
+        rcdType: 'F',
+        rcdProofNoSmoothDc: false,
+        sourceKind: 'inverter',
+      })
+    ).toEqual({
+      status: 'unverified',
+      label: 'RCD (30mA): Typ F (ungeprüft)',
+    });
+    expect(
+      evaluateNodeRcdBadgeStatus({
+        hasRcd: true,
+        rcdType: 'A',
+        rcdProofNoSmoothDc: true,
+        sourceKind: 'inverter',
+      })
+    ).toEqual({
+      status: 'ok',
+      label: 'RCD (30mA): Typ A',
+    });
+    expect(
+      evaluateNodeRcdBadgeStatus({
+        hasRcd: true,
+        rcdType: 'F',
+        rcdProofNoSmoothDc: true,
+        sourceKind: 'inverter',
+      })
+    ).toEqual({
+      status: 'ok',
+      label: 'RCD (30mA): Typ F',
+    });
+  });
+
+  it('bewertet Typ B für beide Quelltypen sowie Typ A und F am Landstrom als ok', () => {
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: true, rcdType: 'B', sourceKind: 'inverter' })).toEqual({
+      status: 'ok',
+      label: 'RCD (30mA): Typ B',
+    });
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: true, rcdType: 'B', sourceKind: 'shore' })).toEqual({
+      status: 'ok',
+      label: 'RCD (30mA): Typ B',
+    });
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: true, rcdType: 'A', sourceKind: 'shore' })).toEqual({
+      status: 'ok',
+      label: 'RCD (30mA): Typ A',
+    });
+    expect(evaluateNodeRcdBadgeStatus({ hasRcd: true, rcdType: 'F', sourceKind: 'shore' })).toEqual({
+      status: 'ok',
+      label: 'RCD (30mA): Typ F',
+    });
   });
 });

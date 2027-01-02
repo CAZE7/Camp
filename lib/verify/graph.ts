@@ -39,7 +39,7 @@ import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { isFuseType, type FuseType } from '../shortCircuit';
-import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
+import { resolveSolarEdgeFuseContext, solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
 import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
 import {
@@ -731,8 +731,8 @@ export function buildConductionGraph(
     // gewinnt, sonst getEdgeDomain; Solar-Vorrang) — nicht aus dem From-Port
     // (AUDIT RC-2: ein Busbar-Port ist knotentypisch DC, das Kabel kann AC sein).
     const edgeDomain = edgeDomainOf(edge as Edge<CableEdgeData>, sourceNode.type, targetNode.type);
-    const carrier = carrierFor(edgeDomain, [from.nodeType, to.nodeType]);
-    if (carrier === 'water') continue; // Fluidik ist kein Kabel
+    const initialCarrier = carrierFor(edgeDomain, [from.nodeType, to.nodeType]);
+    if (initialCarrier === 'water') continue; // Fluidik ist kein Kabel
 
     const data = edge.data;
     const isAc = edgeDomain === 'AC_230V';
@@ -751,16 +751,30 @@ export function buildConductionGraph(
           ? 'currentFlow: nicht bestimmbar (Datenlücke — keine 0-A-Erfindung)'
           : `currentFlow: ${currentFlowMethodLabel(explanation.calculationMethod)}`;
 
+    const isSolarFlowEdge = !isAc && explanation?.calculationMethod === 'solar-panel';
+    const carrier = isSolarFlowEdge ? 'solar' : initialCarrier;
+
+    const explainedSolarVoltage = explanation?.voltage;
     const solarBasisVoltageV =
       carrier === 'solar'
-        ? toNumber(
-            solarDropBasisVoltageOf({
-              nodes: nodeList,
-              edges: edgeList,
-              edge,
-              topology: solarTopology,
-            })
-          )
+        ? isSolarFlowEdge &&
+          typeof explainedSolarVoltage === 'number' &&
+          Number.isFinite(explainedSolarVoltage) &&
+          explainedSolarVoltage > 0
+          ? explainedSolarVoltage
+          : toNumber(
+              solarDropBasisVoltageOf({
+                nodes: nodeList,
+                edges: edgeList,
+                edge,
+                topology: solarTopology,
+              })
+            )
+        : undefined;
+
+    const solarFuseContext =
+      carrier === 'solar'
+        ? resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology, nodeList, edgeList)
         : undefined;
 
     let cableProtections: ProtectionPlacement[];
@@ -816,6 +830,7 @@ export function buildConductionGraph(
       sourceDomain: edgeDomain,
       carrier,
       ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
+      ...(solarFuseContext !== undefined ? { solarFuseContext } : {}),
       ...(dcIsland !== undefined
         ? {
             dcIslandVoltageV: dcIsland.nominalVoltageV,

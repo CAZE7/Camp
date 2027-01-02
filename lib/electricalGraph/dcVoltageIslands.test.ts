@@ -163,6 +163,133 @@ describe('lib/electricalGraph/dcVoltageIslands', () => {
     expect(model.islandIdByEdgeId.get('e-neg-chassis')).toBeUndefined();
   });
 
+  it('markiert gemeinsame Minus-Sammelschiene auch bei asymmetrischer Hop-Tiefe (Haus-Shunt) und löst explizite Wandler-Minus-Handles auf', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starter',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      makeNode('shunt', 'shunt', { label: 'Haus-Shunt', rating: 500 }),
+      makeNode('negBus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative' }),
+    ];
+    // Keine direkten Haus-Verbraucher an negBus: Starter liegt 1 Hop von negBus,
+    // Aufbaubatterie 2 Hops über den Shunt.
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e_st_dcdc', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+      makeEdge('e_dcdc_house', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+      makeEdge('e_st_neg', 'starter', 'negBus', 'minus', 'minus'),
+      makeEdge('e_house_shunt', 'house', 'shunt', 'minus', 'minus'),
+      makeEdge('e_shunt_neg', 'shunt', 'negBus', 'minus', 'minus'),
+      makeEdge('e_in_m', 'dcdc', 'negBus', 'dc_in_minus', 'minus'),
+      makeEdge('e_out_m', 'dcdc', 'negBus', 'dc_out_minus', 'minus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const starterIslandId = model.islandIdByEdgeId.get('e_st_dcdc')!;
+    const houseIslandId = model.islandIdByEdgeId.get('e_dcdc_house')!;
+
+    expect(starterIslandId).not.toBe(houseIslandId);
+    expect(model.islandById.get(starterIslandId)?.nominalVoltageV).toBe(12);
+    expect(model.islandById.get(houseIslandId)?.nominalVoltageV).toBe(51.2);
+
+    // Gemeinsame Minus-Sammelschiene bleibt geteilt, Shunt & Shunt-Kabel gehören zu 51,2 V
+    expect(model.islandIdByNodeId.get('negBus')).toBeUndefined();
+    expect(model.islandIdByNodeId.get('shunt')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_house_shunt')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_shunt_neg')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_st_neg')).toBe(starterIslandId);
+    // Explizite Wandler-Minus-Kabel erben ihre jeweilige Wandlerseite
+    expect(model.islandIdByEdgeId.get('e_in_m')).toBe(starterIslandId);
+    expect(model.islandIdByEdgeId.get('e_out_m')).toBe(houseIslandId);
+  });
+
+  it('erkennt asymmetrische gemeinsame Minus-Sammelschiene auch ohne Wandler-Minuskabel', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starter',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      makeNode('shunt', 'shunt', { label: 'Haus-Shunt', rating: 500 }),
+      makeNode('negBus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative' }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e_st_dcdc', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+      makeEdge('e_dcdc_house', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+      makeEdge('e_st_neg', 'starter', 'negBus', 'minus', 'minus'),
+      makeEdge('e_house_shunt', 'house', 'shunt', 'minus', 'minus'),
+      makeEdge('e_shunt_neg', 'shunt', 'negBus', 'minus', 'minus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const starterIslandId = model.islandIdByEdgeId.get('e_st_dcdc')!;
+    const houseIslandId = model.islandIdByEdgeId.get('e_dcdc_house')!;
+
+    expect(model.islandIdByNodeId.get('negBus')).toBeUndefined();
+    expect(model.islandIdByNodeId.get('shunt')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_shunt_neg')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e_st_neg')).toBe(starterIslandId);
+  });
+
+  it('lässt einen Nicht-Sammelpunkt (Shunt) geteilt, wenn zwei Inseln direkt darauf treffen, und lässt generische Wandler-Minus-Kanten zu geteilten Schienen unzugeordnet', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starter',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      makeNode('sharedShunt', 'shunt', { label: 'Direkt geteilter Shunt', rating: 500 }),
+      makeNode('negBus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative' }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e_st_dcdc', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+      makeEdge('e_dcdc_house', 'dcdc', 'house', 'dc_out_plus', 'plus'),
+      // Zwei Inseln treffen direkt am Shunt aufeinander
+      makeEdge('e_st_shunt', 'starter', 'sharedShunt', 'minus', 'minus'),
+      makeEdge('e_house_shunt', 'house', 'sharedShunt', 'minus', 'minus'),
+      // Gemeinsame Schiene + generisches Wandler-Minus-Handle
+      makeEdge('e_st_neg', 'starter', 'negBus', 'minus', 'minus'),
+      makeEdge('e_house_neg', 'house', 'negBus', 'minus', 'minus'),
+      makeEdge('e_dcdc_generic_neg', 'dcdc', 'negBus', 'minus', 'minus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    expect(model.islandIdByNodeId.get('sharedShunt')).toBeUndefined();
+    expect(model.islandIdByNodeId.get('negBus')).toBeUndefined();
+    expect(model.islandIdByEdgeId.get('e_dcdc_generic_neg')).toBeUndefined();
+  });
+
   it('stoppt an inverter, mpptController und acBatteryCharger und ordnet deren DC-Seite eindeutig zu', () => {
     const nodes: Node[] = [
       makeNode('house', 'battery', {
@@ -537,6 +664,214 @@ describe('lib/electricalGraph/dcVoltageIslands', () => {
       const loopIslandId = model.islandIdByEdgeId.get('e-loop')!;
       expect(model.converterInputIslandId.get('dcdc')).toBe(loopIslandId);
       expect(model.converterOutputIslandId.get('dcdc')).toBe(loopIslandId);
+    });
+  });
+
+  describe('Batterielose DC-DC-Ausgangsinseln (outputVoltageV + Regel M)', () => {
+    it('löst batterielose Ausgangsinsel über dcdcCharger.outputVoltageV auf und behält batteryIds: []', () => {
+      const nodes: Node[] = [
+        makeNode('house', 'battery', {
+          label: '48V Hausbatterie',
+          role: 'house',
+          nominalVoltage: 51.2,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: 'Orion 48/12-30',
+          amps: 30,
+          efficiency: 90,
+          outputVoltageV: 12,
+        }),
+        makeNode('load', 'consumer', { label: '12V Verbraucher', watts: 240 }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in_p', 'house', 'dcdc', 'plus', 'dc_in_plus'),
+        makeEdge('in_m', 'house', 'dcdc', 'minus', 'dc_in_minus'),
+        makeEdge('out_p', 'dcdc', 'load', 'dc_out_plus', 'plus'),
+        makeEdge('out_m', 'dcdc', 'load', 'dc_out_minus', 'minus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 51.2 });
+      const outIslandId = model.converterOutputIslandId.get('dcdc')!;
+      const outIsland = model.islandById.get(outIslandId)!;
+
+      expect(outIsland.batteryIds).toEqual([]);
+      expect(outIsland.status).toBe('no-battery');
+      expect(outIsland.nominalVoltageV).toBe(12);
+      expect(outIsland.cellVoltageV).toBe(12);
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 51.2, model)).toEqual({
+        vIn: 51.2,
+        vOut: 12,
+      });
+    });
+
+    it('setzt nominalVoltageV: null und resolveDcdcSideVoltages: undefined wenn outputVoltageV fehlt (Regel M)', () => {
+      const nodes: Node[] = [
+        makeNode('house', 'battery', {
+          label: '48V Hausbatterie',
+          role: 'house',
+          nominalVoltage: 51.2,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: 'Generischer DC-DC',
+          amps: 30,
+          efficiency: 90,
+        }),
+        makeNode('load', 'consumer', { label: '12V Verbraucher', watts: 240 }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in_p', 'house', 'dcdc', 'plus', 'dc_in_plus'),
+        makeEdge('in_m', 'house', 'dcdc', 'minus', 'dc_in_minus'),
+        makeEdge('out_p', 'dcdc', 'load', 'dc_out_plus', 'plus'),
+        makeEdge('out_m', 'dcdc', 'load', 'dc_out_minus', 'minus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 51.2 });
+      const outIslandId = model.converterOutputIslandId.get('dcdc')!;
+      const outIsland = model.islandById.get(outIslandId)!;
+
+      expect(outIsland.batteryIds).toEqual([]);
+      expect(outIsland.status).toBe('no-battery');
+      expect(outIsland.nominalVoltageV).toBeNull();
+      expect(outIsland.cellVoltageV).toBeNull();
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 51.2, model)).toBeUndefined();
+
+      // Mit explizitem systemVoltageOverrideV greift der Override weiterhin
+      const overrideModel = resolveDcVoltageIslands(nodes, edges, { systemVoltageOverrideV: 12 });
+      const overrideOut = overrideModel.islandById.get(overrideModel.converterOutputIslandId.get('dcdc')!)!;
+      expect(overrideOut.nominalVoltageV).toBe(12);
+    });
+
+    it('erkennt voltage-conflict wenn zwei dcdcCharger unterschiedliche outputVoltageV auf dieselbe batterielose Insel speisen', () => {
+      const nodes: Node[] = [
+        makeNode('house', 'battery', {
+          label: '48V Hausbatterie',
+          role: 'house',
+          nominalVoltage: 51.2,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+        makeNode('dcdc1', 'dcdcCharger', { label: 'Wandler 12V', amps: 30, outputVoltageV: 12 }),
+        makeNode('dcdc2', 'dcdcCharger', { label: 'Wandler 24V', amps: 20, outputVoltageV: 24 }),
+        makeNode('bus', 'busbar', { label: 'Ausgangsschiene', role: 'positive', rating: 100 }),
+        makeNode('load', 'consumer', { label: 'Last', watts: 120 }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in1', 'house', 'dcdc1', 'plus', 'dc_in_plus'),
+        makeEdge('in2', 'house', 'dcdc2', 'plus', 'dc_in_plus'),
+        makeEdge('out1', 'dcdc1', 'bus', 'dc_out_plus', 'plus'),
+        makeEdge('out2', 'dcdc2', 'bus', 'dc_out_plus', 'plus'),
+        makeEdge('load-p', 'bus', 'load', 'plus', 'plus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 51.2 });
+      const outIslandId = model.converterOutputIslandId.get('dcdc1')!;
+      const outIsland = model.islandById.get(outIslandId)!;
+
+      expect(model.converterOutputIslandId.get('dcdc2')).toBe(outIslandId);
+      expect(outIsland.batteryIds).toEqual([]);
+      expect(outIsland.status).toBe('voltage-conflict');
+      expect(outIsland.nominalVoltageV).toBeNull();
+      expect(outIsland.cellVoltageV).toBeNull();
+      expect(resolveDcdcSideVoltages('dcdc1', nodes, edges, 51.2, model)).toBeUndefined();
+      expect(resolveDcdcSideVoltages('dcdc2', nodes, edges, 51.2, model)).toBeUndefined();
+    });
+
+    it('behält fallbackVoltageV für batterielose Inseln ohne speisenden dcdcCharger (z. B. Powerstation)', () => {
+      const nodes: Node[] = [
+        makeNode('ps', 'powerstation', { label: 'Powerstation', capacityWh: 1024, nominalVoltage: 12 }),
+        makeNode('load', 'consumer', { label: 'Kühlbox', watts: 60 }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('ps-out-p', 'ps', 'load', 'dc_out_plus', 'plus'),
+        makeEdge('ps-out-m', 'ps', 'load', 'dc_out_minus', 'minus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 12.8 });
+      const outIsland = model.islandById.get(model.islandIdByEdgeId.get('ps-out-p')!)!;
+
+      expect(outIsland.batteryIds).toEqual([]);
+      expect(outIsland.status).toBe('no-battery');
+      expect(outIsland.nominalVoltageV).toBe(12.8);
+    });
+
+    it('löst DC-DC-Ausgangsinsel zu einer Powerstation über deren nominalVoltage auf, wenn dcdcCharger kein festes outputVoltageV hat', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: 'EcoFlow Alternator Charger',
+          amps: 50,
+          efficiency: 93,
+        }),
+        makeNode('ps', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          nominalVoltage: 12,
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in-p', 'starter', 'dcdc', 'plus', 'plus'),
+        makeEdge('in-m', 'starter', 'dcdc', 'minus', 'minus'),
+        makeEdge('out-p', 'dcdc', 'ps', 'plus', 'dc_in_plus'),
+        makeEdge('out-m', 'dcdc', 'ps', 'minus', 'dc_in_minus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 12.8 });
+      const outIslandId = model.converterOutputIslandId.get('dcdc')!;
+      const outIsland = model.islandById.get(outIslandId)!;
+
+      expect(outIsland.batteryIds).toEqual([]);
+      expect(outIsland.status).toBe('no-battery');
+      expect(outIsland.nominalVoltageV).toBe(12);
+      expect(outIsland.cellVoltageV).toBe(12);
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toEqual({
+        vIn: 12,
+        vOut: 12,
+      });
+    });
+
+    it('erkennt voltage-conflict wenn dcdcCharger.outputVoltageV der nominalVoltage einer gespeisten Powerstation widerspricht', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', {
+          label: '24V Booster',
+          amps: 20,
+          efficiency: 90,
+          outputVoltageV: 24,
+        }),
+        makeNode('ps', 'powerstation', {
+          label: '12V Powerstation',
+          capacityWh: 1024,
+          nominalVoltage: 12,
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('in-p', 'starter', 'dcdc', 'plus', 'dc_in_plus'),
+        makeEdge('out-p', 'dcdc', 'ps', 'dc_out_plus', 'dc_in_plus'),
+      ];
+
+      const model = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 12.8 });
+      const outIsland = model.islandById.get(model.converterOutputIslandId.get('dcdc')!)!;
+
+      expect(outIsland.status).toBe('voltage-conflict');
+      expect(outIsland.nominalVoltageV).toBeNull();
+      expect(outIsland.cellVoltageV).toBeNull();
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8, model)).toBeUndefined();
     });
   });
 });

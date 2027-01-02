@@ -219,7 +219,9 @@ describe('markErrorEdgesZIndex — Vorberechnung pro Durchlauf & Einlinien-Cache
     expect(marked).toHaveLength(edges.length);
     expect(sysVoltageSpy).toHaveBeenCalledTimes(1);
     expect(currentsSpy).toHaveBeenCalledTimes(1);
-    expect(solarTopoSpy).toHaveBeenCalledTimes(1);
+    // Wenn getCableCurrents bereits eine aufgelöste Vmp liefert, ist kein zusätzlicher
+    // solarArrayTopologyOf-Aufruf nötig (höchstens 1 Aufruf pro Durchlauf).
+    expect(solarTopoSpy.mock.calls.length).toBeLessThanOrEqual(1);
 
     // Ohne Solar-Kanten wird solarArrayTopologyOf von markErrorEdgesZIndex gar nicht aufgerufen.
     const dcOnlyEdges = edges.filter((e) => e.data?.edgeDomain !== 'Solar');

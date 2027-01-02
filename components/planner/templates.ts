@@ -22,6 +22,14 @@ const DEFAULT_EBL_MODEL =
 const MIDI_ISO_40A_I2 = 54;
 
 /**
+ * Konventioneller Auslösestrom nach IEC 60269-6 (gPV-Zylindersicherungen
+ * 10×38 mm, I_f = 1,45 × I_n innerhalb 1 h für I_n ≤ 63 A) für PV-Strings
+ * oberhalb der 32-V-DC-Grenze von ATO-Flachsicherungen.
+ */
+const GPV_25A_I2 = 36.25;
+const GPV_15A_I2 = 21.75;
+
+/**
  * Vorlagen-Pläne (Wizard + Vorlagen-Seiten).
  *
  * Nachtest 2026-10-16: Die Vorlagen starteten mit 0 h/Tag an allen
@@ -501,7 +509,15 @@ export const TEMPLATE_AUTARK = {
       target: 'charger-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'ato', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 10,
+        fuseSize: 25,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+        i2A: GPV_25A_I2,
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-charger-busbar',
@@ -1918,8 +1934,8 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         neutralEarthBond: 'never',
         hasRcd: false,
         hasTransferSwitch: true,
-        transferSwitchAmps: 16,
-        acInputLimitAmps: 16,
+        transferSwitchAmps: 10,
+        acInputLimitAmps: 10,
         chargerAmps: 100,
       },
     },
@@ -1946,7 +1962,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
       id: 'cons-coffee',
       type: 'consumer230v',
       position: { x: 960, y: 340 },
-      data: { label: 'Kaffeemaschine 230 V', watts: 1200, hours: 0.3, loadClass: 'II', acSourceId: 'ps-1' },
+      data: { label: 'Kaffeemaschine 230 V', watts: 800, hours: 0.45, loadClass: 'II', acSourceId: 'ps-1' },
     },
     { id: 'ground-1', type: 'ground', position: { x: 600, y: 460 }, data: { label: 'Massepunkt' } },
   ] as Node[],
@@ -1958,7 +1974,15 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
       target: 'ps-1',
       targetHandle: 'pv_plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 6, fuseSize: 15, fuseType: 'ato', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 6,
+        fuseSize: 15,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+        i2A: GPV_15A_I2,
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-solar-ps-minus',

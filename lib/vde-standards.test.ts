@@ -16,6 +16,7 @@ import {
   VDE_BATTERY_DOD,
   calculateConduitFillPercent,
   recommendConduitType,
+  getBaseBatteryVoltage,
   getSystemVoltage,
   DEFAULT_SYSTEM_VOLTAGE,
   LEAD_SYSTEM_VOLTAGE,
@@ -293,6 +294,30 @@ describe('VDE-Standards mit typsicheren Einheiten (K1b)', () => {
       ).toBe(12);
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
+    });
+
+    it('bevorzugt preferredBatteryId bei Powerstations und erkennt Blei/AGM-Powerstations', () => {
+      const ps1: Node = {
+        id: 'ps1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'PS 1', nominalVoltage: 12.8 },
+      };
+      const ps2: Node = {
+        id: 'ps2',
+        type: 'powerstation',
+        position: { x: 100, y: 0 },
+        data: { label: 'PS 2', nominalVoltage: 25.6 },
+      };
+      expect(getBaseBatteryVoltage([ps1, ps2], 'ps2')).toBe(25.6);
+
+      const psAgm: Node = {
+        id: 'ps-agm',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'PS AGM', chemistry: 'AGM' },
+      };
+      expect(getBaseBatteryVoltage([psAgm])).toBe(LEAD_SYSTEM_VOLTAGE);
     });
   });
 

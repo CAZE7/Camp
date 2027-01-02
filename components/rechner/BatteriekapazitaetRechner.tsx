@@ -11,6 +11,7 @@ import {
   CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
+  CalculatorStaleBanner,
   SystemVoltageSelect,
 } from '@/components/rechner/CalculatorPrimitives';
 import {
@@ -26,6 +27,7 @@ import {
   useSyncCalculatorQuery,
 } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { useLastValidCalculation } from '@/components/rechner/useLastValidCalculation';
 import {
   BATTERY_CHEMISTRIES,
   type BatteryChemistry,
@@ -35,6 +37,7 @@ import {
 import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import { useAppStore } from '@/lib/store';
+import { cn } from '@/lib/utils';
 
 /**
  * components/rechner/BatteriekapazitaetRechner.tsx — Kapazität aus Tagesbedarf,
@@ -53,8 +56,16 @@ const CHEMISTRY_LABEL: Record<BatteryChemistry, string> = {
   Blei: 'Nassblei',
 };
 
-type State =
-  { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: BatterySizingResult };
+interface ValidSnapshot {
+  readonly result: BatterySizingResult;
+  readonly energy: number;
+  readonly days: number;
+  readonly voltage: string;
+  readonly systemVoltageV: number;
+  readonly planningDropLimitV: number;
+  readonly chemistry: BatteryChemistry;
+  readonly shareQuery: string;
+}
 
 const BATTERY_PRESETS: readonly {
   readonly id: string;
@@ -122,57 +133,88 @@ export function BatteriekapazitaetRechner() {
 
   const energy = parseCalculatorInput(energyRaw);
   const days = parseCalculatorInput(daysRaw);
-  const reserve = parseCalculatorInput(reserveRaw) ?? 0;
+  const reserveParsed = parseCalculatorInput(reserveRaw);
+  const reserve = reserveRaw.trim() === '' ? 0 : reserveParsed;
   const systemVoltageV = Number(voltage);
   const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
 
-  const isEmpty = energyRaw.trim() === '';
-  const energyError = isEmpty
+  const allEmpty = energyRaw.trim() === '' && daysRaw.trim() === '';
+
+  const energyError = allEmpty
     ? undefined
     : calculatorFieldError(energyRaw, 'Der Tagesbedarf', BATTERY_BOUNDS.energyWh, 'Wh');
-  const daysError = isEmpty
+
+  const daysError = allEmpty
     ? undefined
     : calculatorFieldError(daysRaw, 'Die Zahl autarker Tage', BATTERY_BOUNDS.autonomyDays);
+
   const reserveError =
-    isEmpty || reserveRaw.trim() === ''
+    allEmpty || reserveRaw.trim() === ''
       ? undefined
       : calculatorFieldError(reserveRaw, 'Der Reservezuschlag', BATTERY_BOUNDS.reservePercent, '%');
+
   const errorSummary = summarizeFieldErrors([energyError, daysError, reserveError]);
 
-  let state: State;
-  if (isEmpty) {
-    state = { kind: 'empty' };
-  } else if (errorSummary !== undefined || energy === null || days === null) {
-    state = {
-      kind: 'invalid',
-      message: errorSummary ?? 'Bitte für Tagesbedarf und Autarkietage Zahlen eingeben.',
-    };
-  } else {
-    state = {
-      kind: 'result',
+  const currentValid: ValidSnapshot | null = useMemo(() => {
+    if (allEmpty || errorSummary !== undefined || energy === null || days === null || reserve === null) {
+      return null;
+    }
+    return {
       result: sizeBattery({
         dailyEnergyWh: energy,
         autonomyDays: days,
-        systemVoltageV: Number(voltage),
+        systemVoltageV,
+        chemistry,
+        reservePercent: reserve,
+      }),
+      energy,
+      days,
+      voltage,
+      systemVoltageV,
+      planningDropLimitV,
+      chemistry,
+      shareQuery: serializeBatterySizingQuery({
+        dailyEnergyWh: energy,
+        autonomyDays: days,
+        systemVoltageV,
         chemistry,
         reservePercent: reserve,
       }),
     };
-  }
+  }, [allEmpty, chemistry, days, energy, errorSummary, planningDropLimitV, reserve, systemVoltageV, voltage]);
 
-  const shareQuery =
-    state.kind === 'result' && energy !== null && days !== null
-      ? serializeBatterySizingQuery({
-          dailyEnergyWh: energy,
-          autonomyDays: days,
-          systemVoltageV,
-          chemistry,
-          reservePercent: reserve,
-        })
-      : null;
+  useSyncCalculatorQuery(currentValid?.shareQuery ?? null, hasUserEdited);
 
-  useSyncCalculatorQuery(shareQuery, hasUserEdited);
+  const { displayedSnapshot, isStale, panelState, preserveLastValid } = useLastValidCalculation({
+    allEmpty,
+    currentValid,
+    invalidMessage: errorSummary ?? 'Bitte Eingaben vervollständigen.',
+  });
 
+  const handleEnergyChange = (next: string) => {
+    preserveLastValid();
+    setEnergyRaw(next);
+  };
+
+  const handleDaysChange = (next: string) => {
+    preserveLastValid();
+    setDaysRaw(next);
+  };
+
+  const handleVoltageChange = (next: string) => {
+    preserveLastValid();
+    setVoltage(next);
+  };
+
+  const handleChemistryChange = (next: BatteryChemistry) => {
+    preserveLastValid();
+    setChemistry(next);
+  };
+
+  const handleReserveChange = (next: string) => {
+    preserveLastValid();
+    setReserveRaw(next);
+  };
   return (
     <CalculatorShell
       inputs={
@@ -188,6 +230,7 @@ export function BatteriekapazitaetRechner() {
                 chemistry === preset.chemistry &&
                 reserve === preset.reservePercent,
               onSelect: () => {
+                preserveLastValid();
                 setEnergyRaw(String(preset.energyWh));
                 setDaysRaw(String(preset.autonomyDays));
                 setVoltage(preset.voltage);
@@ -204,7 +247,7 @@ export function BatteriekapazitaetRechner() {
             max={BATTERY_BOUNDS.energyWh.max}
             step="10"
             value={energyRaw}
-            onChange={setEnergyRaw}
+            onChange={handleEnergyChange}
             error={energyError}
             hint="Summe aus Leistung × Nutzungsdauer aller Verbraucher an einem Tag."
             placeholder="z. B. 1000"
@@ -217,21 +260,21 @@ export function BatteriekapazitaetRechner() {
             max={BATTERY_BOUNDS.autonomyDays.max}
             step="0.5"
             value={daysRaw}
-            onChange={setDaysRaw}
+            onChange={handleDaysChange}
             error={daysError}
             hint="Wochenende etwa 1 Tag, Reisefahrzeug mit Solar 2 bis 3 Tage."
             placeholder="z. B. 1"
           />
 
           <div className="grid grid-cols-2 gap-4">
-            <SystemVoltageSelect id="batterie-spannung" value={voltage} onChange={setVoltage} />
+            <SystemVoltageSelect id="batterie-spannung" value={voltage} onChange={handleVoltageChange} />
 
             <div className="space-y-2">
               <Label htmlFor="batterie-chemie">Chemie</Label>
               <select
                 id="batterie-chemie"
                 value={chemistry}
-                onChange={(event) => setChemistry(event.target.value as BatteryChemistry)}
+                onChange={(event) => handleChemistryChange(event.target.value as BatteryChemistry)}
                 className={CALCULATOR_SELECT_CLASS}
               >
                 {BATTERY_CHEMISTRIES.map((entry) => (
@@ -250,7 +293,7 @@ export function BatteriekapazitaetRechner() {
             max={BATTERY_BOUNDS.reservePercent.max}
             step="5"
             value={reserveRaw}
-            onChange={setReserveRaw}
+            onChange={handleReserveChange}
             error={reserveError}
             hint="Standard 0: Das Modell kennt keine Alterung — die Reserve ist deine Entscheidung, nicht seine."
           />
@@ -258,60 +301,77 @@ export function BatteriekapazitaetRechner() {
       }
       result={
         <CalculatorResultPanel
-          state={state}
+          state={panelState}
           emptyMessage="Tagesbedarf eintragen — der Rechner nennt die nötige Nennkapazität, die nutzbare Kapazität bei Nennlast und den Ladestrom für ein Ladefenster von 5 Stunden."
         >
-          {state.kind === 'result' && (
+          {displayedSnapshot !== null && (
             <div className="space-y-4">
-              <div>
-                <p className="panel-title">Empfohlene Nennkapazität</p>
-                <p className="font-mono text-2xl font-semibold text-ink">
-                  {formatFixedDe(state.result.recommendedNominalAh, 0)} Ah
-                </p>
-                <p className="mt-1 text-base text-ink-soft">
-                  Rechnerisch nötig: {formatFixedDe(state.result.requiredNominalAh, 1)} Ah · Entladetiefe{' '}
-                  {formatFixedDe(state.result.dodFraction * 100, 0)} %
+              {isStale && <CalculatorStaleBanner />}
+
+              <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
+                <div>
+                  <p className="panel-title">Empfohlene Nennkapazität</p>
+                  <p
+                    className={cn(
+                      'font-mono text-2xl font-semibold tabular-nums',
+                      isStale ? 'text-ink-soft' : 'text-ink'
+                    )}
+                  >
+                    {formatFixedDe(displayedSnapshot.result.recommendedNominalAh, 0)} Ah
+                  </p>
+                  <p className="mt-1 text-base text-ink-soft">
+                    Rechnerisch nötig: {formatFixedDe(displayedSnapshot.result.requiredNominalAh, 1)} Ah ·
+                    Entladetiefe {formatFixedDe(displayedSnapshot.result.dodFraction * 100, 0)} %
+                  </p>
+                </div>
+
+                <CalculatorMetricList
+                  stale={isStale}
+                  items={[
+                    [
+                      'Nutzbar bei Nennlast',
+                      `${formatFixedDe(displayedSnapshot.result.usableAhOfRecommendation, 1)} Ah`,
+                    ],
+                    [
+                      'Peukert-Faktor',
+                      `${formatFixedDe(displayedSnapshot.result.peukertFactor, 3)} (k = ${formatFixedDe(displayedSnapshot.result.peukertExponent, 2)})`,
+                    ],
+                    [
+                      'Ladestrom (5 h Ladefenster)',
+                      `${formatFixedDe(displayedSnapshot.result.chargeCurrentA, 1)} A`,
+                    ],
+                    [
+                      'Systemspannung · Planungsgrenze',
+                      `${formatFixedDe(displayedSnapshot.systemVoltageV, 0)} V · ${formatFixedDe(displayedSnapshot.planningDropLimitV, 2)} V (${VOLTAGE_DROP_PCT_PLAN_LIMIT} %)`,
+                    ],
+                  ]}
+                />
+
+                {!displayedSnapshot.result.sufficient && (
+                  <p className="text-base text-signal">
+                    Der Peukert-Faktor drückt die nutzbare Kapazität unter den Tagesbedarf — nächste Baugröße
+                    wählen oder den Bedarf senken.
+                  </p>
+                )}
+
+                <p className="caption-xs text-ink-soft">
+                  Ergebnis ohne Alterungs- und Temperaturmodell; die Reserve ist oben einstellbar.
                 </p>
               </div>
 
-              <CalculatorMetricList
-                items={[
-                  ['Nutzbar bei Nennlast', `${formatFixedDe(state.result.usableAhOfRecommendation, 1)} Ah`],
-                  [
-                    'Peukert-Faktor',
-                    `${formatFixedDe(state.result.peukertFactor, 3)} (k = ${formatFixedDe(state.result.peukertExponent, 2)})`,
-                  ],
-                  ['Ladestrom (5 h Ladefenster)', `${formatFixedDe(state.result.chargeCurrentA, 1)} A`],
-                  [
-                    'Systemspannung · Planungsgrenze',
-                    `${formatFixedDe(systemVoltageV, 0)} V · ${formatFixedDe(planningDropLimitV, 2)} V (${VOLTAGE_DROP_PCT_PLAN_LIMIT} %)`,
-                  ],
-                ]}
-              />
-
-              {!state.result.sufficient && (
-                <p className="text-base text-signal">
-                  Der Peukert-Faktor drückt die nutzbare Kapazität unter den Tagesbedarf — nächste Baugröße
-                  wählen oder den Bedarf senken.
-                </p>
-              )}
-
-              <p className="caption-xs text-ink-soft">
-                Ergebnis ohne Alterungs- und Temperaturmodell; die Reserve ist oben einstellbar.
-              </p>
-
               <SizingHandoffFooter
-                summary={`Übergibt ${formatFixedDe(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
-                shareQuery={shareQuery ?? ''}
+                summary={`Übergibt ${formatFixedDe(displayedSnapshot.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[displayedSnapshot.chemistry]}, ${displayedSnapshot.voltage} V) an den Schaltplan.`}
+                shareQuery={displayedSnapshot.shareQuery}
+                transferDisabled={isStale}
                 onTransfer={() => {
-                  if (energy === null || days === null) return;
+                  if (isStale) return;
                   useAppStore.getState().setSizingHandoff('battery', {
-                    recommendedNominalAh: state.result.recommendedNominalAh,
-                    chemistry,
-                    systemVoltageV: Number(voltage),
-                    chargeCurrentA: state.result.chargeCurrentA,
-                    dailyEnergyWh: energy,
-                    autonomyDays: days,
+                    recommendedNominalAh: displayedSnapshot.result.recommendedNominalAh,
+                    chemistry: displayedSnapshot.chemistry,
+                    systemVoltageV: displayedSnapshot.systemVoltageV,
+                    chargeCurrentA: displayedSnapshot.result.chargeCurrentA,
+                    dailyEnergyWh: displayedSnapshot.energy,
+                    autonomyDays: displayedSnapshot.days,
                     updatedAt: Date.now(),
                   });
                 }}

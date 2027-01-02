@@ -102,8 +102,11 @@ export function usePlannerEntryPlan(): {
    * Anwendung ihren Einstiegszustand zeigt und wann den fertigen Plan.
    */
   entryPending: boolean;
+  /** `true`, wenn ein geteilter Plan (`#plan=…`) beim Einstieg geladen wurde. */
+  sharedPlanActive: boolean;
 } {
   const [notice, setNotice] = useState<EntryPlanNotice>(null);
+  const [sharedPlanActive, setSharedPlanActive] = useState(false);
   /**
    * Lebenslauf-Sperre über drei Zustände — NICHT „schon gestartet“.
    *
@@ -294,6 +297,7 @@ export function usePlannerEntryPlan(): {
         // die Ersetzen-Rückfrage sowie Sperrprüfungen des eigenen Plans und
         // überschreibt weder localStorage noch die Projektbibliothek.
         usePlannerStore.getState().enterReadOnlyShare(result.plan);
+        setSharedPlanActive(true);
         scheduleFit();
         if (result.warnings.length > 0) {
           setNotice({
@@ -342,6 +346,7 @@ export function usePlannerEntryPlan(): {
         });
         return true;
       }
+      setSharedPlanActive(true);
       setHasOnboarded(true);
       scheduleFit();
       setNotice({
@@ -483,5 +488,5 @@ export function usePlannerEntryPlan(): {
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  return { notice, dismissNotice, entryPending };
+  return { notice, dismissNotice, entryPending, sharedPlanActive };
 }

@@ -5,7 +5,6 @@ import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { expectedOgTypeFor, pageByPath } from '@/lib/seo/inventory';
 import { previewImagesForPage } from '@/lib/seo/previewImages';
 import type { SeoPageContent } from '@/lib/seo/types';
-import { SITE_NAME } from '@/lib/site';
 
 export { previewImagesForPage };
 
@@ -40,7 +39,6 @@ export function metadataForPage(path: string): Metadata {
           modifiedTime: articleDate,
         }
       : {}),
-    ...(ogType === 'article' ? { authors: [SITE_NAME] } : {}),
     image: preview.twitterImage,
     openGraphImages: preview.openGraphImages,
   });

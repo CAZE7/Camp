@@ -23,6 +23,7 @@ import { structuredDataImagesForPage } from '@/lib/seo/previewImages';
 import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { CalculatorId, ContentSection, SeoPageContent } from '@/lib/seo/types';
+import { SITE_LEGAL } from '@/lib/siteLegal';
 
 import { breadcrumbsFor } from './breadcrumbsFor';
 import { InlineLink } from './InlineLink';
@@ -175,6 +176,7 @@ export function SeoPage({
   const topic = topicOf(page.topicId);
   const pinCards = pinCardsForPath(page.path);
   const experienceLabels = resolveExperienceCalloutLabels(page.sections);
+  const isRechnerPage = page.path.startsWith('/rechner/');
 
   // Jede inhaltsgetriebene Seite teilt das Gerüst (PageShell): Kopf,
   // Brotkrumen unter dem Kopf, Lesespalte an derselben Kante, Fuß.
@@ -195,6 +197,19 @@ export function SeoPage({
           <p className="mt-5 text-md leading-relaxed text-ink-soft md:text-lg">
             <RichText text={page.lead} />
           </p>
+          {isRechnerPage && (
+            <p className="caption-xs mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-soft">
+              <span>
+                Autor:{' '}
+                <InlineLink href="/ueber-12v-planer/#autor" rel="author">
+                  {SITE_LEGAL.providerName}
+                </InlineLink>
+              </span>
+              <span>
+                Stand: <time dateTime={page.contentRevision}>{page.contentRevision}</time>
+              </span>
+            </p>
+          )}
         </header>
 
         {afterHeader}

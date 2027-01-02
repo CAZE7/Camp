@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -46,6 +46,7 @@ import { VerificationSeal } from './VerificationSeal';
 import { PLANNER_TEMPLATES } from '../templates';
 import { PHONE_CHROME_QUERY as PHONE_CHROME_QUERY_SOURCE } from './breakpoints';
 import { usePhoneSheetFocus } from './usePhoneSheetFocus';
+import { hasOpenModalDialog } from './useDismissableLayer';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import {
   buildFindingDisplayEntries,
@@ -298,8 +299,14 @@ export function PlannerPhoneMessageBar({ entryMessage }: { entryMessage: Planner
   return (
     <PlannerMessageSlot
       message={resolvePlannerMessage(message, entryMessage)}
-      onDismiss={() => setMessage(null)}
+      onDismiss={() => {
+        if (message?.persistent || (!message && entryMessage)) {
+          window.dispatchEvent(new CustomEvent('planner-dismiss-entry-notice'));
+        }
+        setMessage(null);
+      }}
       hidden={dialogOpen}
+      resolveReturnFocus={() => document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]')}
       className="planner-message-slot--phone"
     />
   );
@@ -400,23 +407,43 @@ export function PlannerPhoneView({
   onOpenCatalog,
   onOpenDetail,
 }: PlannerPhoneViewProps) {
+  const viewSectionRef = useRef<HTMLElement>(null);
+  const pendingInViewFocusRef = useRef(false);
+
+  const handleInViewSelect = useCallback(
+    (nextView: PhoneView) => {
+      pendingInViewFocusRef.current = nextView !== 'schaltplan' && nextView !== view;
+      onSelectView(nextView);
+    },
+    [onSelectView, view]
+  );
+
+  useEffect(() => {
+    if (!pendingInViewFocusRef.current) return;
+    pendingInViewFocusRef.current = false;
+    if (hasOpenModalDialog()) return;
+    viewSectionRef.current?.focus({ preventScroll: true });
+  }, [view]);
+
   return (
     <section
+      ref={viewSectionRef}
+      tabIndex={-1}
       data-testid="planner-phone-view"
       data-phone-view={view}
       aria-label={PHONE_VIEW_LABELS[view]}
-      className="planner-phone-view flex min-h-0 flex-1 flex-col"
+      className="planner-phone-view flex min-h-0 flex-1 flex-col focus:outline-none"
     >
       {view === 'bauteile' && <PhonePartsList onOpenCatalog={onOpenCatalog} onOpenDetail={onOpenDetail} />}
       {view === 'pruefung' &&
         (validation ? (
-          <PhoneCheckView validation={validation} onSelectView={onSelectView} />
+          <PhoneCheckView validation={validation} onSelectView={handleInViewSelect} />
         ) : (
           <WithPlannerValidation>
-            {(resolved) => <PhoneCheckView validation={resolved} onSelectView={onSelectView} />}
+            {(resolved) => <PhoneCheckView validation={resolved} onSelectView={handleInViewSelect} />}
           </WithPlannerValidation>
         ))}
-      {view === 'mehr' && <PhoneMoreView actions={actions} onSelectView={onSelectView} />}
+      {view === 'mehr' && <PhoneMoreView actions={actions} onSelectView={handleInViewSelect} />}
     </section>
   );
 }
@@ -728,7 +755,7 @@ function PhoneCheckView({
                   data-testid={`phone-check-group-${entry.key}`}
                   className="border-l-4 border-l-warn-warning bg-card px-3 py-3"
                 >
-                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-xs font-semibold text-foreground">
                     {entry.warnings.length}× gleichartiger Hinweis
                   </span>
                   <p className="mt-1.5 text-sm font-bold text-foreground">
@@ -887,10 +914,17 @@ function PhoneMoreView({
       domainCapabilities,
       isSingleLineView,
       isCircuitsView,
-      hasActiveNodes: !actions.layoutDisabled,
-      hasRoutableEdges: !actions.optimizeRoutingDisabled,
+      hasActiveNodes: storeContentCapabilities.hasActiveNodes,
+      hasRoutableEdges: storeContentCapabilities.hasRoutableEdges,
       busy: actions.busy,
     });
+  const isAutoWireDisabled =
+    actions.autoWireMenuDisabled ?? (actions.autoWireDisabled || actions.busy !== null);
+  const isLayoutDisabled = actions.layoutMenuDisabled ?? (actions.layoutDisabled || actions.busy !== null);
+  const isOptimizeRoutingDisabled =
+    actions.optimizeRoutingMenuDisabled ?? (actions.optimizeRoutingDisabled || actions.busy !== null);
+  const isExportDisabled =
+    actions.exportMenuDisabled ?? (actions.exportDisabled || actions.busy === 'export');
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
@@ -962,7 +996,7 @@ function PhoneMoreView({
               automationHints.autoWire,
               actions.runAutoWire,
               'action-autowire',
-              actions.autoWireDisabled
+              isAutoWireDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
@@ -970,7 +1004,7 @@ function PhoneMoreView({
               automationHints.layoutV2,
               () => void actions.runLayoutV2(),
               'action-layout-v2-menu',
-              actions.layoutDisabled
+              isLayoutDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
@@ -978,7 +1012,7 @@ function PhoneMoreView({
               automationHints.optimizeRouting,
               actions.runOptimizeRouting,
               'action-optimize-routing',
-              actions.optimizeRoutingDisabled
+              isOptimizeRoutingDisabled
             )}
           {row(
             'Prüfung',
@@ -995,7 +1029,7 @@ function PhoneMoreView({
               automationHints.gridLayout,
               actions.runGridLayout,
               'action-layout',
-              actions.layoutDisabled
+              isLayoutDisabled
             )}
         </section>
 
@@ -1007,7 +1041,7 @@ function PhoneMoreView({
                 type="button"
                 data-testid="action-template-ebl-wizard"
                 onClick={actions.openEblWizard}
-                className="mb-2 flex w-full items-start gap-2.5 border border-l-[3px] border-border border-l-oxide bg-surface-raised px-3 py-2.5 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="mb-2 flex w-full items-start gap-2.5 border border-l-[3px] border-control-border border-l-oxide bg-surface-raised px-3 py-2.5 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <Cpu size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
@@ -1024,7 +1058,7 @@ function PhoneMoreView({
                   type="button"
                   data-testid={`action-template-${template.id}`}
                   onClick={() => actions.loadTemplate(template.id)}
-                  className="mb-2 flex w-full items-start gap-2 border border-border bg-surface-panel px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="mb-2 flex w-full items-start gap-2 border border-control-border bg-surface-panel px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <LayoutTemplate size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
@@ -1097,30 +1131,30 @@ function PhoneMoreView({
           )}
           {row(
             'Plan als Bild exportieren',
-            actions.exportDisabled
+            isExportDisabled
               ? (disabledReasons.exportPlanHint ?? 'PNG, für Foren und Doku')
               : 'PNG, für Foren und Doku',
             () => void actions.exportImage(),
             'action-export-image',
-            actions.exportDisabled
+            isExportDisabled
           )}
           {row(
             'Plan als Vektorgrafik exportieren (SVG)',
-            actions.exportDisabled
+            isExportDisabled
               ? (disabledReasons.exportPlanHint ?? 'Skalierbarer Schaltplan für Druck & Doku')
               : 'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
             'action-export-svg',
-            actions.exportDisabled
+            isExportDisabled
           )}
           {row(
             'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
-            actions.exportDisabled
+            isExportDisabled
               ? (disabledReasons.exportPlanHint ?? 'Hochformat-Karte zum Teilen oder Hochladen')
               : 'Hochformat-Karte zum Teilen oder Hochladen',
             () => void actions.exportPinterest(),
             'action-export-pinterest',
-            actions.exportDisabled
+            isExportDisabled
           )}
           {row(
             'Teilen & Forum-Export…',

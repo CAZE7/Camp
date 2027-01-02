@@ -1,6 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
+import { SITE_BASE_PATH } from '@/lib/site';
+
 import KiAssistent, { metadata } from './page';
 
 describe('Planungshilfe (/ki-assistent/)', () => {
@@ -13,13 +16,42 @@ describe('Planungshilfe (/ki-assistent/)', () => {
 
     const main = container.querySelector('main');
     expect(main).not.toBeNull();
-    const hrefs = [...main!.querySelectorAll('a[href]')].map((link) => {
-      const raw = link.getAttribute('href') ?? '';
-      return raw.endsWith('/') ? raw : `${raw}/`;
-    });
+    const rawHrefs = [...main!.querySelectorAll('a[href]')].map((link) => link.getAttribute('href') ?? '');
+    const hrefs = rawHrefs.map((raw) => (raw.endsWith('/') ? raw : `${raw}/`));
     expect(hrefs).toEqual(
-      expect.arrayContaining(['/planer/', '/rechner/', '/tools/dach/', '/tools/heizung/', '/guides/'])
+      expect.arrayContaining([
+        '/planer/',
+        '/rechner/',
+        '/tools/dach/',
+        '/tools/heizung/',
+        '/guides/',
+        '/ueber-12v-planer/',
+      ])
     );
+    expect(rawHrefs).toContain(`${SITE_BASE_PATH}/llms.txt`);
+  });
+
+  it('spiegelt die ausgelieferten Spannungen, Rechner und Dach-Funktionen ohne veraltete Versprechen', () => {
+    const { container } = render(<KiAssistent />);
+    const main = container.querySelector('main');
+    expect(main).not.toBeNull();
+    const text = main!.textContent ?? '';
+
+    expect(text).not.toContain('Markise');
+    for (const voltage of SYSTEM_VOLTAGES) {
+      expect(text).toContain(`${voltage}-V-`);
+    }
+    expect(text).toContain('230-V-Anlage');
+    for (const calculator of [
+      'Kabelquerschnitt',
+      'Spannungsabfall',
+      'Batteriekapazität',
+      'Solaranlage',
+      'Wechselrichter',
+      'Ladebooster',
+    ]) {
+      expect(text).toContain(calculator);
+    }
   });
 
   it('enthält keinen Entwickler- oder Konfigurationsjargon', () => {

@@ -339,7 +339,8 @@ function mainBackboneSpec(
   const dischargeCurrentA = inverterCurrentA + load12vCurrentA;
 
   const invFuse = inverterWatts > 0 ? inverterCableSpec(inverterWatts).fuseSize : undefined;
-  const selectivityFloorA = invFuse !== undefined ? invFuse * SELECTIVITY_RATIO : 0;
+  const boosterFuse = boosterAmps > 0 ? boosterCableSpec(boosterAmps).fuseSize : undefined;
+  const selectivityFloorA = Math.max(invFuse ?? 0, boosterFuse ?? 0) * SELECTIVITY_RATIO;
 
   // Hauptsicherung mindestens 100 A (70 mm²), damit Class T (ab 100 A) hohe
   // Kurzschlussströme bis 300 Ah LiFePO4 abdeckt und Selektivität zum 50-A-EBL-Zweig hält.
@@ -419,9 +420,25 @@ function makeAcEdge(params: {
   targetHandle: 'plus' | 'ac_in' | 'ac_shore_in' | 'ac_inv_in';
   length: number;
   label?: string;
-  withRcbo?: boolean;
+  protectionKind: 'rcbo' | 'mcb';
   fuseSize?: number;
 }): PlannerEdge<CableEdgeData> {
+  const acProtection =
+    params.protectionKind === 'rcbo'
+      ? {
+          kind: 'rcbo' as const,
+          characteristic: 'B' as const,
+          breakingCapacityKA: 6,
+          poles: 2 as const,
+          residualType: 'A' as const,
+        }
+      : {
+          kind: 'mcb' as const,
+          characteristic: 'B' as const,
+          breakingCapacityKA: 6,
+          poles: 2 as const,
+        };
+
   return createCableEdge({
     id: params.id,
     source: params.source,
@@ -432,18 +449,8 @@ function makeAcEdge(params: {
       length: params.length,
       crossSection: 2.5,
       edgeDomain: 'AC_230V',
-      ...(params.withRcbo
-        ? {
-            fuseSize: params.fuseSize ?? 16,
-            acProtection: {
-              kind: 'rcbo',
-              characteristic: 'B',
-              breakingCapacityKA: 6,
-              poles: 2,
-              residualType: 'A',
-            },
-          }
-        : {}),
+      fuseSize: params.fuseSize ?? 16,
+      acProtection,
       intent: 'auto',
     },
   });
@@ -1002,7 +1009,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         sourceHandle: 'plus',
         targetHandle: 'ac_in',
         length: 2.0,
-        withRcbo: true,
+        protectionKind: 'rcbo',
       })
     );
   }
@@ -1047,7 +1054,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'plus',
           targetHandle: 'ac_shore_in',
           length: 2.0,
-          withRcbo: true,
+          protectionKind: 'rcbo',
         }),
         makeAcEdge({
           id: 'e-inverter-to-nvs',
@@ -1056,7 +1063,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'plus',
           targetHandle: 'ac_inv_in',
           length: 1.5,
-          withRcbo: true,
+          protectionKind: 'rcbo',
         }),
         makeAcEdge({
           id: 'e-nvs-to-load230v',
@@ -1065,7 +1072,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'ac_out',
           targetHandle: 'plus',
           length: 3.0,
-          withRcbo: true,
+          protectionKind: 'mcb',
           fuseSize: 10,
         })
       );
@@ -1078,7 +1085,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'plus',
           targetHandle: 'plus',
           length: 2.5,
-          withRcbo: true,
+          protectionKind: 'rcbo',
         })
       );
     }

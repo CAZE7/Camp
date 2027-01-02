@@ -71,6 +71,14 @@ describe('Powerstation composite node — presets, template, safety checks & ene
       waterEdges: [],
     });
     expect((bom.cableLugs ?? []).filter((lug) => lug.kind === 'unknown')).toEqual([]);
+    const powerstationBomItem = (bom.componentItems ?? []).find((item) => item.type === 'powerstation');
+    expect(powerstationBomItem).toMatchObject({
+      label: 'EcoFlow DELTA 2 Max (2048 Wh · 2400 W)',
+      manufacturer: 'EcoFlow',
+      model: 'DELTA 2 Max (2048 Wh · 2400 W)',
+      presetId: 'ecoflow-delta-2-max',
+    });
+    expect(powerstationBomItem?.customized).toBeUndefined();
 
     const report = verificationReportFor(
       TEMPLATE_POWERSTATION_HYBRID.nodes,

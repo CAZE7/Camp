@@ -17,66 +17,62 @@ const RECHNER_HUB_SECTIONS: readonly ContentSection[] = [
     body: [
       'Die sechs elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom, und der Ladebooster-Rechner bestimmt Ladestrom, Geräteklasse und Lichtmaschinenlast.',
     ],
-    definitions: [
+    links: [
       {
-        term: 'Kabelquerschnitt',
+        href: '/camper-elektrik/kabelquerschnitt/',
+        label: '12V-Kabelquerschnitt berechnen',
         description:
           'Wählt den Querschnitt nach Spannungsfall und Strombelastbarkeit und nennt die passende Sicherung. Auf der Themenseite mit Formel, Normreihe und Beispielen.',
       },
       {
-        term: 'Spannungsabfall',
+        href: '/rechner/spannungsabfall-12v/',
+        label: 'Spannungsabfall-Rechner öffnen',
         description:
           'Bewertet eine vorhandene Leitung in Volt und Prozent — mit Tabelle, wie weit welcher Querschnitt trägt.',
       },
+      { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V verstehen' },
       {
-        term: 'Batteriekapazität',
+        href: '/rechner/batteriekapazitaet/',
+        label: 'Batteriekapazität berechnen',
         description:
           'Rechnet Tagesbedarf, Autarkietage und Entladetiefe in eine Nennkapazität um — inklusive Peukert-Effekt.',
       },
       {
-        term: 'Solaranlage',
+        href: '/rechner/solaranlage/',
+        label: 'Solaranlage berechnen',
         description:
           'Ermittelt Modulleistung und Panelanzahl aus Tagesbedarf, Ertrag und Jahreszeit — mit getrennter Winterrechnung.',
       },
       {
-        term: 'Wechselrichter',
+        href: '/rechner/wechselrichter/',
+        label: 'Wechselrichter-Größe berechnen',
         description:
           'Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.',
       },
       {
-        term: 'Ladebooster',
+        href: '/rechner/ladebooster/',
+        label: 'Ladebooster-Größe berechnen',
         description:
           'Ermittelt Ziel-Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast aus Batteriekapazität, Chemie und Fahrzeit.',
       },
-    ],
-    links: [
-      { href: '/camper-elektrik/kabelquerschnitt/', label: '12V-Kabelquerschnitt berechnen' },
-      { href: '/rechner/spannungsabfall-12v/', label: 'Spannungsabfall-Rechner öffnen' },
-      { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V verstehen' },
-      { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
-      { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
-      { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
-      { href: '/rechner/ladebooster/', label: 'Ladebooster-Größe berechnen' },
     ],
   },
   {
     id: 'waerme-und-dach',
     heading: 'Wärme und Dach',
-    definitions: [
+    links: [
       {
-        term: 'Heizlast',
+        href: '/tools/heizung/',
+        label: 'Heizlast-Rechner öffnen',
         description:
           'Leitet die nötige Heizleistung aus Fahrzeuggröße, Dämmung und Wunschtemperatur ab und ordnet sie gängigen Heizgeräten zu.',
       },
       {
-        term: 'Dachbelegung',
+        href: '/tools/dach/',
+        label: 'Dach-Planer öffnen',
         description:
           'Platziert Panels und Dachluken auf der Dachfläche und summiert die Solarleistung — die mechanische Prüfung zur Solarrechnung.',
       },
-    ],
-    links: [
-      { href: '/tools/heizung/', label: 'Heizlast-Rechner öffnen' },
-      { href: '/tools/dach/', label: 'Dach-Planer öffnen' },
     ],
   },
   {
@@ -115,13 +111,13 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
   title: 'Rechner für Camper-Elektrik, Solar und Heizlast',
   absoluteTitle: true,
   description:
-    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster, Heizlast und Dach.',
+    '8 kostenlose Camper-Rechner für 12V, 24V & 48V: Kabelquerschnitt (1,5–185 mm²), Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster & Heizlast.',
   h1: 'Rechner für den Camper-Ausbau',
   lead: 'Acht Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Ladebooster und Wechselrichter bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   itemList: itemListFromSections(
     RECHNER_HUB_SECTIONS.filter((section) => section.id === 'elektrik' || section.id === 'waerme-und-dach'),
     (link) => link.href !== '/camper-elektrik/spannungsabfall/'

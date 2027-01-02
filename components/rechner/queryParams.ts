@@ -13,16 +13,86 @@
  * (`initial-js-budget` & `checkCalculatorBundles`).
  */
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import type { BatteryChemistry } from '@/lib/batterySizing';
 import type { InverterLoadCategory } from '@/lib/inverterSizing';
 import type { LadeboosterChemistry } from '@/lib/ladeboosterSizing';
 import type { SolarMonth, SolarRegionId } from '@/lib/solarIrradiance';
 
+const URL_SYNC_DEBOUNCE_MS = 250;
+const INVERTER_LOAD_PARAM_PATTERN = /^loads\[(\d+)\]\.(watts|loadCategory|surgeMultiplier|name)$/;
+
+const KNOWN_CALCULATOR_QUERY_KEYS: ReadonlySet<string> = new Set([
+  'currentA',
+  'lengthM',
+  'crossSectionMm2',
+  'systemVoltageV',
+  'dailyEnergyWh',
+  'autonomyDays',
+  'chemistry',
+  'reservePercent',
+  'yieldKwhPerKwpDay',
+  'region',
+  'month',
+  'panelWatts',
+  'deratePercent',
+  'winterDesign',
+  'winter',
+  'batteryAh',
+  'driveHours',
+  'alternatorA',
+  'vehicle',
+  'heater',
+  'insulationThicknessMm',
+  'tempInsideC',
+  'tempOutsideC',
+  'windowAreaM2',
+  'insulationCoveragePercent',
+  'quickHeat',
+]);
+
 const subscribeNoop = () => () => {};
 const getServerSearch = () => '';
 const getClientSearch = () => (typeof window !== 'undefined' ? window.location.search : '');
+
+function toQueryString(params: URLSearchParams): string {
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : '';
+}
+
+/**
+ * Führt Rechner-Query-Parameter mit bestehenden fremden Parametern
+ * (z. B. `utm_*`, `fbclid`, `gclid`) zusammen. Veraltete bekannte Rechner-Keys
+ * sowie `loads[n].*`-Einträge werden vorher entfernt, damit abgewählte optionale
+ * Parameter nicht in der URL zurückbleiben.
+ */
+function mergeCalculatorQuerySearch(currentSearch: string, calculatorQuery: string): string {
+  const merged = new URLSearchParams(currentSearch);
+  for (const key of [...merged.keys()]) {
+    if (KNOWN_CALCULATOR_QUERY_KEYS.has(key) || INVERTER_LOAD_PARAM_PATTERN.test(key)) {
+      merged.delete(key);
+    }
+  }
+  const nextParams = new URLSearchParams(calculatorQuery);
+  for (const [key, value] of nextParams.entries()) {
+    merged.set(key, value);
+  }
+  return toQueryString(merged);
+}
+
+function writeCalculatorQueryToUrl(queryString: string): void {
+  if (typeof window === 'undefined') return;
+  const nextSearch = mergeCalculatorQuerySearch(window.location.search, queryString);
+  if (window.location.search === nextSearch) return;
+  const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+  try {
+    window.history.replaceState(window.history.state, '', nextUrl);
+  } catch {
+    // WebKit-History-Rate-Limits (`SecurityError`) oder gesperrte History-Umgebungen
+    // dürfen den Rechner niemals zum Absturz bringen.
+  }
+}
 
 /** Liest `window.location.search` hydration-sicher auf dem Client (`''` im SSR). */
 export function useLocationSearch(): string {
@@ -30,17 +100,55 @@ export function useLocationSearch(): string {
 }
 
 /**
- * Synchronisiert gültige Nutzereingaben per `history.replaceState` in die URL,
- * ohne History-Einträge anzulegen und erst nach Hydration + Nutzereingabe.
+ * Synchronisiert gültige Nutzereingaben debounced (250 ms) per `history.replaceState`
+ * in die URL, ohne History-Einträge anzulegen, erst nach Hydration + Nutzereingabe,
+ * unter Erhalt fremder Query-Parameter und mit Flush beim Unmount.
  */
 export function useSyncCalculatorQuery(queryString: string | null, shouldSync: boolean): void {
+  const timerRef = useRef<number | null>(null);
+  const pendingQueryRef = useRef<string | null>(null);
+  const mountedPathnameRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!shouldSync || queryString === null || typeof window === 'undefined') return;
-    const nextSearch = queryString.startsWith('?') || queryString === '' ? queryString : `?${queryString}`;
-    if (window.location.search === nextSearch) return;
-    const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
-    window.history.replaceState(window.history.state, '', nextUrl);
+    if (!shouldSync || queryString === null || typeof window === 'undefined') {
+      pendingQueryRef.current = null;
+      return;
+    }
+
+    pendingQueryRef.current = queryString;
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      pendingQueryRef.current = null;
+      writeCalculatorQueryToUrl(queryString);
+    }, URL_SYNC_DEBOUNCE_MS);
+
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
   }, [queryString, shouldSync]);
+
+  useEffect(() => {
+    mountedPathnameRef.current = typeof window !== 'undefined' ? window.location.pathname : null;
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (pendingQueryRef.current !== null) {
+        const pendingQuery = pendingQueryRef.current;
+        pendingQueryRef.current = null;
+        if (
+          typeof window !== 'undefined' &&
+          (mountedPathnameRef.current === null || window.location.pathname === mountedPathnameRef.current)
+        ) {
+          writeCalculatorQueryToUrl(pendingQuery);
+        }
+      }
+    };
+  }, []);
 }
 
 /**
@@ -229,7 +337,6 @@ export interface InverterSizingQueryValues {
   appliances?: HydratedInverterLoadRow[];
 }
 
-const INVERTER_LOAD_PARAM_PATTERN = /^loads\[(\d+)\]\.(watts|loadCategory|surgeMultiplier|name)$/;
 const MAX_HYDRATED_LOADS = 20;
 
 export function parseInverterSizingQuery(
@@ -299,11 +406,6 @@ export function parseLadeboosterSizingQuery(
     driveHoursRaw: parseNumericParam(params, 'driveHours'),
     alternatorARaw: parseNumericParam(params, 'alternatorA'),
   };
-}
-
-function toQueryString(params: URLSearchParams): string {
-  const serialized = params.toString();
-  return serialized ? `?${serialized}` : '';
 }
 
 export interface CableSizingQueryInput {
@@ -428,5 +530,61 @@ export function serializeLadeboosterSizingQuery(values: LadeboosterSizingQueryIn
   params.set('chemistry', values.chemistry);
   params.set('driveHours', String(values.driveHours));
   params.set('alternatorA', String(values.alternatorA));
+  return toQueryString(params);
+}
+
+export interface HeizungQueryValues {
+  vehicleId?: string;
+  heaterId?: string;
+  insulationThicknessMm?: number;
+  tempInsideRaw?: string;
+  tempOutsideRaw?: string;
+  windowAreaRaw?: string;
+  insulationCoverageRaw?: string;
+  quickHeat?: boolean;
+}
+
+export function parseHeizungQuery(
+  search: string,
+  allowedVehicleIds: readonly string[],
+  allowedHeaterIds: readonly string[],
+  allowedThicknesses: readonly number[]
+): HeizungQueryValues {
+  if (!search) return {};
+  const params = new URLSearchParams(search);
+  const thicknessRaw = parseNumberEnumParam(params, 'insulationThicknessMm', allowedThicknesses);
+  return {
+    vehicleId: parseStringEnumParam(params.get('vehicle'), allowedVehicleIds),
+    heaterId: parseStringEnumParam(params.get('heater'), allowedHeaterIds),
+    insulationThicknessMm: thicknessRaw !== undefined ? Number(thicknessRaw) : undefined,
+    tempInsideRaw: parseNumericParam(params, 'tempInsideC'),
+    tempOutsideRaw: parseNumericParam(params, 'tempOutsideC'),
+    windowAreaRaw: parseNumericParam(params, 'windowAreaM2'),
+    insulationCoverageRaw: parseNumericParam(params, 'insulationCoveragePercent'),
+    quickHeat: parseBooleanParam(params, 'quickHeat'),
+  };
+}
+
+export interface HeizungQueryInput {
+  vehicleId: string;
+  heaterId: string;
+  insulationThicknessMm: number;
+  tempInsideC: number;
+  tempOutsideC: number;
+  windowAreaM2: number;
+  insulationCoveragePercent: number;
+  quickHeat: boolean;
+}
+
+export function serializeHeizungQuery(values: HeizungQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('vehicle', values.vehicleId);
+  params.set('heater', values.heaterId);
+  params.set('insulationThicknessMm', String(values.insulationThicknessMm));
+  params.set('tempInsideC', String(values.tempInsideC));
+  params.set('tempOutsideC', String(values.tempOutsideC));
+  params.set('windowAreaM2', String(values.windowAreaM2));
+  params.set('insulationCoveragePercent', String(values.insulationCoveragePercent));
+  params.set('quickHeat', values.quickHeat ? 'true' : 'false');
   return toQueryString(params);
 }

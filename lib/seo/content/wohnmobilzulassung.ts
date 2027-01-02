@@ -67,7 +67,7 @@ const WOHNMOBILZULASSUNG_SECTIONS: readonly ContentSection[] = [
     ],
     callout: {
       tone: 'experience',
-      text: 'Beim TÜV-Termin für meinen Ducato fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.',
+      text: 'Beim TÜV-Termin für unseren ersten Ausbau (VW T6) fehlte anfangs die Kabelquerschnitts-Liste im Schaltplan. Der Prüfer hat die Eintragung zurückgestellt. Erst mit der automatischen Stückliste aus dem 12V-Planer wurde die Elektrik akzeptiert.',
     },
     links: [
       {
@@ -113,7 +113,7 @@ export const WOHNMOBILZULASSUNG_CONTENT: SeoPageContent = {
   slug: 'wohnmobilzulassung',
   topicId: 'wohnmobilzulassung',
   kind: 'pillar',
-  title: 'Wohnmobilzulassung 2026: Voraussetzungen und Ablauf',
+  title: 'Wohnmobilzulassung: Voraussetzungen und Ablauf',
   absoluteTitle: true,
   description:
     'Wohnmobilzulassung für Selbstausbauer: Voraussetzungen, Ablauf, Kosten, Nachteile und die Nachweise für die 230-V-Anlage.',
@@ -122,7 +122,7 @@ export const WOHNMOBILZULASSUNG_CONTENT: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.8,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   itemList: itemListFromSections(WOHNMOBILZULASSUNG_SECTIONS),
   sections: WOHNMOBILZULASSUNG_SECTIONS,
   faq: [

@@ -619,6 +619,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       efficiency: 93,
+      outputVoltageV: 12,
       controlSignal: 'dplus',
       dplusRequirement: 'D+-Steuereingang erforderlich bei Euro-6-Lichtmaschine',
     },
@@ -637,6 +638,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 50,
       efficiency: 93,
+      outputVoltageV: 12,
       controlSignal: 'dplus',
       dplusRequirement: 'D+-Steuereingang erforderlich bei Euro-6-Lichtmaschine',
     },
@@ -655,6 +657,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 45,
       efficiency: 93,
+      outputVoltageV: 12,
       controlSignal: 'dplus',
       dplusRequirement: 'D+-Signal empfohlen für stabilen Ladebetrieb',
     },
@@ -673,6 +676,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       efficiency: 87,
+      outputVoltageV: 12,
       controlSignal: 'voltage',
       dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
@@ -691,6 +695,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 50,
       efficiency: 98.5,
+      outputVoltageV: 12,
       controlSignal: 'voltage',
       dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
@@ -709,6 +714,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 15,
       efficiency: 88,
+      outputVoltageV: 24,
       controlSignal: 'voltage',
       dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
@@ -727,6 +733,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 17,
       efficiency: 89,
+      outputVoltageV: 24,
       controlSignal: 'voltage',
       dplusRequirement: 'Spannungserkennung ab Werk; bei Euro 6 Remote-Eingang (D+ / IGN) empfohlen',
     },
@@ -745,6 +752,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 8.5,
       efficiency: 89,
+      outputVoltageV: 48,
       controlSignal: 'ign',
       dplusRequirement: 'Remote-Eingang (D+ / IGN) zur Freigabe bei laufendem Motor erforderlich',
     },
@@ -763,6 +771,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 40,
       efficiency: 94,
+      outputVoltageV: 12,
       controlSignal: 'ign',
       dplusRequirement: 'IGN-Signalleitung (Klemme 15) bei intelligenten Euro-6-Lichtmaschinen erforderlich',
     },
@@ -781,6 +790,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 30,
       efficiency: 92,
+      outputVoltageV: 12,
       controlSignal: 'dplus',
       dplusRequirement: 'D+-Signal (8–16 V) für den Betrieb erforderlich',
     },
@@ -1669,22 +1679,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
-    id: 'ective-us-12-12a',
-    type: 'transferSwitch',
-    mode: 'electric',
-    supportedVoltages: [12, 24, 48],
-    label: 'Ective US 12 (12A ATS)',
-    manufacturer: 'Ective',
-    model: 'US 12 (230V / 12A ATS)',
-    category: 'Modelle: Schutz & Verteilung',
-    description: 'Automatische, gegeneinander verriegelte 230-V-Netzvorrangschaltung bis 12 A.',
-    specsSummary: '12 A · 230 V AC · verriegelt',
-    data: {
-      transferSwitchAmps: 12,
-      interlocked: true,
-    },
-  }),
-  makePreset({
     id: 'mennekes-cee-16a-shore-rcd',
     type: 'shorePower',
     mode: 'electric',
@@ -1931,6 +1925,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     data: {
       amps: 50,
       efficiency: 93,
+      outputVoltageV: 12,
       controlSignal: 'dplus',
       dplusRequirement: 'D+-Signal zur sicheren Trennung bei stehendem Motor empfohlen.',
     },
@@ -1956,27 +1951,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
   }),
 
   // ── Erweiterte Verteilung, Zweipol-Verteiler & Shunts ─────────────────────
-  makePreset({
-    id: 'victron-lynx-distributor-1000',
-    type: 'busbar',
-    mode: 'electric',
-    label: 'Victron Lynx Distributor (1000A)',
-    manufacturer: 'Victron Energy',
-    model: 'Lynx Distributor (1000 A · 4× MEGA)',
-    category: 'Modelle: Schutz & Verteilung',
-    description:
-      'Zweipoliger DC-Stromverteilerblock (Plus & Minus) mit 1000 A Sammelschiene und 4 integrierten MEGA-Sicherungsplätzen (32 V DC).',
-    specsSummary: '1000 A · Zweipolig (+/-) · 4× MEGA · 12/24 V',
-    supportedVoltages: [12, 24],
-    data: {
-      role: 'dual',
-      rating: 1000,
-      fused: true,
-      fuseSlots: 4,
-      branchFuseRating: 100,
-      fuseType: 'mega',
-    },
-  }),
   makePreset({
     id: 'victron-smartshunt-1000',
     type: 'shunt',
@@ -2295,17 +2269,49 @@ const PRESET_BY_ID: ReadonlyMap<string, HardwarePreset> = new Map(
 
 /**
  * Rückwärtskompatible Aliase für entfernte Duplikat-IDs aus gespeicherten
- * Nutzerplänen oder geteilten Links.
+ * Nutzerplänen oder geteilten Links (gleicher Knotentyp, identische Elektrik).
  */
 const RETIRED_PRESET_ID_ALIASES: Readonly<Record<string, string>> = {
   'bluesea-m-series-6006-300a': 'blue-sea-m-series-6006',
+  'ective-us-12-12a': 'ective-us-12-ats',
 };
 
-/** Liefert das Hardware-Preset zu einer `presetId` (inkl. rückwärtskompatibler Aliase) oder `undefined`. */
+/**
+ * Entfernte Legacy-Presets, die aus dem auswählbaren Katalog genommen wurden,
+ * aber für gespeicherte Nutzerpläne weiterhin ohne Typ-Drift auflösbar bleiben
+ * (z. B. wenn der Nachfolger einen anderen Knotentyp nutzt).
+ */
+const RETIRED_LEGACY_PRESETS: ReadonlyMap<string, HardwarePreset> = new Map(
+  [
+    makePreset({
+      id: 'victron-lynx-distributor-1000',
+      type: 'busbar',
+      mode: 'electric',
+      label: 'Victron Lynx Distributor (1000A)',
+      manufacturer: 'Victron Energy',
+      model: 'Lynx Distributor (1000 A · 4× MEGA)',
+      category: 'Modelle: Schutz & Verteilung',
+      description:
+        'Zweipoliger DC-Stromverteilerblock (Plus & Minus) mit 1000 A Sammelschiene und 4 integrierten MEGA-Sicherungsplätzen (32 V DC).',
+      specsSummary: '1000 A · Zweipolig (+/-) · 4× MEGA · 12/24 V',
+      supportedVoltages: [12, 24],
+      data: {
+        role: 'dual',
+        rating: 1000,
+        fused: true,
+        fuseSlots: 4,
+        branchFuseRating: 100,
+        fuseType: 'mega',
+      },
+    }),
+  ].map((preset) => [preset.id, preset])
+);
+
+/** Liefert das Hardware-Preset zu einer `presetId` (inkl. rückwärtskompatibler Aliase & Legacy-Presets) oder `undefined`. */
 export function getHardwarePreset(presetId: string | undefined): HardwarePreset | undefined {
   if (!presetId) return undefined;
   const canonicalId = RETIRED_PRESET_ID_ALIASES[presetId] ?? presetId;
-  return PRESET_BY_ID.get(canonicalId);
+  return PRESET_BY_ID.get(canonicalId) ?? RETIRED_LEGACY_PRESETS.get(canonicalId);
 }
 
 /** Alias für `getHardwarePreset` zur eindeutigen ID-Auflösung. */
@@ -2336,17 +2342,17 @@ export function customPresetToHardwarePreset(custom: CustomHardwarePreset): Reso
   };
 }
 
-/** Löst ein eingebautes oder benutzerdefiniertes Hardware-Preset anhand seiner `presetId` auf. */
+/** Löst ein benutzerdefiniertes oder eingebautes Hardware-Preset anhand seiner `presetId` auf. */
 export function resolveHardwarePreset(
   presetId: string | undefined,
   customPresets?: readonly CustomHardwarePreset[]
 ): ResolvableHardwarePreset | undefined {
   if (!presetId) return undefined;
-  const builtin = getHardwarePreset(presetId);
-  if (builtin) return builtin;
-  if (!customPresets || customPresets.length === 0) return undefined;
-  const custom = customPresets.find((preset) => preset.id === presetId);
-  return custom ? customPresetToHardwarePreset(custom) : undefined;
+  if (customPresets && customPresets.length > 0) {
+    const custom = customPresets.find((preset) => preset.id === presetId);
+    if (custom) return customPresetToHardwarePreset(custom);
+  }
+  return getHardwarePreset(presetId);
 }
 
 /** Alle Hardware-Presets für einen bestimmten Knotentyp (stabile Reihenfolge). */

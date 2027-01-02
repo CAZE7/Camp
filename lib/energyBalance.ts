@@ -25,6 +25,7 @@ import type { Edge, Node } from './domain/graph';
 import { isHeaterConsumer } from './domain/heater';
 import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
 import { summarizeHouseBankCapacity } from './electricalGraph/houseBankCapacity';
+import { normalizeBatteryChemistry } from './peukert';
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
 import {
@@ -40,7 +41,7 @@ import {
   type SolarMonth,
   type SolarRegionId,
 } from './solarIrradiance';
-import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
+import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR, VDE_DOD_REFERENCE } from './vde-standards';
 import {
   isElectricBoilerHeatSource,
   isLikelyElectricBoilerConsumer,
@@ -534,9 +535,10 @@ export function computeBatteryStats(
     const data = node.data as Record<string, unknown> | undefined;
     const wh = readNonNegativeNumber(data?.capacityWh);
     if (wh <= 0) continue;
-    const chem =
-      typeof data?.chemistry === 'string' && data.chemistry in VDE_BATTERY_DOD ? data.chemistry : 'LiFePO4';
-    const dod = VDE_BATTERY_DOD[chem as keyof typeof VDE_BATTERY_DOD] ?? 0.9;
+    const chem = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
+    const dod = Object.prototype.hasOwnProperty.call(VDE_BATTERY_DOD, chem)
+      ? (VDE_BATTERY_DOD[chem] ?? VDE_DOD_REFERENCE)
+      : VDE_DOD_REFERENCE;
     const ah = wh / sysVoltage;
     psTotalWh += wh;
     psUsableWh += wh * dod;

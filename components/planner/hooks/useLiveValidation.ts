@@ -486,12 +486,18 @@ export function useLiveValidation(
       return sysVoltage;
     };
 
+    const chemistryPairKey = (leftId: string, rightId: string): string =>
+      leftId < rightId ? `${leftId}|${rightId}` : `${rightId}|${leftId}`;
+    const reportedChemistryPairs = new Set<string>();
+    const directSeriesBatteryPairs = new Set<string>();
+
     const actionableBankQuestions = bankModel.questions.filter(
       (question) =>
         question.kind === 'member-count-mismatch' ||
         question.kind === 'declaration-mismatch' ||
         question.kind === 'missing-counts' ||
-        question.kind === 'ambiguous-topology'
+        question.kind === 'ambiguous-topology' ||
+        question.kind === 'mixed-chemistry'
     );
     for (const question of actionableBankQuestions) {
       if (question.kind === 'ambiguous-topology') {
@@ -507,6 +513,28 @@ export function useLiveValidation(
           source: 'Batterie-Inspektor → Batteriebank',
           message:
             'Hinweis: Mehrere Aufbaubatterien sind noch nicht als Bank erklärt. Öffne die Batterie und wähle unter „Batteriebank" die Verschaltung (Parallel, Reihe oder Reihe-Parallel). Bis dahin bleibt eine weitere Batterie unverbunden und die Bank zählt wie ihre schwächste Einzelbatterie.',
+        });
+        continue;
+      }
+      if (question.kind === 'mixed-chemistry') {
+        for (let i = 0; i < question.batteryIds.length; i += 1) {
+          for (let j = i + 1; j < question.batteryIds.length; j += 1) {
+            reportedChemistryPairs.add(chemistryPairKey(question.batteryIds[i]!, question.batteryIds[j]!));
+          }
+        }
+        warnings.push({
+          id: `battery-bank-mixed-chemistry-${question.bankId}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-Bank: unterschiedliche Zellchemien gemischt',
+          focusId: question.batteryIds[0],
+          focusType: 'node',
+          ruleId: 'BANK-MIXED-CHEMISTRY',
+          unit: '',
+          source: 'Explizite Angaben am Batteriebank-Modell',
+          remedy:
+            'Batterien unterschiedlicher Zellchemie trennen oder in einer Bank ausschließlich Batterien derselben Chemie verwenden.',
+          message: `Kritisch: ${question.question}`,
         });
         continue;
       }
@@ -613,8 +641,12 @@ export function useLiveValidation(
       const sMinus = edge.sourceHandle?.includes('minus') ?? false;
       const tMinus = edge.targetHandle?.includes('minus') ?? false;
       const isParallel = (sPlus && tPlus) || (sMinus && tMinus);
-      if (!isParallel) return; // plus↔minus = Serienfall, dafür gibt es A3
+      if (!isParallel) {
+        directSeriesBatteryPairs.add(chemistryPairKey(sourceNode.id, targetNode.id));
+        return; // plus↔minus = Serienfall, dafür gibt es A3
+      }
       if (!chemistriesParallelSafe(sourceNode, targetNode)) {
+        reportedChemistryPairs.add(chemistryPairKey(sourceNode.id, targetNode.id));
         warnings.push({
           id: `battery-parallel-chemistry-${edge.id}`,
           category: 'safety',
@@ -649,6 +681,40 @@ export function useLiveValidation(
         });
       }
     });
+
+    // Auch indirekt (z. B. über Sammelschienen) gekoppelte Batterien auf derselben
+    // DC-Spannungsinsel auf inkompatible Chemien prüfen. Bereits über eine direkte
+    // Batterie-Kante oder BANK-MIXED-CHEMISTRY gemeldete Paare werden dedupliziert.
+    for (const island of dcVoltageIslands.islands) {
+      if (island.batteryIds.length < 2) continue;
+      for (let i = 0; i < island.batteryIds.length; i += 1) {
+        const batA = nodeMap.get(island.batteryIds[i]!);
+        if (batA?.type !== 'battery') continue;
+        for (let j = i + 1; j < island.batteryIds.length; j += 1) {
+          const batB = nodeMap.get(island.batteryIds[j]!);
+          if (batB?.type !== 'battery') continue;
+          const pairKey = chemistryPairKey(batA.id, batB.id);
+          if (reportedChemistryPairs.has(pairKey) || directSeriesBatteryPairs.has(pairKey)) continue;
+          if (!chemistriesParallelSafe(batA, batB)) {
+            reportedChemistryPairs.add(pairKey);
+            warnings.push({
+              id: `battery-parallel-chemistry-island-${island.id}-${batA.id}-${batB.id}`,
+              category: 'safety',
+              type: 'critical',
+              title: 'Batterie-Chemien nicht parallel-sicher',
+              focusId: batA.id,
+              focusType: 'node',
+              ruleId: 'AUTO-003-parallel-chemistry',
+              measuredValue: `${nodeField(batA, 'chemistry', '?')} ‖ ${nodeField(batB, 'chemistry', '?')}`,
+              expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
+              unit: '',
+              source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
+              message: `Kritisch: „${nodeLabel(batA, 'Batterie')}“ (${nodeField(batA, 'chemistry', '?')}) und „${nodeLabel(batB, 'Batterie')}“ (${nodeField(batB, 'chemistry', '?')}) teilen sich eine gemeinsame Gleichspannungs-Insel (z. B. über Sammelschienen). Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Batterien (z. B. über einen Ladebooster) oder verwende identische Chemien.`,
+            });
+          }
+        }
+      }
+    }
 
     // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
     // Vorab: physikalische Plausibilität jedes Solarmoduls prüfen (gespeicherter Isc < Imp).
@@ -728,7 +794,7 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-voc-window-unknown',
-          measuredValue: 'maxPvVoltage fehlt',
+          measuredValue: 'max. PV-Eingangsspannung fehlt',
           expectedValue: 'max. PV-Eingangsspannung laut Datenblatt',
           unit: '',
           source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Voc(T_min) gegen maxPvVoltage',
@@ -806,14 +872,14 @@ export function useLiveValidation(
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-isc-limit-unknown',
-          measuredValue: 'maxPvIsc fehlt',
+          measuredValue: 'max. PV-Kurzschlussstrom fehlt',
           expectedValue: 'max. PV-Kurzschlussstrom Isc laut Datenblatt',
           unit: '',
           source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Σ Isc paralleler Strings gegen maxPvIsc',
           message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} „${nodeLabel(
             mppt,
             deviceFallback
-          )}“ ist der maximal zulässige PV-Kurzschlussstrom (maxPvIsc) nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
+          )}“ ist der maximal zulässige PV-Kurzschlussstrom nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
             1
           )} A) ist damit unbewertet. Datenblattwert im Inspektor ergänzen.`,
         });
@@ -993,73 +1059,130 @@ export function useLiveValidation(
     // Die Batterie-/BMS-Grenzwerte sind im Datenmodell vorhanden, wurden aber
     // nie geprüft. Eine 50-A-BMS-Batterie mit einem 1,5-kW-Wechselrichter
     // (~138 A) wäre sonst ein „sicherer“ AutoWire-Plan. Bei explizit
-    // eingetragener Grenze prüfen wir die berechneten DC-Ströme der
-    // Batterie-Hauptleitungen.
+    // eingetragener Grenze summieren wir die berechneten DC-Ströme über alle
+    // Plus-Abgänge jeder Batterie (je Komponente auf deren Gesamtstrom
+    // gedeckelt, damit konservative Parallelpfad-Annahmen nicht doppelt
+    // gezählt werden).
     for (const battery of batteries) {
       const dischargeLimit = Number(battery.data?.bmsContinuousDischarge || 0);
       const chargeLimit = Number(battery.data?.bmsContinuousCharge || 0);
+      if (dischargeLimit <= 0 && chargeLimit <= 0) continue;
+
+      const positiveEdges: Array<{
+        edge: Edge<CableEdgeData>;
+        isBatterySourcePlus: boolean;
+        isBatteryTargetPlus: boolean;
+        isInterBatteryPlusLink: boolean;
+      }> = [];
+      let hasNonInterBatteryPlusEdge = false;
+
       for (const edge of edges) {
         const isBatterySourcePlus = edge.source === battery.id && !!edge.sourceHandle?.includes('plus');
         const isBatteryTargetPlus = edge.target === battery.id && !!edge.targetHandle?.includes('plus');
         if (!isBatterySourcePlus && !isBatteryTargetPlus) continue;
+
+        const otherNodeId = isBatterySourcePlus ? edge.target : edge.source;
+        const otherHandle = isBatterySourcePlus ? edge.targetHandle : edge.sourceHandle;
+        const otherNode = nodeMap.get(otherNodeId);
+        const isInterBatteryPlusLink = otherNode?.type === 'battery' && !!otherHandle?.includes('plus');
+        if (!isInterBatteryPlusLink) hasNonInterBatteryPlusEdge = true;
+
+        positiveEdges.push({
+          edge,
+          isBatterySourcePlus,
+          isBatteryTargetPlus,
+          isInterBatteryPlusLink,
+        });
+      }
+
+      const dischargeByComponent = new Map<string, { sum: number; cap: number }>();
+      const chargeByComponent = new Map<string, { sum: number; cap: number }>();
+      let fallbackDischargeA = 0;
+      let fallbackChargeA = 0;
+
+      for (const {
+        edge,
+        isBatterySourcePlus,
+        isBatteryTargetPlus,
+        isInterBatteryPlusLink,
+      } of positiveEdges) {
+        // Positive Querverbindungen zwischen parallelen Batterien tragen
+        // Durchgangsstrom anderer Batterien; wenn die Batterie eigene
+        // Plus-Abgänge hat, ignorieren wir den Querverbindungs-Durchgang.
+        if (isInterBatteryPlusLink && hasNonInterBatteryPlusEdge) continue;
+
         // Topologieabhängiger Strom aus dem gemeinsamen Modell. Die Richtung
         // wird aus den Beiträgen bestimmt, NICHT aus der Zeichenrichtung:
         // AutoWire zeichnet Batterie→Schiene auch dann, wenn geladen wird.
-        // Vorher wurde auf dieser Kante nur „Entladen“ geprüft — die
-        // Ladegrenze des BMS war damit im Auto-Plan nie wirksam.
         const explanation = currentModel.byEdgeId.get(edge.id);
         const I = explanation?.operatingCurrent ?? null;
         if (I === null) continue; // nicht bestimmbar — die Engine weist es aus
+
         const contributions = explanation?.contributingLoads ?? [];
-        const hasContributions = contributions.length > 0;
-        const dischargeA = contributions
-          .filter((entry) => entry.role === 'load')
-          .reduce((sum, entry) => sum + entry.contribution, 0);
-        const chargeA = contributions
-          .filter((entry) => entry.role === 'source')
-          .reduce((sum, entry) => sum + entry.contribution, 0);
-        // Fallback nur ohne Beiträge (z. B. expliziter totalAmps): dann
-        // entscheidet die Zeichenrichtung wie bisher.
-        const effectiveDischarge = hasContributions ? dischargeA : isBatterySourcePlus ? I : 0;
-        const effectiveCharge = hasContributions ? chargeA : isBatteryTargetPlus ? I : 0;
-        if (dischargeLimit > 0 && effectiveDischarge > dischargeLimit + 1e-9) {
-          warnings.push({
-            id: `bms-discharge-${battery.id}-${edge.id}`,
-            category: 'safety',
-            type: 'critical',
-            title: 'Batterie-/BMS-Dauerstrom überschritten',
-            focusId: battery.id,
-            focusType: 'node',
-            ruleId: 'ELE-005-bms-discharge',
-            measuredValue: `${Math.round(effectiveDischarge)} A`,
-            expectedValue: `max. ${dischargeLimit} A`,
-            unit: 'A',
-            source: 'Batteriemodell: bmsContinuousDischarge (BMS-Grenze)',
-            message: `Kritisch: Die Leitung von „${nodeLabel(
-              battery,
-              'Batterie'
-            )}“ wird mit ≈${Math.round(effectiveDischarge)} A belastet, das BMS erlaubt dauerhaft nur ${dischargeLimit} A. Kabeldimensionierung und Sicherung schützen das Kabel, nicht das BMS — die Batterie kann abgeschaltet werden oder Schaden nehmen.`,
-          });
+        if (contributions.length > 0) {
+          for (const entry of contributions) {
+            const targetMap = entry.role === 'load' ? dischargeByComponent : chargeByComponent;
+            const prev = targetMap.get(entry.componentId);
+            targetMap.set(entry.componentId, {
+              sum: (prev?.sum ?? 0) + entry.contribution,
+              cap: prev ? Math.max(prev.cap, entry.current) : entry.current,
+            });
+          }
+        } else {
+          // Fallback nur ohne Beiträge (z. B. expliziter totalAmps): dann
+          // entscheidet die Zeichenrichtung wie bisher.
+          if (isBatterySourcePlus) fallbackDischargeA += I;
+          if (isBatteryTargetPlus) fallbackChargeA += I;
         }
-        if (chargeLimit > 0 && effectiveCharge > chargeLimit + 1e-9) {
-          warnings.push({
-            id: `bms-charge-${battery.id}-${edge.id}`,
-            category: 'safety',
-            type: 'critical',
-            title: 'Batterie-/BMS-Ladestrom überschritten',
-            focusId: battery.id,
-            focusType: 'node',
-            ruleId: 'ELE-005-bms-charge',
-            measuredValue: `${Math.round(effectiveCharge)} A`,
-            expectedValue: `max. ${chargeLimit} A`,
-            unit: 'A',
-            source: 'Batteriemodell: bmsContinuousCharge (BMS-Grenze)',
-            message: `Kritisch: Der Ladezweig zu „${nodeLabel(
-              battery,
-              'Batterie'
-            )}“ führt ≈${Math.round(effectiveCharge)} A, das BMS erlaubt dauerhaft nur ${chargeLimit} A Ladestrom.`,
-          });
-        }
+      }
+
+      let totalDischargeA = fallbackDischargeA;
+      for (const { sum, cap } of dischargeByComponent.values()) {
+        totalDischargeA += Math.min(sum, cap);
+      }
+
+      let totalChargeA = fallbackChargeA;
+      for (const { sum, cap } of chargeByComponent.values()) {
+        totalChargeA += Math.min(sum, cap);
+      }
+
+      if (dischargeLimit > 0 && totalDischargeA > dischargeLimit + 1e-9) {
+        warnings.push({
+          id: `bms-discharge-${battery.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-/BMS-Dauerstrom überschritten',
+          focusId: battery.id,
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-discharge',
+          measuredValue: `${Math.round(totalDischargeA)} A`,
+          expectedValue: `max. ${dischargeLimit} A`,
+          unit: 'A',
+          source: 'Batteriemodell: bmsContinuousDischarge (BMS-Grenze)',
+          message: `Kritisch: Der gesamte Entladestrom von „${nodeLabel(
+            battery,
+            'Batterie'
+          )}“ beträgt ≈${Math.round(totalDischargeA)} A, das BMS erlaubt dauerhaft nur ${dischargeLimit} A. Kabeldimensionierung und Sicherung schützen das Kabel, nicht das BMS — die Batterie kann abgeschaltet werden oder Schaden nehmen.`,
+        });
+      }
+      if (chargeLimit > 0 && totalChargeA > chargeLimit + 1e-9) {
+        warnings.push({
+          id: `bms-charge-${battery.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-/BMS-Ladestrom überschritten',
+          focusId: battery.id,
+          focusType: 'node',
+          ruleId: 'ELE-005-bms-charge',
+          measuredValue: `${Math.round(totalChargeA)} A`,
+          expectedValue: `max. ${chargeLimit} A`,
+          unit: 'A',
+          source: 'Batteriemodell: bmsContinuousCharge (BMS-Grenze)',
+          message: `Kritisch: Der gesamte Ladestrom zu „${nodeLabel(
+            battery,
+            'Batterie'
+          )}“ beträgt ≈${Math.round(totalChargeA)} A, das BMS erlaubt dauerhaft nur ${chargeLimit} A Ladestrom.`,
+        });
       }
     }
 

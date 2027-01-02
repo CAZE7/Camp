@@ -38,6 +38,13 @@ async function assertBoundedFieldsFlowWithoutOverlap(page: Page) {
   await page.goto('/tools/heizung/');
   await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
 
+  const advancedDisclosure = page.getByTestId('heizung-advanced-disclosure');
+  await expect(advancedDisclosure).toBeVisible();
+  if (!(await advancedDisclosure.evaluate((el: HTMLDetailsElement) => el.open))) {
+    await advancedDisclosure.locator('> summary').click();
+    await expect(advancedDisclosure).toHaveAttribute('open', '');
+  }
+
   for (const field of BOUNDED_FIELDS) {
     const input = page.locator(`#${field.id}`);
     await input.scrollIntoViewIfNeeded();

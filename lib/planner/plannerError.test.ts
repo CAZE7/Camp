@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createPlannerError, dedupePlannerErrors, samePlannerError, type PlannerError } from './plannerError';
+import {
+  createPlannerError,
+  dedupePlannerErrors,
+  plannerErrorCodeFromRuleId,
+  samePlannerError,
+  type PlannerError,
+} from './plannerError';
 
 describe('lib/planner/plannerError', () => {
   it('createPlannerError sortiert IDs deterministisch', () => {
@@ -88,5 +94,10 @@ describe('lib/planner/plannerError', () => {
     const parsed = JSON.parse(json) as PlannerError;
     expect(parsed.code).toBe('ROUTING_NOT_CONVERGED');
     expect(parsed.details?.revision).toBe(5);
+  });
+
+  it('plannerErrorCodeFromRuleId mappt BANK-MIXED-CHEMISTRY und AUTO-003-parallel-chemistry auf BANK_MIXED_CHEMISTRY', () => {
+    expect(plannerErrorCodeFromRuleId('BANK-MIXED-CHEMISTRY')).toBe('BANK_MIXED_CHEMISTRY');
+    expect(plannerErrorCodeFromRuleId('AUTO-003-parallel-chemistry')).toBe('BANK_MIXED_CHEMISTRY');
   });
 });

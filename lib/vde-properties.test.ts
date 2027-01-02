@@ -69,8 +69,8 @@ const crossSection = fc.constantFrom(...VDE_SIZES);
 /** Verbraucherleistung: 5 W (USB) bis 3000 W (Induktionsfeld). */
 const wattage = fc.integer({ min: 5, max: 3000 });
 
-/** Systemspannungen, die der Planer kennt. */
-const systemVoltage = fc.constantFrom(12, 12.8, 24);
+/** Systemspannungen, die der Planer kennt (12 V, 24 V und 48 V). */
+const systemVoltage = fc.constantFrom(12, 12.8, 24, 25.6, 48, 51.2);
 
 describe('G1 — Sicherungs-Sandwich (Laststrom ≤ Sicherung ≤ Kabelgrenze)', () => {
   it('hält die Sandwich-Bedingung, solange das Kabel den Strom tragen kann', () => {
@@ -271,7 +271,59 @@ const nodeSpec: fc.Arbitrary<NodeSpec> = fc.oneof(
     type: fc.constant('acBatteryCharger'),
     data: fc.record({ amps: fc.integer({ min: 5, max: 40 }) }),
   }),
-  fc.record({ type: fc.constant('ground'), data: fc.constant({}) })
+  fc.record({ type: fc.constant('ground'), data: fc.constant({}) }),
+  fc.record({
+    type: fc.constant('powerstation'),
+    data: fc.record({
+      capacityWh: fc.integer({ min: 500, max: 3600 }),
+      watts: fc.integer({ min: 600, max: 3000 }),
+      maxDcOutAmps: fc.integer({ min: 10, max: 30 }),
+      maxPvVoltage: fc.integer({ min: 60, max: 150 }),
+    }),
+  }),
+  fc.record({
+    type: fc.constant('fusedBusbar'),
+    data: fc.record({
+      rating: fc.constantFrom(100, 200, 300, 500),
+      slot1Rating: fc.constantFrom(10, 20, 30, 50),
+      slot1FuseType: fc.constantFrom('ato', 'midi', 'mega'),
+      slot2Rating: fc.constantFrom(10, 20, 30, 50),
+      slot2FuseType: fc.constantFrom('ato', 'midi', 'mega'),
+    }),
+  }),
+  fc.record({
+    type: fc.constant('transferSwitch'),
+    data: fc.record({
+      transferSwitchAmps: fc.constantFrom(16, 25, 32),
+      interlocked: fc.boolean(),
+    }),
+  }),
+  fc.record({
+    type: fc.constant('electroblock'),
+    data: fc.record({
+      amps: fc.integer({ min: 12, max: 30 }),
+      hasInternalTrennrelais: fc.boolean(),
+    }),
+  }),
+  fc.record({
+    type: fc.constant('conduit'),
+    data: fc.record({
+      conduitType: fc.constantFrom('wellrohr', 'kabelkanal'),
+    }),
+  }),
+  fc.record({
+    type: fc.constant('shunt'),
+    data: fc.record({
+      rating: fc.constantFrom(300, 500),
+    }),
+  }),
+  fc.record({
+    type: fc.constant('busbar'),
+    data: fc.record({
+      role: fc.constantFrom('positive', 'negative'),
+      rating: fc.constantFrom(150, 250, 500),
+    }),
+  })
 );
 
 /**
@@ -287,6 +339,7 @@ const planWithUserEdgesArbitrary = fc
     fc.record({
       capacity: fc.integer({ min: 50, max: 400 }),
       chemistry: fc.constantFrom('LiFePO4', 'AGM', 'GEL'),
+      nominalVoltage: fc.constantFrom(12, 12.8, 24, 25.6, 48, 51.2),
     }),
     fc.array(nodeSpec, { minLength: 1, maxLength: 5 }),
     fc.array(
@@ -328,6 +381,7 @@ const planWithUserEdgesArbitrary = fc
         const source = nodes[spec.from % nodes.length]!;
         const target = nodes[spec.to % nodes.length]!;
         if (source.id === target.id) return null;
+        if (source.type === 'conduit' || target.type === 'conduit') return null;
         // Die UI lässt nur domänenreine Verbindungen zu
         // (usePlannerStore.isValidConnection). Der Generator bildet exakt
         // das ab — sonst würden Pläne erzeugt, die im Produkt gar nicht
@@ -363,7 +417,7 @@ const planArbitrary = fc
     fc.record({
       capacity: fc.integer({ min: 50, max: 400 }),
       chemistry: fc.constantFrom('LiFePO4', 'AGM', 'GEL'),
-      nominalVoltage: fc.constantFrom(12, 12.8, undefined),
+      nominalVoltage: fc.constantFrom(12, 12.8, 24, 25.6, 48, 51.2, undefined),
     }),
     fc.array(nodeSpec, { minLength: 0, maxLength: 6 })
   )
@@ -489,10 +543,11 @@ describe('G6 — AC/DC-Trennung jeder erzeugten Verbindung', () => {
   // DC-Ladeausgang, AUDIT-AUTOWIRE Issue 4). Als rein AC klassifiziert würde
   // das Gesetz die legitime DC-Ausgangsleitung verbieten; die AC-Seite wird
   // über den shorePower-Endpunkt geprüft.
-  const AC_ONLY_TYPES = new Set(['shorePower', 'consumer230v']);
+  const AC_ONLY_TYPES = new Set(['shorePower', 'consumer230v', 'transferSwitch']);
   const DC_ONLY_TYPES = new Set([
     'battery',
     'busbar',
+    'fusedBusbar',
     'shunt',
     'fuse',
     'consumer',
@@ -556,7 +611,11 @@ describe('G6 — AC/DC-Trennung jeder erzeugten Verbindung', () => {
           } else {
             // Eine AC-Kante muss mindestens einen AC-fähigen Endpunkt haben.
             const acCapable = (type: string | undefined): boolean =>
-              AC_ONLY_TYPES.has(type as string) || type === 'inverter';
+              AC_ONLY_TYPES.has(type as string) ||
+              type === 'inverter' ||
+              type === 'powerstation' ||
+              type === 'electroblock' ||
+              type === 'acBatteryCharger';
             expect(acCapable(source?.type) || acCapable(target?.type)).toBe(true);
           }
         }

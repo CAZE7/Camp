@@ -497,3 +497,36 @@ test.describe('Handy-Blätter Escape-Schichtung (375×667)', () => {
     await expect(openDetailBtn).toBeEnabled();
   });
 });
+
+test.describe('Handy-Ansichten Fokusübergabe (375×812)', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('Enter auf Prüfung in Mehr übergibt den Fokus an die neue Ansicht statt an BODY', async ({ page }) => {
+    await openFreshPlanner(page);
+
+    const navMehr = page.getByTestId('nav-tab-mehr');
+    await navMehr.focus();
+    await page.keyboard.press('Enter');
+
+    const view = page.getByTestId('planner-phone-view');
+    await expect(view).toHaveAttribute('data-phone-view', 'mehr');
+    await expect(navMehr).toBeFocused();
+
+    const checkAction = page.getByTestId('action-check');
+    await expect(checkAction).toBeVisible();
+    await checkAction.focus();
+    await expect(checkAction).toBeFocused();
+
+    await page.keyboard.press('Enter');
+
+    await expect(view).toHaveAttribute('data-phone-view', 'pruefung');
+    await expect(view).toBeFocused();
+
+    const activeInsideView = await page.evaluate(() => {
+      const active = document.activeElement;
+      const section = document.querySelector('[data-testid="planner-phone-view"]');
+      return Boolean(active && active !== document.body && section && section.contains(active));
+    });
+    expect(activeInsideView).toBe(true);
+  });
+});

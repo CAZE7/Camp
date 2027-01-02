@@ -321,7 +321,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(chart.querySelector('button[data-month="12"]') as HTMLButtonElement);
     fireEvent.change(screen.getByLabelText('Reiseregion'), { target: { value: 'northern_germany' } });
     fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2.5' } });
-    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom Aus' }));
 
     unmount();
 
@@ -332,7 +332,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(toggleAfterRemount);
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,44 kWh/kWp/Tag');
     expect((screen.getByLabelText('Fahrzeit (Ladebooster)') as HTMLInputElement).value).toBe('2.5');
-    const restoredSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    const restoredSwitch = screen.getByRole('switch', { name: 'Landstrom Aktiv' });
     expect(restoredSwitch).toHaveAttribute('aria-checked', 'true');
     expect(restoredSwitch).toHaveTextContent('Aktiv');
   });
@@ -391,15 +391,29 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(deficitBadge).toHaveClass('bg-surface-panel', 'border-signal/40', 'text-signal');
     expect(deficitBadge).not.toHaveClass('bg-signal/15');
 
-    // Landstrom aktivieren: stabiler Accessible Name „Landstrom“, Zustand über aria-checked
-    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    // Landstrom aktivieren: sichtbarer Name inkl. Zustand via aria-labelledby (WCAG 2.5.3 / 4.1.2)
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
+    expect(shoreSwitch).toHaveAttribute('aria-labelledby', 'eb-shore-label eb-shore-switch-state');
+    expect(shoreSwitch).not.toHaveAttribute('aria-label');
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
     expect(shoreSwitch).toHaveTextContent('Aus');
-    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' });
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom (h/Tag)' });
     expect(shoreSlider).toBeDisabled();
+
+    // Klick auf das Landstrom-Label schaltet den Switch auch bei deaktiviertem Slider um
+    const shoreLabel = screen.getByText('Landstrom', { selector: 'label#eb-shore-label' });
+    fireEvent.click(shoreLabel);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
+    expect(shoreSlider).not.toBeDisabled();
+    fireEvent.click(shoreLabel);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: 'Landstrom Aus' })).toBe(shoreSwitch);
+
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
+    expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
     expect(shoreSwitch).toHaveTextContent('Aktiv');
     expect(shoreSlider).not.toBeDisabled();
     fireEvent.change(shoreSlider, { target: { value: '4' } });
@@ -484,13 +498,13 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
     // Landstrom aktivieren ohne Slider-Änderung → Gerätewert 3,5 h/Tag aktiv, kein Reset-Button
-    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
     fireEvent.click(shoreSwitch);
 
     expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
     expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
-    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' }) as HTMLInputElement;
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom (h/Tag)' }) as HTMLInputElement;
     expect(shoreSlider.value).toBe('3.5');
     expect(shoreSlider).toHaveAttribute('aria-valuetext', '3,5 Stunden pro Tag, Gerätewert');
 
@@ -578,7 +592,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     // Slider aria-valuetext
     const drivingSlider = screen.getByLabelText('Fahrzeit (Ladebooster)');
     expect(drivingSlider).toHaveAttribute('aria-valuetext', '0,0 Stunden pro Tag');
-    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' });
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom (h/Tag)' });
     expect(shoreSlider).toHaveAttribute('aria-valuetext', '0,0 Stunden pro Tag');
 
     // Live-Region ist beim ersten Mount leer (kein Mount-Rauschen)
@@ -660,8 +674,8 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(noB2bHint).toHaveClass('text-ink-soft');
     expect(noB2bHint).not.toHaveClass('text-muted-ink');
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom' }));
-    fireEvent.change(screen.getByRole('slider', { name: 'Landstrom' }), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom Aus' }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Landstrom (h/Tag)' }), { target: { value: '2' } });
     const noAcHint = screen.getByText('Kein AC-Ladegerät im Plan');
     expect(noAcHint).toHaveClass('text-ink-soft');
     expect(noAcHint).not.toHaveClass('text-muted-ink');

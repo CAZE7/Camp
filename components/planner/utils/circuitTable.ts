@@ -15,6 +15,7 @@ import type { PlannerError } from '../../../lib/planner/plannerError';
 import { nodeLabelOf } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designators';
+import { formatDeNumber } from '../../nodes/formatNumber';
 import { traceCircuit } from './circuitTrace';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -444,11 +445,6 @@ function escapeCsvCell(value: string | number | null | undefined): string {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
-}
-
-function formatDeNumber(value: number | null, decimals = 1): string {
-  if (value === null || !Number.isFinite(value)) return '';
-  return Number.isInteger(value) ? String(value) : value.toFixed(decimals).replace('.', ',');
 }
 
 /**

@@ -1500,6 +1500,50 @@ describe('lib/sizingHandoff', () => {
       expect('internalResistance' in unchanged.patch).toBe(false);
     });
 
+    it('clears legacy solar voltage and powerstation watts aliases when primary sizing changes', () => {
+      const solarReset = buildSizingHandoffPresetResetPatch({
+        nodeType: 'solar',
+        currentData: {
+          label: 'Victron BlueSolar 115W Mono',
+          presetId: 'victron-bluesolar-115w-mono',
+          manufacturer: 'Victron Energy',
+          model: 'BlueSolar 115W-12V Mono',
+          watts: 115,
+          voltage: 21.5,
+          vmp: 19.0,
+        },
+        handoffPatch: { watts: 300, vmp: 18.0 },
+        primarySizingChanged: true,
+      });
+
+      expect(solarReset.willClearDatasheetFields).toBe(true);
+      expect('voltage' in solarReset.patch).toBe(true);
+      expect(solarReset.patch.voltage).toBeUndefined();
+      expect(solarReset.patch.vmp).toBe(18.0);
+      expect(solarReset.patch.watts).toBe(300);
+
+      const powerstationReset = buildSizingHandoffPresetResetPatch({
+        nodeType: 'powerstation',
+        currentData: {
+          label: 'EcoFlow DELTA 2 Max',
+          presetId: 'ecoflow-delta-2-max',
+          manufacturer: 'EcoFlow',
+          model: 'DELTA 2 Max (2048 Wh · 2400 W)',
+          capacityWh: 2048,
+          continuousPower: 2400,
+          watts: 1800,
+        },
+        handoffPatch: { capacityWh: 3600, continuousPower: 3000 },
+        primarySizingChanged: true,
+      });
+
+      expect(powerstationReset.willClearDatasheetFields).toBe(true);
+      expect('watts' in powerstationReset.patch).toBe(true);
+      expect(powerstationReset.patch.watts).toBeUndefined();
+      expect(powerstationReset.patch.continuousPower).toBe(3000);
+      expect(powerstationReset.patch.capacityWh).toBe(3600);
+    });
+
     it('collects affected preset components across handoffs and confirmed voltage conversion without touching starter batteries', () => {
       const nodes = [
         {

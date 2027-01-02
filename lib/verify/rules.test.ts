@@ -262,6 +262,12 @@ describe('lib/verify/rules — Semantische Parität Matrix ↔ Live-Prüffunktio
     expect(spec.limitation).toContain('fuseBreakingCapacity');
     expect(spec.limitation).toContain('fuseMaxVoltageV');
     expect(spec.limitation).toMatch(/geleert|leeren/i);
+    expect(spec.requirement).toContain('Kalt-Voc');
+    expect(spec.requirement).toContain('I_sc');
+    expect(spec.formalTest).toContain('Kalt-Voc');
+    expect(spec.formalTest).toContain('I_sc');
+    expect(spec.limitation).toContain('−20 °C');
+    expect(spec.limitation).toContain('−0,35 %/K');
 
     const planWithFuse = (edgePatch: Record<string, unknown>): FixturePlan => ({
       nodes: [

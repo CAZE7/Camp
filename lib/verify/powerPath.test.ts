@@ -9,8 +9,10 @@ import {
   checkVoltageDropEdge,
   checkVoltageDropPath,
   dcPositiveTargetPorts,
+  findAcModePathsToComponent,
   findLowestDropPathToComponent,
   runPass4,
+  selectSegmentSourceGroups,
 } from './powerPath';
 import { buildPortGraph } from './topology';
 import {
@@ -335,7 +337,7 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
           chemistry: 'AGM',
           nominalVoltage: 12.6,
         }),
-        fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster', maxCurrent: 30 }),
+        fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster', maxCurrent: 30, outputVoltageV: 12 }),
         fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
       ],
       edges: [
@@ -839,6 +841,249 @@ describe('lib/verify/powerPath — 230-V-AC-Zuleitungen und kumulierte AC-Pfade 
     expect(acEvent?.counterexample?.[0]).toBe('Landstrom');
   });
 
+  it('erkennt überbudgetierten Wechselrichter-AC-Pfad am verriegelten Umschalter trotz kurzem Landstrom-Zweig', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 3000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 12,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 8,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const portGraph = buildPortGraph(ctx.graph);
+    const modePaths = findAcModePathsToComponent(ctx, portGraph, 'acLoad');
+    expect(modePaths.map((m) => m.mode)).toEqual(['shore', 'inverter']);
+    expect(modePaths[0]?.path?.totalPercent).toBeLessThan(2);
+    expect(modePaths[1]?.path?.totalPercent).toBeGreaterThan(2);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'unknown-node')).toEqual([]);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('FAIL');
+    const acEvents = vdr2.events.filter((e) => e.entity.id === 'acLoad');
+    expect(acEvents).toHaveLength(1);
+    expect(acEvents[0]?.kind).toBe('VIOLATION');
+    expect(acEvents[0]?.allowedLimit).toBe(2);
+    expect(acEvents[0]?.counterexample).toEqual(['Wechselrichter', 'Umschalter', 'Steckdose']);
+  });
+
+  it('meldet UNVERIFIABLE für unvollständige Wechselrichter-Zuleitung am Umschalter trotz kurzem Landstrom-Zweig', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 3000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: undefined,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const vdr2 = checkVoltageDropPath(contextOf(plan));
+    expect(vdr2.status).toBe('UNPROVABLE');
+    const acEvents = vdr2.events.filter((e) => e.entity.id === 'acLoad');
+    expect(acEvents).toHaveLength(1);
+    expect(acEvents[0]?.kind).toBe('UNVERIFIABLE');
+    expect(acEvents[0]?.counterexample).toEqual(['Wechselrichter', 'Steckdose']);
+  });
+
+  it('meldet deterministisch beide Betriebsarten am Umschalter, wenn Landstrom und Wechselrichter fehlschlagen oder gemischt FAIL/UNVERIFIABLE sind', () => {
+    const bothFailPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 3680,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 3680 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 30,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 25,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const bothFail = checkVoltageDropPath(contextOf(bothFailPlan));
+    expect(bothFail.status).toBe('FAIL');
+    const bothEvents = bothFail.events.filter((e) => e.entity.id === 'acLoad');
+    expect(bothEvents).toHaveLength(2);
+    expect(bothEvents.map((e) => e.kind)).toEqual(['VIOLATION', 'VIOLATION']);
+    expect(bothEvents.map((e) => e.counterexample?.[0])).toEqual(['Landstrom', 'Wechselrichter']);
+
+    const mixedPlan: FixturePlan = {
+      ...bothFailPlan,
+      edges: bothFailPlan.edges.map((edge) =>
+        edge.id === 'e-inv-ats' ? { ...edge, data: { ...edge.data, length: undefined } } : edge
+      ),
+    };
+    const mixed = checkVoltageDropPath(contextOf(mixedPlan));
+    expect(mixed.status).toBe('FAIL');
+    const mixedEvents = mixed.events.filter((e) => e.entity.id === 'acLoad');
+    expect(mixedEvents).toHaveLength(2);
+    expect(mixedEvents.map((e) => ({ kind: e.kind, source: e.counterexample?.[0] }))).toEqual([
+      { kind: 'VIOLATION', source: 'Landstrom' },
+      { kind: 'UNVERIFIABLE', source: 'Wechselrichter' },
+    ]);
+  });
+
+  it('wertet bei einem Umschalter mit nur einem belegten AC-Eingang nur die verbundene Betriebsart aus', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const portGraph = buildPortGraph(ctx.graph);
+    const modePaths = findAcModePathsToComponent(ctx, portGraph, 'acLoad');
+    expect(modePaths.map((m) => m.mode)).toEqual(['shore']);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('PASS');
+    expect(vdr2.events).toEqual([]);
+  });
+
+  it('verhindert transitive Überbrückung am verriegelten Umschalter über zwei aufeinanderfolgende series-Kanten', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 2000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('shoreLoad', 'consumer230v', { label: 'Landstrom-Boiler', watts: 1500 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-shore-load', 'shore1', 'plus', 'shoreLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: undefined,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const portGraph = buildPortGraph(ctx.graph);
+    const shoreLoadPort = acLineTargetPorts(ctx.graph.components.get('shoreLoad')!)[0]!;
+    const groups = selectSegmentSourceGroups(ctx, portGraph, shoreLoadPort.key);
+    expect(groups.primarySources.size).toBe(1);
+    expect(groups.converterSources.size).toBe(0);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('PASS');
+    expect(vdr2.events).toEqual([]);
+  });
+
   it('meldet UNVERIFIABLE in VDR-001 und VDR-002 bei fehlenden AC-Zuleitungsmaßen', () => {
     const plan: FixturePlan = {
       nodes: [
@@ -933,6 +1178,9 @@ describe('lib/verify/powerPath — 230-V-AC-Zuleitungen und kumulierte AC-Pfade 
     expect(
       findLowestDropPathToComponent(ctx, portGraph, 'inv1', 'AC_LV')?.steps.map((s) => s.cable.edgeId)
     ).toEqual(['e-shore-inv']);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'inv1').map((m) => m.mode)).toEqual(['shore']);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'acLoad').map((m) => m.mode)).toEqual(['inverter']);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'bat1')).toEqual([]);
 
     const vdr2 = checkVoltageDropPath(ctx);
     expect(vdr2.status).toBe('FAIL');
@@ -1675,5 +1923,114 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
     expect(path).not.toBeNull();
     expect(path?.steps.map((step) => step.cable.edgeId)).toEqual(['e-in']);
     expect(findLowestDropPathToComponent(ctx, portGraph, 'unknown-node')).toBeNull();
+  });
+
+  it('findLowestDropPathToComponent ignoriert AC-/Minus-Kanten und nutzt kürzeren Parallelpfad (Diamond)', () => {
+    const nodes = [
+      fixtureNode('bat', 'battery', { label: 'Bat', role: 'house', capacity: 100, nominalVoltage: 12.8 }),
+      fixtureNode('busA', 'busbar', { label: 'Bus A', role: 'positive', rating: 200 }),
+      fixtureNode('busB', 'busbar', { label: 'Bus B', role: 'positive', rating: 200 }),
+      fixtureNode('inv', 'inverter', { label: 'WR', watts: 600, efficiency: 90 }),
+      fixtureNode('ac1', 'consumer230v', { label: 'AC Last', watts: 300 }),
+      fixtureNode('load', 'consumer', { label: 'DC Last', watts: 120, hours: 1 }),
+    ];
+    const edges = [
+      // Zwei parallele Pfade von bat zu busB (einer kurz/dick, einer lang/dünn -> triggert done.has(current.key))
+      fixtureEdge('e-fast', 'bat', 'plus', 'busB', 'plus', { crossSection: 35, length: 0.5, fuseSize: 80 }),
+      fixtureEdge('e-slow1', 'bat', 'plus', 'busA', 'plus', { crossSection: 6, length: 3, fuseSize: 30 }),
+      fixtureEdge('e-slow2', 'busA', 'plus', 'busB', 'plus', { crossSection: 6, length: 3, fuseSize: 30 }),
+      fixtureEdge('e-load-p', 'busB', 'plus', 'load', 'plus', { crossSection: 4, length: 1, fuseSize: 15 }),
+      fixtureEdge('e-load-m', 'load', 'minus', 'bat', 'minus', { crossSection: 4, length: 1 }),
+      fixtureEdge('e-inv-p', 'busB', 'plus', 'inv', 'plus', { crossSection: 25, length: 1, fuseSize: 80 }),
+      fixtureEdge('e-inv-m', 'inv', 'minus', 'bat', 'minus', { crossSection: 25, length: 1 }),
+      fixtureEdge('e-ac', 'inv', 'ac_out', 'ac1', 'ac_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+      }),
+    ];
+    const ctx = contextOf({ nodes, edges });
+    const portGraph = buildPortGraph(ctx.graph);
+    const path = findLowestDropPathToComponent(ctx, portGraph, 'load');
+    expect(path).not.toBeNull();
+    expect(path?.steps.at(-1)?.cable.edgeId).toBe('e-load-p');
+    // Inverter als DC-Ziel hat AC-Ausgangskante -> carrier !== dc/solar wird übersprungen
+    const invPath = findLowestDropPathToComponent(ctx, portGraph, 'inv');
+    expect(invPath).not.toBeNull();
+  });
+
+  it('findLowestDropPathToComponent erkennt Powerstation-DC-Ausgang (dc_out_plus) als Konverter-Quelle', () => {
+    const nodes = [
+      fixtureNode('ps1', 'powerstation', { label: 'Powerstation', capacity: 1024, continuousPower: 1200 }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 1 }),
+    ];
+    const edges = [
+      fixtureEdge('e-ps-dc', 'ps1', 'dc_out_plus', 'load1', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 4,
+        length: 1.5,
+        fuseSize: 15,
+      }),
+      fixtureEdge('e-ps-dcm', 'load1', 'minus', 'ps1', 'dc_out_minus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 4,
+        length: 1.5,
+      }),
+    ];
+    const ctx = contextOf({ nodes, edges });
+    const portGraph = buildPortGraph(ctx.graph);
+    const path = findLowestDropPathToComponent(ctx, portGraph, 'load1');
+    expect(path?.steps.map((s) => s.cable.edgeId)).toEqual(['e-ps-dc']);
+  });
+
+  it('checkEnergyBalance ergänzt Hinweis auf unvollständige Verbraucher bei Überschreitung (Einzel- und Mischspannung)', () => {
+    const singlePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: '100Ah LiFePO4',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('big', 'consumer', { label: 'Heizung', watts: 1500, hours: 10 }),
+        fixtureNode('unk', 'consumer', { label: 'Unbekannt' }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'bat1', 'plus', 'big', 'plus', { crossSection: 16, length: 1, fuseSize: 150 }),
+        fixtureEdge('e2', 'bat1', 'plus', 'unk', 'plus', { crossSection: 4, length: 1, fuseSize: 15 }),
+      ],
+    };
+    const singleCheck = checkEnergyBalance(contextOf(singlePlan));
+    expect(singleCheck.events.some((e) => e.message.includes('Verbraucher ohne vollständige Angaben'))).toBe(
+      true
+    );
+
+    const mixedPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat12', 'battery', {
+          label: '12V',
+          role: 'house',
+          capacity: 50,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bat24', 'battery', {
+          label: '24V',
+          role: 'house',
+          capacity: 50,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+        }),
+        fixtureNode('big', 'consumer', { label: 'Heizung', watts: 2000, hours: 10 }),
+        fixtureNode('unk', 'consumer', { label: 'Unbekannt' }),
+      ],
+      edges: [],
+    };
+    const mixedCheck = checkEnergyBalance(contextOf(mixedPlan));
+    expect(mixedCheck.events.some((e) => e.message.includes('Verbraucher ohne vollständige Angaben'))).toBe(
+      true
+    );
   });
 });

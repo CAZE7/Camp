@@ -1241,7 +1241,9 @@ describe('DC-DC-Wandler — Handle-vor-Richtung für Seitenklassifikation und AM
           ev.kind === 'VIOLATION' &&
           ev.entity.id === 'e-in-m'
       );
-      expect(starterMinusAmp001).toHaveLength(1);
+      // Rückleiter e-in-m erbt die 35-A-Sicherung der gepaarten Plus-Leitung e-in-p
+      // (symmetrisch zu e-in-p: sowohl I_b > I_z als auch I_b > I_n).
+      expect(starterMinusAmp001).toHaveLength(2);
     }
   );
 });
@@ -1626,5 +1628,521 @@ describe('summarizeNodeThroughCurrent — Partitionierung nach Flussrichtung', (
       outgoingA: 0,
       hasUnknown: false,
     });
+  });
+
+  it('wertet Entlade- und Ladefluss pro Regime getrennt aus (entladedominant 100 A vs. 30 A und ladedominant 60 A vs. 40 A)', () => {
+    // Entladedominant: 100 A Last + 30 A Booster an bidirektionaler Sammelschiene -> 100 A (nicht 130 A)
+    const dischargeDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 100,
+          flowDirection: 'bidirectional',
+          path: ['bat', 'bus'],
+          loadFlow: 100,
+          altLoadFlow: 0,
+          chargeFlow: 30,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+          loadPath: ['bat', 'bus'],
+          chargePath: ['booster', 'bus', 'bat'],
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load',
+          operatingCurrent: 100,
+          flowDirection: 'forward',
+          path: ['bat', 'bus', 'load'],
+          loadFlow: 100,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+          loadPath: ['bat', 'bus', 'load'],
+          chargePath: null,
+        },
+        {
+          fromNodeId: 'booster',
+          toNodeId: 'bus',
+          operatingCurrent: 30,
+          flowDirection: 'forward',
+          path: ['booster', 'bus'],
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 30,
+          loadDirection: null,
+          chargeDirection: 'forward',
+          loadPath: null,
+          chargePath: ['booster', 'bus'],
+        },
+      ],
+      'bus'
+    );
+    expect(dischargeDominant).toEqual({
+      currentA: 100,
+      incomingA: 100,
+      outgoingA: 100,
+      hasUnknown: false,
+    });
+
+    // Ladedominant: 60 A Booster + 40 A Last an bidirektionaler Sammelschiene -> 60 A (nicht 100 A)
+    const chargeDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 60,
+          flowDirection: 'bidirectional',
+          path: ['booster', 'bus', 'bat'],
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 60,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+          loadPath: ['bat', 'bus'],
+          chargePath: ['booster', 'bus', 'bat'],
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load',
+          operatingCurrent: 40,
+          flowDirection: 'forward',
+          path: ['bat', 'bus', 'load'],
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+          loadPath: ['bat', 'bus', 'load'],
+          chargePath: null,
+        },
+        {
+          fromNodeId: 'booster',
+          toNodeId: 'bus',
+          operatingCurrent: 60,
+          flowDirection: 'forward',
+          path: ['booster', 'bus'],
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 60,
+          loadDirection: null,
+          chargeDirection: 'forward',
+          loadPath: null,
+          chargePath: ['booster', 'bus'],
+        },
+      ],
+      'bus'
+    );
+    expect(chargeDominant).toEqual({
+      currentA: 60,
+      incomingA: 60,
+      outgoingA: 60,
+      hasUnknown: false,
+    });
+  });
+
+  it('behandelt Doppelrollen-Leitungen (z. B. EBL), altLoadFlow und gemischte Fallback-Leitungen ohne Stromverlust', () => {
+    // Doppelrollen-EBL an Sammelschiene: Entladen 195.2 A (Inverter 166.7 + EBL-Last 28.5),
+    // Laden 118 A (Booster 70 + MPPT 30 + EBL-Lader 18) -> max(195.2, 118) = 195.2 A.
+    const dualRoleEbl = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 195.2,
+          flowDirection: 'bidirectional',
+          path: ['bat', 'bus'],
+          loadFlow: 195.2,
+          altLoadFlow: 0,
+          chargeFlow: 118,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'inverter',
+          operatingCurrent: 166.7,
+          flowDirection: 'forward',
+          loadFlow: 166.7,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'ebl',
+          operatingCurrent: 28.5,
+          flowDirection: 'bidirectional',
+          loadFlow: 28.5,
+          altLoadFlow: 0,
+          chargeFlow: 18,
+          loadDirection: 'forward',
+          chargeDirection: 'reverse',
+        },
+        {
+          fromNodeId: 'booster',
+          toNodeId: 'bus',
+          operatingCurrent: 70,
+          flowDirection: 'forward',
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 70,
+          loadDirection: null,
+          chargeDirection: 'forward',
+        },
+        {
+          fromNodeId: 'mppt',
+          toNodeId: 'bus',
+          operatingCurrent: 30,
+          flowDirection: 'forward',
+          loadFlow: 0,
+          altLoadFlow: 0,
+          chargeFlow: 30,
+          loadDirection: null,
+          chargeDirection: 'forward',
+        },
+      ],
+      'bus'
+    );
+    expect(dualRoleEbl.currentA).toBeCloseTo(195.2, 2);
+    expect(dualRoleEbl.incomingA).toBeCloseTo(195.2, 2);
+    expect(dualRoleEbl.outgoingA).toBeCloseTo(195.2, 2);
+    expect(dualRoleEbl.hasUnknown).toBe(false);
+
+    // altLoadFlow (z. B. AC-Wechselrichter hinter ATS) wird getrennt von loadFlow ausgewertet
+    const altLoadDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'ats',
+          toNodeId: 'bus',
+          operatingCurrent: 16,
+          flowDirection: 'forward',
+          loadFlow: 10,
+          altLoadFlow: 16,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load',
+          operatingCurrent: 16,
+          flowDirection: 'forward',
+          loadFlow: 10,
+          altLoadFlow: 16,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+      ],
+      'bus'
+    );
+    expect(altLoadDominant).toEqual({
+      currentA: 16,
+      incomingA: 16,
+      outgoingA: 16,
+      hasUnknown: false,
+    });
+
+    // Gemischte Leitung ohne Regime-Daten (z. B. explicit-totalAmps) darf nicht still entfallen
+    const withExplicitFallback = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 40,
+          flowDirection: 'forward',
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'load1',
+          operatingCurrent: 40,
+          flowDirection: 'forward',
+          loadFlow: 40,
+          altLoadFlow: 0,
+          chargeFlow: 0,
+          loadDirection: 'forward',
+          chargeDirection: null,
+        },
+        {
+          fromNodeId: 'bus',
+          toNodeId: 'explicitLoad',
+          operatingCurrent: 50,
+          flowDirection: 'unknown',
+        },
+      ],
+      'bus'
+    );
+    expect(withExplicitFallback).toEqual({
+      currentA: 90,
+      incomingA: 40,
+      outgoingA: 90,
+      hasUnknown: false,
+    });
+  });
+
+  it('befüllt per-Regime-Felder in getCableCurrents ohne bestehende Skalarfelder zu verändern', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { capacity: 200, nominalVoltage: 12.8 }),
+      node('starter', 'battery', { role: 'starter', capacity: 80, nominalVoltage: 12.8 }),
+      node('bus-plus', 'busbar', { role: 'positive', rating: 120 }),
+      node('bus-minus', 'busbar', { role: 'negative', rating: 120 }),
+      node('booster', 'dcdcCharger', { amps: 30 }),
+      node('load', 'consumer', { watts: 1200 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-p', 'bat', 'bus-plus', 'plus', 'plus'),
+      edge('e-bat-m', 'bat', 'bus-minus', 'minus', 'minus'),
+      edge('e-load-p', 'bus-plus', 'load', 'plus', 'plus'),
+      edge('e-load-m', 'bus-minus', 'load', 'minus', 'minus'),
+      edge('e-st-b-p', 'starter', 'booster', 'plus', 'plus'),
+      edge('e-st-b-m', 'starter', 'booster', 'minus', 'minus'),
+      edge('e-b-bus-p', 'booster', 'bus-plus', 'out_plus', 'plus'),
+      edge('e-b-bus-m', 'booster', 'bus-minus', 'out_minus', 'minus'),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const batPlus = result.byEdgeId.get('e-bat-p');
+    expect(batPlus).toBeDefined();
+    expect(batPlus!.operatingCurrent).toBe(100);
+    expect(batPlus!.ib).toBe(100);
+    expect(batPlus!.flowDirection).toBe('bidirectional');
+    expect(batPlus!.loadFlow).toBe(100);
+    expect(batPlus!.altLoadFlow).toBe(0);
+    expect(batPlus!.chargeFlow).toBe(30);
+    expect(batPlus!.loadDirection).toBe('forward');
+    expect(batPlus!.chargeDirection).toBe('reverse');
+    expect(batPlus!.loadPath).toEqual(['string:bat', 'bus-plus']);
+    expect(batPlus!.chargePath).toEqual(['booster', 'bus-plus', 'string:bat']);
+    expect(batPlus!.path).toEqual(batPlus!.loadPath);
+
+    const plusBusCables = ['e-bat-p', 'e-load-p', 'e-b-bus-p'].map((id) => result.byEdgeId.get(id)!);
+    const plusSummary = summarizeNodeThroughCurrent(plusBusCables, 'bus-plus');
+    expect(plusSummary).toEqual({
+      currentA: 100,
+      incomingA: 100,
+      outgoingA: 100,
+      hasUnknown: false,
+    });
+  });
+});
+
+describe('mpptController als reine DC-Ladequelle', () => {
+  it('modelliert mpptController ohne angeschlossenes Solarmodul als reine DC-Ladequelle ohne Phantomlast', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bmsContinuousDischarge: 25,
+        bmsContinuousCharge: 50,
+      }),
+      node('bus-plus', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+      node('bus-minus', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+      node('mppt', 'mpptController', { label: 'MPPT 30A', amps: 30, efficiency: 98 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-p', 'bat', 'bus-plus', 'plus', 'plus'),
+      edge('e-bat-m', 'bat', 'bus-minus', 'minus', 'minus'),
+      edge('e-mppt-p', 'mppt', 'bus-plus', 'out_plus', 'plus'),
+      edge('e-mppt-m', 'mppt', 'bus-minus', 'out_minus', 'minus'),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    for (const edgeId of ['e-bat-p', 'e-bat-m', 'e-mppt-p', 'e-mppt-m']) {
+      const entry = result.byEdgeId.get(edgeId);
+      expect(entry).toBeDefined();
+      expect(entry!.operatingCurrent).toBe(30);
+      expect(entry!.chargeFlow).toBe(30);
+      expect(entry!.loadFlow).toBe(0);
+      expect(entry!.contributingLoads.some((c) => c.role === 'load')).toBe(false);
+      expect(entry!.contributingLoads).toContainEqual(
+        expect.objectContaining({ componentId: 'mppt', role: 'source', contribution: 30 })
+      );
+    }
+  });
+
+  it('behält Regel M für mpptController ohne Leistungsangabe und mit 0-W-Solarmodul bei (kein stiller Fallback)', () => {
+    const unattachedNodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 100, nominalVoltage: 12.8 }),
+      node('mppt', 'mpptController', { label: 'MPPT ohne Daten' }),
+    ];
+    const unattachedEdges: PlanEdge[] = [
+      edge('e-p', 'mppt', 'bat', 'out_plus', 'plus'),
+      edge('e-m', 'mppt', 'bat', 'out_minus', 'minus'),
+    ];
+    const unattachedResult = getCableCurrents(unattachedNodes, unattachedEdges);
+    for (const edgeId of ['e-p', 'e-m']) {
+      const entry = unattachedResult.byEdgeId.get(edgeId);
+      expect(entry?.operatingCurrent).toBe(0);
+      expect(entry?.chargeFlow ?? 0).toBe(0);
+      expect(entry?.loadFlow ?? 0).toBe(0);
+      expect(entry?.contributingLoads).toEqual([]);
+    }
+
+    const zeroSolarNodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 100, nominalVoltage: 12.8 }),
+      node('mppt', 'mpptController', { label: 'MPPT 30A', amps: 30, efficiency: 98 }),
+      node('pv', 'solar', { label: 'Solar ohne Leistung', watts: 0 }),
+    ];
+    const zeroSolarEdges: PlanEdge[] = [
+      edge('e-pv-p', 'pv', 'mppt', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-pv-m', 'pv', 'mppt', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-dc-p', 'mppt', 'bat', 'out_plus', 'plus'),
+      edge('e-dc-m', 'mppt', 'bat', 'out_minus', 'minus'),
+    ];
+    const zeroSolarResult = getCableCurrents(zeroSolarNodes, zeroSolarEdges);
+    for (const edgeId of ['e-dc-p', 'e-dc-m']) {
+      const entry = zeroSolarResult.byEdgeId.get(edgeId);
+      expect(entry?.operatingCurrent).toBe(0);
+      expect(entry?.chargeFlow ?? 0).toBe(0);
+      expect(entry?.loadFlow ?? 0).toBe(0);
+      expect(entry?.contributingLoads).toEqual([]);
+    }
+  });
+});
+
+describe('Serien-Brücken in 3S-, 4S-, Reverse-ID- und 4S2P-Batteriebänken (Union-Find-Endwurzel)', () => {
+  const seriesCell = (bankId = 'bank-series'): Record<string, unknown> => ({
+    role: 'house',
+    capacity: 100,
+    chemistry: 'LiFePO4',
+    nominalVoltage: 12.8,
+    internalResistance: 4,
+    bankId,
+    bankTopology: 'series',
+  });
+
+  it('weist allen Serien-Brücken in einer 3S-Bank (36 V / 38,4 V) den vollen Stringstrom zu', () => {
+    // 1800 W / 36 V = 50 A
+    const nodes: PlanNode[] = [
+      node('b1', 'battery', { label: 'Batterie 1', ...seriesCell() }),
+      node('b2', 'battery', { label: 'Batterie 2', ...seriesCell() }),
+      node('b3', 'battery', { label: 'Batterie 3', ...seriesCell() }),
+      node('load1', 'consumer', { label: '36V-Last', watts: 1800 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('j1', 'b1', 'b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j2', 'b2', 'b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-plus', 'b3', 'load1', 'plus', 'plus', { crossSection: 16, length: 1.5 }),
+      edge('e-minus', 'load1', 'b1', 'minus', 'minus', { crossSection: 16, length: 1.5 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const mainCurrent = result.byEdgeId.get('e-plus')?.operatingCurrent;
+    expect(mainCurrent).toBeCloseTo(50, 1);
+    for (const jumperId of ['j1', 'j2']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBe(mainCurrent);
+    }
+  });
+
+  it('weist allen Serien-Brücken in einer 4S-Bank (48 V / 51,2 V) den vollen Stringstrom zu (inkl. Bidirektionalität)', () => {
+    // 1200 W / 48 V = 25 A Laststrom, MPPT liefert 40 A Ladestrom → string-internal nimmt max(25, 40) = 40 A.
+    const nodes: PlanNode[] = [
+      node('b1', 'battery', { label: 'Batterie 1', ...seriesCell() }),
+      node('b2', 'battery', { label: 'Batterie 2', ...seriesCell() }),
+      node('b3', 'battery', { label: 'Batterie 3', ...seriesCell() }),
+      node('b4', 'battery', { label: 'Batterie 4', ...seriesCell() }),
+      node('bus-p', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+      node('bus-m', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+      node('load1', 'consumer', { label: '48V-Last', watts: 1200 }),
+      node('mppt', 'mpptController', { label: 'MPPT 40A', amps: 40, efficiency: 98 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('j1', 'b1', 'b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j2', 'b2', 'b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j3', 'b3', 'b4', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-bat-p', 'b4', 'bus-p', 'plus', 'plus', { crossSection: 16, length: 1 }),
+      edge('e-bat-m', 'b1', 'bus-m', 'minus', 'minus', { crossSection: 16, length: 1 }),
+      edge('e-load-p', 'bus-p', 'load1', 'plus', 'plus', { crossSection: 10, length: 1 }),
+      edge('e-load-m', 'load1', 'bus-m', 'minus', 'minus', { crossSection: 10, length: 1 }),
+      edge('e-mppt-p', 'mppt', 'bus-p', 'out_plus', 'plus', { crossSection: 10, length: 1 }),
+      edge('e-mppt-m', 'mppt', 'bus-m', 'out_minus', 'minus', { crossSection: 10, length: 1 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    for (const jumperId of ['j1', 'j2', 'j3']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBeCloseTo(40, 1);
+    }
+  });
+
+  it('behandelt umgekehrte und nicht-monotone Batterie-ID-Reihenfolgen deterministisch', () => {
+    // 2400 W / 48 V = 50 A
+    const nodes: PlanNode[] = [
+      node('z-bat', 'battery', { label: 'Batterie Z', ...seriesCell() }),
+      node('a-bat', 'battery', { label: 'Batterie A', ...seriesCell() }),
+      node('m-bat', 'battery', { label: 'Batterie M', ...seriesCell() }),
+      node('c-bat', 'battery', { label: 'Batterie C', ...seriesCell() }),
+      node('load1', 'consumer', { label: '48V-Last', watts: 2400 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('j-mc', 'm-bat', 'c-bat', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j-za', 'z-bat', 'a-bat', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('j-am', 'a-bat', 'm-bat', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-plus', 'c-bat', 'load1', 'plus', 'plus', { crossSection: 16, length: 1.5 }),
+      edge('e-minus', 'load1', 'z-bat', 'minus', 'minus', { crossSection: 16, length: 1.5 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    const mainCurrent = result.byEdgeId.get('e-plus')?.operatingCurrent;
+    expect(mainCurrent).toBeCloseTo(50, 1);
+    for (const jumperId of ['j-mc', 'j-za', 'j-am']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBe(mainCurrent);
+    }
+  });
+
+  it('ordnet in einer 4S2P-Bank jeder Serien-Brücke den Strom ihres eigenen Parallelstrangs zu', () => {
+    // 4800 W / 48 V = 100 A gesamt → zwei identische 4S-Stränge teilen sich auf je 50 A.
+    const nodes: PlanNode[] = [
+      node('s1-b1', 'battery', { label: 'S1-B1', ...seriesCell('bank-4s2p-s1') }),
+      node('s1-b2', 'battery', { label: 'S1-B2', ...seriesCell('bank-4s2p-s1') }),
+      node('s1-b3', 'battery', { label: 'S1-B3', ...seriesCell('bank-4s2p-s1') }),
+      node('s1-b4', 'battery', { label: 'S1-B4', ...seriesCell('bank-4s2p-s1') }),
+      node('s2-b1', 'battery', { label: 'S2-B1', ...seriesCell('bank-4s2p-s2') }),
+      node('s2-b2', 'battery', { label: 'S2-B2', ...seriesCell('bank-4s2p-s2') }),
+      node('s2-b3', 'battery', { label: 'S2-B3', ...seriesCell('bank-4s2p-s2') }),
+      node('s2-b4', 'battery', { label: 'S2-B4', ...seriesCell('bank-4s2p-s2') }),
+      node('bus-p', 'busbar', { label: 'Plus-Schiene', role: 'positive' }),
+      node('bus-m', 'busbar', { label: 'Minus-Schiene', role: 'negative' }),
+      node('load1', 'consumer', { label: '48V-Großlast', watts: 4800 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('s1-j1', 's1-b1', 's1-b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s1-j2', 's1-b2', 's1-b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s1-j3', 's1-b3', 's1-b4', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s2-j1', 's2-b1', 's2-b2', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s2-j2', 's2-b2', 's2-b3', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('s2-j3', 's2-b3', 's2-b4', 'plus', 'minus', { crossSection: 16, length: 0.2 }),
+      edge('e-s1-p', 's1-b4', 'bus-p', 'plus', 'plus', { crossSection: 25, length: 0.5 }),
+      edge('e-s1-m', 's1-b1', 'bus-m', 'minus', 'minus', { crossSection: 25, length: 0.5 }),
+      edge('e-s2-p', 's2-b4', 'bus-p', 'plus', 'plus', { crossSection: 25, length: 0.5 }),
+      edge('e-s2-m', 's2-b1', 'bus-m', 'minus', 'minus', { crossSection: 25, length: 0.5 }),
+      edge('e-load-p', 'bus-p', 'load1', 'plus', 'plus', { crossSection: 35, length: 1.5 }),
+      edge('e-load-m', 'load1', 'bus-m', 'minus', 'minus', { crossSection: 35, length: 1.5 }),
+    ];
+
+    const result = getCableCurrents(nodes, edges);
+    for (const jumperId of ['s1-j1', 's1-j2', 's1-j3', 's2-j1', 's2-j2', 's2-j3']) {
+      const entry = result.byEdgeId.get(jumperId);
+      expect(entry, jumperId).toBeDefined();
+      expect(entry!.calculationMethod, jumperId).toBe('string-internal');
+      expect(entry!.operatingCurrent, jumperId).toBeCloseTo(50, 1);
+    }
   });
 });

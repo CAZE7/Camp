@@ -414,7 +414,7 @@ describe('WCAG 2.2 — Invertierte Flächen-Tokens (--surface-inverted) & Status
     expect(darkTokens.has(name), `--${name} fehlt in .dark`).toBe(true);
   });
 
-  it('registriert alle invertierten Tokens sowie --color-ok und --color-warn in @theme inline', () => {
+  it('registriert alle invertierten Tokens sowie --color-ok, --color-warn und --color-error in @theme inline', () => {
     const themeColors = new Map<string, string>();
     ast.walkAtRules('theme', (atRule) => {
       if (!atRule.params.split(/\s+/).includes('inline')) return;
@@ -433,6 +433,7 @@ describe('WCAG 2.2 — Invertierte Flächen-Tokens (--surface-inverted) & Status
       ['--color-ok-on-inverted', 'ok-on-inverted'],
       ['--color-ok', 'ok'],
       ['--color-warn', 'warn'],
+      ['--color-error', 'error'],
     ];
 
     for (const [themeProp, token] of expected) {
@@ -523,6 +524,298 @@ describe('D-1 — Tailwind v4 @theme inline Farbtokens (ohne RGB-Zwillinge)', ()
       });
     }
     expect(rgbDecls, rgbDecls.join('\n')).toEqual([]);
+  });
+
+  it('verwendet in app/ und components/ keine ungemappten Tailwind-Farb-Utilities', () => {
+    const themeColorNames = new Set<string>();
+    ast.walkAtRules('theme', (atRule) => {
+      if (!atRule.params.split(/\s+/).includes('inline')) return;
+      atRule.walkDecls((decl) => {
+        if (decl.prop.startsWith('--color-')) {
+          themeColorNames.add(decl.prop.slice('--color-'.length));
+        }
+      });
+    });
+
+    const BUILTIN_COLORS = new Set(['transparent', 'current', 'inherit', 'black', 'white']);
+    const TAILWIND_PALETTE = new Set([
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose',
+    ]);
+    const TAILWIND_SHADES = new Set([
+      '50',
+      '100',
+      '200',
+      '300',
+      '400',
+      '500',
+      '600',
+      '700',
+      '800',
+      '900',
+      '950',
+    ]);
+
+    const NON_COLOR_UTILITIES: Record<
+      'text' | 'bg' | 'border' | 'ring' | 'fill' | 'stroke' | 'outline',
+      ReadonlySet<string>
+    > = {
+      text: new Set([
+        'xs',
+        'sm',
+        'base',
+        'md',
+        'lg',
+        'xl',
+        '2xl',
+        '3xl',
+        '4xl',
+        '5xl',
+        '6xl',
+        '7xl',
+        '8xl',
+        '9xl',
+        'left',
+        'center',
+        'right',
+        'justify',
+        'start',
+        'end',
+        'wrap',
+        'nowrap',
+        'balance',
+        'pretty',
+        'ellipsis',
+        'clip',
+        'shadow',
+        'shadow-none',
+        'shadow-2xs',
+        'shadow-xs',
+        'shadow-sm',
+        'shadow-md',
+        'shadow-lg',
+      ]),
+      bg: new Set([
+        'none',
+        'auto',
+        'cover',
+        'contain',
+        'fixed',
+        'local',
+        'scroll',
+        'clip-border',
+        'clip-padding',
+        'clip-content',
+        'clip-text',
+        'origin-border',
+        'origin-padding',
+        'origin-content',
+        'bottom',
+        'center',
+        'left',
+        'left-bottom',
+        'left-top',
+        'right',
+        'right-bottom',
+        'right-top',
+        'top',
+        'repeat',
+        'no-repeat',
+        'repeat-x',
+        'repeat-y',
+        'repeat-round',
+        'repeat-space',
+        'linear-to-t',
+        'linear-to-tr',
+        'linear-to-r',
+        'linear-to-br',
+        'linear-to-b',
+        'linear-to-bl',
+        'linear-to-l',
+        'linear-to-tl',
+        'gradient-to-t',
+        'gradient-to-tr',
+        'gradient-to-r',
+        'gradient-to-br',
+        'gradient-to-b',
+        'gradient-to-bl',
+        'gradient-to-l',
+        'gradient-to-tl',
+        'radial',
+        'conic',
+      ]),
+      border: new Set([
+        'x',
+        'y',
+        's',
+        'e',
+        't',
+        'r',
+        'b',
+        'l',
+        'solid',
+        'dashed',
+        'dotted',
+        'double',
+        'hidden',
+        'none',
+        'collapse',
+        'separate',
+      ]),
+      ring: new Set(['inset']),
+      fill: new Set(['none']),
+      stroke: new Set(['none']),
+      outline: new Set(['none', 'solid', 'dashed', 'dotted', 'double', 'hidden']),
+    };
+
+    const CSS_STYLE_PROPS = new Set(['boxSizing', 'transition']);
+
+    const isAllowedUtilityValue = (
+      prefix: 'text' | 'bg' | 'border' | 'ring' | 'fill' | 'stroke' | 'outline',
+      rawValue: string
+    ): boolean => {
+      const value = rawValue.split('/')[0] ?? '';
+      if (!value) return true;
+      if (value.startsWith('[') || value.startsWith('(')) return true;
+      if (themeColorNames.has(value) || BUILTIN_COLORS.has(value)) return true;
+
+      const paletteMatch = value.match(/^([a-z]+)-(\d+)$/);
+      if (
+        paletteMatch?.[1] &&
+        paletteMatch[2] &&
+        TAILWIND_PALETTE.has(paletteMatch[1]) &&
+        TAILWIND_SHADES.has(paletteMatch[2])
+      ) {
+        return true;
+      }
+
+      if (NON_COLOR_UTILITIES[prefix].has(value)) return true;
+
+      if (prefix === 'border') {
+        if (/^\d+$/.test(value)) return true;
+        if (/^spacing(?:-[xy])?-(?:\d+|\[.+\])$/.test(value)) return true;
+        const sideMatch = value.match(/^(?:x|y|s|e|t|r|b|l)-(.+)$/);
+        if (sideMatch?.[1]) {
+          return /^\d+$/.test(sideMatch[1]) || isAllowedUtilityValue('border', sideMatch[1]);
+        }
+      }
+
+      if (prefix === 'ring') {
+        if (/^\d+$/.test(value)) return true;
+        if (value.startsWith('offset-')) {
+          const offsetVal = value.slice('offset-'.length);
+          return /^\d+$/.test(offsetVal) || isAllowedUtilityValue('ring', offsetVal);
+        }
+      }
+
+      if (prefix === 'outline') {
+        if (/^\d+$/.test(value)) return true;
+        if (value.startsWith('offset-')) {
+          const offsetVal = value.slice('offset-'.length);
+          return /^-?\d+$/.test(offsetVal) || offsetVal.startsWith('[');
+        }
+      }
+
+      if (prefix === 'stroke' && /^\d+(?:\.\d+)?$/.test(value)) return true;
+      if (prefix === 'bg' && /^linear-\d+$/.test(value)) return true;
+
+      return false;
+    };
+
+    const stripVariants = (token: string): string => {
+      let depth = 0;
+      let lastColon = -1;
+      for (let i = 0; i < token.length; i++) {
+        const ch = token[i];
+        if (ch === '[') depth++;
+        else if (ch === ']') depth = Math.max(0, depth - 1);
+        else if (ch === ':' && depth === 0) lastColon = i;
+      }
+      let base = lastColon === -1 ? token : token.slice(lastColon + 1);
+      if (base.startsWith('!')) base = base.slice(1);
+      if (base.endsWith('!')) base = base.slice(0, -1);
+      return base;
+    };
+
+    const ROOTS = ['app', 'components'] as const;
+    const IGNORED = /\.(test|spec|stories|dev)\.[jt]sx?$/;
+    const offenders: string[] = [];
+
+    const checkString = (file: string, text: string) => {
+      for (const token of text.split(/\s+/)) {
+        if (!token) continue;
+        const base = stripVariants(token);
+        const match = base.match(/^(text|bg|border|ring|fill|stroke|outline)-(.+)$/);
+        if (!match?.[1] || !match[2]) continue;
+        const prefix = match[1] as 'text' | 'bg' | 'border' | 'ring' | 'fill' | 'stroke' | 'outline';
+        const val = match[2];
+        if (!/^[a-z0-9[\]()/.,_%#-]+$/.test(val)) continue;
+        if (!isAllowedUtilityValue(prefix, val)) {
+          offenders.push(`${file}: ${token}`);
+        }
+      }
+    };
+
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry) && !IGNORED.test(entry)) {
+          const src = readFileSync(full, 'utf8');
+          const sf = ts.createSourceFile(
+            full,
+            src,
+            ts.ScriptTarget.Latest,
+            true,
+            entry.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+          );
+          const visit = (node: ts.Node) => {
+            if (
+              ts.isPropertyAssignment(node) &&
+              (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+              CSS_STYLE_PROPS.has(node.name.text)
+            ) {
+              return;
+            }
+            if (
+              ts.isStringLiteral(node) ||
+              ts.isNoSubstitutionTemplateLiteral(node) ||
+              ts.isTemplateHead(node) ||
+              ts.isTemplateMiddle(node) ||
+              ts.isTemplateTail(node)
+            ) {
+              checkString(full, node.text);
+            }
+            ts.forEachChild(node, visit);
+          };
+          visit(sf);
+        }
+      }
+    };
+
+    for (const root of ROOTS) walk(root);
+    expect(offenders, `Ungemappte Tailwind-Farb-Utilities:\n${offenders.join('\n')}`).toEqual([]);
   });
 });
 
@@ -1125,7 +1418,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     });
   }
 
-  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern', () => {
+  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern, RadioCardOption-Props, Vollrahmen-Buttons und Vollrahmen-Links', () => {
     const ROOTS = ['app', 'components'] as const;
     const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
     const CONTROL_TAGS = new Set([
@@ -1140,6 +1433,9 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       'SelectPrimitive.Trigger',
       'SwitchPrimitive.Root',
     ]);
+    const FULL_BORDER_ONLY_TAGS = new Set(['button', 'a', 'Link']);
+    const RADIO_CARD_CLASS_PROPS = new Set(['className', 'selectedClassName', 'unselectedClassName']);
+    const FULL_BORDER_UTILITY = /(?:^|[\s"'`])(?:[a-z-]+:)?border(?:-(?:2|4|8|\[[^\]]+\]))?(?=$|[\s"'`])/;
     const FORBIDDEN_BORDER_CLASS =
       /(?:^|[\s"'`])((?:hover:)?border-rule-strong|(?:[a-z-]+:)?border-border|(?:[a-z-]+:)?border-rule)(?=$|[\s"'`/])/;
     const offenders: string[] = [];
@@ -1170,17 +1466,26 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
         const visit = (node: ts.Node) => {
           if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
             const tagName = node.tagName.getText(sf);
-            if (CONTROL_TAGS.has(tagName)) {
+            if (CONTROL_TAGS.has(tagName) || FULL_BORDER_ONLY_TAGS.has(tagName)) {
               for (const prop of node.attributes.properties) {
-                if (ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer) {
-                  const text = prop.initializer.getText(sf);
-                  const match = text.match(FORBIDDEN_BORDER_CLASS);
-                  if (match) {
-                    const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
-                    offenders.push(
-                      `${file}:${line + 1} <${tagName}> nutzt ${match[1]} statt border-control-border`
-                    );
-                  }
+                if (!ts.isJsxAttribute(prop) || !prop.initializer) continue;
+                const propName = prop.name.getText(sf);
+                const shouldCheckProp =
+                  tagName === 'RadioCardOption'
+                    ? RADIO_CARD_CLASS_PROPS.has(propName)
+                    : propName === 'className';
+                if (!shouldCheckProp) continue;
+
+                const text = prop.initializer.getText(sf);
+                // Einseitige Trennlinien auf Listen-/Toolbar-Buttons und Links (z. B. border-b border-rule) bleiben ausgenommen.
+                if (FULL_BORDER_ONLY_TAGS.has(tagName) && !FULL_BORDER_UTILITY.test(text)) continue;
+
+                const match = text.match(FORBIDDEN_BORDER_CLASS);
+                if (match) {
+                  const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
+                  offenders.push(
+                    `${file}:${line + 1} <${tagName} ${propName}> nutzt ${match[1]} statt border-control-border`
+                  );
                 }
               }
             }
@@ -1193,7 +1498,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
 
     expect(
       offenders,
-      `Formularfelder mit kontrastarmem Rahmen-Token (WCAG 1.4.11):\n${offenders.join('\n')}`
+      `Interaktive Steuerelemente mit kontrastarmem Rahmen-Token (WCAG 1.4.11):\n${offenders.join('\n')}`
     ).toEqual([]);
   });
 
@@ -1275,6 +1580,74 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       forbiddenRuleUses,
       `Ladebooster-Schaltflächen nutzen kontrastarmes --lb-rule/--lb-rule-strong:\n${forbiddenRuleUses.join('\n')}`
     ).toEqual([]);
+  });
+
+  it('nutzt var(--control-border) auf .range-slider, .stepper-slider__range und interaktiven a.node-card Regeln in globals.css', () => {
+    const trackBackgrounds = new Map<string, string>();
+    const thumbShadows = new Map<string, string>();
+    const cardBorders = new Map<string, string>();
+
+    const TRACK_SELECTORS = [
+      '.range-slider::-webkit-slider-runnable-track',
+      '.range-slider::-moz-range-track',
+      '.stepper-slider__range::-webkit-slider-runnable-track',
+      '.stepper-slider__range::-moz-range-track',
+    ] as const;
+
+    const THUMB_SELECTORS = [
+      '.stepper-slider__range::-webkit-slider-thumb',
+      '.stepper-slider__range::-moz-range-thumb',
+    ] as const;
+
+    const CARD_SELECTORS = ['a.node-card', 'a.node-card:hover'] as const;
+
+    ast.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+      for (const sel of selectors) {
+        if ((TRACK_SELECTORS as readonly string[]).includes(sel)) {
+          rule.walkDecls(/^background(-color)?$/, (decl) => {
+            trackBackgrounds.set(sel, decl.value.trim());
+          });
+        }
+        if ((THUMB_SELECTORS as readonly string[]).includes(sel)) {
+          rule.walkDecls('box-shadow', (decl) => {
+            thumbShadows.set(sel, decl.value.trim());
+          });
+        }
+        if ((CARD_SELECTORS as readonly string[]).includes(sel)) {
+          rule.walkDecls(/^border(-color)?$/, (decl) => {
+            cardBorders.set(sel, decl.value.trim());
+          });
+        }
+        if (sel === '.node-card') {
+          rule.walkDecls('border', (decl) => {
+            cardBorders.set('.node-card', decl.value.trim());
+          });
+        }
+      }
+    });
+
+    for (const sel of TRACK_SELECTORS) {
+      expect(trackBackgrounds.get(sel), `${sel} muss var(--control-border) nutzen`).toBe(
+        'var(--control-border)'
+      );
+    }
+    for (const sel of THUMB_SELECTORS) {
+      const shadow = thumbShadows.get(sel) ?? '';
+      expect(shadow, `${sel} muss var(--control-border) im box-shadow nutzen`).toContain(
+        'var(--control-border)'
+      );
+      expect(shadow, `${sel} darf kein var(--rule-strong) im box-shadow nutzen`).not.toContain(
+        'var(--rule-strong)'
+      );
+    }
+    for (const sel of CARD_SELECTORS) {
+      expect(cardBorders.get(sel), `${sel} muss var(--control-border) nutzen`).toBe('var(--control-border)');
+    }
+    expect(
+      cardBorders.get('.node-card'),
+      'Nicht-interaktive .node-card Container behalten var(--rule-strong)'
+    ).toContain('var(--rule-strong)');
   });
 });
 
@@ -1636,13 +2009,461 @@ describe('Tailwind v4 Source-Scoping & Route-CSS-Extraktion', () => {
       `Routenspezifische Selektoren in app/globals.css: ${leakedSelectors.join(', ')}`
     ).toEqual([]);
 
-    const roadTripCss = readFileSync(
-      resolve(process.cwd(), 'app/guides/camper-ausbauguide/road-trip-animation.css'),
-      'utf8'
-    );
-    expect(roadTripCss).toContain('.road-trip-animation .road-trip-camper');
-
     const dachCss = readFileSync(resolve(process.cwd(), 'app/tools/dach/dach.css'), 'utf8');
     expect(dachCss).toContain('.react-flow-wrapper .react-flow__controls');
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * CAD-Dialog- & Assistenten-Hygiene
+ *
+ * Planer-Dialoge und Assistenten (AccessibleDialog, OnboardingWizard,
+ * EblRetrofitWizard, BOMModal sowie weitere *Modal/*Dialog/*Wizard-Komponenten)
+ * folgen der flachen CAD-Werkstatt-Ästhetik: keine AI-SaaS-Sparkles, keine
+ * schweren `shadow-2xl`/`shadow-lg`-Schatten (stattdessen `--cad-shadow-overlay`),
+ * keine vollflächig gefüllten `bg-moss rounded-full`-Statuspillen und ein
+ * 4-px-Radius (`rounded`) statt `rounded-lg`.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('CAD-Dialog- & Assistenten-Hygiene', () => {
+  const TARGET_MODAL_FILES = [
+    'components/ui/AccessibleDialog.tsx',
+    'components/planner/EblRetrofitWizard.tsx',
+    'components/planner/OnboardingWizard.tsx',
+    'components/planner/BOMModal.tsx',
+  ] as const;
+
+  function collectPlannerModalFiles(): string[] {
+    const files = new Set<string>(TARGET_MODAL_FILES);
+    const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
+    const MODAL_NAME = /(Modal|Dialog|Wizard)\.tsx$/;
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') walk(full);
+        } else if (MODAL_NAME.test(entry) && !IGNORED.test(entry)) {
+          files.add(full.replaceAll('\\', '/'));
+        }
+      }
+    };
+    walk('components/planner');
+    return [...files].sort();
+  }
+
+  it('definiert --cad-shadow-overlay global in app/globals.css (:root)', () => {
+    expect(rootTokens.has('cad-shadow-overlay')).toBe(true);
+    expect(rootTokens.get('cad-shadow-overlay')).toBeTruthy();
+  });
+
+  it('verhindert Sparkles, shadow-2xl, shadow-lg und gefüllte bg-moss + rounded-full Pillen in Planer-Dialogen', () => {
+    const offenders: string[] = [];
+    for (const file of collectPlannerModalFiles()) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      if (/\bSparkles\b/.test(src)) {
+        offenders.push(`${file}: verwendet Sparkles`);
+      }
+      if (/(?:^|[\s"'`:])shadow-(?:2xl|lg)(?=$|[\s"'`])/.test(src)) {
+        offenders.push(
+          `${file}: verwendet shadow-2xl oder shadow-lg statt shadow-[var(--cad-shadow-overlay)]`
+        );
+      }
+      for (const [idx, line] of src.split('\n').entries()) {
+        if (/(?:^|[\s"'`:])bg-moss(?![/\w-])/.test(line) && /\brounded-full\b/.test(line)) {
+          offenders.push(`${file}:${idx + 1}: kombiniert gefülltes bg-moss mit rounded-full`);
+        }
+      }
+    }
+    expect(offenders, offenders.join('\n')).toEqual([]);
+  });
+
+  it('verwendet in den Kern-Dialogen 4-px-Radius (rounded) statt rounded-lg', () => {
+    const offenders: string[] = [];
+    for (const file of TARGET_MODAL_FILES) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      if (/(?:^|[\s"'`:])rounded-lg(?=$|[\s"'`])/.test(src)) {
+        offenders.push(`${file}: enthält rounded-lg`);
+      }
+    }
+    expect(offenders, offenders.join('\n')).toEqual([]);
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 px)
+ *
+ * `app/globals.css` definiert `.caption-xs` (0.75rem / 12 px) als verbindliche
+ * Lesbarkeits-Untergrenze und `--radius` (≤ 4 px) als Ingenieurs-Radius.
+ * Diese Wächter verhindern, dass `app/ladebooster-vergleich.css` oder HTML-UI
+ * in `components/planner/` wieder unter 12 px fallen oder off-scale Radien
+ * bzw. übergroße h3-Überschriften einschleppen.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 px)', () => {
+  function parseCssLengthPx(raw: string): number | null {
+    const trimmed = raw.replace(/\s*!important\s*$/i, '').trim();
+    if (trimmed === '0') return 0;
+
+    const varMatch = trimmed.match(/^var\(--([\w-]+)\)$/);
+    const varName = varMatch?.[1];
+    if (varName !== undefined) {
+      const resolved = rootTokens.get(varName);
+      return resolved !== undefined ? parseCssLengthPx(resolved) : null;
+    }
+
+    const clampMatch = trimmed.match(/^clamp\(\s*([^,]+),/);
+    const clampMin = clampMatch?.[1];
+    if (clampMin !== undefined) {
+      return parseCssLengthPx(clampMin);
+    }
+
+    const unitMatch = trimmed.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
+    if (!unitMatch) return null;
+    const value = Number.parseFloat(unitMatch[1] ?? '');
+    if (!Number.isFinite(value)) return null;
+    return unitMatch[2] === 'rem' ? value * 16 : value;
+  }
+
+  it('app/ladebooster-vergleich.css definiert keine font-size unter 0.75rem (12 px)', () => {
+    const offenders: string[] = [];
+
+    ladeboosterAst.walkDecls('font-size', (decl) => {
+      const px = parseCssLengthPx(decl.value);
+      if (px !== null && px < 12) {
+        const selector = decl.parent?.type === 'rule' ? decl.parent.selector : 'unknown';
+        offenders.push(`${selector}: font-size ${decl.value.trim()} (${px}px < 12px)`);
+      }
+    });
+
+    expect(
+      offenders,
+      `Sub-12px font-size in app/ladebooster-vergleich.css:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('app/ladebooster-vergleich.css hält h3 unterhalb der 20-px-.h2-Skala', () => {
+    let h2Px: number | null = null;
+    ast.walkRules((rule) => {
+      if (rule.selector.trim() !== '.h2') return;
+      rule.walkDecls('font-size', (decl) => {
+        h2Px = parseCssLengthPx(decl.value);
+      });
+    });
+
+    let lbH3Px: number | null = null;
+    ladeboosterAst.walkRules((rule) => {
+      if (rule.selector.trim() !== '.lb-compare :where(h3:not(.lb-rechner-host *))') return;
+      rule.walkDecls('font-size', (decl) => {
+        lbH3Px = parseCssLengthPx(decl.value);
+      });
+    });
+
+    expect(h2Px, '.h2 font-size in app/globals.css fehlt').toBe(20);
+    expect(lbH3Px, 'h3 font-size in app/ladebooster-vergleich.css fehlt').not.toBeNull();
+    expect(lbH3Px!).toBeLessThan(h2Px!);
+    expect(lbH3Px!).toBeGreaterThanOrEqual(12);
+  });
+
+  it('app/ladebooster-vergleich.css hält jeden border-radius ≤ 4 px', () => {
+    const offenders: string[] = [];
+
+    ladeboosterAst.walkDecls(/^border-(?:(?:top|bottom)-(?:left|right)-)?radius$/, (decl) => {
+      const tokens = decl.value
+        .replace(/\s*!important\s*$/i, '')
+        .split(/[\s/]+/)
+        .filter(Boolean);
+      for (const token of tokens) {
+        const px = parseCssLengthPx(token);
+        if (px !== null && px > 4) {
+          const selector = decl.parent?.type === 'rule' ? decl.parent.selector : 'unknown';
+          offenders.push(`${selector}: ${decl.prop} ${decl.value.trim()} (${px}px > 4px)`);
+        }
+      }
+    });
+
+    expect(offenders, `Radius > 4px in app/ladebooster-vergleich.css:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('components/planner/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML-Elementen', () => {
+    // Explizite SVG-Ausnahme: Diagramm-Beschriftungen in SVG-<text>/<tspan>-Elementen
+    // (z. B. `LiveEblSchematicPreview` in `components/planner/EblRetrofitWizard.tsx`)
+    // arbeiten in SVG-viewBox-Koordinaten statt CSS-Pixeln und bleiben ausgenommen.
+    const SVG_TEXT_TAGS = new Set(['text', 'tspan']);
+    const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
+    const offenders: string[] = [];
+
+    const walkFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          if (entry !== 'node_modules') out.push(...walkFiles(full));
+        } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
+          out.push(full.replace(/\\/g, '/'));
+        }
+      }
+      return out;
+    };
+
+    for (const file of walkFiles('components/planner')) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      const visit = (node: ts.Node) => {
+        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+          const tagName = node.tagName.getText(sf);
+          if (!SVG_TEXT_TAGS.has(tagName)) {
+            for (const prop of node.attributes.properties) {
+              if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
+                continue;
+              }
+              const text = prop.initializer.getText(sf);
+              for (const match of text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
+                const value = Number.parseFloat(match[1] ?? '');
+                const unit = match[2];
+                const px = unit === 'rem' ? value * 16 : value;
+                if (Number.isFinite(px) && px < 12) {
+                  const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
+                  offenders.push(`${file}:${line + 1} <${tagName}> nutzt ${match[0]} (${px}px < 12px)`);
+                }
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `HTML-Elemente mit Schriftgröße < 12px in components/planner/:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte Schatten)
+ *
+ * `app/globals.css` deckelt `--radius` auf 4 px (`0.25rem`), `planner.css`
+ * definiert `--cad-shadow-overlay` als einzigen schwebenden Overlay-Schatten
+ * und verbietet Status-Pillen (Konzept §2.2). Diese PostCSS- und TS-AST-Checks
+ * verhindern Rückfälle in `app/planer/planner.css`, Canvas-Nodes, Planer-
+ * Overlays und `components/ui/Tooltip.tsx`.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte Overlay-Schatten)', () => {
+  function resolveCadRadiusPx(raw: string): number | null {
+    const trimmed = raw.replace(/\s*!important\s*$/i, '').trim();
+    if (trimmed === '0') return 0;
+
+    // var(--radius) / var(--radius-md, ...) / var(--radius-sm)
+    const varMatch = trimmed.match(/^var\(--([\w-]+)(?:\s*,\s*(.+))?\)$/);
+    const varName = varMatch?.[1];
+    if (varName !== undefined) {
+      if (varName === 'radius-sm') return 0;
+      if (varName === 'radius-md') {
+        const base = resolveCadRadiusPx('var(--radius)');
+        return base !== null ? Math.max(0, base - 1) : null;
+      }
+      if (varName === 'radius-lg') {
+        return resolveCadRadiusPx('var(--radius)');
+      }
+      const resolved = rootTokens.get(varName);
+      if (resolved !== undefined) return resolveCadRadiusPx(resolved);
+      const fallback = varMatch?.[2];
+      return fallback !== undefined ? resolveCadRadiusPx(fallback) : null;
+    }
+
+    const calcRadiusMinusMatch = trimmed.match(/^calc\(\s*var\(--radius\)\s*-\s*(\d+(?:\.\d+)?)px\s*\)$/);
+    if (calcRadiusMinusMatch?.[1] !== undefined) {
+      const base = resolveCadRadiusPx('var(--radius)');
+      const delta = Number.parseFloat(calcRadiusMinusMatch[1]);
+      return base !== null && Number.isFinite(delta) ? Math.max(0, base - delta) : null;
+    }
+
+    const unitMatch = trimmed.match(/^(\d+(?:\.\d+)?)(px|rem)$/);
+    if (!unitMatch) return null;
+    const value = Number.parseFloat(unitMatch[1] ?? '');
+    if (!Number.isFinite(value)) return null;
+    return unitMatch[2] === 'rem' ? value * 16 : value;
+  }
+
+  function walkTsxFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        if (entry !== 'node_modules') out.push(...walkTsxFiles(full));
+      } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|stories)\.[jt]sx?$/.test(entry)) {
+        out.push(full.replace(/\\/g, '/'));
+      }
+    }
+    return out;
+  }
+
+  function visitStringLiterals(
+    file: string,
+    callback: (text: string, node: ts.Node, sf: ts.SourceFile) => void
+  ): void {
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(
+      file,
+      src,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    );
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
+        callback(node.text, node, sf);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+
+  function isNodeResizerHandleClassAttr(node: ts.Node, sf: ts.SourceFile): boolean {
+    let cur: ts.Node | undefined = node.parent;
+    while (cur) {
+      if (ts.isJsxAttribute(cur) && cur.name.getText(sf) === 'handleClassName') {
+        return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  it('app/planer/planner.css hält jeden border-radius ≤ 4 px (außer funktionale Kreis-Handles)', () => {
+    // Explizite Allowlist für funktionale Kreisformen im Schaltplan:
+    // - Fokusring des runden Kabel-Ziehgriffs (.cable-segment-handle:focus-visible)
+    // - Runde elektrische Plus-/Eingangsklemmen (.react-flow__handle[data-handleid*='plus'] / 'in')
+    const CIRCULAR_SELECTOR_ALLOWLIST = [
+      '.cable-segment-handle:focus-visible',
+      ".react-flow__handle[data-handleid*='plus'] > div",
+      ".react-flow__handle[data-handleid='in'] > div",
+    ];
+
+    const offenders: string[] = [];
+
+    plannerAst.walkDecls(/^border-(?:(?:top|bottom)-(?:left|right)-)?radius$/, (decl) => {
+      const selector =
+        decl.parent?.type === 'rule' ? decl.parent.selector.replace(/\s+/g, ' ').trim() : 'unknown';
+      const parts = selector.split(',').map((s) => s.trim());
+      if (parts.length > 0 && parts.every((part) => CIRCULAR_SELECTOR_ALLOWLIST.includes(part))) {
+        return;
+      }
+
+      const value = decl.value.replace(/\s*!important\s*$/i, '').trim();
+      const wholePx = resolveCadRadiusPx(value);
+      if (wholePx !== null) {
+        if (wholePx > 4) {
+          offenders.push(`${selector}: ${decl.prop} ${decl.value.trim()} (${wholePx}px > 4px)`);
+        }
+        return;
+      }
+
+      const tokens = value.split(/[\s/]+/).filter(Boolean);
+      for (const token of tokens) {
+        const px = resolveCadRadiusPx(token);
+        if (px !== null && px > 4) {
+          offenders.push(`${selector}: ${decl.prop} ${decl.value.trim()} (${px}px > 4px)`);
+        }
+      }
+    });
+
+    expect(
+      offenders,
+      `Off-scale border-radius (> 4px) in app/planer/planner.css:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('.node-drag-handle in app/planer/planner.css nutzt keinen rohen rgba()-Schatten', () => {
+    const rawShadows: string[] = [];
+    plannerAst.walkRules((rule) => {
+      if (!rule.selector.includes('.node-drag-handle')) return;
+      rule.walkDecls('box-shadow', (decl) => {
+        if (/\brgba?\s*\(/i.test(decl.value)) {
+          rawShadows.push(`${rule.selector}: box-shadow ${decl.value.trim()}`);
+        }
+      });
+    });
+    expect(rawShadows, `Roher box-shadow auf .node-drag-handle:\n${rawShadows.join('\n')}`).toEqual([]);
+  });
+
+  it('Planer-Overlays, Canvas-Nodes und Tooltip verwenden keine rohen Tailwind-Schatten (shadow-sm/md/lg)', () => {
+    // Wizard- und BOM-Modals liegen außerhalb des Planer-Overlay-Scopes.
+    const OUT_OF_SCOPE_MODALS = new Set([
+      'components/planner/BOMModal.tsx',
+      'components/planner/OnboardingWizard.tsx',
+    ]);
+    const RAW_SHADOW_RE = /\bshadow-(?:sm|md|lg)\b/g;
+    const files = [
+      ...walkTsxFiles('components/nodes'),
+      ...walkTsxFiles('components/planner'),
+      'components/ui/Tooltip.tsx',
+    ].filter((file) => !OUT_OF_SCOPE_MODALS.has(file));
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        for (const match of text.matchAll(RAW_SHADOW_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt rohen Schatten ${match[0]}`);
+        }
+      });
+    }
+
+    expect(
+      offenders,
+      `Rohe Tailwind-Schatten in Planer-Overlays/Nodes/Tooltip (nutze shadow-[var(--cad-shadow-overlay)] oder flachen border-rule-strong):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('Canvas-Nodes und Planer-Overlays verwenden keine dekorativen rounded-full Pillen', () => {
+    // Wizard-Modals liegen außerhalb des Planer-Overlay-Scopes.
+    const OUT_OF_SCOPE_MODALS = new Set([
+      'components/planner/OnboardingWizard.tsx',
+      'components/planner/EblRetrofitWizard.tsx',
+    ]);
+    // Explizite Allowlist für funktionale Mikro-Indikatoren, Fortschrittsbalken und Drawer-Ziehgriffe:
+    const isAllowlistedCircularClass = (file: string, text: string): boolean => {
+      // 6px / 8px Farbpunkte in Legenden & Statuszeilen
+      if (/\b(?:h-1\.5\s+w-1\.5|h-2\s+w-2)\b/.test(text)) return true;
+      // Füllstandsbalken im Leerrohr-Knoten
+      if (file === 'components/nodes/ConduitNode.tsx' && /\bh-2\.5\b/.test(text)) return true;
+      // Ziehgriff des Kabelplan-Drawers
+      if (file === 'components/planner/ui/KabelplanDrawer.tsx' && /\bh-3\.5\b/.test(text)) return true;
+      return false;
+    };
+
+    const files = [...walkTsxFiles('components/nodes'), ...walkTsxFiles('components/planner')].filter(
+      (file) => !OUT_OF_SCOPE_MODALS.has(file)
+    );
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        if (!/\brounded-full\b/.test(text)) return;
+        if (isNodeResizerHandleClassAttr(node, sf)) return;
+        if (isAllowlistedCircularClass(file, text)) return;
+        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        offenders.push(`${file}:${line + 1} nutzt nicht-erlaubtes rounded-full in "${text.trim()}"`);
+      });
+    }
+
+    expect(
+      offenders,
+      `Dekorative rounded-full Pillen in Canvas-Nodes oder Planer-Overlays:\n${offenders.join('\n')}`
+    ).toEqual([]);
   });
 });

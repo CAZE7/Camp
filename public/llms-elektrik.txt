@@ -27,7 +27,7 @@ Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 ### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
 
 Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden — gültige Vorlagen-IDs stehen in [templates.json](https://12v-planer.de/data/templates.json), gültige Fahrzeug-IDs in [heater-catalog.json](https://12v-planer.de/data/heater-catalog.json):
-- **Heizlast-Rechner Camper:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
+- **Heizlast-Rechner Camper:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}&heater={heater}&insulationThicknessMm={insulationThicknessMm}&tempInsideC={tempInsideC}&tempOutsideC={tempOutsideC}&windowAreaM2={windowAreaM2}&insulationCoveragePercent={insulationCoveragePercent}&quickHeat={quickHeat}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2&heater=autoterm-2d&insulationThicknessMm=19&tempInsideC=20&tempOutsideC=-5&windowAreaM2=2&insulationCoveragePercent=80&quickHeat=false)
 - **12V-Planer (Schaltplan-Editor):** `https://12v-planer.de/planer/?template={template}` (Werte: [/data/templates.json](https://12v-planer.de/data/templates.json)) — Beispiel: [12V-Planer (Schaltplan-Editor) öffnen](https://12v-planer.de/planer/?template=kastenwagen)
 - **Dach-Planer:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
 
@@ -37,7 +37,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 
 - **URL:** https://12v-planer.de/camper-elektrik/
 - **Titel:** Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan
-- **Beschreibung:** Der Weg durch die Camper-Elektrik: Verbrauch ermitteln, Kabel und Sicherungen auslegen, Batterie und Solar dimensionieren — mit Rechnern und Normbezug.
+- **Beschreibung:** Camper-Elektrik für 12V, 24V & 48V planen: 6 Elektro-Rechner, 8 Schaltplan-Vorlagen, Kabelquerschnitte (1,5–185 mm²), LiFePO4, Solar & DIN VDE 0100-721.
 - **Thema:** Camper-Elektrik
 - **Stand:** 2026-12
 
@@ -298,7 +298,7 @@ Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, n
 
 Hinweis zur Tabelle: Die Sicherung folgt der Leitung, nicht dem Verbraucher: Sie darf den Querschnitt schützen, nicht ausreizen. Die Tabellenwerte sind ein gerundeter Modellauszug; das konkrete Normblatt geht vor.
 
-> **Praxiserfahrung:** In meinem Ducato habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
+> **Praxiserfahrung:** In unserem ersten Ausbau (VW T6) habe ich zuerst eine 1,5 mm²-Leitung zur Kühlbox verlegt. Bei laufendem Kompressor schaltete die Box in die Unterspannungsabschaltung, obwohl die Batterie voll war. Nach Neuverlegung mit 2,5 mm² ist der Fehler nicht mehr aufgetreten (5 Monate Betrieb, keine Abschaltung).
 
 ### Die Normreihe mit Belastbarkeit und Sicherungsgrenze
 
@@ -1164,7 +1164,7 @@ Die Frage „wie viel Watt passen aufs Dach?" ist die falsche Reihenfolge. Zuers
 
 ### Wie viel Solar brauche ich für meinen Camper?
 
-Das folgt aus dem Tagesbedarf: P = Bedarf / Ertrag × 1000 Wp × 1,15. Bei 1 000 Wh Tagesbedarf und flach montierten Modulen in Mitteleuropa (Juni: 4,20 kWh/kWp/Tag) reichen im Sommer 300 Wp (3 × 100 Wp), im Dezember (0,63 kWh/kWp/Tag) wären es 1900 Wp. Die Winterzahl passt auf die wenigsten Dächer — dort hilft eine zweite Ladequelle.
+Das folgt aus dem Tagesbedarf: P = Bedarf / Ertrag × 1000 Wp × 1,15. Bei 1 000 Wh Tagesbedarf und flach montierten Modulen in Mitteleuropa (Juni: 4,20 kWh/kWp/Tag) reichen im Sommer 300 Wp (3 × 100 Wp), im Dezember (0,63 kWh/kWp/Tag) wären es 2000 Wp. Die Winterzahl passt auf die wenigsten Dächer — dort hilft eine zweite Ladequelle.
 
 Die Rechengrundlage: Das Modell nutzt statische 12-Monats-Flachdachkurven (0° Dachneigung) für fünf europäische Reiseregionen (Mitteleuropa 48°N: 4,20 kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag bzw. 15 % im Dezember). Der Ladezeit-Aufschlag von 1,15 berücksichtigt CC/CV-Knick, Wärme und Alterung.
 
@@ -1174,13 +1174,13 @@ Wer im Winter autark stehen will, kombiniert Solar mit einer Ladung über die Li
 
 ### Die Formel und was jeder Buchstabe bedeutet
 
-Rechenbeispiel: 1 000 Wh Tagesbedarf, Mitteleuropa Juni (4,20 kWh/kWp/Tag). P = (1 000 / 4 200) · 1000 Wp · 1,15 = 274 Wp → aufgerundet 300 Wp (3 × 100-Wp-Panels).
+Rechenbeispiel: 1 000 Wh Tagesbedarf, Mitteleuropa Juni (4,20 kWh/kWp/Tag) bei 95 % MPPT-Wirkungsgrad. P = (1 000 / (4 200 · 0,95)) · 1000 Wp · 1,15 = 288 Wp → aufgerundet 300 Wp (3 × 100-Wp-Panels).
 
 Die vier Engineering-Nuancen für Solar: (1) Niedrigste Betriebsspannung als Basis für die Batterieberechnung (10,7 V statt 12 V). (2) 20 % Puffer für Wandlerverluste. (3) Über 4 % Spannungsfall (0,48 V bei 12 V) können bei empfindlichen Geräten zur Unterspannungsabschaltung führen; die Schwelle steht im Datenblatt. (4) Temperatur-Derating im geschlossenen Sitzkasten.
 
-**Formel:** `P_erf = (Bedarf_Wh / Ertrag_Wh_je_kWp) · 1000 Wp · Ladezeit-Aufschlag`
+**Formel:** `P_erf = (Bedarf_Wh / (Ertrag_Wh_je_kWp · η_MPPT)) · 1000 Wp · Ladezeit-Aufschlag`
 
-Der Ladezeit-Aufschlag (1,15) kommt aus dem Modell (`VDE_CHARGE_DERATING_FACTOR`): CC/CV-Knick, Wärme und Alterung kosten rund 15 % der Ladezeit.
+Der Ladezeit-Aufschlag (1,15) kommt aus dem Modell (`VDE_CHARGE_DERATING_FACTOR`): CC/CV-Knick, Wärme und Alterung kosten rund 15 % der Ladezeit; η_MPPT (0,95) berücksichtigt den MPPT-Reglerwirkungsgrad.
 
 - **Bedarf_Wh:** Tagesenergiebedarf in Wattstunden (aus der Verbrauchertabelle).
 - **Ertrag_Wh_je_kWp:** Regionaler Flachdach-Tagesertrag je Monat (Mitteleuropa: 4,20 kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag im Dezember; optional manuell überschreibbar).
@@ -1197,7 +1197,7 @@ Das Modell bildet fünf europäische Reiseregionen (Skandinavien bis Südeuropa)
 
 ### Sommer und Winter sind zwei verschiedene Anlagen
 
-Die Tabelle ist die ehrlichste Antwort auf die Frage „wie viel Solar brauche ich?": Für denselben Tagesbedarf reichen im Sommer 300 Wp, im Winter braucht es 1900 Wp — mehr, als auf die meisten Camper-Dächer passt. Deshalb ist die Winterauslegung in der Praxis keine Flächenfrage, sondern eine Frage der Ladequellen: Lichtmaschine, Landstrom oder eine zweite Quelle.
+Die Tabelle ist die ehrlichste Antwort auf die Frage „wie viel Solar brauche ich?": Für denselben Tagesbedarf reichen im Sommer 300 Wp, im Winter braucht es 2000 Wp — mehr, als auf die meisten Camper-Dächer passt. Deshalb ist die Winterauslegung in der Praxis keine Flächenfrage, sondern eine Frage der Ladequellen: Lichtmaschine, Landstrom oder eine zweite Quelle.
 
 *Beispiel: 1000 Wh Tagesbedarf am 12-V-Bordnetz (Mitteleuropa, Flachdach, 100-Wp-Panels)*
 
@@ -1205,7 +1205,7 @@ Die Tabelle ist die ehrlichste Antwort auf die Frage „wie viel Solar brauche i
 | --- | --- | --- | --- |
 | Sommer (Juni, Mitteleuropa) | 1,00 | 4,20 kWh/kWp/Tag | 300 Wp (3 × 100 Wp) |
 | Übergangszeit (September, Mitteleuropa) | 0,62 | 2,60 kWh/kWp/Tag | 500 Wp (5 × 100 Wp) |
-| Winter (Dezember, Mitteleuropa) | 0,15 | 0,63 kWh/kWp/Tag | 1900 Wp (19 × 100 Wp) |
+| Winter (Dezember, Mitteleuropa) | 0,15 | 0,63 kWh/kWp/Tag | 2000 Wp (20 × 100 Wp) |
 
 Hinweis zur Tabelle: Die Ertragsfaktoren beziehen sich auf den Mitteleuropa-Juni-Referenzwert (4,20 kWh/kWp/Tag = 1,00). Im Dezember bleiben auf dem Flachdach nur 15 % (0,63 kWh/kWp/Tag).
 
@@ -1250,7 +1250,7 @@ Mit der ermittelten Modulleistung als Eingabe rechnet der 12V-Planer die Kabelqu
 
 #### Wie viel Solar brauche ich für meinen Camper?
 
-Das folgt aus dem Tagesbedarf: P = Bedarf / Ertrag × 1000 Wp × 1,15. Bei 1 000 Wh Tagesbedarf auf einem Flachdach in Mitteleuropa sind das im Juni (4,20 kWh/kWp/Tag) 300 Wp (3 × 100 Wp), im Dezember (0,63 kWh/kWp/Tag) 1900 Wp. Die Sommerzahl passt aufs Dach, die Winterzahl meist nicht.
+Das folgt aus dem Tagesbedarf: P = Bedarf / Ertrag × 1000 Wp × 1,15. Bei 1 000 Wh Tagesbedarf auf einem Flachdach in Mitteleuropa sind das im Juni (4,20 kWh/kWp/Tag) 300 Wp (3 × 100 Wp), im Dezember (0,63 kWh/kWp/Tag) 2000 Wp. Die Sommerzahl passt aufs Dach, die Winterzahl meist nicht.
 
 #### Reichen 200 W Solar für einen Camper?
 

@@ -356,8 +356,35 @@ export const isReferenceConditions = (conditions: ResolvedCableConditions): bool
   conditions.kind === 'reference' && conditions.manufacturerIzA === undefined;
 
 /**
+ * Zulässige Tabellen-Belastbarkeit I_z eines Kandidaten-Querschnitts unter den
+ * Umweltbedingungen der Leitung — OHNE Datenblatt-Übersteuerung (`manufacturerIzA`).
+ *
+ * Eine Herstellerangabe (`manufacturerIzA`) gilt ausschließlich für den aktuell
+ * verbauten Querschnitt der Leitung, niemals für andere Normstufen. Bei
+ * Querschnittssuche, Modellgrenze oder Bewertung größerer Kandidaten wird
+ * deshalb immer die Tabellenrechnung (inkl. `ambientC`, `insulation`,
+ * `bundledCircuits`, `installationFactor`) verwendet.
+ */
+export function tableCableIzFor(crossSectionMm2: number, conditions: ResolvedCableConditions): CableIzResult {
+  if (isReferenceConditions(conditions)) {
+    return calculateCableIz({ crossSectionMm2 });
+  }
+  return calculateCableIz({
+    crossSectionMm2,
+    ambientC: conditions.ambientC,
+    insulation: conditions.insulation,
+    bundledCircuits: conditions.bundledCircuits,
+    installationFactor: conditions.installationFactor,
+  });
+}
+
+/**
  * Zulässige Belastbarkeit I_z EINES Querschnitts unter den Bedingungen.
  * Referenzbedingungen delegieren an `designAmpacity` (byte-stabil).
+ *
+ * Hinweis: `manufacturerIzA` gilt nur für den aktuell verbauten Querschnitt
+ * der Leitung. Für Kandidaten-Querschnitte (Dimensionierung, nächste Stufe)
+ * `tableCableIzFor` verwenden.
  */
 export function cableIzFor(crossSectionMm2: number, conditions: ResolvedCableConditions): CableIzResult {
   if (isReferenceConditions(conditions)) {
@@ -382,19 +409,13 @@ export function cableIzFor(crossSectionMm2: number, conditions: ResolvedCableCon
       explanation: `I_z = ${iz.toFixed(2)} A (Herstellerangabe/Datenblatt; Tabellenbasis ${base.toFixed(2)} A nicht verwendet).`,
     };
   }
-  return calculateCableIz({
-    crossSectionMm2,
-    ambientC: conditions.ambientC,
-    insulation: conditions.insulation,
-    bundledCircuits: conditions.bundledCircuits,
-    installationFactor: conditions.installationFactor,
-  });
+  return tableCableIzFor(crossSectionMm2, conditions);
 }
 
 /** Größter Strom, den das Modell unter diesen Bedingungen überhaupt abbildet. */
 export function maximumModeledCurrentFor(conditions: ResolvedCableConditions): number {
   if (isReferenceConditions(conditions)) return MAX_MODELED_AMPACITY_A * DERATE_FACTOR;
-  return cableIzFor(MAX_MODELED_CROSS_SECTION_MM2, conditions).correctedIz;
+  return tableCableIzFor(MAX_MODELED_CROSS_SECTION_MM2, conditions).correctedIz;
 }
 
 export interface ThermalCableChoice {
@@ -428,7 +449,7 @@ export function thermalCrossSectionForConditions(
       maximumModeledCurrentA: maximum,
     };
   }
-  const size = VDE_SIZES.find((cs) => cableIzFor(cs, conditions).correctedIz + 1e-9 >= currentA);
+  const size = VDE_SIZES.find((cs) => tableCableIzFor(cs, conditions).correctedIz + 1e-9 >= currentA);
   return {
     status: size === undefined ? 'outside-model' : 'within-model',
     crossSectionMm2: size ?? MAX_MODELED_CROSS_SECTION_MM2,
@@ -509,6 +530,44 @@ export interface CableSizingFacade {
   maxFuse: (cs: number) => number;
   selectFuse: (I: number, cs: number) => number;
   isFuseFeasible: (I: number, cs: number) => boolean;
+}
+
+export interface DatasheetInvalidationResult<T extends CableConditionFields> {
+  data: T;
+  cleared: boolean;
+}
+
+/**
+ * Entfernt eine querschnittsgebundene Datenblatt-Strombelastbarkeit
+ * (`manufacturerIzA`), sobald sich der Leitungsquerschnitt ändert.
+ *
+ * - War `installationCondition === 'datasheet'`, wird das Feld entfernt, weil
+ *   `resolveCableConditions` eine Datenblatt-Bedingung ohne `manufacturerIzA`
+ *   mit einem `RangeError` ablehnt.
+ * - Eigene Umweltbedingungen (`installationCondition === 'custom'` sowie
+ *   `ambientC`, `bundledCircuits`, `cableInsulation`) und Presets bleiben
+ *   erhalten, da sie zur Verlegesituation und nicht zum getauschten Querschnitt
+ *   gehören.
+ */
+export function clearDatasheetOnCrossSectionChange<T extends CableConditionFields>(
+  data: T,
+  previousCrossSection: number | undefined,
+  nextCrossSection: number | undefined
+): DatasheetInvalidationResult<T> {
+  if (previousCrossSection === nextCrossSection) {
+    return { data, cleared: false };
+  }
+  const hasManufacturerIz = data.manufacturerIzA !== undefined;
+  const isDatasheetMode = data.installationCondition === 'datasheet';
+  if (!hasManufacturerIz && !isDatasheetMode) {
+    return { data, cleared: false };
+  }
+  const next: T = { ...data };
+  delete next.manufacturerIzA;
+  if (isDatasheetMode) {
+    delete next.installationCondition;
+  }
+  return { data: next, cleared: true };
 }
 
 export function cableSizingFor(fields: CableConditionFields = {}): CableSizingFacade {

@@ -369,8 +369,9 @@ function FindingCard({
 
 export function valueWithUnit(value: string | undefined, unit: string | undefined): string {
   if (value === undefined) return '—';
-  if (!unit) return value;
-  return MEASURED_NUMBER.test(value) ? `${value} ${unit}` : value;
+  const plain = toPlainGerman(value);
+  if (!unit) return plain;
+  return MEASURED_NUMBER.test(plain) ? `${plain} ${unit}` : plain;
 }
 
 /**
@@ -732,7 +733,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-bold text-foreground">
+                        <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-bold text-foreground">
                           {entry.warnings.length}× gleichartiger Hinweis
                         </span>
                         <p className="mt-1 font-bold text-foreground">
@@ -754,7 +755,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
                         setExpandedRuleGroups((prev) => ({ ...prev, [entry.key]: !prev[entry.key] }))
                       }
                       aria-expanded={isExpanded}
-                      className="mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-control-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {isExpanded
                         ? 'Einzelne Leitungen einklappen'

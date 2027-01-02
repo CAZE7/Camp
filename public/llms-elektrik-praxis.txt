@@ -27,7 +27,7 @@ Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 ### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
 
 Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden — gültige Vorlagen-IDs stehen in [templates.json](https://12v-planer.de/data/templates.json), gültige Fahrzeug-IDs in [heater-catalog.json](https://12v-planer.de/data/heater-catalog.json):
-- **Heizlast-Rechner Camper:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
+- **Heizlast-Rechner Camper:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}&heater={heater}&insulationThicknessMm={insulationThicknessMm}&tempInsideC={tempInsideC}&tempOutsideC={tempOutsideC}&windowAreaM2={windowAreaM2}&insulationCoveragePercent={insulationCoveragePercent}&quickHeat={quickHeat}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2&heater=autoterm-2d&insulationThicknessMm=19&tempInsideC=20&tempOutsideC=-5&windowAreaM2=2&insulationCoveragePercent=80&quickHeat=false)
 - **12V-Planer (Schaltplan-Editor):** `https://12v-planer.de/planer/?template={template}` (Werte: [/data/templates.json](https://12v-planer.de/data/templates.json)) — Beispiel: [12V-Planer (Schaltplan-Editor) öffnen](https://12v-planer.de/planer/?template=kastenwagen)
 - **Dach-Planer:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
 
@@ -744,7 +744,7 @@ Der Ladebooster regelt den Strom aktiv und passt sich an Batterie und Lichtmasch
 
 Empfehlung: Bei LiFePO4 oder intelligenter Lichtmaschine ist ein Booster die sichere Wahl. Bei einfachen Anlagen mit AGM kann ein Trennrelais ausreichen.
 
-> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in meinem Ducato verbaut — bei der intelligenten Lichtmaschine des Euro 6 wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
+> **Praxiserfahrung:** Ich habe anfangs ein Trennrelais in unserem VW T6 verbaut — bei der intelligenten Lichtmaschine (Euro 6) wurde die Bordbatterie nicht vollständig geladen. Erst mit einem 30-A-Ladebooster erreichte sie den vollen Ladezustand.
 
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Welcher Querschnitt für Booster und Batterie?
 - [Sicherungen richtig wählen](https://12v-planer.de/camper-elektrik/sicherungen/): Wo das Schutzorgan sitzt und welche Kette gilt.

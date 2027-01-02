@@ -2,19 +2,23 @@
 
 import type { ReactNode } from 'react';
 
-import { DecimalInput } from '@/components/ui/DecimalInput';
+import {
+  CalculatorField,
+  CalculatorStaleBanner,
+  type CalculatorPanelState,
+} from '@/components/rechner/CalculatorBasePrimitives';
 import { Label } from '@/components/ui/label';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { cn } from '@/lib/utils';
 
+export { CalculatorField, CalculatorStaleBanner, type CalculatorPanelState };
+
 /**
- * Gemeinsame, zusammensetzbare UI-Bausteine der fünf Elektro-Dimensionierungsrechner.
+ * Gemeinsame, zusammensetzbare UI-Bausteine der sechs Elektro-Dimensionierungsrechner.
  */
 
 export const CALCULATOR_SELECT_CLASS =
   'h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm';
-
-type CalculatorPanelState = { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result' };
 
 export function CalculatorShell({ inputs, result }: { inputs: ReactNode; result: ReactNode }) {
   return (
@@ -43,8 +47,8 @@ export function CalculatorResultPanel({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex min-h-64 min-w-0 flex-col border border-rule bg-surface-raised p-5',
-        sticky && 'md:sticky md:top-20 md:self-start'
+        'flex min-h-64 min-w-0 flex-col border border-rule bg-surface-raised p-5 print:break-inside-avoid',
+        sticky && 'md:sticky md:top-20 md:self-start print:static'
       )}
     >
       {state.kind === 'empty' ? (
@@ -87,76 +91,6 @@ export function SystemVoltageSelect({
         ))}
       </select>
       {hint && <p className="caption-xs text-ink-soft">{hint}</p>}
-    </div>
-  );
-}
-
-export function CalculatorField({
-  id,
-  label,
-  value,
-  onChange,
-  name,
-  placeholder,
-  min,
-  max,
-  step,
-  invalid = false,
-  error,
-  hint,
-  hintId,
-  errorId,
-  spacing = 'default',
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  name?: string;
-  placeholder?: string;
-  min?: number | string;
-  max?: number | string;
-  step?: number | string;
-  invalid?: boolean;
-  error?: string;
-  hint?: ReactNode;
-  hintId?: string;
-  errorId?: string;
-  spacing?: 'default' | 'compact';
-}) {
-  const isInvalid = invalid || !!error;
-  const resolvedHintId = hint ? (hintId ?? `${id}-hinweis`) : undefined;
-  const resolvedErrorId = error ? `${id}-fehler` : isInvalid ? errorId : undefined;
-  const describedBy =
-    resolvedHintId && resolvedErrorId
-      ? `${resolvedHintId} ${resolvedErrorId}`
-      : (resolvedHintId ?? resolvedErrorId);
-
-  return (
-    <div className={cn('min-w-0', spacing === 'compact' ? 'space-y-1' : 'space-y-2')}>
-      <Label htmlFor={id}>{label}</Label>
-      <DecimalInput
-        id={id}
-        name={name}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={isInvalid || undefined}
-        aria-describedby={describedBy}
-        placeholder={placeholder}
-      />
-      {hint && (
-        <p id={resolvedHintId} className="caption-xs text-ink-soft">
-          {hint}
-        </p>
-      )}
-      {error && (
-        <p id={resolvedErrorId} role="alert" className="caption-xs font-medium text-signal">
-          {error}
-        </p>
-      )}
     </div>
   );
 }
@@ -207,8 +141,10 @@ export function CalculatorPresetStrip({
 
 export function CalculatorMetricList({
   items,
+  stale = false,
 }: {
   items: readonly (readonly [label: ReactNode, value: ReactNode])[];
+  stale?: boolean;
 }) {
   return (
     <dl className="space-y-2 text-base">
@@ -218,7 +154,7 @@ export function CalculatorMetricList({
           className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-rule pt-2"
         >
           <dt className="min-w-0 text-ink-soft">{label}</dt>
-          <dd className="min-w-0 font-mono text-ink">{value}</dd>
+          <dd className={cn('min-w-0 font-mono', stale ? 'text-ink-soft' : 'text-ink')}>{value}</dd>
         </div>
       ))}
     </dl>

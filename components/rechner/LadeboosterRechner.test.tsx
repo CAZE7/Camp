@@ -105,6 +105,12 @@ describe('LadeboosterRechner', () => {
     fireEvent.click(disabledTransfer);
     expect(useAppStore.getState().sizingHandoff.ladebooster).toBeUndefined();
 
+    const comparisonLink = screen.getByRole('link', { name: /Zum Ladebooster-Vergleich/i });
+    expect(comparisonLink).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/camper-elektrik\/ladebooster\/?#vergleich$/)
+    );
+
     fireEvent.change(alternator, { target: { value: '180' } });
     expect(
       screen.queryByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')

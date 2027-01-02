@@ -1,14 +1,17 @@
 'use client';
-import React, { useContext } from 'react';
-import { Position } from '@xyflow/react';
-import { type PowerstationNodeData, type PlannerNodeProps } from './types';
+import React, { useContext, useMemo } from 'react';
+import { Position, useNodes, type Node } from '@xyflow/react';
+import { type CommonNodeData, type PowerstationNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
+import { rcdBadgeToneClass } from './rcdBadgeStyle';
+import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 import { DEFAULT_SYSTEM_VOLTAGE } from '../../lib/vde-standards';
+import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
 import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 
 function positiveNumber(value: unknown): number | null {
@@ -35,9 +38,12 @@ const PowerstationNode = function ({
   const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
+  const nodes = useNodes<Node<CommonNodeData>>();
+
+  const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
 
   const capacityWh = positiveNumber(data.capacityWh);
-  const continuousPower = positiveNumber(data.continuousPower ?? data.watts);
+  const continuousPower = overloadStats.continuousPower;
   const maxPvVoltage = positiveNumber(data.maxPvVoltage);
   const maxDcOutAmps = positiveNumber(data.maxDcOutAmps);
   const nominalVoltage = positiveNumber(data.nominalVoltage) ?? Number(DEFAULT_SYSTEM_VOLTAGE);
@@ -45,12 +51,18 @@ const PowerstationNode = function ({
   const chemistry =
     typeof data.chemistry === 'string' && data.chemistry.trim() !== '' ? data.chemistry : 'LiFePO4';
   const defaultTitle = data.model || 'Powerstation';
+  const rcdBadge = evaluateNodeRcdBadgeStatus({
+    hasRcd: data.hasRcd,
+    rcdType: data.rcdType,
+    rcdProofNoSmoothDc: data.rcdProofNoSmoothDc,
+    sourceKind: 'inverter',
+  });
 
   return (
     <div
       data-selected={selected || undefined}
       data-multiport-handles="true"
-      className={`node-card de-node-card custom-drag-handle w-64 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
+      className={`node-card de-node-card custom-drag-handle w-64 p-3 ${overloadStats.isOverloaded ? 'node-card--error de-node-card--error bg-warn-critical-bg' : ''} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="powerstation" dinCode={resolvedDesignator(designators, id, data)} />
 
@@ -220,6 +232,25 @@ const PowerstationNode = function ({
         <span>{chemistry}</span>
         {continuousPower !== null && <span>· {formatNumberDe(continuousPower)} W AC</span>}
       </div>
+
+      <div className="mt-1.5 flex justify-center">
+        <div
+          data-testid="powerstation-rcd-badge"
+          data-rcd-status={rcdBadge.status}
+          className={`inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold ${rcdBadgeToneClass(rcdBadge.status)}`}
+        >
+          {rcdBadge.label}
+        </div>
+      </div>
+
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
+        <div
+          className="mt-2 rounded bg-destructive p-1 text-center text-xs leading-tight font-bold text-on-signal"
+          title={`Gleichzeitig ausgewählt: ${overloadStats.selectedWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
+        >
+          Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
+        </div>
+      )}
     </div>
   );
 };

@@ -2,6 +2,7 @@ import { render, screen, act, fireEvent, waitFor, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { PX_PER_METER } from '../../lib/units';
 import { requestBomModalOpen } from './utils/modalEvents';
 import * as sharePlanModule from '../../store/sharePlan';
@@ -893,6 +894,289 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
       act(() => {
         usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
       });
+    }
+  });
+
+  it('übergibt den aktiven Projekttitel aus useProjectLibraryStore (getrimmt) an buildPrintReportHtml', async () => {
+    const buildHtmlSpy = vi.spyOn(printReportModule, 'buildPrintReportHtml');
+    const openWindowSpy = vi.spyOn(printReportModule, 'openPrintReportWindow').mockReturnValue({
+      close: vi.fn(),
+    } as unknown as Window);
+    const openReportSpy = vi.spyOn(printReportModule, 'openPrintReport').mockReturnValue(true);
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', edges: [] });
+      useProjectLibraryStore.setState({
+        activeProjectId: 'proj-1',
+        projects: [
+          {
+            id: 'proj-1',
+            title: '  Sprinter L3H2 Autark  ',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            nodeCount: 2,
+            edgeCount: 0,
+          },
+        ],
+      });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const printBtn = await screen.findByTestId('bom-print-report');
+      fireEvent.click(printBtn);
+
+      await waitFor(() => expect(buildHtmlSpy).toHaveBeenCalledTimes(1));
+      expect(buildHtmlSpy.mock.calls[0]?.[0]?.projectName).toBe('Sprinter L3H2 Autark');
+    } finally {
+      buildHtmlSpy.mockRestore();
+      openWindowSpy.mockRestore();
+      openReportSpy.mockRestore();
+      act(() => {
+        useProjectLibraryStore.setState({ activeProjectId: null, projects: [] });
+      });
+    }
+  });
+
+  it('fällt bei fehlendem oder leerem Projekttitel auf 12V-Planer zurück', async () => {
+    const buildHtmlSpy = vi.spyOn(printReportModule, 'buildPrintReportHtml');
+    const openWindowSpy = vi.spyOn(printReportModule, 'openPrintReportWindow').mockReturnValue({
+      close: vi.fn(),
+    } as unknown as Window);
+    const openReportSpy = vi.spyOn(printReportModule, 'openPrintReport').mockReturnValue(true);
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', edges: [] });
+      useProjectLibraryStore.setState({ activeProjectId: null, projects: [] });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const printBtn = await screen.findByTestId('bom-print-report');
+      fireEvent.click(printBtn);
+
+      await waitFor(() => expect(buildHtmlSpy).toHaveBeenCalledTimes(1));
+      expect(buildHtmlSpy.mock.calls[0]?.[0]?.projectName).toBe('12V-Planer');
+
+      // Whitespace-only Titel fällt ebenfalls auf '12V-Planer' zurück
+      act(() => {
+        useProjectLibraryStore.setState({
+          activeProjectId: 'proj-empty',
+          projects: [
+            {
+              id: 'proj-empty',
+              title: '   ',
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+              nodeCount: 2,
+              edgeCount: 0,
+            },
+          ],
+        });
+      });
+
+      fireEvent.click(printBtn);
+      await waitFor(() => expect(buildHtmlSpy).toHaveBeenCalledTimes(2));
+      expect(buildHtmlSpy.mock.calls[1]?.[0]?.projectName).toBe('12V-Planer');
+    } finally {
+      buildHtmlSpy.mockRestore();
+      openWindowSpy.mockRestore();
+      openReportSpy.mockRestore();
+      act(() => {
+        useProjectLibraryStore.setState({ activeProjectId: null, projects: [] });
+      });
+    }
+  });
+});
+
+describe('BOMModal — Exportieren-Menü Tastaturfokus', () => {
+  beforeEach(() => {
+    routes.clear();
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView: 'detail',
+        nodes: [
+          { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+          { id: 'c1', type: 'consumer', position: { x: 400, y: 0 }, data: { label: 'Kühlbox' } },
+        ],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+    });
+  });
+
+  it('setzt den Fokus beim Öffnen per Klick auf den ersten aktiven Eintrag und vergibt tabIndex=-1', async () => {
+    const shareSpy = vi
+      .spyOn(sharePlanModule, 'buildShareUrl')
+      .mockResolvedValue('https://12v-planer.de/planer/#ok');
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const trigger = await screen.findByTestId('bom-export-menu-trigger');
+      await waitFor(() => expect(shareSpy).toHaveBeenCalled());
+
+      fireEvent.click(trigger);
+
+      const csvItem = screen.getByTestId('bom-export-csv');
+      const mdItem = screen.getByTestId('bom-copy-markdown');
+      const jsonItem = screen.getByTestId('bom-copy-json');
+
+      expect(csvItem).toHaveAttribute('tabindex', '-1');
+      expect(mdItem).toHaveAttribute('tabindex', '-1');
+      expect(jsonItem).toHaveAttribute('tabindex', '-1');
+      expect(document.activeElement).toBe(csvItem);
+    } finally {
+      shareSpy.mockRestore();
+    }
+  });
+
+  it('öffnet das Menü per ArrowDown auf dem ersten und per ArrowUp auf dem letzten aktiven Eintrag', async () => {
+    const shareSpy = vi
+      .spyOn(sharePlanModule, 'buildShareUrl')
+      .mockResolvedValue('https://12v-planer.de/planer/#ok');
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const trigger = await screen.findByTestId('bom-export-menu-trigger');
+      await waitFor(() => expect(shareSpy).toHaveBeenCalled());
+
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+      expect(screen.getByTestId('bom-export-menu')).toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByTestId('bom-export-csv'));
+
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+      expect(screen.queryByTestId('bom-export-menu')).not.toBeInTheDocument();
+      expect(screen.getByText('Stückliste')).toBeInTheDocument();
+      expect(document.activeElement).toBe(trigger);
+
+      fireEvent.keyDown(trigger, { key: 'ArrowUp' });
+      expect(screen.getByTestId('bom-export-menu')).toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByTestId('bom-copy-json'));
+    } finally {
+      shareSpy.mockRestore();
+    }
+  });
+
+  it('navigiert im Menü mit ArrowDown, ArrowUp, Home, End und schließt bei Tab ohne Fokus-Rücksprung', async () => {
+    const shareSpy = vi
+      .spyOn(sharePlanModule, 'buildShareUrl')
+      .mockResolvedValue('https://12v-planer.de/planer/#ok');
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const trigger = await screen.findByTestId('bom-export-menu-trigger');
+      await waitFor(() => expect(shareSpy).toHaveBeenCalled());
+
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+      const csvItem = screen.getByTestId('bom-export-csv');
+      const mdItem = screen.getByTestId('bom-copy-markdown');
+      const jsonItem = screen.getByTestId('bom-copy-json');
+
+      expect(document.activeElement).toBe(csvItem);
+
+      fireEvent.keyDown(csvItem, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(mdItem);
+
+      fireEvent.keyDown(mdItem, { key: 'End' });
+      expect(document.activeElement).toBe(jsonItem);
+
+      fireEvent.keyDown(jsonItem, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(csvItem);
+
+      fireEvent.keyDown(csvItem, { key: 'ArrowUp' });
+      expect(document.activeElement).toBe(jsonItem);
+
+      fireEvent.keyDown(jsonItem, { key: 'Home' });
+      expect(document.activeElement).toBe(csvItem);
+
+      fireEvent.keyDown(csvItem, { key: 'Tab' });
+      expect(screen.queryByTestId('bom-export-menu')).not.toBeInTheDocument();
+      expect(screen.getByText('Stückliste')).toBeInTheDocument();
+      expect(document.activeElement).not.toBe(trigger);
+    } finally {
+      shareSpy.mockRestore();
+    }
+  });
+
+  it('überspringt deaktivierte Einträge (CSV gesperrt / Share-Link lädt) beim Fokussieren und schließt per Außenklick', async () => {
+    let resolveShare!: (url: string) => void;
+    const shareSpy = vi.spyOn(sharePlanModule, 'buildShareUrl').mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveShare = resolve;
+        })
+    );
+
+    // Kritischer Befund sperrt CSV-Export; ausstehender Share-Link sperrt Forum-Markdown.
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView: 'detail',
+        nodes: [
+          {
+            id: 'bat',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Batterie', capacity: 200 },
+          },
+          {
+            id: 'inv',
+            type: 'inverter',
+            position: { x: 200, y: 0 },
+            data: { label: 'Wechselrichter', watts: 2000 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-crit',
+            source: 'bat',
+            target: 'inv',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 1.5 },
+          },
+        ],
+      });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const trigger = await screen.findByTestId('bom-export-menu-trigger');
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+
+      expect(screen.getByTestId('bom-export-csv')).toBeDisabled();
+      expect(screen.getByTestId('bom-copy-markdown')).toBeDisabled();
+      expect(document.activeElement).toBe(screen.getByTestId('bom-copy-json'));
+
+      // Außenklick (pointerdown) schließt das Menü ohne den Dialog zu schließen.
+      fireEvent.pointerDown(screen.getByText('Stückliste'));
+      expect(screen.queryByTestId('bom-export-menu')).not.toBeInTheDocument();
+      expect(screen.getByText('Stückliste')).toBeInTheDocument();
+
+      // Sobald der Share-Link bereit ist, wird Forum-Markdown aktiv und beim Öffnen zuerst fokussiert.
+      await act(async () => {
+        resolveShare('https://12v-planer.de/planer/#ready');
+        await Promise.resolve();
+      });
+
+      fireEvent.click(trigger);
+      expect(screen.getByTestId('bom-export-csv')).toBeDisabled();
+      expect(screen.getByTestId('bom-copy-markdown')).not.toBeDisabled();
+      expect(document.activeElement).toBe(screen.getByTestId('bom-copy-markdown'));
+    } finally {
+      shareSpy.mockRestore();
     }
   });
 });

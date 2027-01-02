@@ -695,4 +695,38 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).not.toContain('<td>24 V DC</td>');
     expect(html).toContain('<td class="num mono">—</td>');
   });
+
+  it('bereinigt finding.source im Prüfbericht über toPlainGerman ohne interne Regelcodes oder Schema-Keys', () => {
+    const withSource = summary({
+      verdict: 'INCOMPLETE',
+      tone: 'warn',
+      unprovable: 1,
+      findings: [
+        {
+          id: 'f-source-1',
+          category: 'estimation',
+          type: 'warning',
+          status: 'incomplete',
+          message: 'PV-Kurzschlussstrom fehlt.',
+          source: 'Modell prüft Σ Isc gegen maxPvIsc nach VDE 0100-410 (ELE-011) (Hinweis A8)',
+        },
+        {
+          id: 'f-source-2',
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          message: 'Nur Hinweis.',
+          source: '(ELE-011)',
+        },
+      ],
+    });
+    const html = buildPrintReportHtml(input({ summary: withSource }));
+
+    expect(html).toContain('max. PV-Kurzschlussstrom');
+    expect(html).toContain('VDE 0100-410');
+    expect(html).not.toContain('maxPvIsc');
+    expect(html).not.toContain('ELE-011');
+    expect(html).not.toContain('Hinweis A8');
+    expect(html).not.toContain('<em>()</em>');
+  });
 });

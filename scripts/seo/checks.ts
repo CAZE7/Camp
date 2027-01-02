@@ -20,6 +20,7 @@
 
 import { JSDOM } from 'jsdom';
 
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '../../lib/ampacityFormat';
 import { MAX_STANDARD_CROSS_SECTION_MM2, SYSTEM_VOLTAGES } from '../../lib/cableSizing';
 import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
@@ -27,6 +28,7 @@ import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
 import {
   CALCULATOR_DEEP_LINKS,
+  findNonTrailingSlashSiteUrls,
   LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
   LLMS_INTENT_ROUTING_HEADING,
   LLMS_STATIC_TOOLS_HEADING,
@@ -429,6 +431,7 @@ export function checkPage(
     expectedTwitterImageAlt?: string;
     expectedSocialSiteName?: string;
     expectedOgType?: 'website' | 'article';
+    expectedArticleAuthor?: string;
     expectedH1?: string;
     checkSocialMetadata?: boolean;
     forbidSocialMetadata?: boolean;
@@ -526,7 +529,7 @@ export function checkPage(
   const socialMetaTags = [...head.matchAll(/<meta\b[^>]*>/gi)].filter((match) => {
     const property = tagAttribute(match[0], 'property')?.toLocaleLowerCase('en-US') ?? '';
     const name = tagAttribute(match[0], 'name')?.toLocaleLowerCase('en-US') ?? '';
-    return property.startsWith('og:') || name.startsWith('twitter:');
+    return property.startsWith('og:') || property.startsWith('article:') || name.startsWith('twitter:');
   });
   if (options.forbidSocialMetadata && socialMetaTags.length > 0)
     add(
@@ -538,13 +541,14 @@ export function checkPage(
   if (options.checkSocialMetadata !== false && !options.forbidSocialMetadata) {
     const expectedTwitterImage = options.expectedTwitterImage ?? options.expectedSocialImage;
     const expectedTwitterImageAlt = options.expectedTwitterImageAlt ?? options.expectedSocialImageAlt;
+    const expectedOgType = options.expectedOgType ?? 'website';
     const socialSingleExpected: ReadonlyArray<readonly ['property' | 'name', string, string?]> = [
       ['property', 'og:title', options.expectedSocialTitle],
       ['property', 'og:description', options.expectedSocialDescription],
       ['property', 'og:url', options.canonical],
       ['property', 'og:site_name', options.expectedSocialSiteName],
       ['property', 'og:locale', 'de_DE'],
-      ['property', 'og:type', options.expectedOgType ?? 'website'],
+      ['property', 'og:type', expectedOgType],
       ['name', 'twitter:card', 'summary_large_image'],
       ['name', 'twitter:title', options.expectedSocialTitle],
       ['name', 'twitter:description', options.expectedSocialDescription],
@@ -557,6 +561,23 @@ export function checkPage(
         add('fehler', 'vorschaukarte', `${key}: ${values.length}× (erwartet: genau 1).`);
       else if (expected !== undefined && values[0] !== expected)
         add('fehler', key === 'og:url' ? 'og-url' : 'vorschaukarte', `${key} weicht vom erwarteten Wert ab.`);
+    }
+
+    const articleAuthors = metaContents(head, 'property', 'article:author');
+    if (expectedOgType === 'article') {
+      if (articleAuthors.length !== 1)
+        add('fehler', 'vorschaukarte', `article:author: ${articleAuthors.length}× (erwartet: genau 1).`);
+      else if (
+        options.expectedArticleAuthor !== undefined &&
+        articleAuthors[0] !== options.expectedArticleAuthor
+      )
+        add('fehler', 'vorschaukarte', 'article:author weicht vom erwarteten Wert ab.');
+    } else if (articleAuthors.length > 0) {
+      add(
+        'fehler',
+        'vorschaukarte',
+        `article:author: ${articleAuthors.length}× auf Nicht-Artikel-Seite (erwartet: 0).`
+      );
     }
 
     const expectedOgImages = options.expectedOgImages;
@@ -2019,6 +2040,153 @@ export function checkLlmsArtifact(
       });
     }
   }
+  const nonTrailingUrls = findNonTrailingSlashSiteUrls(actual);
+  if (nonTrailingUrls.length > 0) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-trailing-slash',
+      message: `Seiten-URL(s) ohne Trailing Slash in ${file}: ${nonTrailingUrls.join(', ')}`,
+    });
+  }
+  return findings;
+}
+
+/**
+ * Prüft Favicon, Apple-Touch-Icon, Web-App-Manifest und App-Icons im Export.
+ */
+export function checkAppIconsAndManifest(options: {
+  rootFile: string;
+  rootHtml: string;
+  manifestFile: string;
+  manifestRaw: string | null;
+  exportPaths: readonly string[];
+  basePath?: string;
+}): Finding[] {
+  const findings: Finding[] = [];
+  const exportSet = new Set(options.exportPaths);
+  const base = (options.basePath ?? '').replace(/\/+$/, '');
+  const headEnd = options.rootHtml.toLowerCase().indexOf('</head>');
+  const head = options.rootHtml.slice(0, headEnd === -1 ? options.rootHtml.length : headEnd);
+
+  const requiredAssets = [
+    '/favicon.ico',
+    '/icon.svg',
+    '/apple-icon.png',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/manifest.webmanifest',
+  ];
+  for (const asset of requiredAssets) {
+    if (!exportSet.has(asset)) {
+      findings.push({
+        severity: 'fehler',
+        file: options.rootFile,
+        rule: 'app-icon-asset-fehlt',
+        message: `Icon-/Manifest-Datei ${asset} fehlt im Export.`,
+      });
+    }
+  }
+
+  const iconLinks = linkHrefs(head, 'icon');
+  if (!iconLinks.some((href) => href.includes('icon.svg'))) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'icon-svg-verweis',
+      message: 'SVG-Favicon (<link rel="icon" href="...icon.svg">) fehlt im <head>.',
+    });
+  }
+  if (!iconLinks.some((href) => href.includes('favicon.ico'))) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'favicon-ico-verweis',
+      message: 'ICO-Favicon (<link rel="icon" href="...favicon.ico">) fehlt im <head>.',
+    });
+  }
+  if (linkHrefs(head, 'apple-touch-icon').length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'apple-touch-icon',
+      message: 'Apple-Touch-Icon (<link rel="apple-touch-icon">) fehlt im <head>.',
+    });
+  }
+  const manifestLinks = linkHrefs(head, 'manifest');
+  if (manifestLinks.length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: options.rootFile,
+      rule: 'manifest-link',
+      message: 'Web-App-Manifest-Verweis (<link rel="manifest">) fehlt im <head>.',
+    });
+  }
+
+  if (options.manifestRaw === null) {
+    return findings;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(options.manifestRaw);
+  } catch (error) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-json',
+      message: `manifest.webmanifest ist kein gültiges JSON: ${error instanceof Error ? error.message : String(error)}`,
+    });
+    return findings;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-json',
+      message: 'manifest.webmanifest muss ein JSON-Objekt sein.',
+    });
+    return findings;
+  }
+
+  const record = parsed as Record<string, unknown>;
+  if (typeof record['start_url'] !== 'string' || !record['start_url'].endsWith('/')) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-start-url',
+      message: `manifest.webmanifest start_url muss auf "/" enden (gefunden: ${JSON.stringify(record['start_url'])}).`,
+    });
+  }
+
+  const icons = Array.isArray(record['icons']) ? record['icons'] : [];
+  if (icons.length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: options.manifestFile,
+      rule: 'manifest-icons',
+      message: 'manifest.webmanifest enthält keine icons-Einträge.',
+    });
+  } else {
+    for (const icon of icons) {
+      if (!icon || typeof icon !== 'object') continue;
+      const src = (icon as Record<string, unknown>)['src'];
+      if (typeof src !== 'string') continue;
+      const withoutQuery = src.split(/[?#]/)[0] ?? src;
+      const normalized =
+        base && withoutQuery.startsWith(`${base}/`) ? withoutQuery.slice(base.length) : withoutQuery;
+      if (!exportSet.has(normalized)) {
+        findings.push({
+          severity: 'fehler',
+          file: options.manifestFile,
+          rule: 'manifest-icon-ziel',
+          message: `Manifest-Icon ${src} verweist auf fehlende Export-Datei ${normalized}.`,
+        });
+      }
+    }
+  }
+
   return findings;
 }
 
@@ -2316,6 +2484,7 @@ export const FORBIDDEN_EDITORIAL_MARKERS = ['[Erfahrung]', '[PRÜFEN]'] as const
 const STALE_12V_24V_ONLY_PATTERNS: readonly RegExp[] = [
   /\b12\s*-?\s*V-?\s+(?:und|oder)\s+24\s*-?\s*V(?![^.\n]{0,20}\b48\s*-?\s*V)/gi,
   /\b12\s*V\s*\/\s*24\s*V(?!\s*\/\s*48\s*V)/gi,
+  /\b12\s*-?\s*V-?\s+(?:und|oder)\s+230\s*-?\s*V-?Anlage(?:n)?\b(?![^.\n]{0,20}\b(?:24|48)\s*-?\s*V)/gi,
 ];
 
 const STALE_THREE_TEMPLATE_PATTERNS: readonly RegExp[] = [
@@ -2364,12 +2533,21 @@ const STALE_SOLAR_MODEL_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
+ * Erkennt explizite `<N> Hardware-Presets`-Angaben und gleicht sie gegen
+ * `HARDWARE_PRESETS.length` ab. Bewusst schmal formuliert, damit andere
+ * Zahlen in Ratgebern oder Tabellen keine Fehlalarme auslösen.
+ */
+const HARDWARE_PRESET_COUNT_PATTERN = /\b(\d+)\s+Hardware-Presets\b/gi;
+
+/**
  * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
  * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`),
  * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`),
  * `CALCULATOR_DEEP_LINKS` (`lib/seo/llms.ts`),
- * `SOLAR_REGIONS` (`lib/solarIrradiance.ts`) oder der modellierten
- * Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`) widersprechen.
+ * `SOLAR_REGIONS` (`lib/solarIrradiance.ts`),
+ * `HARDWARE_PRESETS` (`components/registry/hardwarePresets.ts`) oder der
+ * modellierten Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`)
+ * widersprechen.
  */
 export function checkCapabilityParity(
   file: string,
@@ -2380,6 +2558,7 @@ export function checkCapabilityParity(
     checkStaleAmpacityCeiling?: boolean;
     checkStaleCalculators?: boolean;
     checkStaleSolarModel?: boolean;
+    checkStaleHardwarePresets?: boolean;
   } = {}
 ): Finding[] {
   const {
@@ -2388,6 +2567,7 @@ export function checkCapabilityParity(
     checkStaleAmpacityCeiling = true,
     checkStaleCalculators = true,
     checkStaleSolarModel = true,
+    checkStaleHardwarePresets = true,
   } = options;
   const findings: Finding[] = [];
 
@@ -2483,6 +2663,25 @@ export function checkCapabilityParity(
             message: `Veraltete Solar-Modell-Aussage "${snippet}" gefunden (kanonisch: 5-Regionen-Flachdachkurven, Mitteleuropa Juni 4,20 / Dezember 0,63 kWh/kWp/Tag = 15 %).`,
           });
         }
+      }
+    }
+  }
+
+  if (checkStaleHardwarePresets) {
+    const matched = new Set<string>();
+    HARDWARE_PRESET_COUNT_PATTERN.lastIndex = 0;
+    for (const hit of content.matchAll(HARDWARE_PRESET_COUNT_PATTERN)) {
+      const advertisedCount = Number.parseInt(hit[1] ?? '', 10);
+      if (advertisedCount === HARDWARE_PRESETS.length) continue;
+      const snippet = hit[0].trim();
+      if (!matched.has(snippet.toLowerCase())) {
+        matched.add(snippet.toLowerCase());
+        findings.push({
+          severity: 'fehler',
+          file,
+          rule: 'capability-hardware-presets-parity',
+          message: `Veraltete Hardware-Preset-Anzahl "${snippet}" gefunden (kanonisch: ${HARDWARE_PRESETS.length} Hardware-Presets).`,
+        });
       }
     }
   }

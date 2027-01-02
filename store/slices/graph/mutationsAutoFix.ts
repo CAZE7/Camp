@@ -1,5 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import { normalizeLockedWaypoints } from '../../../components/edges/utils/segmentDrag';
+import { clearDatasheetOnCrossSectionChange } from '../../../lib/cableConditions';
 import { pruneConduitNodes } from '../../../lib/conduitAssignments';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { allowedPoleForNode, handlePolarity } from '../../../lib/domain/connectionPolicy';
@@ -227,9 +228,16 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
-          edges: state.edges.map((e) =>
-            targetIds.has(e.id) ? { ...e, data: { ...e.data!, crossSection } } : e
-          ),
+          edges: state.edges.map((e) => {
+            if (!targetIds.has(e.id)) return e;
+            const currentData = e.data ?? {};
+            const invalidated = clearDatasheetOnCrossSectionChange(
+              currentData,
+              currentData.crossSection,
+              crossSection
+            );
+            return { ...e, data: { ...invalidated.data, crossSection } };
+          }),
         }),
         `edge-cross-section:${id}`
       );
@@ -278,7 +286,7 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
         if (!patch) return edge;
 
         const currentData = edge.data ?? {};
-        const nextData: CableEdgeData = { ...currentData };
+        let nextData: CableEdgeData = { ...currentData };
         let edgeChanged = false;
 
         if (
@@ -287,7 +295,12 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
           patch.crossSection > 0 &&
           patch.crossSection !== currentData.crossSection
         ) {
-          nextData.crossSection = patch.crossSection;
+          const invalidated = clearDatasheetOnCrossSectionChange(
+            nextData,
+            currentData.crossSection,
+            patch.crossSection
+          );
+          nextData = { ...invalidated.data, crossSection: patch.crossSection };
           edgeChanged = true;
         }
 

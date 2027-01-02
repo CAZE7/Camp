@@ -2499,4 +2499,92 @@ describe('CableEdge — fusedBusbar Slot-Schutz (geteilter Domänen-Resolver)', 
     expect(errorsBadOffset.some((e) => e.ruleId === 'main-fuse-distance')).toBe(false);
     expect(errorsBadOffset.some((e) => e.ruleId === 'fuse-offset')).toBe(true);
   });
+
+  it('gibt keine internen Regelcodes, Hinweis-A8-Marker oder fuseOffset-Rohschlüssel in Kantenwarnungen und AC-Labels aus', () => {
+    const undeterminedErrors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 1, crossSection: 2, fuseSize: 16, fuseOffset: 0.1, edgeDomain: 'DC_12V' },
+      I: 10,
+      maxFuse: 0,
+      conservativeMaxFuse: 10,
+      crossSection: 2,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 1,
+      totalDropPercentage: 0.5,
+    });
+    const undetermined = undeterminedErrors.find((e) => e.ruleId === 'fuse-undetermined');
+    expect(undetermined).toBeDefined();
+    expect(undetermined?.source).not.toContain('ELE-011');
+
+    const missingOffsetErrors = collectEdgeErrors({
+      edgeDomain: 'DC_12V',
+      data: { length: 1, crossSection: 16, fuseSize: 50, edgeDomain: 'DC_12V' },
+      I: 20,
+      maxFuse: 60,
+      conservativeMaxFuse: 60,
+      crossSection: 16,
+      isPlus: true,
+      sourceNodeType: 'battery',
+      targetNodeType: 'consumer',
+      length: 1,
+      totalDropPercentage: 0.5,
+    });
+    const missingOffset = missingOffsetErrors.find((e) => e.ruleId === 'fuse-offset-missing');
+    expect(missingOffset).toBeDefined();
+    expect(missingOffset?.message).toContain('Sicherungsabstand zum Batteriepol fehlt');
+    expect(missingOffset?.message).not.toContain('fuseOffset');
+
+    const acNodes: Node[] = [
+      { id: 'shore-1', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'ac-1',
+        type: 'acConsumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Steckdose', watts: 1000 },
+      },
+    ];
+    const acEdge: Edge<CableEdgeData> = {
+      id: 'e-ac-plain',
+      source: 'shore-1',
+      target: 'ac-1',
+      sourceHandle: 'ac_out',
+      targetHandle: 'ac_in',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', poles: 2 },
+      },
+    };
+    act(() => {
+      usePlannerStore.setState({ nodes: acNodes, edges: [acEdge], electricalRevision: 4 });
+    });
+    mockReactFlow({
+      getNode: vi.fn((nodeId: string) => acNodes.find((n) => n.id === nodeId)),
+      getNodes: vi.fn(() => acNodes),
+      screenToFlowPosition: vi.fn((p: { x: number; y: number }) => p),
+    });
+
+    const { container } = renderEdge(
+      <CableEdge
+        id="e-ac-plain"
+        source="shore-1"
+        target="ac-1"
+        sourceX={100}
+        sourceY={40}
+        targetX={300}
+        targetY={40}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="ac_out"
+        targetHandle="ac_in"
+        data={acEdge.data}
+        selected={true}
+      />
+    );
+    expect(container.textContent).toContain('FI/LS gewählt (RCBO, 30 mA) — Abschaltung wird geschätzt');
+    expect(container.textContent).not.toContain('Hinweis A8');
+  });
 });

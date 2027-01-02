@@ -145,7 +145,7 @@ export type SolarSizingResult = {
  * oder eines expliziten manuellen Ertragswerts.
  *
  * Rechenweg:
- *   Ertrag_je_1000_Wp = Ertrag_kWh/kWp/Tag · 1000 Wh/kWh · (1 − Abschlag)
+ *   Ertrag_je_1000_Wp = Ertrag_kWh/kWp/Tag · 1000 Wh/kWh · (1 − Abschlag) · η_MPPT
  *   P_erf = Bedarf_Wh / Ertrag_je_1000_Wp · 1000 Wp · Ladezeit-Aufschlag
  *
  * @throws RangeError bei ungültigen Eingaben (Rule M).
@@ -188,8 +188,9 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
     throw new RangeError('Der angesetzte Ertrag ist nach Abschlag 0 — Auslegung unmöglich');
   }
 
-  // Ertrag je 1000 Wp und Tag in Wh, danach der Ladezeit-Aufschlag des Modells.
-  const yieldWhPerKwpDay = effectiveYieldKwhPerKwpDay * 1000;
+  // Batterieseitiger Ertrag je 1000 Wp und Tag in Wh (inkl. MPPT-Wirkungsgrad),
+  // danach der Ladezeit-Aufschlag des Modells.
+  const yieldWhPerKwpDay = effectiveYieldKwhPerKwpDay * 1000 * mpptEfficiency;
   const requiredPeakWatts =
     (dailyEnergyWh / yieldWhPerKwpDay) * KWP_REFERENCE_WATTS * VDE_CHARGE_DERATING_FACTOR;
 
@@ -210,7 +211,8 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
       ? baseYieldKwhPerKwpDay
       : getMonthlyFlatRoofYield(resolvedRegion.id, m);
     const mEffectiveYield = mBaseYield * derateFactor;
-    const mExpectedWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * mEffectiveYield * 1000;
+    const mExpectedWh =
+      (recommendedPeakWatts / KWP_REFERENCE_WATTS) * mEffectiveYield * 1000 * mpptEfficiency;
     const mCoverageFactor = mExpectedWh / designDemandWh;
     return {
       month: m,

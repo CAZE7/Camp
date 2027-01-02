@@ -6,13 +6,11 @@ import {
   ArrowLeft,
   ArrowRight,
   BatteryCharging,
-  Check,
   CheckCircle2,
   ChevronDown,
   Cpu,
   Info,
   ShieldAlert,
-  Sparkles,
   Sun,
   Zap,
 } from 'lucide-react';
@@ -20,6 +18,8 @@ import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
+import { CadWizardStepper } from './ui/CadWizardStepper';
+import { InlineFeedbackBanner } from './ui/InlineFeedbackBanner';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -102,7 +102,7 @@ function ChecklistRow({ item, testIdPrefix = '' }: { item: EblChecklistItem; tes
       {palette.icon}
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-foreground">{item.title}</p>
-        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{item.detail}</p>
+        <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{item.detail}</p>
       </div>
     </li>
   );
@@ -130,12 +130,12 @@ function LiveEblSchematicPreview({
   const hasNvs = hasInverter && config.enableNvs && config.keepShorePower;
 
   return (
-    <div className="rounded-lg border border-border bg-paper p-3" data-testid={testId}>
+    <div className="rounded border border-border bg-paper p-3" data-testid={testId}>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           Live-Topologie-Vorschau
         </span>
-        <span className="font-mono text-[11px] text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground">
           12 V DC{config.keepShorePower || hasInverter ? ' · 230 V AC' : ''}
         </span>
       </div>
@@ -439,7 +439,7 @@ function LiveEblSchematicPreview({
       </svg>
 
       {/* Legend */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <svg className="h-1.5 w-3.5 shrink-0" viewBox="0 0 14 4" aria-hidden="true">
             <line x1="0" y1="2" x2="14" y2="2" stroke={WIRE_COLORS.dcPlus} strokeWidth="2.5" />
@@ -497,9 +497,11 @@ export function EblRetrofitWizard({
   const [config, setConfig] = useState<EblRetrofitConfig>(DEFAULT_EBL_RETROFIT_CONFIG);
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [checklistStatusMessage, setChecklistStatusMessage] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousStepRef = useRef<EblWizardStep>(initialStep);
+  const resolveErrorDismissFocus = useCallback(() => stepHeadingRef.current, []);
 
   useEffect(() => {
     if (!open) return;
@@ -510,7 +512,6 @@ export function EblRetrofitWizard({
 
   const builtPlan = useMemo(() => buildEblOnboardingPlan(config), [config]);
   const { summary } = builtPlan;
-  const activeStepMeta = EBL_WIZARD_STEPS.find((entry) => entry.step === step) ?? EBL_WIZARD_STEPS[0]!;
   const okChecklistCount = summary.checklist.filter((item) => item.status === 'ok').length;
   const warningChecklistCount = summary.checklist.filter(
     (item) => item.status === 'warning' || item.status === 'error'
@@ -527,8 +528,19 @@ export function EblRetrofitWizard({
     [summary.checklist]
   );
 
+  const handleClose = useCallback(() => {
+    setActionError(null);
+    onClose();
+  }, [onClose]);
+
+  const goToStep = useCallback((nextStep: EblWizardStep) => {
+    setActionError(null);
+    setStep(nextStep);
+  }, []);
+
   const patchConfig = useCallback(
     (patch: Partial<EblRetrofitConfig>) => {
+      setActionError(null);
       const nextConfig: EblRetrofitConfig = { ...config, ...patch };
       const nextChecklist = buildEblOnboardingPlan(nextConfig).summary.checklist;
       const changedNonBlocking = nextChecklist.filter((nextItem) => {
@@ -561,6 +573,7 @@ export function EblRetrofitWizard({
   };
 
   const handleGenerate = async () => {
+    setActionError(null);
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
     if (
       hasOwnPlan() &&
@@ -574,8 +587,7 @@ export function EblRetrofitWizard({
 
     const applied = applyCustomPlan(builtPlan.nodes, { edges: builtPlan.edges });
     if (!applied) {
-      notifyActionFeedback(
-        'error',
+      setActionError(
         'Der EBL-Plan wurde nicht erzeugt: Der aktuelle Plan enthält fest verdrahtete Leitungen. Löse die Fixierung und versuche es erneut.'
       );
       return;
@@ -594,14 +606,14 @@ export function EblRetrofitWizard({
         ? `EBL-Plan (${summary.eblModel.shortName}) erzeugt — bitte offene Trennrelais-Warnung im Warnzentrum beheben.`
         : `Geprüfter EBL-Umrüstungsplan (${summary.eblModel.shortName} + ${config.lifepo4CapacityAh} Ah LiFePO4) erzeugt.`
     );
-    onClose();
+    handleClose();
     requestAutoFit({ delayMs: 50 });
   };
 
   return (
     <AccessibleDialog
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title="EBL-Umrüstung planen"
       className="max-w-[920px]"
       showClose
@@ -629,99 +641,29 @@ export function EblRetrofitWizard({
       </div>
 
       {/* 4-Schritt-Fortschrittsleiste */}
-      <nav
-        aria-label="Schritte der EBL-Umrüstung"
-        data-testid="ebl-wizard-stepper"
-        className="shrink-0 border-b border-border bg-card px-4 py-2.5 sm:px-5 sm:py-3"
-      >
-        {/* Mobile (< 640px): Kompakter Fortschrittskopf mit vollem Schrittnamen */}
-        <div className="flex flex-col gap-2 sm:hidden" data-testid="ebl-mobile-stepper">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span
-              data-testid="ebl-mobile-step-label"
-              className="min-w-0 flex-1 text-xs leading-tight font-semibold text-foreground"
-            >
-              Schritt {step} von {EBL_WIZARD_STEPS.length} · {activeStepMeta.mobileLabel}
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
-              {EBL_WIZARD_STEPS.map((entry) => {
-                const isActive = step === entry.step;
-                const isCompleted = step > entry.step;
-                return (
-                  <button
-                    key={entry.step}
-                    type="button"
-                    data-testid={`ebl-mobile-step-btn-${entry.step}`}
-                    onClick={() => setStep(entry.step)}
-                    aria-label={`Schritt ${entry.step}: ${entry.mobileLabel}`}
-                    aria-current={isActive ? 'step' : undefined}
-                    className="flex min-h-11 min-w-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  >
-                    <span
-                      className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-semibold transition-colors ${
-                        isActive
-                          ? 'bg-primary text-primary-foreground'
-                          : isCompleted
-                            ? 'bg-moss text-on-signal'
-                            : 'bg-muted text-muted-foreground'
-                      }`}
-                    >
-                      {isCompleted ? <Check className="h-3 w-3" aria-hidden="true" /> : entry.step}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-300"
-              style={{ width: `${(step / EBL_WIZARD_STEPS.length) * 100}%` }}
-            />
-          </div>
-        </div>
+      <CadWizardStepper
+        steps={EBL_WIZARD_STEPS}
+        activeStep={step}
+        onSelectStep={goToStep}
+        ariaLabel="Schritte der EBL-Umrüstung"
+        variant="stacked-mobile"
+        testId="ebl-wizard-stepper"
+        navClassName="shrink-0 border-b border-border bg-card px-4 py-2.5 sm:px-5 sm:py-3"
+        mobileTestId="ebl-mobile-stepper"
+        mobileLabelTestId="ebl-mobile-step-label"
+        stepButtonTestIdPrefix="ebl-step-btn"
+        mobileStepButtonTestIdPrefix="ebl-mobile-step-btn"
+      />
 
-        {/* Desktop (>= 640px): Vollständige 4-Schritt-Leiste */}
-        <div className="hidden items-center justify-between gap-3 sm:flex">
-          {EBL_WIZARD_STEPS.map((entry, idx) => {
-            const isActive = step === entry.step;
-            const isCompleted = step > entry.step;
-            return (
-              <div key={entry.step} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none">
-                <button
-                  type="button"
-                  data-testid={`ebl-step-btn-${entry.step}`}
-                  onClick={() => setStep(entry.step)}
-                  aria-current={isActive ? 'step' : undefined}
-                  className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
-                      isActive
-                        ? 'bg-primary text-primary-foreground'
-                        : isCompleted
-                          ? 'bg-moss text-on-signal'
-                          : 'bg-muted text-muted-foreground'
-                    }`}
-                  >
-                    {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
-                  </span>
-                  <span
-                    className={`truncate text-sm font-medium ${
-                      isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
-                    }`}
-                  >
-                    {entry.title}
-                  </span>
-                </button>
-                {idx < EBL_WIZARD_STEPS.length - 1 && (
-                  <div className="h-px flex-1 bg-border" aria-hidden="true" />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </nav>
+      <InlineFeedbackBanner
+        testId="ebl-action-error"
+        message={actionError}
+        tone="error"
+        dismissLabel="Fehlermeldung schließen"
+        onDismiss={() => setActionError(null)}
+        resolveDismissFocus={resolveErrorDismissFocus}
+        className="shrink-0 border-b border-border bg-surface-panel px-4 py-2.5 sm:px-5"
+      />
 
       {/* 2-Spalten-Hauptbereich */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
@@ -733,7 +675,7 @@ export function EblRetrofitWizard({
             aria-expanded={mobilePreviewOpen}
             aria-controls="ebl-mobile-preview-panel"
             onClick={() => setMobilePreviewOpen((prev) => !prev)}
-            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+            className={`flex w-full items-center justify-between gap-2 rounded border px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
               summary.hasBlockingWarning
                 ? 'border-destructive/40 bg-destructive/10 text-foreground'
                 : warningChecklistCount > 0
@@ -814,21 +756,21 @@ export function EblRetrofitWizard({
                       key={model.id}
                       value={model.id as EblModelId}
                       data-testid={`ebl-model-${model.id}`}
-                      className="flex flex-col items-start rounded-lg border p-3 text-left"
+                      className="flex flex-col items-start rounded border p-3 text-left"
                       selectedClassName="border-primary bg-primary/5 ring-1 ring-primary/30"
-                      unselectedClassName="border-border bg-card hover:border-foreground/30"
+                      unselectedClassName="border-control-border bg-card hover:border-foreground"
                     >
                       <div className="flex w-full items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
                           <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                           {model.shortName}
                         </span>
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                           {model.chargerAmps} A
                         </span>
                       </div>
-                      <span className="mt-0.5 text-[11px] text-muted-foreground">{model.manufacturer}</span>
-                      <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+                      <span className="mt-0.5 text-xs text-muted-foreground">{model.manufacturer}</span>
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                         <span className="rounded border border-border bg-paper px-1.5 py-0.5 text-muted-foreground">
                           Internes Trennrelais
                         </span>
@@ -875,12 +817,12 @@ export function EblRetrofitWizard({
                         key={ah}
                         value={ah as EblCapacityAh}
                         data-testid={`ebl-capacity-${ah}`}
-                        className="flex min-h-12 flex-col items-center justify-center rounded-lg border px-2 py-2 text-center"
+                        className="flex min-h-12 flex-col items-center justify-center rounded border px-2 py-2 text-center"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         <span className="font-mono text-sm">{ah} Ah</span>
-                        <span className="text-[10px]">{formatFixedDe((ah * 12.8) / 1000, 1)} kWh</span>
+                        <span className="text-xs">{formatFixedDe((ah * 12.8) / 1000, 1)} kWh</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
@@ -902,12 +844,12 @@ export function EblRetrofitWizard({
                         key={amps}
                         value={amps as EblBoosterAmps}
                         data-testid={`ebl-booster-${amps}`}
-                        className="flex min-h-12 flex-col items-center justify-center rounded-lg border px-2 py-2 text-center"
+                        className="flex min-h-12 flex-col items-center justify-center rounded border px-2 py-2 text-center"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         <span className="font-mono text-sm">{amps === 0 ? 'Ohne' : `${amps} A`}</span>
-                        <span className="text-[10px]">
+                        <span className="text-xs">
                           {amps === 0
                             ? 'Nur EBL'
                             : amps === 30
@@ -974,22 +916,20 @@ export function EblRetrofitWizard({
                         key={opt.value}
                         value={opt.value as EblTrennrelaisMode}
                         data-testid={`ebl-trennrelais-${opt.value}`}
-                        className="flex flex-col items-start rounded-lg border px-3 py-2.5 text-left"
+                        className="flex flex-col items-start rounded border px-3 py-2.5 text-left"
                         selectedClassName={
                           opt.value === 'active'
                             ? 'border-destructive bg-destructive/10'
                             : 'border-primary bg-primary/5 ring-1 ring-primary/30'
                         }
-                        unselectedClassName="border-border bg-card hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card hover:border-foreground"
                       >
                         <span className="text-xs font-semibold text-foreground">{opt.title}</span>
-                        <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                          {opt.desc}
-                        </span>
+                        <span className="mt-0.5 text-xs leading-snug text-muted-foreground">{opt.desc}</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
-                  <p className="rounded border border-border bg-paper px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="rounded border border-border bg-paper px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                     <strong className="font-semibold text-foreground">Herstellerhinweis:</strong>{' '}
                     {summary.eblModel.trennrelaisHint} Konkrete Stecker-Pinbelegungen und Sicherungsplätze
                     entnimmst du verbindlich dem Herstellerhandbuch.
@@ -1023,14 +963,12 @@ export function EblRetrofitWizard({
                         key={opt.value}
                         value={opt.value as EblShuntMode}
                         data-testid={`ebl-shunt-${opt.value}`}
-                        className="flex flex-col items-start rounded-lg border px-3 py-2.5 text-left"
+                        className="flex flex-col items-start rounded border px-3 py-2.5 text-left"
                         selectedClassName="border-primary bg-primary/5 ring-1 ring-primary/30"
-                        unselectedClassName="border-border bg-card hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card hover:border-foreground"
                       >
                         <span className="text-xs font-semibold text-foreground">{opt.title}</span>
-                        <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                          {opt.desc}
-                        </span>
+                        <span className="mt-0.5 text-xs leading-snug text-muted-foreground">{opt.desc}</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
@@ -1071,9 +1009,9 @@ export function EblRetrofitWizard({
                         key={wp}
                         value={wp as EblSolarWp}
                         data-testid={`ebl-solar-${wp}`}
-                        className="flex min-h-11 items-center justify-center rounded-lg border px-2 py-2 font-mono text-xs"
+                        className="flex min-h-11 items-center justify-center rounded border px-2 py-2 font-mono text-xs"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         {wp === 0 ? 'Ohne Solar' : `${wp} Wp`}
                       </RadioCardOption>
@@ -1081,7 +1019,7 @@ export function EblRetrofitWizard({
                   </RadioCardGroup>
                 </div>
 
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded border border-border bg-card px-3 py-2.5 text-xs text-foreground">
                   <input
                     type="checkbox"
                     data-testid="ebl-shore-toggle"
@@ -1110,9 +1048,9 @@ export function EblRetrofitWizard({
                         key={watts}
                         value={watts as EblInverterWatts}
                         data-testid={`ebl-inverter-${watts}`}
-                        className="flex min-h-11 items-center justify-center rounded-lg border px-2 py-2 font-mono text-xs"
+                        className="flex min-h-11 items-center justify-center rounded border px-2 py-2 font-mono text-xs"
                         selectedClassName="border-primary bg-primary/10 font-semibold text-foreground"
-                        unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
+                        unselectedClassName="border-control-border bg-card text-muted-foreground hover:border-foreground"
                       >
                         {watts === 0 ? 'Ohne' : `${watts} W`}
                       </RadioCardOption>
@@ -1121,7 +1059,7 @@ export function EblRetrofitWizard({
                 </div>
 
                 {config.inverterWatts > 0 && config.keepShorePower && (
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded border border-border bg-card px-3 py-2.5 text-xs text-foreground">
                     <input
                       type="checkbox"
                       data-testid="ebl-nvs-toggle"
@@ -1141,7 +1079,7 @@ export function EblRetrofitWizard({
             {/* Kompakte Konfigurations-Zusammenfassung */}
             <div
               data-testid="ebl-summary-pill"
-              className="mt-auto flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground"
+              className="mt-auto flex flex-wrap items-center gap-2 rounded border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
             >
               <span className="font-semibold text-foreground">{summary.eblModel.shortName}</span>
               <span aria-hidden="true">·</span>
@@ -1179,7 +1117,7 @@ export function EblRetrofitWizard({
                 >
                   Prüf-Checkliste
                 </h3>
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   {okChecklistCount}/{summary.checklist.length} OK
                 </span>
               </div>
@@ -1205,7 +1143,7 @@ export function EblRetrofitWizard({
               variant="outline"
               size="sm"
               data-testid="ebl-wizard-back"
-              onClick={() => setStep((s) => (s > 1 ? ((s - 1) as EblWizardStep) : s))}
+              onClick={() => goToStep(step > 1 ? ((step - 1) as EblWizardStep) : step)}
               className="gap-1.5 text-xs sm:text-sm"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -1217,7 +1155,7 @@ export function EblRetrofitWizard({
               variant="ghost"
               size="sm"
               data-testid="ebl-wizard-cancel"
-              onClick={onClose}
+              onClick={handleClose}
               className="text-xs sm:text-sm"
             >
               Abbrechen
@@ -1232,7 +1170,7 @@ export function EblRetrofitWizard({
               variant="outline"
               size="sm"
               data-testid="ebl-wizard-next"
-              onClick={() => setStep((s) => (s < 4 ? ((s + 1) as EblWizardStep) : s))}
+              onClick={() => goToStep(step < 4 ? ((step + 1) as EblWizardStep) : step)}
               className="gap-1.5 bg-primary text-xs text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground sm:bg-surface-raised sm:text-sm sm:text-ink sm:hover:bg-surface-hover sm:hover:text-ink"
             >
               Weiter
@@ -1251,7 +1189,7 @@ export function EblRetrofitWizard({
             {summary.hasBlockingWarning ? (
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             ) : (
-              <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             )}
             {summary.hasBlockingWarning ? 'Entwurf mit Warnung erzeugen' : 'Geprüften Schaltplan erzeugen'}
           </Button>

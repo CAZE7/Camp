@@ -10,6 +10,7 @@ import {
   CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
+  CalculatorStaleBanner,
   SystemVoltageSelect,
 } from './CalculatorPrimitives';
 import {
@@ -25,10 +26,12 @@ import {
   useSyncCalculatorQuery,
 } from './queryParams';
 import { SizingHandoffFooter } from './SizingHandoffFooter';
+import { useLastValidCalculation } from './useLastValidCalculation';
 import { Label } from '@/components/ui/label';
 import { SYSTEM_VOLTAGES, type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
 import { VDE_SIZES, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import { useAppStore } from '@/lib/store';
+import { cn } from '@/lib/utils';
 
 /**
  * components/rechner/SpannungsabfallRechner.tsx — bewertet eine vorhandene
@@ -48,8 +51,13 @@ const VERDICT_LABEL: Record<VoltageDropResult['verdict'], string> = {
   kritisch: `kritisch (> ${VOLTAGE_DROP_PCT_CRITICAL} %)`,
 };
 
-type State =
-  { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: VoltageDropResult };
+interface ValidSnapshot {
+  readonly result: VoltageDropResult;
+  readonly currentA: number;
+  readonly lengthM: number;
+  readonly section: number;
+  readonly shareQuery: string;
+}
 
 const VOLTAGE_DROP_PRESETS: readonly {
   readonly id: string;
@@ -110,36 +118,69 @@ export function SpannungsabfallRechner() {
   const section = Number(crossSection);
   const systemVoltageV = Number(voltage);
 
-  const isEmpty = currentRaw.trim() === '' || lengthRaw.trim() === '';
-  const currentError = isEmpty
+  const allEmpty = currentRaw.trim() === '' && lengthRaw.trim() === '';
+
+  const currentError = allEmpty
     ? undefined
     : calculatorFieldError(currentRaw, 'Der Betriebsstrom', VOLTAGE_DROP_BOUNDS.currentA, 'A');
-  const lengthError = isEmpty
+
+  const lengthError = allEmpty
     ? undefined
     : calculatorFieldError(lengthRaw, 'Die einfache Leitungslänge', VOLTAGE_DROP_BOUNDS.lengthM, 'm');
+
   const errorSummary = summarizeFieldErrors([currentError, lengthError]);
 
-  let state: State;
-  if (isEmpty) {
-    state = { kind: 'empty' };
-  } else if (errorSummary !== undefined || current === null || length === null) {
-    state = { kind: 'invalid', message: errorSummary ?? 'Bitte für Strom und Länge Zahlen eingeben.' };
-  } else {
-    state = { kind: 'result', result: voltageDropFor(current, length, section, systemVoltageV) };
-  }
+  const currentValid: ValidSnapshot | null = useMemo(() => {
+    if (allEmpty || errorSummary !== undefined || current === null || length === null) {
+      return null;
+    }
+    return {
+      result: voltageDropFor(current, length, section, systemVoltageV),
+      currentA: current,
+      lengthM: length,
+      section,
+      shareQuery: serializeVoltageDropQuery({
+        currentA: current,
+        lengthM: length,
+        crossSectionMm2: section,
+        systemVoltageV,
+      }),
+    };
+  }, [allEmpty, current, errorSummary, length, section, systemVoltageV]);
 
-  const shareQuery =
-    state.kind === 'result' && current !== null && length !== null
-      ? serializeVoltageDropQuery({
-          currentA: current,
-          lengthM: length,
-          crossSectionMm2: section,
-          systemVoltageV,
-        })
-      : null;
+  useSyncCalculatorQuery(currentValid?.shareQuery ?? null, hasUserEdited);
 
-  useSyncCalculatorQuery(shareQuery, hasUserEdited);
+  const { displayedSnapshot, isStale, panelState, preserveLastValid } = useLastValidCalculation({
+    allEmpty,
+    currentValid,
+    invalidMessage: errorSummary ?? 'Bitte Eingaben vervollständigen.',
+  });
 
+  const handleCurrentChange = (next: string) => {
+    preserveLastValid();
+    setCurrentRaw(next);
+  };
+
+  const handleLengthChange = (next: string) => {
+    preserveLastValid();
+    setLengthRaw(next);
+  };
+
+  const handleCrossSectionChange = (next: string) => {
+    preserveLastValid();
+    setCrossSection(next);
+  };
+
+  const handleVoltageChange = (next: string) => {
+    preserveLastValid();
+    setVoltage(next);
+  };
+
+  const isOutOfRange =
+    displayedSnapshot !== null &&
+    (displayedSnapshot.result.exceedsStandardRange ||
+      displayedSnapshot.result.recommendedCrossSectionMm2 === null);
+  const transferDisabled = isOutOfRange || isStale;
   return (
     <CalculatorShell
       inputs={
@@ -154,6 +195,7 @@ export function SpannungsabfallRechner() {
                 crossSection === preset.crossSection &&
                 voltage === preset.voltage,
               onSelect: () => {
+                preserveLastValid();
                 setCurrentRaw(String(preset.currentA));
                 setLengthRaw(String(preset.lengthM));
                 setCrossSection(preset.crossSection);
@@ -169,7 +211,7 @@ export function SpannungsabfallRechner() {
             max={VOLTAGE_DROP_BOUNDS.currentA.max}
             step="0.1"
             value={currentRaw}
-            onChange={setCurrentRaw}
+            onChange={handleCurrentChange}
             error={currentError}
             hint="Nennstrom des Verbrauchers oder Summe eines Strangs."
             placeholder="z. B. 10"
@@ -182,21 +224,21 @@ export function SpannungsabfallRechner() {
             max={VOLTAGE_DROP_BOUNDS.lengthM.max}
             step="0.1"
             value={lengthRaw}
-            onChange={setLengthRaw}
+            onChange={handleLengthChange}
             error={lengthError}
             hint="Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken im Faktor 2."
             placeholder="z. B. 5"
           />
 
           <div className="grid grid-cols-2 gap-4">
-            <SystemVoltageSelect id="spannung-spannung" value={voltage} onChange={setVoltage} />
+            <SystemVoltageSelect id="spannung-spannung" value={voltage} onChange={handleVoltageChange} />
 
             <div className="space-y-2">
               <Label htmlFor="spannung-querschnitt">Vorhandener Querschnitt in mm²</Label>
               <select
                 id="spannung-querschnitt"
                 value={crossSection}
-                onChange={(event) => setCrossSection(event.target.value)}
+                onChange={(event) => handleCrossSectionChange(event.target.value)}
                 className={CALCULATOR_SELECT_CLASS}
               >
                 {VDE_SIZES.map((size) => (
@@ -212,67 +254,84 @@ export function SpannungsabfallRechner() {
       }
       result={
         <CalculatorResultPanel
-          state={state}
+          state={panelState}
           emptyMessage="Strom, Länge und Querschnitt eintragen — der Rechner nennt den Spannungsfall und ordnet ihn ein."
         >
-          {state.kind === 'result' && (
+          {displayedSnapshot !== null && (
             <div className="space-y-4">
-              <div>
-                <p className="panel-title">Spannungsfall der Leitung</p>
-                <p className="font-mono text-2xl font-semibold text-ink">
-                  {formatFixedDe(state.result.dropV, 2)} V · {formatFixedDe(state.result.dropPercent, 2)} %
-                </p>
-                <p className="mt-1 text-base text-ink-soft">{VERDICT_LABEL[state.result.verdict]}</p>
+              {isStale && <CalculatorStaleBanner />}
+
+              <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
+                <div>
+                  <p className="panel-title">Spannungsfall der Leitung</p>
+                  <p
+                    className={cn(
+                      'font-mono text-2xl font-semibold tabular-nums',
+                      isStale ? 'text-ink-soft' : 'text-ink'
+                    )}
+                  >
+                    {formatFixedDe(displayedSnapshot.result.dropV, 2)} V ·{' '}
+                    {formatFixedDe(displayedSnapshot.result.dropPercent, 2)} %
+                  </p>
+                  <p className="mt-1 text-base text-ink-soft">
+                    {VERDICT_LABEL[displayedSnapshot.result.verdict]}
+                  </p>
+                </div>
+
+                <CalculatorMetricList
+                  stale={isStale}
+                  items={[
+                    [
+                      'Empfehlung für diese Strecke',
+                      displayedSnapshot.result.recommendedCrossSectionMm2 === null
+                        ? displayedSnapshot.result.voltageDropRequiresBeyondStandard
+                          ? 'außerhalb der Normreihe'
+                          : 'außerhalb der Belastbarkeitstabelle'
+                        : `${formatFixedDe(displayedSnapshot.result.recommendedCrossSectionMm2, 1)} mm²`,
+                    ],
+                    [
+                      'Planungsgrenze',
+                      `${formatFixedDe(displayedSnapshot.result.allowedDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % (${formatFixedDe(displayedSnapshot.result.systemVoltageV, 0)} V)`,
+                    ],
+                  ]}
+                />
+
+                {(displayedSnapshot.result.exceedsPlanLimit ||
+                  displayedSnapshot.result.exceedsStandardRange) && (
+                  <p className="text-base text-signal">
+                    {displayedSnapshot.result.recommendedCrossSectionMm2 === null
+                      ? displayedSnapshot.result.exceedsPlanLimit
+                        ? 'Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
+                        : 'Der Betriebsstrom liegt über der hinterlegten Belastbarkeitstabelle. Keine modellierte Normgröße kann für den Schaltplan übernommen werden: Leitung teilen, Strom senken oder eine höhere Systemspannung prüfen.'
+                      : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
+                  </p>
+                )}
               </div>
 
-              <CalculatorMetricList
-                items={[
-                  [
-                    'Empfehlung für diese Strecke',
-                    state.result.recommendedCrossSectionMm2 === null
-                      ? state.result.voltageDropRequiresBeyondStandard
-                        ? 'außerhalb der Normreihe'
-                        : 'außerhalb der Belastbarkeitstabelle'
-                      : `${formatFixedDe(state.result.recommendedCrossSectionMm2, 1)} mm²`,
-                  ],
-                  [
-                    'Planungsgrenze',
-                    `${formatFixedDe(state.result.allowedDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % (${formatFixedDe(state.result.systemVoltageV, 0)} V)`,
-                  ],
-                ]}
+              <SizingHandoffFooter
+                primaryLabel="Für Schaltplan-Kabel vormerken"
+                summary={
+                  isOutOfRange
+                    ? 'Außerhalb der Standard-Normreihe — Übergabe an den Schaltplan deaktiviert, der Link kann weiterhin geteilt werden.'
+                    : `Übernimmt ${formatFixedDe(displayedSnapshot.result.recommendedCrossSectionMm2!, 1)} mm² (${formatFixedDe(displayedSnapshot.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`
+                }
+                shareQuery={displayedSnapshot.shareQuery}
+                transferDisabled={transferDisabled}
+                onTransfer={() => {
+                  if (transferDisabled) return;
+                  useAppStore.getState().setSizingHandoff('voltageDrop', {
+                    currentA: displayedSnapshot.currentA,
+                    lengthM: displayedSnapshot.lengthM,
+                    crossSectionMm2: displayedSnapshot.section,
+                    dropV: displayedSnapshot.result.dropV,
+                    dropPercent: displayedSnapshot.result.dropPercent,
+                    recommendedCrossSectionMm2: displayedSnapshot.result.recommendedCrossSectionMm2,
+                    verdict: displayedSnapshot.result.verdict,
+                    systemVoltageV: displayedSnapshot.result.systemVoltageV,
+                    updatedAt: Date.now(),
+                  });
+                }}
               />
-
-              {(state.result.exceedsPlanLimit || state.result.exceedsStandardRange) && (
-                <p className="text-base text-signal">
-                  {state.result.recommendedCrossSectionMm2 === null
-                    ? state.result.exceedsPlanLimit
-                      ? 'Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
-                      : 'Der Betriebsstrom liegt über der hinterlegten Belastbarkeitstabelle. Keine modellierte Normgröße kann für den Schaltplan übernommen werden: Leitung teilen, Strom senken oder eine höhere Systemspannung prüfen.'
-                    : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
-                </p>
-              )}
-
-              {!state.result.exceedsStandardRange && state.result.recommendedCrossSectionMm2 !== null && (
-                <SizingHandoffFooter
-                  primaryLabel="Für Schaltplan-Kabel vormerken"
-                  summary={`Übernimmt ${formatFixedDe(state.result.recommendedCrossSectionMm2, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
-                  shareQuery={shareQuery ?? ''}
-                  onTransfer={() => {
-                    if (current === null || length === null) return;
-                    useAppStore.getState().setSizingHandoff('voltageDrop', {
-                      currentA: current,
-                      lengthM: length,
-                      crossSectionMm2: section,
-                      dropV: state.result.dropV,
-                      dropPercent: state.result.dropPercent,
-                      recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
-                      verdict: state.result.verdict,
-                      systemVoltageV: state.result.systemVoltageV,
-                      updatedAt: Date.now(),
-                    });
-                  }}
-                />
-              )}
             </div>
           )}
         </CalculatorResultPanel>

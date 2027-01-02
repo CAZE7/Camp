@@ -12,12 +12,21 @@
  * Knoten-Graphen würde an jeder Last vorbeilaufen und jedes Schutzorgan hinter
  * ihr »finden« — genau der Fehler, den die Port-Sicht ausschließt.
  *
- * Richtungsregel (eine Zeile, viel Bedeutung):
- *   - An einem **Quell-Port** (role `source`) bewegt sich die Suche nur
- *     bauteilintern weiter — dort tritt der Strom aus dem Bauteil aus.
- *   - An einem **Ziel-Port** (role `target`) geht es nur die ankommende
- *     Leitung rückwärts — dort tritt der Strom in das Bauteil ein.
- * Damit ist »aufwärts« eindeutig definiert, ohne Heuristik.
+ * Richtungsunabhängige, quellensuchende Traversierung:
+ *   - Die Suche startet ungerichtet an beiden Endpunkten (`cable.from.key` und
+ *     `cable.to.key`), schließt `cable.edgeId` selbst aus und ignoriert
+ *     `chassis`-Kanten.
+ *   - Sowohl interne Durchführungen (`series`) als auch andere Leitungen
+ *     (`cable`) werden in beide Richtungen begangen, unabhängig von der
+ *     visuellen Zeichenrichtung (`port.role === 'source' | 'target'`).
+ *   - Der erkundete Teilgraph wird auf Ports und Leitungen beschnitten, die auf
+ *     einem Vorwärtspfad zu einer erreichten elektrischen Versorgung liegen
+ *     (`SOURCE`-Komponenten sowie `AC_LV`-Ausgangsports von `CONVERTER`-Knoten
+ *     bei `AC_LV`-Leitungen). Geschwisterabzweige und nachgelagerte Leitungen
+ *     werden dadurch niemals als vorgelagert gemeldet.
+ *   - Ist keine Versorgung erreichbar (z. B. isoliertes Sicherung→Last-Paar),
+ *     greift ein Fallback, das `PROTECTION`-Knoten am Nicht-`LOAD`-Endpunkt
+ *     meldet, ohne in `LOAD`-Knoten einzutauchen.
  *
  * Kein stiller Ersatz: Fehlt eine Kabellänge auf dem Weg, ist `lengthToSourceM`
  * `null` und `lengthUnknown` `true` (die AMP-003-Regel meldet dann UNPROVABLE,
@@ -27,7 +36,14 @@
 import type { PassContext } from './context';
 import { isOvercurrentProtection, type OvercurrentProtectionDevice } from './deviceClasses';
 import { behaviorOf, labelOfNode } from './graph';
-import type { CableModel, ConductionGraph, PortKey, ProtectionPlacement } from './types';
+import type {
+  CableModel,
+  CircuitComponent,
+  ConductionGraph,
+  PortKey,
+  PortRef,
+  ProtectionPlacement,
+} from './types';
 import { buildPortGraph, type PortGraph } from './topology';
 
 /**
@@ -59,9 +75,68 @@ export interface UpstreamChain {
   lengthUnknown: boolean;
   /** Ports, an denen die Suche endete (Diagnose/Report). */
   reachedPorts: readonly PortKey[];
+  /** Endpunkte von `cable`, die auf dem beschnittenen Aufwärtspfad zur Versorgung liegen. */
+  upstreamEndpointKeys?: readonly PortKey[];
 }
 
 const portSortKey = (port: { key: string }): string => port.key;
+
+type SupplyGoalKind = 'source' | 'converter-ac-output' | 'converter-dc-output';
+
+function supplyGoalKindOf(
+  component: CircuitComponent,
+  port: PortRef,
+  cable: CableModel
+): SupplyGoalKind | null {
+  if (component.behavior.kind === 'SOURCE') return 'source';
+  if (
+    cable.domain === 'AC_LV' &&
+    component.behavior.kind === 'CONVERTER' &&
+    component.behavior.outputDomain === 'AC_LV' &&
+    port.handleId !== 'ac_in' &&
+    (port.domain === 'AC_LV' || port.handleId === 'ac_out')
+  ) {
+    return 'converter-ac-output';
+  }
+  if (
+    cable.domain === 'DC_ELV' &&
+    component.behavior.kind === 'CONVERTER' &&
+    component.behavior.dcOutputSource === true &&
+    (port.handleId === 'dc_out_plus' || port.handleId === 'dc_out_minus')
+  ) {
+    return 'converter-dc-output';
+  }
+  return null;
+}
+
+function sortUpstreamDevices(devices: readonly UpstreamDevice[]): UpstreamDevice[] {
+  return [...devices].sort((a, b) => {
+    const byDistance =
+      (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) - (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
+    if (byDistance !== 0) return byDistance;
+    return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
+  });
+}
+
+function nodeProtectionDevice(
+  graph: ConductionGraph,
+  component: CircuitComponent,
+  distanceFromStartM: number | null
+): UpstreamDevice | null {
+  if (component.behavior.kind !== 'PROTECTION') return null;
+  return {
+    placement: {
+      device: component.behavior.device,
+      host: 'node',
+      hostId: component.nodeId,
+      positionFromSourceM: null,
+      assumedAtSource: false,
+    },
+    hostId: component.nodeId,
+    distanceFromStartM,
+    label: labelOfNode(graph, component.nodeId),
+  };
+}
 
 /**
  * Sucht alle Schutzorgane zwischen einer Leitung und der nächsten Quelle.
@@ -75,105 +150,280 @@ export function upstreamChain(
   portGraph: PortGraph,
   cable: CableModel
 ): UpstreamChain {
-  const visited = new Set<PortKey>([cable.from.key]);
-  const devices: UpstreamDevice[] = [];
-  const sourceNodeIds: string[] = [];
-  const reachedPorts: PortKey[] = [];
-  let lengthToSourceM: number | null = 0;
-  let lengthUnknown = false;
+  const seedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
+    .filter((key) => {
+      const port = portGraph.ports.get(key);
+      return Boolean(port && graph.components.has(port.nodeId));
+    })
+    .sort();
 
-  interface State {
-    key: PortKey;
-    distanceM: number;
-    unknown: boolean;
+  interface ForwardEdge {
+    from: PortKey;
+    to: PortKey;
+    kind: 'series' | 'cable';
+    cableId: string | null;
   }
-  const queue: State[] = [{ key: cable.from.key, distanceM: 0, unknown: false }];
-  let head = 0;
 
-  while (head < queue.length) {
-    const state = queue[head];
-    head += 1;
-    if (!state) continue;
-    const port = portGraph.ports.get(state.key);
-    const component = port ? graph.components.get(port.nodeId) : undefined;
-    if (!port || !component) continue;
+  const seedSet = new Set<PortKey>(seedKeys);
+  const hops = new Map<PortKey, number>();
+  const goalKindByPort = new Map<PortKey, SupplyGoalKind>();
+  const incomingForward = new Map<PortKey, ForwardEdge[]>();
+  const queue: PortKey[] = [];
 
-    // Quelle erreicht? Dann ist der Weg zu Ende (Batterien leiten nicht intern).
-    if (component.behavior.kind === 'SOURCE') {
-      if (!sourceNodeIds.includes(port.nodeId)) sourceNodeIds.push(port.nodeId);
-      reachedPorts.push(state.key);
-      if (lengthToSourceM !== null) {
-        lengthToSourceM = Math.max(lengthToSourceM, state.distanceM);
-        if (state.unknown) lengthToSourceM = null;
-      }
-      if (state.unknown) lengthUnknown = true;
+  const addForwardEdge = (edge: ForwardEdge): void => {
+    const list = incomingForward.get(edge.to);
+    if (list) list.push(edge);
+    else incomingForward.set(edge.to, [edge]);
+  };
+
+  for (const key of seedKeys) {
+    hops.set(key, 0);
+    queue.push(key);
+  }
+
+  // 1. Ungerichtete Vorwärts-BFS ab beiden Endpunkten (ohne `cable.edgeId` und `chassis`).
+  for (const currentKey of queue) {
+    const currentPort = portGraph.ports.get(currentKey);
+    const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
+    if (!currentPort || !currentComponent) continue;
+
+    const currentGoal = supplyGoalKindOf(currentComponent, currentPort, cable);
+    if (currentGoal !== null) {
+      goalKindByPort.set(currentKey, currentGoal);
+      // An einer Versorgung endet die Suche — niemals durch eine Quelle in
+      // andere Abzweige weiterlaufen.
       continue;
     }
 
-    if (component.behavior.kind === 'PROTECTION' && port.role === 'source') {
-      devices.push({
-        placement: {
-          device: component.behavior.device,
-          host: 'node',
-          hostId: component.nodeId,
-          positionFromSourceM: null,
-          assumedAtSource: false,
-        },
-        hostId: component.nodeId,
-        distanceFromStartM: state.unknown ? null : state.distanceM,
-        label: labelOfNode(graph, component.nodeId),
-      });
-    }
-
-    const outgoing = portGraph.adjacency.get(state.key) ?? [];
-
+    const currentHop = hops.get(currentKey) ?? 0;
+    // Niemals zwei aufeinanderfolgende bauteilinterne `series`-Kanten begehen:
+    // reguläre Bauteile sind im Port-Graphen bereits als Clique modelliert (max.
+    // 1 `series`-Schritt), und ein verriegelter Umschalter (`TRANSFER_SWITCH` /
+    // NVS) darf niemals transitiv über `ac_shore_in → ac_out → ac_inv_in`
+    // überbrückt werden.
+    const currentCanTakeSeries =
+      seedSet.has(currentKey) ||
+      (incomingForward.get(currentKey)?.some((edge) => edge.kind === 'cable') ?? false);
+    const outgoing = portGraph.adjacency.get(currentKey) ?? [];
     for (const edge of outgoing) {
-      if (port.role === 'source') {
-        // Nur bauteilinterne Durchführung (gleiche Polarität) ist ein Aufwärtsschritt.
-        if (edge.kind !== 'series') continue;
-        if (visited.has(edge.to)) continue;
-        visited.add(edge.to);
-        queue.push({ key: edge.to, distanceM: state.distanceM, unknown: state.unknown });
-        continue;
+      if (edge.kind === 'chassis') continue;
+      if (edge.kind === 'series' && !currentCanTakeSeries) continue;
+      if (edge.kind === 'cable') {
+        if (!edge.cableId || edge.cableId === cable.edgeId || !graph.cableById.has(edge.cableId)) continue;
       }
-      // Ziel-Port: nur die ankommende Leitung rückwärts.
-      if (edge.kind !== 'cable' || !edge.cableId) continue;
-      const traversed = graph.cableById.get(edge.cableId);
-      if (!traversed || traversed.edgeId === cable.edgeId) continue;
-      const next = traversed.from;
-      const unknown = state.unknown || traversed.lengthM === null;
-      const step = traversed.lengthM === null ? 0 : traversed.lengthM;
-      for (const placement of traversed.protections) {
-        devices.push({
-          placement,
-          hostId: traversed.edgeId,
-          // `unknown` (nicht `state.unknown`): Fehlt die Länge DIESER Leitung,
-          // ist auch der Abstand dieses Organs unbekannt — eine 0 m wäre eine
-          // erfundene Messung.
-          distanceFromStartM: unknown ? null : state.distanceM + step,
-          label: `${labelOfNode(graph, traversed.from.nodeId)} → ${labelOfNode(graph, traversed.to.nodeId)}`,
-        });
+      const nextPort = portGraph.ports.get(edge.to);
+      const nextComponent = nextPort ? graph.components.get(nextPort.nodeId) : undefined;
+      if (!nextPort || !nextComponent) continue;
+
+      const nextGoal = supplyGoalKindOf(nextComponent, nextPort, cable);
+      const knownHop = hops.get(edge.to);
+      if (knownHop === undefined) {
+        hops.set(edge.to, currentHop + 1);
+        queue.push(edge.to);
+        addForwardEdge({ from: currentKey, to: edge.to, kind: edge.kind, cableId: edge.cableId });
+      } else if (nextGoal !== null || currentHop < knownHop) {
+        addForwardEdge({ from: currentKey, to: edge.to, kind: edge.kind, cableId: edge.cableId });
       }
-      if (visited.has(next.key)) continue;
-      visited.add(next.key);
-      queue.push({ key: next.key, distanceM: state.distanceM + step, unknown });
     }
   }
 
-  const sorted = [...devices].sort((a, b) => {
-    const byDistance =
-      (a.distanceFromStartM ?? Number.POSITIVE_INFINITY) - (b.distanceFromStartM ?? Number.POSITIVE_INFINITY);
-    if (byDistance !== 0) return byDistance;
-    return `${a.hostId}:${a.label}`.localeCompare(`${b.hostId}:${b.label}`);
+  // 2. Fallback, wenn keine elektrische Versorgung erreichbar ist (z. B. isoliertes
+  // Sicherung→Last-Paar ohne Batterie): melde `PROTECTION`-Knoten am Nicht-`LOAD`-Endpunkt,
+  // ohne in `LOAD`-Knoten einzutauchen.
+  if (goalKindByPort.size === 0) {
+    const fallbackByNode = new Map<string, UpstreamDevice>();
+    for (const endpoint of [cable.from, cable.to]) {
+      const component = graph.components.get(endpoint.nodeId);
+      if (!component || component.behavior.kind === 'LOAD') continue;
+      const entry = nodeProtectionDevice(graph, component, 0);
+      if (entry && !fallbackByNode.has(component.nodeId)) {
+        fallbackByNode.set(component.nodeId, entry);
+      }
+    }
+    return {
+      devices: sortUpstreamDevices([...fallbackByNode.values()]),
+      sourceNodeIds: [],
+      lengthToSourceM: 0,
+      lengthUnknown: false,
+      reachedPorts: [],
+      upstreamEndpointKeys: [],
+    };
+  }
+
+  // 3. Rückwärts-Beschneidung ab allen erreichten Versorgungszielen: behält genau
+  // jene Ports und Vorwärtskanten, die auf einem Pfad zu einer Versorgung liegen.
+  const keptPorts = new Set<PortKey>();
+  const backQueue: PortKey[] = [...goalKindByPort.keys()].sort();
+  for (const goalKey of backQueue) keptPorts.add(goalKey);
+
+  for (const targetKey of backQueue) {
+    for (const edge of incomingForward.get(targetKey) ?? []) {
+      if (!keptPorts.has(edge.from)) {
+        keptPorts.add(edge.from);
+        backQueue.push(edge.from);
+      }
+    }
+  }
+
+  const keptOutgoing = new Map<PortKey, ForwardEdge[]>();
+  for (const targetKey of keptPorts) {
+    for (const edge of incomingForward.get(targetKey) ?? []) {
+      const list = keptOutgoing.get(edge.from);
+      if (list) list.push(edge);
+      else keptOutgoing.set(edge.from, [edge]);
+    }
+  }
+
+  // 4. Strenge topologische Reihenfolge auf dem beschnittenen DAG:
+  // Nicht-Ziele nach steigender Hop-Tiefe, Versorgungsziele am Schluss.
+  const topoOrder = [...keptPorts].sort((a, b) => {
+    const aGoal = goalKindByPort.has(a) ? 1 : 0;
+    const bGoal = goalKindByPort.has(b) ? 1 : 0;
+    if (aGoal !== bGoal) return aGoal - bGoal;
+    const hopDiff = (hops.get(a) ?? 0) - (hops.get(b) ?? 0);
+    if (hopDiff !== 0) return hopDiff;
+    return a.localeCompare(b);
   });
 
+  const minDistM = new Map<PortKey, number>();
+  const hasUnknown = new Map<PortKey, boolean>();
+
+  for (const key of seedKeys) {
+    if (!keptPorts.has(key)) continue;
+    minDistM.set(key, 0);
+    hasUnknown.set(key, false);
+  }
+
+  const protectionByNodeId = new Map<
+    string,
+    { component: CircuitComponent; distM: number; unknown: boolean }
+  >();
+  const cableProtectionByEdgeId = new Map<
+    string,
+    { traversed: CableModel; distM: number; unknown: boolean }
+  >();
+
+  for (const currentKey of topoOrder) {
+    const currentDist = minDistM.get(currentKey);
+    if (currentDist === undefined) continue;
+    const currentUnknown = hasUnknown.get(currentKey) ?? false;
+    const currentPort = portGraph.ports.get(currentKey);
+    const currentComponent = currentPort ? graph.components.get(currentPort.nodeId) : undefined;
+
+    if (currentComponent?.behavior.kind === 'PROTECTION') {
+      const existing = protectionByNodeId.get(currentComponent.nodeId);
+      if (!existing || (!currentUnknown && (existing.unknown || currentDist < existing.distM))) {
+        protectionByNodeId.set(currentComponent.nodeId, {
+          component: currentComponent,
+          distM: currentDist,
+          unknown: currentUnknown,
+        });
+      }
+    }
+
+    for (const edge of keptOutgoing.get(currentKey) ?? []) {
+      let nextDist = currentDist;
+      let nextUnknown = currentUnknown;
+      if (edge.kind === 'cable' && edge.cableId) {
+        const traversed = graph.cableById.get(edge.cableId);
+        if (!traversed) continue;
+        const step = traversed.lengthM === null ? 0 : traversed.lengthM;
+        nextDist = currentDist + step;
+        nextUnknown = currentUnknown || traversed.lengthM === null;
+
+        if (traversed.protections.length > 0 && !cableProtectionByEdgeId.has(traversed.edgeId)) {
+          cableProtectionByEdgeId.set(traversed.edgeId, {
+            traversed,
+            distM: nextDist,
+            unknown: nextUnknown,
+          });
+        }
+      }
+
+      const prevDist = minDistM.get(edge.to);
+      if (prevDist === undefined || nextDist < prevDist) {
+        minDistM.set(edge.to, nextDist);
+      }
+      hasUnknown.set(edge.to, (hasUnknown.get(edge.to) ?? false) || nextUnknown);
+    }
+  }
+
+  const devices: UpstreamDevice[] = [];
+  for (const { component, distM, unknown } of protectionByNodeId.values()) {
+    const entry = nodeProtectionDevice(graph, component, unknown ? null : distM);
+    if (entry) devices.push(entry);
+  }
+  for (const { traversed, distM, unknown } of cableProtectionByEdgeId.values()) {
+    const label = `${labelOfNode(graph, traversed.from.nodeId)} → ${labelOfNode(graph, traversed.to.nodeId)}`;
+    for (const placement of traversed.protections) {
+      devices.push({
+        placement,
+        hostId: traversed.edgeId,
+        distanceFromStartM: unknown ? null : distM,
+        label,
+      });
+    }
+  }
+
+  const sourceNodeIds = new Set<string>();
+  const reachedPorts: PortKey[] = [];
+  const supplyDistByNodeId = new Map<string, number>();
+  let lengthUnknown = false;
+
+  for (const [goalKey, kind] of goalKindByPort.entries()) {
+    const dist = minDistM.get(goalKey);
+    const port = portGraph.ports.get(goalKey);
+    if (dist === undefined || !port) continue;
+    if (hasUnknown.get(goalKey)) lengthUnknown = true;
+    if (kind === 'source') {
+      sourceNodeIds.add(port.nodeId);
+      reachedPorts.push(goalKey);
+    }
+    const prevSupplyDist = supplyDistByNodeId.get(port.nodeId);
+    if (prevSupplyDist === undefined || dist < prevSupplyDist) {
+      supplyDistByNodeId.set(port.nodeId, dist);
+    }
+  }
+
+  let lengthToSourceM: number | null = 0;
+  if (lengthUnknown) {
+    lengthToSourceM = null;
+  } else {
+    for (const dist of supplyDistByNodeId.values()) {
+      lengthToSourceM = Math.max(lengthToSourceM, dist);
+    }
+  }
+
+  const upstreamEndpointKeys = seedKeys.filter((key) => keptPorts.has(key));
+
   return {
-    devices: sorted,
+    devices: sortUpstreamDevices(devices),
     sourceNodeIds: [...sourceNodeIds].sort(),
-    lengthToSourceM: lengthUnknown ? null : lengthToSourceM,
+    lengthToSourceM,
     lengthUnknown,
     reachedPorts: [...reachedPorts].sort(),
+    upstreamEndpointKeys,
   };
+}
+
+/**
+ * Prüft, ob ein dem Aufwärtspfad zugewandter Endpunkt von `cable` den
+ * angegebenen Bauteiltyp besitzt (richtungsunabhängig für z. B. `mainSwitch`).
+ */
+export function isAdjacentUpstreamNodeType(
+  graph: ConductionGraph,
+  cable: CableModel,
+  chain: UpstreamChain,
+  nodeType: string
+): boolean {
+  const upstreamKeys = chain.upstreamEndpointKeys;
+  if (upstreamKeys && upstreamKeys.length > 0) {
+    return upstreamKeys.some((key) => {
+      const endpoint = key === cable.from.key ? cable.from : key === cable.to.key ? cable.to : null;
+      return endpoint !== null && graph.components.get(endpoint.nodeId)?.nodeType === nodeType;
+    });
+  }
+  return graph.components.get(cable.from.nodeId)?.nodeType === nodeType;
 }
 
 /**
