@@ -1133,6 +1133,7 @@ export function markInfeasibleSizing(
 }
 
 const FUSE_TYPE_CANDIDATES: readonly FuseType[] = ['ato', 'mega', 'midi', 'anl', 'mrbf', 'classT'];
+const SOLAR_FUSE_TYPE_CANDIDATES: readonly FuseType[] = [...FUSE_TYPE_CANDIDATES, 'gpv'];
 
 function clearAutoEdgeFuseMetadata(data: NonNullable<CableEdge['data']>): void {
   delete data.fuseType;
@@ -1269,15 +1270,18 @@ export function applyFuseTypes(
 
     // Kandidaten nach Spannungsfestigkeit UND realem Katalog-Nennstrombereich
     // filtern, aufsteigend nach wirksamem Abschaltvermögen sortieren und die
-    // kleinste tragende Bauform stempeln. Passt keine modellierte Bauform,
+    // kleinste tragende Bauform stempeln. PV-Zylindersicherungen (`gpv`) stehen
+    // ausschließlich auf Solar-Kanten zur Auswahl, damit Batterie-Abzweige ihre
+    // bestehenden Bauformregeln behalten. Passt keine modellierte Bauform,
     // bleibt `fuseType` ehrlich ungesetzt (Regel M — kein stiller Fallback).
-    const nominees = FUSE_TYPE_CANDIDATES.filter(
-      (t) => isFuseTypeRatedForVoltage(t, evalVoltage) && isFuseTypeRatedForCurrent(t, fuseSizeA)
-    ).sort(
-      (a, b) =>
-        (breakingCapacityAOf(a, undefined, evalVoltage) ?? 0) -
-        (breakingCapacityAOf(b, undefined, evalVoltage) ?? 0)
-    );
+    const candidates = isSolar ? SOLAR_FUSE_TYPE_CANDIDATES : FUSE_TYPE_CANDIDATES;
+    const nominees = candidates
+      .filter((t) => isFuseTypeRatedForVoltage(t, evalVoltage) && isFuseTypeRatedForCurrent(t, fuseSizeA))
+      .sort(
+        (a, b) =>
+          (breakingCapacityAOf(a, undefined, evalVoltage) ?? 0) -
+          (breakingCapacityAOf(b, undefined, evalVoltage) ?? 0)
+      );
     const chosen = nominees.find((t) => (breakingCapacityAOf(t, undefined, evalVoltage) ?? 0) >= ik);
     if (chosen !== undefined) {
       data.fuseType = chosen;

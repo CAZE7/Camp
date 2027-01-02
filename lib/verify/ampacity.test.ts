@@ -5095,4 +5095,41 @@ describe('AMP-001 auf Serien-Brücken in 3S-, 4S- und 4S2P-Batteriebänken', () 
       ).toBe(false);
     }
   });
+
+  it('empfiehlt gPV (10×38 mm, bis 1 000 V DC, 1–30 A) bei unterdimensionierter 32-V-Sicherung auf einem >32-V-PV-Strang', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('batt', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+        fixtureNode('s1', 'solar', { label: 'Solar 1', watts: 150, vmp: 18, voc: 22, isc: 9 }),
+        fixtureNode('s2', 'solar', { label: 'Solar 2', watts: 150, vmp: 18, voc: 22, isc: 9 }),
+        fixtureNode('mppt', 'mpptController', { label: 'MPPT', amps: 30, maxPvVoltage: 100, maxPvIsc: 30 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1-s2', 's1', 'plus', 's2', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 1,
+        }),
+        fixtureEdge('e-pv-plus', 's2', 'plus', 'mppt', 'plus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 4,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-pv-minus', 's1', 'minus', 'mppt', 'minus', {
+          edgeDomain: 'Solar',
+          crossSection: 6,
+          length: 4,
+        }),
+      ],
+    };
+
+    const check = checkBreakingCapacity(contextOf(plan));
+    const violation = check.events.find((ev) => ev.entity.id === 'e-pv-plus' && ev.kind === 'VIOLATION');
+    expect(violation).toBeDefined();
+    expect(violation?.autoFixRemedy).toContain('gPV');
+    expect(violation?.autoFixRemedy).toContain('10×38 mm');
+    expect(violation?.autoFixRemedy).toContain('1–30 A');
+  });
 });

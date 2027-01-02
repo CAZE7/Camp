@@ -120,6 +120,7 @@ export function toPlainGerman(text: string): string {
     .replace(/\bf₂(?![A-Za-z0-9_])/g, 'Häufungsfaktor')
     .replace(/ul248-classT(?:\s+classT)?/g, 'Class T')
     .replace(/\bclassT\b/g, 'Class T')
+    .replace(/iec60269-gpv(?:\s+gpv)?/g, 'gPV-PV-Sicherung')
     .replace(/im Feld `i2A`/g, 'als Prüfstrom laut Datenblatt')
     .replace(/Feld `i2A`/g, 'Prüfstrom laut Datenblatt')
     .replace(/`i2A`/g, 'Prüfstrom laut Datenblatt')

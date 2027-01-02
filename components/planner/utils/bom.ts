@@ -275,18 +275,21 @@ const FUSE_TYPE_LABELS: Readonly<Record<string, { label: string; order: number }
   anl: { label: 'ANL-Streifensicherung', order: 3 },
   mrbf: { label: 'MRBF-Polsicherung', order: 4 },
   midi: { label: 'MIDI-Streifensicherung', order: 5 },
-  ato: { label: 'ATO-Flachsicherung', order: 6 },
-  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 7 },
-  mcb: { label: 'LS-Schalter (2-polig)', order: 8 },
+  'iec60269-gpv': { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
+  gpv: { label: 'gPV-PV-Sicherung (10×38 mm)', order: 6 },
+  ato: { label: 'ATO-Flachsicherung', order: 7 },
+  rcbo: { label: 'FI/LS-Schalter (RCBO, 2-polig, ≤ 30 mA)', order: 8 },
+  mcb: { label: 'LS-Schalter (2-polig)', order: 9 },
 };
 
 function fuseTypeMeta(fuseType: string): { label: string; order: number } {
-  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 9 };
+  return FUSE_TYPE_LABELS[fuseType] ?? { label: `Sicherung (${fuseType})`, order: 10 };
 }
 
 /**
  * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
  * oder an der Kante keine explizite `fuseType` gepflegt ist:
+ * - Solar-Zweig mit 1–30 A: gPV (`gpv`, 10×38 mm PV-Zylindersicherung bis 1 000 V DC)
  * - ≥ 125 A: Class T (`ul248-classT`)
  * - Systemspannung > 32 V: MRBF (`mrbf`, bis 58 V) bzw. Class T (`ul248-classT`, > 58 V)
  * - ≤ 32 V und > 40 A: MIDI (`midi`)
@@ -295,10 +298,14 @@ function fuseTypeMeta(fuseType: string): { label: string; order: number } {
 export function resolveDefaultDcFuseType(
   explicitFuseType: unknown,
   ratingA: number,
-  systemVoltageV?: number
+  systemVoltageV?: number,
+  isSolar = false
 ): string {
   if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
     return explicitFuseType;
+  }
+  if (isSolar && ratingA >= 1 && ratingA <= 30) {
+    return 'gpv';
   }
   if (ratingA >= 125) return 'ul248-classT';
   if (typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 32) {
@@ -389,6 +396,8 @@ const FUSE_SHORT_LABELS: Readonly<Record<string, string>> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   midi: 'MIDI',
+  'iec60269-gpv': 'gPV',
+  gpv: 'gPV',
   ato: 'ATO',
   mini: 'Mini',
   rcbo: 'FI/LS',
@@ -1008,7 +1017,8 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         const edgeFuseType = resolveDefaultDcFuseType(
           fusedDcEdge.fuseType,
           fusedDcEdge.ratingA,
-          systemVoltageV
+          systemVoltageV,
+          isPvEdge(edge)
         );
         addFuse(edgeFuseType, fusedDcEdge.ratingA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb

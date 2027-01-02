@@ -235,8 +235,8 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
     expect(edge10.data?.fuseType).toBeUndefined();
   });
 
-  it('stempelt niemals eine 32-V-Sicherung auf einen 90-V-Solar-PV-String (bewertet Kalt-Voc & Isc)', () => {
-    // 2s-String aus je 40 V Voc → bei -10 °C Kalt-Voc ≈ 90 V (> 32 V ANL, > 58 V MRBF)
+  it('wählt für 2S–4S Solar-PV-Strings (> 32 V, 1–30 A) gPV (10×38 mm) und lässt > 30 A ehrlich ungesetzt (Regel M)', () => {
+    // 2s-String aus je 40 V Voc → bei -20 °C Kalt-Voc ≈ 92,6 V (> 32 V ANL, > 58 V MRBF)
     const pvNodes = [
       battery({}),
       n('s1', 'solar', { watts: 200, vmp: 34, voc: 40, isc: 9 }),
@@ -260,8 +260,53 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
       data: { length: 5, crossSection: 6, fuseSize: 15, edgeDomain: 'Solar' },
     };
     applyFuseTypes([pvFeedEdge], pvNodes, 12.8, [seriesEdge, pvFeedEdge]);
-    // Keine modellierte Bauform trägt 90 V DC bei 15 A → ehrlich ungesetzt (nie ANL/ATO/Class T)
-    expect(pvFeedEdge.data?.fuseType).toBeUndefined();
+    // 90 V DC bei 15 A → IEC 60269-6 gPV (nie 32-V-ATO/ANL)
+    expect(pvFeedEdge.data?.fuseType).toBe('gpv');
+
+    // 2S (≈51 V Kalt-Voc, 20 A), 3S (≈76 V, 20 A) und 4S (≈102 V, 25 A) → jeweils gpv
+    for (const { count, fuseSize } of [
+      { count: 2, fuseSize: 20 },
+      { count: 3, fuseSize: 20 },
+      { count: 4, fuseSize: 25 },
+    ]) {
+      const panels = Array.from({ length: count }, (_, idx) =>
+        n(`p${idx + 1}`, 'solar', { watts: 120, vmp: 18, voc: 22, isc: 7.5 })
+      );
+      const mppt = n('mppt', 'mpptController', { amps: 50, maxPvVoltage: 150, maxPvIsc: 35 });
+      const chainEdges: CableEdge[] = [];
+      for (let i = 0; i < count - 1; i++) {
+        chainEdges.push({
+          id: `e-chain-${i}`,
+          source: `p${i + 1}`,
+          target: `p${i + 2}`,
+          sourceHandle: 'plus',
+          targetHandle: 'minus',
+          data: { length: 1, edgeDomain: 'Solar' },
+        });
+      }
+      const feed: CableEdge = {
+        id: `e-feed-${count}s`,
+        source: `p${count}`,
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 4, crossSection: 6, fuseSize, edgeDomain: 'Solar' },
+      };
+      applyFuseTypes([feed], [battery({}), ...panels, mppt], 12.8, [...chainEdges, feed]);
+      expect(feed.data?.fuseType, `${count}S Solar (${fuseSize} A)`).toBe('gpv');
+    }
+
+    // Regel M: Solar-String > 30 A (z. B. 35 A bei ~92 V Kalt-Voc) → keine passende Katalogbauform → undefined
+    const highCurrentPvFeed: CableEdge = {
+      id: 'e-pv-feed-35a',
+      source: 's2',
+      target: 'm1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 5, crossSection: 10, fuseSize: 35, edgeDomain: 'Solar' },
+    };
+    applyFuseTypes([highCurrentPvFeed], pvNodes, 12.8, [seriesEdge, highCurrentPvFeed]);
+    expect(highCurrentPvFeed.data?.fuseType).toBeUndefined();
   });
 });
 

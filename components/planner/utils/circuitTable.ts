@@ -70,6 +70,8 @@ const FUSE_TYPE_LABELS: Record<string, string> = {
   mrbf: 'MRBF',
   classT: 'Class T',
   'ul248-classT': 'Class T',
+  gpv: 'gPV',
+  'iec60269-gpv': 'gPV',
   mcb: 'LS',
   rcbo: 'FI/LS',
 };

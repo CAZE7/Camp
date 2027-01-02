@@ -2028,6 +2028,10 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(resolveDefaultDcFuseType(undefined, 125, 51.2)).toBe('ul248-classT');
     expect(resolveDefaultDcFuseType(undefined, 30, 72)).toBe('ul248-classT');
     expect(resolveDefaultDcFuseType('mega', 60, 51.2)).toBe('mega');
+    // Solar-Fallback (1–30 A) wählt gPV, explizite Bauform bleibt erhalten
+    expect(resolveDefaultDcFuseType(undefined, 20, 12.8, true)).toBe('gpv');
+    expect(resolveDefaultDcFuseType('gpv', 25, 12.8, true)).toBe('gpv');
+    expect(resolveDefaultDcFuseType(undefined, 40, 12.8, true)).toBe('ato');
   });
 
   it('counts only occupied fusedBusbar slot fuses with zero unwired defaults, zero double-counting, and recognizes slot-N-minus as a minus return', () => {

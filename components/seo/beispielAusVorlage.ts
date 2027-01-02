@@ -143,6 +143,7 @@ const FUSE_TYPE_LABEL: Record<string, string> = {
   mega: 'MEGA',
   anl: 'ANL',
   mrbf: 'MRBF',
+  gpv: 'gPV',
 };
 
 function de(value: number): string {

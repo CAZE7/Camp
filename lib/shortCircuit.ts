@@ -67,9 +67,9 @@ import { normalizeBatteryChemistry } from './peukert';
 const COPPER_CONDUCTIVITY = COPPER_CONDUCTIVITY_MS_PER_MM2;
 
 /** Bauformen mit typischem DC-Abschaltvermögen — s. Dateikopf (UNVERIFIED). */
-export type FuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
+export type FuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT' | 'gpv';
 
-export const FUSE_TYPES: readonly FuseType[] = ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT'];
+export const FUSE_TYPES: readonly FuseType[] = ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT', 'gpv'];
 
 /** Spannungsband-Eintrag für das DC-Abschaltvermögen einer Sicherungsbauform. */
 export interface FuseVoltageBand {
@@ -104,6 +104,8 @@ export interface FuseSpec {
  *   - `anl` (Littelfuse / Blue Sea ANL): konservativ 35–500 A
  *   - `mrbf` (Blue Sea / Bussmann MRBF 5175–5191): 30–300 A
  *   - `classT` (Littelfuse JLLN / Bussmann JJN 160 VDC / Blue Sea 5112–5121): 100–400 A
+ *   - `gpv` (IEC 60269-6 10×38 mm PV-Zylindersicherung, z. B. Bussmann PV-xxA10F,
+ *     Mersen HP10M, Littelfuse SPF): konservativ 1–30 A, bis 1 000 V DC / 10 kA
  */
 export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   ato: {
@@ -146,6 +148,12 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
     maxCurrentA: 400,
     breakingCapacityByVoltage: [{ maxVolts: 160, capacity: 20_000 }],
   },
+  gpv: {
+    maxVoltageV: 1000,
+    minCurrentA: 1,
+    maxCurrentA: 30,
+    breakingCapacityByVoltage: [{ maxVolts: 1000, capacity: 10_000 }],
+  },
 };
 
 /**
@@ -164,6 +172,7 @@ export const FUSE_BREAKING_CAPACITY_A: Record<FuseType, number> = {
   anl: FUSE_SPECS.anl.breakingCapacityByVoltage[0]!.capacity,
   mrbf: FUSE_SPECS.mrbf.breakingCapacityByVoltage[0]!.capacity,
   classT: FUSE_SPECS.classT.breakingCapacityByVoltage[0]!.capacity,
+  gpv: FUSE_SPECS.gpv.breakingCapacityByVoltage[0]!.capacity,
 };
 
 /** MRBF-Abschaltvermögen (A) je Nennspannungskorridor — Blue-Sea-Datenblatt. */
@@ -178,6 +187,7 @@ export const FUSE_TYPE_LABELS: Record<FuseType, string> = {
   anl: 'ANL-Sicherung',
   mrbf: 'Pol-Sicherung (MRBF)',
   classT: 'Class T',
+  gpv: 'PV-Zylindersicherung (gPV 10×38 mm)',
 };
 
 export const isFuseType = (value: unknown): value is FuseType =>
