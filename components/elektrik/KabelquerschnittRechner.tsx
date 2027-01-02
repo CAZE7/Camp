@@ -261,114 +261,95 @@ function SizingResult({
   isStale: boolean;
 }) {
   const transferDisabled = sizing.exceedsStandardRange || isStale;
-  const outOfRangeSummary =
-    'Außerhalb der Standard-Normreihe — Übergabe an den Schaltplan deaktiviert, der Link kann weiterhin geteilt werden.';
 
   // Wenn der Spannungsfall selbst über die Normreihe hinausgeht, ist die
   // konkrete Forderung (z. B. 191,6 mm²) die nützlichere Aussage. Die
   // Modellgrenze der Belastbarkeitstabelle gilt nur, wenn der Querschnitt
   // ansonsten innerhalb der Reihe läge (z. B. 200 A auf 0,5 m).
-  if (sizing.exceedsStandardRange && !sizing.voltageDropRequiresBeyondStandard) {
-    return (
-      <div className="space-y-4">
-        {isStale && <CalculatorStaleBanner />}
-        <div className={cn('space-y-3', isStale && 'text-ink-soft')}>
-          <p className="panel-title text-signal">Außerhalb der Belastbarkeitstabelle</p>
-          <p className={cn('text-md', isStale ? 'text-ink-soft' : 'text-ink')}>
+  const beyondVoltageDrop = sizing.voltageDropRequiresBeyondStandard;
+  const body = sizing.exceedsStandardRange ? (
+    <div className={cn('space-y-3', isStale && 'text-ink-soft')}>
+      <p className="panel-title text-signal">
+        {beyondVoltageDrop ? 'Außerhalb der Normreihe' : 'Außerhalb der Belastbarkeitstabelle'}
+      </p>
+      <p className={cn('text-md', isStale ? 'text-ink-soft' : 'text-ink')}>
+        {beyondVoltageDrop ? (
+          <>
+            Für diese Strecke fordert die Berechnung {formatFixedDe(sizing.requiredCrossSectionMm2, 1)} mm² —
+            die Reihe endet bei {formatMaxCrossSectionLabel()}.
+          </>
+        ) : (
+          <>
             Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor. Die größte Modellstufe (
             {formatMaxCrossSectionLabel()}) trägt im Modell {formatFixedDe(sizing.maximumModeledCurrentA, 1)}{' '}
             A.
-          </p>
-          <p className="text-base text-ink-soft">
-            Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen, den Strom senken oder das System
-            auf eine höhere Spannungsebene umstellen. Eine Sicherungsempfehlung wird für diesen Strom nicht
-            ausgewiesen.
-          </p>
-        </div>
-        <SizingHandoffFooter
-          primaryLabel="Für Schaltplan-Kabel vormerken"
-          summary={outOfRangeSummary}
-          shareQuery={shareQuery}
-          transferDisabled={transferDisabled}
-          onTransfer={() => {}}
-        />
-      </div>
-    );
-  }
-
-  if (sizing.exceedsStandardRange) {
-    return (
-      <div className="space-y-4">
-        {isStale && <CalculatorStaleBanner />}
-        <div className={cn('space-y-3', isStale && 'text-ink-soft')}>
-          <p className="panel-title text-signal">Außerhalb der Normreihe</p>
-          <p className={cn('text-md', isStale ? 'text-ink-soft' : 'text-ink')}>
-            Für diese Strecke fordert die Berechnung {formatFixedDe(sizing.requiredCrossSectionMm2, 1)} mm² —
-            die Reihe endet bei {formatMaxCrossSectionLabel()}.
-          </p>
-          <p className="text-base text-ink-soft">
+          </>
+        )}
+      </p>
+      <p className="text-base text-ink-soft">
+        {beyondVoltageDrop ? (
+          <>
             Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere
             Spannungsebene umstellen. Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
             {formatFixedDe(sizing.voltageDropPercent, 1)} % ({formatFixedDe(sizing.systemVoltageV, 0)} V ·
             Planungsgrenze {formatFixedDe(sizing.allowedVoltageDropV, 2)} V).
-          </p>
-        </div>
-        <SizingHandoffFooter
-          primaryLabel="Für Schaltplan-Kabel vormerken"
-          summary={outOfRangeSummary}
-          shareQuery={shareQuery}
-          transferDisabled={transferDisabled}
-          onTransfer={() => {}}
-        />
+          </>
+        ) : (
+          'Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen, den Strom senken oder das System auf eine höhere Spannungsebene umstellen. Eine Sicherungsempfehlung wird für diesen Strom nicht ausgewiesen.'
+        )}
+      </p>
+    </div>
+  ) : (
+    <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
+      <div>
+        <p className="panel-title">Empfohlener Querschnitt</p>
+        <p
+          className={cn(
+            'font-mono text-2xl font-semibold tabular-nums',
+            isStale ? 'text-ink-soft' : 'text-ink'
+          )}
+        >
+          {formatFixedDe(sizing.crossSectionMm2, 1)} mm²
+        </p>
       </div>
-    );
-  }
+
+      <CalculatorMetricList
+        stale={isStale}
+        items={[
+          [
+            'Spannungsfall ΔU',
+            `${formatFixedDe(sizing.voltageDropV, 2)} V · ${formatFixedDe(sizing.voltageDropPercent, 1)} %`,
+          ],
+          [
+            'Sicherung am Batteriepol',
+            <>
+              {sizing.fuseA !== null ? `${formatFixedDe(sizing.fuseA, 0)} A` : '—'}
+              {sizing.maxFuseA !== null && (
+                <span className="text-ink-soft"> (max. {formatFixedDe(sizing.maxFuseA, 0)} A)</span>
+              )}
+            </>,
+          ],
+          [
+            `Planungsgrenze (${formatFixedDe(sizing.systemVoltageV, 0)} V)`,
+            `${formatFixedDe(sizing.allowedVoltageDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} %`,
+          ],
+          ['Maßgebend', CRITERION_LABEL[sizing.criterion]],
+        ]}
+      />
+    </div>
+  );
 
   return (
     <div className="space-y-4">
       {isStale && <CalculatorStaleBanner />}
-
-      <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
-        <div>
-          <p className="panel-title">Empfohlener Querschnitt</p>
-          <p
-            className={cn(
-              'font-mono text-2xl font-semibold tabular-nums',
-              isStale ? 'text-ink-soft' : 'text-ink'
-            )}
-          >
-            {formatFixedDe(sizing.crossSectionMm2, 1)} mm²
-          </p>
-        </div>
-
-        <CalculatorMetricList
-          stale={isStale}
-          items={[
-            [
-              'Spannungsfall ΔU',
-              `${formatFixedDe(sizing.voltageDropV, 2)} V · ${formatFixedDe(sizing.voltageDropPercent, 1)} %`,
-            ],
-            [
-              'Sicherung am Batteriepol',
-              <>
-                {sizing.fuseA !== null ? `${formatFixedDe(sizing.fuseA, 0)} A` : '—'}
-                {sizing.maxFuseA !== null && (
-                  <span className="text-ink-soft"> (max. {formatFixedDe(sizing.maxFuseA, 0)} A)</span>
-                )}
-              </>,
-            ],
-            [
-              `Planungsgrenze (${formatFixedDe(sizing.systemVoltageV, 0)} V)`,
-              `${formatFixedDe(sizing.allowedVoltageDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} %`,
-            ],
-            ['Maßgebend', CRITERION_LABEL[sizing.criterion]],
-          ]}
-        />
-      </div>
-
+      {body}
       <SizingHandoffFooter
         primaryLabel="Für Schaltplan-Kabel vormerken"
-        summary={`Übernimmt ${formatFixedDe(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatFixedDe(sizing.fuseA, 0)} A Sicherung` : ''} auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
+        summary={
+          sizing.exceedsStandardRange
+            ? 'Außerhalb der Standard-Normreihe — Übergabe an den Schaltplan deaktiviert, der Link kann weiterhin geteilt werden.'
+            : `Übernimmt ${formatFixedDe(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatFixedDe(sizing.fuseA, 0)} A Sicherung` : ''} auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`
+        }
         shareQuery={shareQuery}
         transferDisabled={transferDisabled}
         onTransfer={() => {
