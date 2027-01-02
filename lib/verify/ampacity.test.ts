@@ -5357,5 +5357,139 @@ describe('AMP-001 auf Serien-Brücken in 3S-, 4S- und 4S2P-Batteriebänken', () 
       expect(violations.length).toBeGreaterThanOrEqual(2);
       expect(violations.some((ev) => ev.entity.id === 'e-bat-sw')).toBe(true);
     });
+
+    it('Negativkontrolle 3: fusedBusbar-Bypass (Slot 1 Class T, Slot 2 ungesichert 50 mm²) meldet AMP-004 VIOLATION für 40-A-ATO-Zweig', () => {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('bat1', 'battery', {
+            label: '200Ah LiFePO4',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            internalResistance: 3,
+          }),
+          fixtureNode('lynx', 'fusedBusbar', {
+            label: 'Lynx',
+            rating: 500,
+            slot1Rating: 200,
+            slot1FuseType: 'classT',
+          }),
+          fixtureNode('load1', 'consumer', { label: 'Last', watts: 360, hours: 2 }),
+        ],
+        edges: [
+          fixtureEdge('e-feed-1', 'bat1', 'plus', 'lynx', 'slot-1-plus', {
+            crossSection: 50,
+            length: 0.5,
+          }),
+          fixtureEdge('e-feed-2', 'bat1', 'plus', 'lynx', 'slot-2-plus', {
+            crossSection: 50,
+            length: 0.5,
+          }),
+          fixtureEdge('e-load-p', 'lynx', 'slot-3-plus', 'load1', 'plus', {
+            crossSection: 6,
+            length: 2.0,
+            fuseSize: 40,
+            fuseType: 'ato',
+            fuseOffset: 0,
+          }),
+          fixtureEdge('e-ret', 'lynx', 'minus', 'bat1', 'minus', {
+            crossSection: 50,
+            length: 0.5,
+          }),
+          fixtureEdge('e-load-m', 'load1', 'minus', 'lynx', 'slot-3-minus', {
+            crossSection: 6,
+            length: 2.0,
+          }),
+        ],
+      };
+
+      const report = verifyPlan({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const violations = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-004-breaking-capacity' &&
+          ev.kind === 'VIOLATION' &&
+          ev.severity === 'CRITICAL_SAFETY' &&
+          ev.entity.id === 'e-load-p'
+      );
+      expect(violations).toHaveLength(1);
+    });
+
+    it('Negativkontrolle 4: Zwei parallele 25,6-V-Batterien mit getrennten 1,5-m-25-mm²-Zuleitungen melden AMP-004 VIOLATION für nachgelagerte 40-A-MRBF-Sicherung', () => {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('bat1', 'battery', {
+            label: 'Bat 1',
+            role: 'house',
+            bankId: 'house-24v',
+            bankTopology: 'parallel',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 25.6,
+            internalResistance: 6,
+          }),
+          fixtureNode('bat2', 'battery', {
+            label: 'Bat 2',
+            role: 'house',
+            bankId: 'house-24v',
+            bankTopology: 'parallel',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 25.6,
+            internalResistance: 6,
+          }),
+          fixtureNode('busP', 'busbar', { label: 'Plus-Schiene', rating: 300 }),
+          fixtureNode('busM', 'busbar', { label: 'Minus-Schiene', rating: 300 }),
+          fixtureNode('load1', 'consumer', { label: 'Last', watts: 600, hours: 2 }),
+        ],
+        edges: [
+          fixtureEdge('e-f1-p', 'bat1', 'plus', 'busP', 'plus', {
+            crossSection: 25,
+            length: 1.5,
+          }),
+          fixtureEdge('e-f2-p', 'bat2', 'plus', 'busP', 'plus', {
+            crossSection: 25,
+            length: 1.5,
+          }),
+          fixtureEdge('e-f1-m', 'busM', 'minus', 'bat1', 'minus', {
+            crossSection: 25,
+            length: 1.5,
+          }),
+          fixtureEdge('e-f2-m', 'busM', 'minus', 'bat2', 'minus', {
+            crossSection: 25,
+            length: 1.5,
+          }),
+          fixtureEdge('e-branch-p', 'busP', 'plus', 'load1', 'plus', {
+            crossSection: 10,
+            length: 2.0,
+            fuseSize: 40,
+            fuseType: 'mrbf',
+            fuseOffset: 0,
+          }),
+          fixtureEdge('e-branch-m', 'load1', 'minus', 'busM', 'minus', {
+            crossSection: 10,
+            length: 2.0,
+          }),
+        ],
+      };
+
+      const report = verifyPlan({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const violations = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-004-breaking-capacity' &&
+          ev.kind === 'VIOLATION' &&
+          ev.severity === 'CRITICAL_SAFETY' &&
+          ev.entity.id === 'e-branch-p'
+      );
+      expect(violations).toHaveLength(1);
+    });
   });
 });

@@ -2512,4 +2512,154 @@ describe('Multi-String-PV-Dimensionierung und Sicherungsboden in AutoWire', () =
       expect(dcHop2.data?.crossSection).toBeGreaterThan(10);
     });
   });
+
+  describe('Nodal-Conductance & Edge-Scoped Cut in applyFuseTypes', () => {
+    it('behält unterdimensionierte 40-A-ATO-Sicherung bei fusedBusbar-Bypass NICHT bei und hebt auf tragende Bauform an', () => {
+      const nodes: Node[] = [
+        n('bat1', 'battery', {
+          label: '200Ah LiFePO4',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 3,
+        }),
+        n('lynx', 'fusedBusbar', {
+          label: 'Lynx',
+          rating: 500,
+          slot1Rating: 200,
+          slot1FuseType: 'classT',
+        }),
+        n('load1', 'consumer', { label: 'Last', watts: 360 }),
+      ];
+      const feed1: CableEdge = {
+        id: 'e-auto-feed1',
+        source: 'bat1',
+        target: 'lynx',
+        sourceHandle: 'plus',
+        targetHandle: 'slot-1-plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 50, autoWired: true },
+      };
+      const feed2: CableEdge = {
+        id: 'e-auto-feed2',
+        source: 'bat1',
+        target: 'lynx',
+        sourceHandle: 'plus',
+        targetHandle: 'slot-2-plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 50, autoWired: true },
+      };
+      const branch: CableEdge = {
+        id: 'e-auto-branch',
+        source: 'lynx',
+        target: 'load1',
+        sourceHandle: 'slot-3-plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 2.0,
+          crossSection: 6,
+          fuseSize: 40,
+          fuseType: 'ato',
+          fuseOffset: 0,
+          autoWired: true,
+        },
+      };
+      const allEdges = [feed1, feed2, branch];
+      applyFuseTypes(allEdges, nodes, 12.8, allEdges);
+
+      // 40-A-ATO (1 kA) darf bei ungesichertem Bypass auf Slot 2 NICHT behalten werden (I_k > 2,5 kA)
+      expect(branch.data?.fuseType).not.toBe('ato');
+      expect(branch.data?.fuseType).toBe('anl');
+    });
+
+    it('behält unterdimensionierte 40-A-MRBF-Sicherung (5 kA @ 24 V) bei Dual-Battery-Parallelfeedern NICHT bei und wählt ANL (6 kA)', () => {
+      const nodes: Node[] = [
+        n('bat1', 'battery', {
+          label: 'Bat 1',
+          role: 'house',
+          bankId: 'house-24v',
+          bankTopology: 'parallel',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+          internalResistance: 6,
+        }),
+        n('bat2', 'battery', {
+          label: 'Bat 2',
+          role: 'house',
+          bankId: 'house-24v',
+          bankTopology: 'parallel',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+          internalResistance: 6,
+        }),
+        n('busP', 'busbar', { label: 'Plus-Schiene', rating: 300 }),
+        n('busM', 'busbar', { label: 'Minus-Schiene', rating: 300 }),
+        n('load1', 'consumer', { label: 'Last', watts: 600 }),
+      ];
+      const f1p: CableEdge = {
+        id: 'e-auto-f1p',
+        source: 'bat1',
+        target: 'busP',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 25, autoWired: true },
+      };
+      const f2p: CableEdge = {
+        id: 'e-auto-f2p',
+        source: 'bat2',
+        target: 'busP',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 25, autoWired: true },
+      };
+      const f1m: CableEdge = {
+        id: 'e-auto-f1m',
+        source: 'busM',
+        target: 'bat1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 25, autoWired: true },
+      };
+      const f2m: CableEdge = {
+        id: 'e-auto-f2m',
+        source: 'busM',
+        target: 'bat2',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1.5, crossSection: 25, autoWired: true },
+      };
+      const branch: CableEdge = {
+        id: 'e-auto-branch',
+        source: 'busP',
+        target: 'load1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 2.0,
+          crossSection: 10,
+          fuseSize: 40,
+          fuseType: 'mrbf',
+          fuseOffset: 0,
+          autoWired: true,
+        },
+      };
+      const branchM: CableEdge = {
+        id: 'e-auto-branch-m',
+        source: 'load1',
+        target: 'busM',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 2.0, crossSection: 10, autoWired: true },
+      };
+      const allEdges = [f1p, f2p, f1m, f2m, branch, branchM];
+      applyFuseTypes([f1p, f2p, branch], nodes, 25.6, allEdges);
+
+      // Bei I_k ≈ 5 646 A reicht 40-A-MRBF (5 kA @ 24 V) nicht → AutoWire wählt ANL (6 kA, 35–500 A)
+      expect(branch.data?.fuseType).not.toBe('mrbf');
+      expect(branch.data?.fuseType).toBe('anl');
+    });
+  });
 });
