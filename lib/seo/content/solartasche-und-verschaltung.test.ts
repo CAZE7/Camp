@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { sizeCable } from '@/lib/cableSizing';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2 } from '@/lib/materials';
 import {
   SOLAR_CABLE_ISC_FACTOR,
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
@@ -107,7 +107,7 @@ describe('SOLARTASCHE_UND_VERSCHALTUNG_CONTENT', () => {
       .join(' | ');
 
     const expected200Wp10m = sizeCable(11, 10, 18);
-    const expectedThinDrop = voltageDrop(amps(11), meters(10), mm2(2.5), COPPER_CONDUCTIVITY_MS_PER_MM2);
+    const expectedThinDrop = voltageDrop(amps(11), meters(10), mm2(2.5), COPPER_CONDUCTIVITY_70C_MS_PER_MM2);
     const expectedThinPct = dropPercent(expectedThinDrop, volts(18));
 
     expect(flatCells).toContain(`${expected200Wp10m.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`);

@@ -58,7 +58,12 @@ import {
   HEIZUNG_INSULATION_THICKNESS_OPTIONS,
   REFERENZ_AUSSENTEMPERATUR_C,
 } from '../../lib/heizlast';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
+import {
+  COPPER_CONDUCTIVITY_70C_MS_PER_MM2,
+  COPPER_CONDUCTIVITY_MS_PER_MM2,
+  COPPER_OPERATING_TEMPERATURE_C,
+  COPPER_RESISTIVITY_70C_OHM_MM2_PER_M,
+} from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
 import { pageByPath } from '../../lib/seo/inventory';
 import { webApplicationNode } from '../../lib/seo/jsonLd';
@@ -570,6 +575,9 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.constants.BATTERY_REFERENCE_VOLTAGE_V).toEqual(BATTERY_REFERENCE_VOLTAGE_V);
     expect(dataset.constants.VDE_GROUP_FACTORS).toEqual(VDE_GROUP_FACTORS);
     expect(dataset.constants.COPPER_CONDUCTIVITY_MS_PER_MM2).toBe(COPPER_CONDUCTIVITY_MS_PER_MM2);
+    expect(dataset.constants.COPPER_CONDUCTIVITY_70C_MS_PER_MM2).toBe(COPPER_CONDUCTIVITY_70C_MS_PER_MM2);
+    expect(dataset.constants.COPPER_OPERATING_TEMPERATURE_C).toBe(COPPER_OPERATING_TEMPERATURE_C);
+    expect(dataset.constants.COPPER_RESISTIVITY_70C_OHM_MM2_PER_M).toBe(COPPER_RESISTIVITY_70C_OHM_MM2_PER_M);
     expect(dataset.constants.SYSTEM_VOLTAGES).toEqual([...SYSTEM_VOLTAGES]);
 
     for (const voltage of SYSTEM_VOLTAGES) {

@@ -97,10 +97,10 @@ describe('electrical safety refactoring tests', () => {
     expect(voltageDropBudgetVolts('DC_12V', 48)).toBeCloseTo(1.44, 6);
     expect(voltageDropBudgetVolts('AC_230V', 24)).toBeCloseTo(4.6, 6);
 
-    // 35 A über 5 m: bei 12 V (ΔU ≤ 0,36 V) → 25 mm²; bei 24 V (ΔU ≤ 0,72 V) → 10 mm²
+    // 35 A über 5 m: bei 12 V (ΔU ≤ 0,36 V) → 25 mm² (20,36 mm²); bei 24 V (ΔU ≤ 0,72 V) → 16 mm² (10,18 mm² bei 70 °C)
     expect(calculateCrossSection(35, 5, undefined, 'DC_12V', 12)).toBe(25);
-    expect(calculateCrossSection(35, 5, undefined, 'DC_12V', 24)).toBe(10);
-    // 40 A über 5 m: bei 12 V → 25 mm²; bei 24 V → 16 mm² (thermisch nach VDE begrenzt, dropArea = 9,92 mm²)
+    expect(calculateCrossSection(35, 5, undefined, 'DC_12V', 24)).toBe(16);
+    // 40 A über 5 m: bei 12 V → 25 mm² (23,27 mm²); bei 24 V → 16 mm² (thermisch & drop 11,63 mm²)
     expect(calculateCrossSection(40, 5, undefined, 'DC_12V', 12)).toBe(25);
     expect(calculateCrossSection(40, 5, undefined, 'DC_12V', 24)).toBe(16);
   });
@@ -448,8 +448,8 @@ describe('Nennspannungs-Skalierung und Verlegebedingungen (calculateCrossSection
   });
 
   it('24V skaliert das 3-%-Budget korrekt und empfiehlt dünnere Leitungen als 12V', () => {
-    // 20 A, 5 m: bei 12 V (0,36 V) → 10 mm²; bei 24 V (0,72 V) → 6 mm² (4,79 mm² → 6 mm²)
-    expect(calculateCrossSection(20, 5, undefined, 'DC_12V')).toBe(10);
+    // 20 A, 5 m bei 70 °C: bei 12 V (0,36 V) → 16 mm² (11,63 mm²); bei 24 V (0,72 V) → 6 mm² (5,82 mm²)
+    expect(calculateCrossSection(20, 5, undefined, 'DC_12V')).toBe(16);
     expect(calculateCrossSection(20, 5, undefined, 'DC_12V', 24)).toBe(6);
   });
 

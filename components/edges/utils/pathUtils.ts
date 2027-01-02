@@ -244,6 +244,53 @@ export const edgeLabelNudge = (input: {
   return (idx - (sameHandleGroup.length - 1) / 2) * PARALLEL_LABEL_SPREAD;
 };
 
+const edgeLabelNudgeCache = new WeakMap<readonly LabelEdgeRef[], Map<string, number>>();
+
+/**
+ * Liefert den gecachten vertikalen Label-Versatz für `edgeId` innerhalb einer
+ * unveränderlichen Kantenliste in O(1) pro Aufruf (einmalig O(E) je
+ * Array-Referenz über einen `WeakMap`-Cache).
+ *
+ * Gruppiert nach kanonischem ungerichtetem Endpunkt-Paar und normalisiertem
+ * `sourceHandle` (`null`/`undefined` identisch) und bewahrt exakt die
+ * Sortierordnung (`cableTypeRank`, `compareIds`) von `edgeLabelNudge`.
+ */
+export function getCachedEdgeLabelNudge(siblingEdges: readonly LabelEdgeRef[], edgeId: string): number {
+  if (siblingEdges.length <= 1) return 0;
+  let cached = edgeLabelNudgeCache.get(siblingEdges);
+  if (!cached) {
+    cached = new Map<string, number>();
+    const groups = new Map<string, LabelEdgeRef[]>();
+    for (let i = 0; i < siblingEdges.length; i++) {
+      const edge = siblingEdges[i];
+      if (!edge) continue;
+      const pairKey =
+        edge.source <= edge.target ? `${edge.source}\0${edge.target}` : `${edge.target}\0${edge.source}`;
+      const handleKey =
+        edge.sourceHandle === null || edge.sourceHandle === undefined
+          ? '\0__null__'
+          : `\0h:${edge.sourceHandle}`;
+      const key = `${pairKey}${handleKey}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = [];
+        groups.set(key, group);
+      }
+      group.push(edge);
+    }
+    for (const group of groups.values()) {
+      if (group.length <= 1) continue;
+      group.sort((a, b) => cableTypeRank(a) - cableTypeRank(b) || compareIds(a.id, b.id));
+      const mid = (group.length - 1) / 2;
+      for (let idx = 0; idx < group.length; idx++) {
+        cached.set(group[idx]!.id, (idx - mid) * PARALLEL_LABEL_SPREAD);
+      }
+    }
+    edgeLabelNudgeCache.set(siblingEdges, cached);
+  }
+  return cached.get(edgeId) ?? 0;
+}
+
 const fmt = (n: number): string => (Math.round(n * 100) / 100).toString();
 
 /** Gebundener Lesezugriff in abgesicherten Schleifen — siehe pathfinding.at. */

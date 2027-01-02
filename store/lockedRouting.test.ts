@@ -199,4 +199,45 @@ describe('fixierte Leitungen im Plan-Store', () => {
       })
     );
   });
+
+  it('erhält fused und abhängige Sicherungsfelder, wenn eine fixierte Leitung den Wechsel auf role=negative blockiert', () => {
+    const fusedData = {
+      label: 'Plus-Schiene',
+      role: 'positive' as const,
+      rating: 250,
+      fused: true,
+      fuseSlots: 4,
+      branchFuseRating: 100,
+      fuseType: 'mega' as const,
+      fuseMaxVoltageV: 58,
+      fuseBreakingCapacity: 2000,
+    };
+    const busbarNodes: Node[] = [
+      { id: 'battery', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'bus', type: 'busbar', position: { x: 200, y: 0 }, data: fusedData },
+    ];
+    const lockedEdge: Edge<CableEdgeData> = {
+      id: 'locked-plus-edge',
+      source: 'battery',
+      sourceHandle: 'plus',
+      target: 'bus',
+      targetHandle: 'plus',
+      data: { intent: 'locked', locked: true, lockedWaypoints: snapshot, crossSection: 16 },
+    };
+    usePlannerStore.setState({
+      nodes: busbarNodes,
+      edges: [lockedEdge],
+      plannerErrors: [],
+      lockedMutationErrors: [],
+    });
+
+    usePlannerStore.getState().updateNodeData('bus', { role: 'negative' });
+    expect(usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data).toEqual(fusedData);
+
+    usePlannerStore.getState().updateNodeData('bus', { role: 'negative', label: 'Haupt-Plus-Schiene' });
+    expect(usePlannerStore.getState().nodes.find((n) => n.id === 'bus')?.data).toEqual({
+      ...fusedData,
+      label: 'Haupt-Plus-Schiene',
+    });
+  });
 });

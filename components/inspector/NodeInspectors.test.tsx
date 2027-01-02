@@ -1550,6 +1550,32 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { role: 'negative' });
   });
 
+  it('blendet Integrierte Sicherungen bei Minus-Sammelschienen aus und zeigt deutschen Hinweis', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const negativeBusbar = {
+      id: 'bus-neg',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Minus-Sammelschiene',
+        role: 'negative' as const,
+        rating: 250,
+        fused: true,
+        fuseSlots: 4,
+        branchFuseRating: 100,
+        fuseType: 'mega' as const,
+      },
+    };
+    render(<ComponentInfoInspector node={negativeBusbar} onUpdateNodeData={onUpdateNodeData} />);
+
+    expect(screen.queryByLabelText(/Integrierte Sicherungen/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Sicherungsplätze/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Abgangssicherung/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Integrierte Sicherungen stehen nur für Plus- oder zweipolige Sammelschienen/i)
+    ).toBeInTheDocument();
+  });
+
   it('warnt im ComponentInfoInspector bei falsch gepolten Kanten und meldet getrennte Kanten beim Rollenwechsel', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     const busbarNode = {

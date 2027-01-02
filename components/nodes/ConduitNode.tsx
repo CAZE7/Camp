@@ -1,11 +1,12 @@
 'use client';
 import React, { useContext, useMemo } from 'react';
-import { useEdges } from '@xyflow/react';
+import { useShallow } from 'zustand/react/shallow';
 import type { ConduitNodeData } from './types';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { conduitFillOutcome, type ConduitFillOutcome } from '@/lib/verify';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
+import { getElectricalSnapshot, usePlannerStore } from '../../store/usePlannerStore';
 
 /**
  * Füllgrad-Anzeige — gerechnet von der Verifikations-Engine.
@@ -31,7 +32,6 @@ const ConduitNode = function ({
   selected?: boolean;
 }) {
   const designators = useContext(DesignatorContext);
-  const edges = useEdges();
 
   /** Rohrtyp, wie er im Plan steht — fehlt er, wird NICHTS angenommen. */
   const declaredType =
@@ -43,34 +43,43 @@ const ConduitNode = function ({
     [data.assignedEdges]
   );
 
-  const fill: ConduitFillOutcome = useMemo(() => {
+  const { uniqueEdgeIds, duplicateReferenceCount, invalidEntryCount } = useMemo(() => {
     const validEdgeIds = assignedEdgeIds.filter(
       (edgeId): edgeId is string => typeof edgeId === 'string' && edgeId.trim().length > 0
     );
-    const uniqueEdgeIds = new Set(validEdgeIds);
-    const duplicateReferenceCount = validEdgeIds.length - uniqueEdgeIds.size;
-    const invalidEntryCount = assignedEdgeIds.length - validEdgeIds.length;
-    const presentEdgeIds = new Set(edges.map((edge) => edge.id));
-    const unresolvedAssignmentCount = [...uniqueEdgeIds].filter(
-      (edgeId) => !presentEdgeIds.has(edgeId)
-    ).length;
-    const assignedEdgeIdsSet = uniqueEdgeIds;
-    // Persistenzgrenze: `crossSection` kommt aus dem Store. Fehlt oder taugt
-    // der Wert nicht, wird er als FEHLEND übergeben — nicht ersetzt.
-    const crossSections: Array<number | null> = edges
-      .filter((e) => assignedEdgeIdsSet.has(e.id))
-      .map((edge) => {
-        const raw = (edge.data as CableEdgeData | undefined)?.crossSection;
-        return typeof raw === 'number' ? raw : null;
-      });
+    const uniqueSet = new Set(validEdgeIds);
+    return {
+      uniqueEdgeIds: [...uniqueSet],
+      duplicateReferenceCount: validEdgeIds.length - uniqueSet.size,
+      invalidEntryCount: assignedEdgeIds.length - validEdgeIds.length,
+    };
+  }, [assignedEdgeIds]);
 
-    return conduitFillOutcome(
-      declaredType,
-      crossSections,
-      unresolvedAssignmentCount,
-      duplicateReferenceCount + invalidEntryCount
-    );
-  }, [declaredType, assignedEdgeIds, edges]);
+  const fill: ConduitFillOutcome = usePlannerStore(
+    useShallow((state) => {
+      const { edgesMap } = getElectricalSnapshot(state);
+      let unresolvedAssignmentCount = 0;
+      const crossSections: Array<number | null> = [];
+      for (let i = 0; i < uniqueEdgeIds.length; i++) {
+        const edge = edgesMap.get(uniqueEdgeIds[i]!);
+        if (!edge) {
+          unresolvedAssignmentCount += 1;
+          continue;
+        }
+        // Persistenzgrenze: `crossSection` kommt aus dem Store. Fehlt oder taugt
+        // der Wert nicht, wird er als FEHLEND übergeben — nicht ersetzt.
+        const raw = (edge.data as CableEdgeData | undefined)?.crossSection;
+        crossSections.push(typeof raw === 'number' ? raw : null);
+      }
+
+      return conduitFillOutcome(
+        declaredType,
+        crossSections,
+        unresolvedAssignmentCount,
+        duplicateReferenceCount + invalidEntryCount
+      );
+    })
+  );
 
   const overfilled = fill.kind === 'known' && fill.overfilled;
   const percentage = fill.kind === 'known' ? fill.percent : null;

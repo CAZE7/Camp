@@ -5,6 +5,7 @@ import {
   calculateEdgePath,
   polarityPathOffset,
   edgeLabelNudge,
+  getCachedEdgeLabelNudge,
   SMOOTH_STEP_BORDER_RADIUS,
   PLUS_PATH_OFFSET,
   MINUS_PATH_OFFSET,
@@ -160,6 +161,44 @@ describe('edgeLabelNudge', () => {
       siblingEdges: siblings,
     });
     expect(Math.abs(n1 - n2)).toBe(PARALLEL_LABEL_SPREAD);
+  });
+});
+
+describe('getCachedEdgeLabelNudge', () => {
+  it('returns 0 for empty arrays, single edges, and unknown edge IDs', () => {
+    expect(getCachedEdgeLabelNudge([], 'e1')).toBe(0);
+    expect(getCachedEdgeLabelNudge([{ id: 'e1', source: 'a', target: 'b' }], 'e1')).toBe(0);
+    expect(
+      getCachedEdgeLabelNudge(
+        [
+          { id: 'e1', source: 'a', target: 'b' },
+          { id: 'e2', source: 'a', target: 'b' },
+        ],
+        'missing'
+      )
+    ).toBe(0);
+  });
+
+  it('matches edgeLabelNudge across parallel undirected pairs, handles, and store orders', () => {
+    const siblings = [
+      { id: 'z-plus', source: 'a', target: 'b', sourceHandle: 'plus' },
+      { id: 'a-plus', source: 'b', target: 'a', sourceHandle: 'plus' },
+      { id: 'm-minus', source: 'a', target: 'b', sourceHandle: 'minus' },
+      { id: 'u1', source: 'c', target: 'd', sourceHandle: null },
+      { id: 'u2', source: 'd', target: 'c' },
+      { id: 'solo', source: 'x', target: 'y' },
+    ];
+    for (const edge of siblings) {
+      expect(getCachedEdgeLabelNudge(siblings, edge.id)).toBe(
+        edgeLabelNudge({
+          edgeId: edge.id,
+          source: edge.source,
+          target: edge.target,
+          sourceHandle: edge.sourceHandle,
+          siblingEdges: siblings,
+        })
+      );
+    }
   });
 });
 

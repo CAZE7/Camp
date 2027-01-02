@@ -1,7 +1,14 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { withSelector } from '../../test-helpers/reactflowMocks';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { PlannerInspector } from './PlannerInspector';
+import { InspectorLoadingFallback, PlannerInspector } from './PlannerInspector';
+
+vi.mock('next/dynamic', async () => {
+  const { default: Inspector } = await import('../Inspector');
+  return {
+    default: () => Inspector,
+  };
+});
 
 // Mock usePlannerStore
 const mockToggleInspector = vi.fn();
@@ -342,5 +349,31 @@ describe('PlannerInspector', () => {
         testCase.expectedDetailTopology
       );
     }
+  });
+
+  it('does not mount Inspector while closed and keeps desktop toggle button synchronously rendered', async () => {
+    const { usePlannerStore } = await import('../../store/usePlannerStore');
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...mockPlannerStoreState,
+        isInspectorOpen: false,
+      }) as typeof usePlannerStore
+    );
+
+    render(<PlannerInspector />);
+
+    const toggleButton = screen.getByTitle('Inspector ausklappen');
+    expect(toggleButton).toBeInTheDocument();
+    expect(toggleButton).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleButton).toHaveAttribute('aria-controls', 'inspector-panel');
+    expect(screen.queryByTestId('inspector-mock')).not.toBeInTheDocument();
+  });
+
+  it('renders InspectorLoadingFallback with German status label', () => {
+    render(<InspectorLoadingFallback />);
+
+    const status = screen.getByRole('status', { name: 'Eigenschaften werden geladen' });
+    expect(status).toBeInTheDocument();
+    expect(screen.getByTestId('inspector-loading-fallback')).toBe(status);
   });
 });

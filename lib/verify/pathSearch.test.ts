@@ -1035,6 +1035,79 @@ describe('lib/verify/pathSearch — richtungsunabhängige Aufwärtssuche', () =>
     expect(unknownChain.reachedSupplies).toEqual([{ nodeId: 'shore1', distanceFromStartM: null }]);
     expect(unknownChain.lengthUnknown).toBe(true);
   });
+
+  it('isoliert parallele Batteriezweige an mainSwitch und busbar vor Geschwister-Zweigsicherungen (richtungsunabhängig)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'Batterie 1',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        fixtureNode('b2', 'battery', {
+          label: 'Batterie 2',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'haus',
+          bankTopology: 'parallel',
+        }),
+        fixtureNode('ms', 'mainSwitch', { label: 'Hauptschalter', rating: 250 }),
+        fixtureNode('bus', 'busbar', { label: 'Plus-Busbar', role: 'plus', rating: 300 }),
+        fixtureNode('inv', 'inverter', { label: 'WR 1500W', watts: 1500 }),
+      ],
+      edges: [
+        fixtureEdge('e-b1-ms', 'b1', 'plus', 'ms', 'plus', {
+          crossSection: 70,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'classT',
+        }),
+        fixtureEdge('e-b2-ms', 'b2', 'plus', 'ms', 'plus', {
+          crossSection: 70,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'classT',
+        }),
+        fixtureEdge('e-ms-bus', 'ms', 'plus', 'bus', 'plus', {
+          crossSection: 120,
+          length: 0.2,
+          fuseSize: 160,
+          fuseType: 'mrbf',
+        }),
+        fixtureEdge('e-bus-inv', 'bus', 'plus', 'inv', 'plus', {
+          crossSection: 120,
+          length: 1,
+          fuseSize: 160,
+          fuseType: 'anl',
+        }),
+      ],
+    };
+
+    for (const candidate of [plan, withReversedEdges(plan, ['e-b1-ms', 'e-b2-ms'])]) {
+      const graph = buildConductionGraph(candidate.nodes, candidate.edges);
+      const portGraph = buildPortGraph(graph);
+
+      const chain1 = upstreamChain(graph, portGraph, cableOf(graph, 'e-b1-ms'));
+      expect(chain1.devices).toEqual([]);
+      expect(chain1.sourceNodeIds).toEqual(['b1']);
+      expect(chain1.lengthToSourceM).toBe(0);
+
+      const chain2 = upstreamChain(graph, portGraph, cableOf(graph, 'e-b2-ms'));
+      expect(chain2.devices).toEqual([]);
+      expect(chain2.sourceNodeIds).toEqual(['b2']);
+      expect(chain2.lengthToSourceM).toBe(0);
+
+      // Der Abgang Plus-Busbar -> WR sieht weiterhin die Hauptstrang-Sicherung als nächstes Organ.
+      const invChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-bus-inv'));
+      expect(invChain.devices[0]?.hostId).toBe('e-ms-bus');
+    }
+  });
 });
 
 /**
@@ -1096,12 +1169,17 @@ function unprunedUpstreamChainReference(
     };
   };
 
-  const seedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
+  const rawSeedKeys = [...new Set<PortKey>([cable.from.key, cable.to.key])]
     .filter((key) => {
       const port = portGraph.ports.get(key);
       return Boolean(port && graph.components.has(port.nodeId));
     })
     .sort();
+  const directSourceSeedKeys = rawSeedKeys.filter((key) => {
+    const port = portGraph.ports.get(key);
+    return port ? graph.components.get(port.nodeId)?.behavior.kind === 'SOURCE' : false;
+  });
+  const seedKeys = directSourceSeedKeys.length > 0 ? directSourceSeedKeys : rawSeedKeys;
 
   interface ForwardEdge {
     from: PortKey;

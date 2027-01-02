@@ -4,7 +4,7 @@
  *
  * Die Tabellen dieser Seite werden aus dem Modell GERECHNET (sizeCable,
  * voltageDropFor) statt abgeschrieben. Jede Zahl folgt der Formel
- * A = (2 · L · I) / (κ · ΔU) mit κ = 58 m/(Ω·mm²), ΔU = 0,36 V (3 % bei 12 V)
+ * A = (2 · L · I) / (κ · ΔU) mit κ ≈ 47,76 m/(Ω·mm²) (70 °C), ΔU = 0,36 V (3 % bei 12 V)
  * und Derating 0,7 nach DIN VDE 0298-4 (Verlegeart B2).
  *
  * Information Gain: Die Zahlen stammen aus dem eigenen 12V-Planer,
@@ -29,7 +29,7 @@ import {
   VOLTAGE_DROP_PCT_PLAN_LIMIT,
   designAmpacity,
 } from '@/lib/electrical';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { COPPER_CONDUCTIVITY_70C_MS_PER_MM2, COPPER_OPERATING_TEMPERATURE_C } from '@/lib/materials';
 
 import type { SeoPageContent } from '../types';
 
@@ -116,7 +116,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
   description:
     'Kabelquerschnitt-Tabelle 12 V nach Ampere: Werte von 10 bis 150 A, Formel und Rechner. Max. 3 % Spannungsfall, dann auf die nächste Normgröße aufrunden.',
   h1: 'Kabelquerschnitt-Tabelle 12 V nach Ampere',
-  lead: 'Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).',
+  lead: 'Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur den Wert A = (2 · 5 · 10) / (47,76 · 0,36) = 5,82 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,35 V (2,9 %).',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
@@ -133,7 +133,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       ],
       table: {
         caption:
-          'Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ = 58 m/(Ω·mm²). L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.',
+          'Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C. L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.',
         head: ['Strom', '1 m', '2 m', '3 m', '5 m', '7,5 m', '10 m'],
         rows: AMPERE_ROWS,
         rowIds: AMPERE_ROW_IDS,
@@ -144,8 +144,8 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
       id: 'kernantwort',
       heading: 'Wie dick muss das Kabel sein?',
       body: [
-        'Ein konkretes Beispiel: Eine Kompressor-Kühlbox mit 4,5 A Betriebsstrom auf 5 m einfacher Leitung benötigt rechnerisch 2,16 mm². Die nächste verfügbare Normgröße ist 2,5 mm². Damit bleibt der Spannungsfall bei 0,31 V (2,6 %) — innerhalb der Planungsgrenze.',
-        'Die Sicherung folgt der Leitung, nicht dem Verbraucher. Für 2,5 mm² erlaubt das Modell höchstens 16 A (Design-Belastbarkeit × Derating 0,7). Wird nur 10 A gezogen, wird eine 10-A-Sicherung gewählt — nie die größte mögliche.',
+        'Ein konkretes Beispiel: Eine Kompressor-Kühlbox mit 4,5 A Betriebsstrom auf 5 m einfacher Leitung benötigt rechnerisch 2,62 mm². Die nächste verfügbare Normgröße ist 4 mm². Damit bleibt der Spannungsfall bei 0,24 V (2,0 %) — innerhalb der Planungsgrenze.',
+        'Die Sicherung folgt der Leitung, nicht dem Verbraucher. Für 4 mm² erlaubt das Modell höchstens 20 A (Design-Belastbarkeit × Derating 0,7). Wird nur 10 A gezogen, wird eine 10-A-Sicherung gewählt — nie die größte mögliche.',
       ],
       callout: {
         tone: 'info',
@@ -168,9 +168,8 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
             'Hin- und Rückleitung — der Strom fließt zweimal durch die Strecke (hin zum Verbraucher, zurück zur Batterie).',
         },
         {
-          term: 'κ = ' + `${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²)`,
-          description:
-            'Leitfähigkeit von Kupfer bei 20 °C. Ältere Tabellenwerke rechnen mit 56 — das erhöht den errechneten Querschnitt um rund 3,6 %.',
+          term: 'κ ≈ ' + `${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²)`,
+          description: `Leitfähigkeit von Kupfer bei ${COPPER_OPERATING_TEMPERATURE_C} °C Betriebstemperatur (konservative PVC-Grenzleitertemperatur; abgeleitet aus ρ₂₀ = 0,0175 Ω·mm²/m und α₂₀ = 0,00393 1/K).`,
         },
         {
           term: 'ΔU = 0,36 V',
@@ -178,7 +177,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
         },
       ],
       body: [
-        'Rechenbeispiel von Hand: 10 A über 5 m einfache Leitung. A = (2 · 5 · 10) / (58 · 0,36) = 100 / 20,88 = 4,79 mm². Aufgerundet auf die nächste Normgröße: 6 mm². Damit beträgt der tatsächliche Spannungsfall 100 / (58 · 6) = 0,287 V, also 2,4 % der Nennspannung.',
+        'Rechenbeispiel von Hand: 10 A über 5 m einfache Leitung. A = (2 · 5 · 10) / (47,76 · 0,36) = 100 / 17,19 = 5,82 mm². Aufgerundet auf die nächste Normgröße: 6 mm². Damit beträgt der tatsächliche Spannungsfall 100 / (47,76 · 6) = 0,349 V, also 2,9 % der Nennspannung.',
         'Vier Punkte, die in einfachen Querschnittsrechnern oft fehlen: (1) Niedrigste Betriebsspannung als Basis (z. B. 10,7 V bei entladener Bleibatterie unter Last), nicht 12 V Nennspannung. (2) 20 % Sicherheitspuffer für Wandlerverluste. (3) Komponentenspezifischer Spannungsfall statt pauschaler Werte — über 4 % (0,48 V bei 12 V) können empfindliche Geräte wegen Unterspannung abschalten. (4) Temperatur-Derating im geschlossenen Sitzkasten.',
       ],
     },
@@ -290,7 +289,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     {
       question: 'Wie berechne ich den Kabelquerschnitt für 12 V im Camper?',
       answer:
-        'Mit der Formel A = (2 · L · I) / (κ · ΔU). L ist die einfache Länge in Metern, I der Betriebsstrom in Ampere, κ = 58 m/(Ω·mm²) die Leitfähigkeit von Kupfer bei 20 °C und ΔU der zulässige Spannungsfall — bei 3 % von 12 V also 0,36 V. Das Ergebnis rundest du auf die nächste Normgröße auf und prüfst zusätzlich die Strombelastbarkeit. Beispiel: 10 A über 5 m ergeben 4,79 mm², gewählt wird 6 mm².',
+        'Mit der Formel A = (2 · L · I) / (κ · ΔU). L ist die einfache Länge in Metern, I der Betriebsstrom in Ampere, κ ≈ 47,76 m/(Ω·mm²) die Leitfähigkeit von Kupfer bei 70 °C Betriebstemperatur und ΔU der zulässige Spannungsfall — bei 3 % von 12 V also 0,36 V. Das Ergebnis rundest du auf die nächste Normgröße auf und prüfst zusätzlich die Strombelastbarkeit. Beispiel: 10 A über 5 m ergeben 5,82 mm², gewählt wird 6 mm².',
     },
     {
       question: 'Ist L die einfache Länge oder der Hin- und Rückweg?',
@@ -300,7 +299,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     {
       question: 'Welcher Querschnitt für 32 A bei 12 V?',
       answer:
-        'Das hängt von der einfachen Leitungslänge ab. Bei 12 V, höchstens 3 % Spannungsfall (0,36 V) und κ = 58 m/(Ω·mm²) brauchst du für 32 A über 2 m oder 3 m 10 mm², über 5 m 16 mm², über 7,5 m 25 mm² und über 10 m 35 mm². Auf nur 1 m würde der Spannungsfall 4 mm² erlauben (A = 64 / 20,88 = 3,07 mm²); die Strombelastbarkeit des Modells verlangt aber mindestens 10 mm², weil 6 mm² im Modell nur 26,6 A Design-Belastbarkeit und 25 A größte Sicherung hat, 10 mm² dagegen 36,4 A und 32 A.',
+        'Das hängt von der einfachen Leitungslänge ab. Bei 12 V, höchstens 3 % Spannungsfall (0,36 V) und κ ≈ 47,76 m/(Ω·mm²) bei 70 °C brauchst du für 32 A über 2 m 10 mm², über 3 m 16 mm², über 5 m 25 mm², über 7,5 m 35 mm² und über 10 m 50 mm². Auf nur 1 m würde der Spannungsfall 4 mm² erlauben (A = 64 / 17,19 = 3,72 mm²); die Strombelastbarkeit des Modells verlangt aber mindestens 10 mm², weil 6 mm² im Modell nur 26,6 A Design-Belastbarkeit und 25 A größte Sicherung hat, 10 mm² dagegen 36,4 A und 32 A.',
     },
     {
       question: 'Welcher Kabelquerschnitt ist im Camper für 12 V üblich?',
@@ -356,11 +355,12 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     },
     {
       label: 'Kupfer-Kennwerte in der Auslieferung',
-      detail: 'κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.',
+      detail:
+        'κ ≈ 47,76 m/(Ω·mm²) bei 70 °C (abgeleitet aus ρ₂₀ = 0,0175 Ω·mm²/m und α₂₀ = 0,00393 1/K), Modellwert im 12V-Planer.',
     },
   ],
   assumptions: [
-    'Der Spannungsfall wird bei 20 °C Leitertemperatur gerechnet. Betriebswarm liegt der Widerstand höher; das ist die übliche Planungsgrundlage, kein Messwert.',
+    'Der Spannungsfall wird konservativ bei 70 °C Leiter-Betriebstemperatur gerechnet (PVC-Grenzleitertemperatur), einheitlich in Rechnern, Planer und Verifikation.',
     'Das Derating 0,7 auf die Tabellenwerte ist eine dokumentierte Modellannahme für Bündelung und Umgebungstemperatur.',
     'Die Praxis-Entscheidung (VW T6, Kühlbox, 2,5 mm²) ist eine individuelle Erfahrung, keine allgemeine Empfehlung.',
   ],

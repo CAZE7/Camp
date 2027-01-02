@@ -2,7 +2,7 @@
 
 > Themenspezifisches LLMs-Paket (llms-tools.txt): Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle 6 Elektro-Rechner, Methodik & Quellen (Über 12V-Planer) und JSON-Datensätze. Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH, 12 V, 24 V und 48 V), ohne Konto, lokal im Browser.
 
-Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
 Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · Vollständige Gesamtausgabe: [llms-full.txt](https://12v-planer.de/llms-full.txt) · RSS-Feed: [rss.xml](https://12v-planer.de/rss.xml)
 Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt) · [Camper-Elektrik Grundlagen (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt) · [Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt) · [Schaltplan-Beispiele (llms-beispiele.txt)](https://12v-planer.de/llms-beispiele.txt) · [Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt)
@@ -106,7 +106,7 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 - **Suchintention:** 12-V-Rechengrundlagen und DIN-VDE-Normgrenzen nachschlagen, eine Einzelleitung schnell bemessen und in den Schaltplan-Planer wechseln.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 - **Rechner:** kabelquerschnitt
 
 Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V-, 24-V-, 48-V- und 230-V-Anlage mit Stückliste.
@@ -123,15 +123,15 @@ Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Span
 
 Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 185 mm².
 
-Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = 58 m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
+Gerechnet wird mit 3 % zulässigem Spannungsfall, κ ≈ 47,76 m/(Ω·mm²) für Kupfer bei 70 °C Betriebstemperatur und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
 
 ### Leitungsquerschnitt über den Spannungsfall
 
 Jede Leitung hat einen Widerstand. Bei Hin- und Rückleitung fällt über beiden Leitern Spannung ab — das ist der Spannungsfall ΔU. Der Widerstand sinkt mit größerem Querschnitt, deshalb ergibt sich der kleinste zulässige Querschnitt, indem die Formel nach A aufgelöst wird:
 
-Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 4,79 mm² (gewählt: 6 mm²), mit 2 % von 7,19 mm² (gewählt: 10 mm²).
+Für das 12-V-Bordnetz rechnet der Planer mit 3 % von 12 V, also 0,36 V. Für empfindliche Verbraucher — Kompressor-Kühlschrank, Funkgerät, Laderegler — ist die 2-%-Grenze die bessere Zielmarke; sie liegt bei 0,24 V und wird in Tabellenwerken häufig auf 0,25 V gerundet. Der Unterschied ist erheblich: 10 A über 5 m ergeben mit 3 % einen Querschnitt von 5,82 mm² (gewählt: 6 mm²), mit 2 % von 8,72 mm² (gewählt: 10 mm²).
 
-Zur Leitfähigkeit gibt es zwei gebräuchliche Zahlen: κ = 58 m/(Ω·mm²), der Kehrwert des spezifischen Widerstands ρ = 0,0175 Ω·mm²/m, und κ = 56 m/(Ω·mm²) in älteren Tabellen. Beide beschreiben dasselbe Kupfer bei 20 °C; mit 56 statt 58 wächst der gerechnete Querschnitt um rund 3,6 %. Der Planer rechnet mit 58 m/(Ω·mm²) und damit auf der knapperen Seite — wer auf Nummer sicher gehen will, wählt die nächstgrößere Normstufe.
+Zur Leitfähigkeit: Bei 20 °C Kaltleiter-Temperatur liegt Kupfer bei κ = 58 m/(Ω·mm²) bzw. ρ = 0,0175 Ω·mm²/m. Unter Last erwärmt sich die Leitung; bei der konservativen PVC-Grenzleitertemperatur von 70 °C steigt der Widerstand um knapp 20 % auf ρ ≈ 0,02094 Ω·mm²/m (κ ≈ 47,76 m/(Ω·mm²)). Der Planer rechnet alle Spannungsfälle einheitlich auf dieser 70-°C-Basis — damit liegen die Empfehlungen auf der sicheren Seite.
 
 **Formel:** `A = (2 · L · I) / (κ · ΔU)`
 
@@ -140,7 +140,7 @@ Kleinster Leitungsquerschnitt, damit bei Strom I über die Länge L höchstens �
 - **A:** Leitungsquerschnitt in mm²
 - **L:** einfache Leitungslänge in Metern (der Faktor 2 steht für Hin- und Rückleitung)
 - **I:** Betriebsstrom in Ampere
-- **κ:** Leitfähigkeit des Leiters, für Kupfer 58 m/(Ω·mm²) bei 20 °C
+- **κ:** Leitfähigkeit des Leiters, für Kupfer ca. 47,76 m/(Ω·mm²) bei 70 °C
 - **ΔU:** zulässiger Spannungsfall in Volt
 
 ### Strombelastbarkeit der Normquerschnitte
@@ -218,7 +218,7 @@ Der Rechner dimensioniert mit 3 % der Nennspannung, bei 12 V also mit 0,36 V. F�
 
 #### Wie berechnet man den Kabelquerschnitt für Kupferleitungen?
 
-Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm².
+Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer einheitlich bei 70 °C Betriebstemperatur mit κ ≈ 47,76 m/(Ω·mm²). Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm².
 
 #### Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?
 
@@ -247,7 +247,7 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12-V-, 24-V- und 48-V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.
 
@@ -335,7 +335,7 @@ Nein. Der Planer ist eine Web-Anwendung: Er öffnet sich im Browser, es gibt nic
 
 #### Wie berechnet der Planer den Kabelquerschnitt?
 
-Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 185 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
+Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ ≈ 47,76 m/(Ω·mm²) für Kupfer bei 70 °C Betriebstemperatur; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 185 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
 
 #### Trennrelais oder Ladebooster — was gehört in den Schaltplan?
 
@@ -652,7 +652,7 @@ Einzelrechner beantworten Einzelfragen. Der 12V-Planer verbindet sie: Bauteile s
 
 ### Woher die Zahlen kommen
 
-Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.
+Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.
 
 - [Über 12V-Planer: Methodik, Quellen und Grenzen](https://12v-planer.de/ueber-12v-planer/)
 - [Camper-Elektrik planen: der Weg durch das Thema](https://12v-planer.de/camper-elektrik/)
@@ -701,7 +701,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - **Titel:** Spannungsabfall-Rechner 12 V online: Leitung sofort prüfen
 - **Beschreibung:** Spannungsabfall-Rechner für 12V, 24V & 48V: Verlust in V, % und W aus Strom, Länge und Querschnitt (1,5–185 mm²) berechnen — mit 1/3/4-%-Grenze & Empfehlung.
 - **Thema:** Spannungsabfall
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Strom, einfache Leitungslänge und Querschnitt eingeben, der Rechner zeigt den Spannungsabfall in Volt und Prozent und ob die Leitung im Zielbereich (1 %), an der Planungsgrenze (3 %) oder darüber liegt. Beispiel: Ein Kompressor-Kühlschrank mit 8 A an 4 m Leitung auf 2,5 mm² verliert 0,44 V (3,68 %), der Rechner empfiehlt 4 mm².
 
@@ -726,9 +726,9 @@ Die Beispiele zeigen, warum der Spannungsfall bei 12 V fast immer die Leitung be
 
 | Verbraucher | Strom / Länge | gewählt | ΔU | Einordnung | Empfehlung |
 | --- | --- | --- | --- | --- | --- |
-| LED-Leuchte | 1,5 A / 6,0 m | 1,5 mm² | 0,21 V · 1,72 % | an der Planungsgrenze | 1,5 mm² |
-| Kompressor-Kühlschrank | 8,0 A / 4,0 m | 2,5 mm² | 0,44 V · 3,68 % | Verstoß | 4,0 mm² |
-| Wechselrichter 1 000 W | 98,0 A / 1,5 m | 25,0 mm² | 0,20 V · 1,69 % | an der Planungsgrenze | 70,0 mm² |
+| LED-Leuchte | 1,5 A / 6,0 m | 1,5 mm² | 0,25 V · 2,09 % | an der Planungsgrenze | 1,5 mm² |
+| Kompressor-Kühlschrank | 8,0 A / 4,0 m | 2,5 mm² | 0,54 V · 4,47 % | kritisch | 4,0 mm² |
+| Wechselrichter 1 000 W | 98,0 A / 1,5 m | 25,0 mm² | 0,25 V · 2,05 % | an der Planungsgrenze | 70,0 mm² |
 
 Hinweis zur Tabelle: Die Empfehlung stammt aus der vollständigen Bemessung, die auch die Strombelastbarkeit prüft — beim Wechselrichter verlangt deshalb nicht der Spannungsfall (25 mm² genügt ihm) den größeren Querschnitt, sondern der Strom von 98 A.
 
@@ -739,7 +739,7 @@ Hinweis zur Tabelle: Die Empfehlung stammt aus der vollständigen Bemessung, die
 - **> 3 bis 4 % — Verstoß:** Mehr als 3 % bis einschließlich 4 % gilt im Rechner als Verstoß. Empfindliche Verbraucher — Kompressor-Kühlschränke, Funkgeräte, Wechselrichter — können dann zu wenig Spannung erhalten.
 - **> 4 % — kritisch:** Über der kritischen Stufe weist der Rechner den Status als kritisch aus.
 
-> **Hinweis:** Der Rechner gibt den reinen Leitungswiderstand an: ΔU = (I · 2 · L) / (κ · A) mit κ = 58 m/(Ω·mm²). Widerstände von Sicherungen, Schaltern und Steckverbindern kommen hinzu.
+> **Hinweis:** Der Rechner gibt den reinen Leitungswiderstand an: ΔU = (I · 2 · L) / (κ · A) mit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C. Widerstände von Sicherungen, Schaltern und Steckverbindern kommen hinzu.
 
 ### Was in welches Feld gehört
 
@@ -754,12 +754,12 @@ Hinweis zur Tabelle: Die Empfehlung stammt aus der vollständigen Bemessung, die
 
 | Querschnitt | Strom auf 5 m |
 | --- | --- |
-| 1,5 mm² | 3,1 A |
-| 2,5 mm² | 5,2 A |
-| 4,0 mm² | 8,4 A |
-| 6,0 mm² | 12,5 A |
-| 10,0 mm² | 20,9 A |
-| 16,0 mm² | 33,4 A |
+| 1,5 mm² | 2,6 A |
+| 2,5 mm² | 4,3 A |
+| 4,0 mm² | 6,9 A |
+| 6,0 mm² | 10,3 A |
+| 10,0 mm² | 17,2 A |
+| 16,0 mm² | 27,5 A |
 
 Hinweis zur Tabelle: Für andere Längen gilt der umgekehrte Zusammenhang: doppelte Länge, halber Grenzstrom. Wird 2 % statt 3 % angesetzt, sinkt der Wert auf zwei Drittel.
 
@@ -792,11 +792,11 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 - 1 / 3 / 4 % sind Modellgrenzen für die Planung, keine Normwerte für 12-V-Bordnetze.
 
 ### Grenzen
-- Keine Temperaturkorrektur: Bei betriebswarmer Leitung liegt der Verlust rund 20 % höher.
+- Gerechnet wird konservativ bei 70 °C Leitertemperatur (PVC-Grenzleitertemperatur); im kalten Zustand liegt der Verlust rund 17 % niedriger.
 - Keine Aussage über Kurzschlussstrom oder Selektivität — dafür ist die Sicherungsauswahl zuständig.
 
 ### Quellen
-- **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
+- **Kupfer-Kennwerte in der Auslieferung:** κ ≈ 47,76 m/(Ω·mm²) bei 70 °C, Modellwert im 12V-Planer.
 - **Spannungsfall-Modell:** Die Grenzen 1 / 3 / 4 % und die Formel sind die Modellwerte, mit denen Rechner und Planer dieselbe Leitung bewerten.
 - **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/suche?q=DIN+VDE+0100-520&tab=norms)
 
@@ -1218,7 +1218,7 @@ Ab 80 % rechnerischer Auslastung gilt das Ergebnis als Prüfauftrag, keine Freig
 - **Titel:** Über 12V-Planer: Projekt, Methodik und Grenzen
 - **Beschreibung:** 12V-Planer ist ein kostenloses Planungswerkzeug für den Camper-Ausbau: was es rechnet, worauf es sich stützt und wo die Grenzen liegen.
 - **Thema:** Über 12V-Planer
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 12V-Planer ist ein kostenloses Planungs- und Rechenwerkzeug für den Camper-Ausbau: Elektrik, Dach, Heizlast. Diese Seite erklärt, wie die Zahlen entstehen, worauf sie sich stützen und wo die Grenzen liegen — damit jede Zahl auf ihre Weise überprüfbar bleibt.
 
@@ -1234,7 +1234,7 @@ Deshalb ist 12V-Planer kein Katalog und kein Blog mit Rechnern, sondern eine Wer
 
 Wo eine Größe eine Annahme ist, steht sie als Annahme auf der Seite — und wenn sie im Rechner veränderbar ist, steht sie als Eingabefeld dort. Eine Zahl, die niemand belegen kann, wird nicht als Ergebnis ausgegeben.
 
-- Spannungsfall über die Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C (Kehrwert von ρ = 0,018 Ω·mm²/m, der in den Branchentabellen übliche Verlegepraxis-Wert).
+- Spannungsfall über die Kupfer-Leitfähigkeit κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur (Kehrwert von ρ(70 °C) = 0,02093875 Ω·mm²/m, konservativ an der PVC-Grenzleitertemperatur).
 - Querschnittsbemessung in beide Richtungen: A = I · 2L / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine vorhandene Leitung. Es gibt keinen zweiten Rechenweg.
 - Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C, zwei belastete Adern) mit einem dokumentierten Derating von 0,7 als Modellannahme für Bündelung und höhere Umgebungstemperatur.
 - Sicherungen nach der Kette I_B ≤ I_n ≤ I_z: Die größte zulässige Sicherung folgt der belastbaren Leitung, nicht dem Verbraucher. Bündel bis 9 Stromkreise werden über Häufungsfaktoren des Modells abgebildet.
