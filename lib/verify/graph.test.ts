@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { BUILTIN_COMPONENT_SPECS } from '../../components/registry/builtinComponents';
+import { getCableCurrents } from '../electricalGraph/currentFlow';
 
 import {
   DECLARED_HANDLES,
@@ -874,5 +875,65 @@ describe('lib/verify/graph — PV-Durchführungen auf Solar-Vmp-Basis', () => {
     const missing = graph.cableById.get('e-missing');
     expect(missing?.lengthM).toBeNull();
     expect(missing?.lengthIsAssumption).toBe(false);
+  });
+});
+
+describe('lib/verify/graph — WeakMap-Cache-Teilung mit getCableCurrents', () => {
+  it('teilt den Strommodell-Cache, wenn buildConductionGraph vor getCableCurrents läuft', () => {
+    const { nodes, edges } = healthyDcPlan();
+    const frozenNodes = Object.freeze([...nodes]);
+    const frozenEdges = Object.freeze([...edges]);
+
+    const graph = buildConductionGraph(frozenNodes, frozenEdges);
+    const currentModel = getCableCurrents(frozenNodes, frozenEdges);
+
+    expect(graph.cables.length).toBeGreaterThan(0);
+    for (const cable of graph.cables) {
+      expect(cable.currentExplanation).toBeDefined();
+      expect(cable.currentExplanation).toBe(currentModel.byEdgeId.get(cable.edgeId));
+    }
+  });
+
+  it('teilt den Strommodell-Cache, wenn getCableCurrents vor buildConductionGraph läuft', () => {
+    const { nodes, edges } = healthyDcPlan();
+
+    const currentModel = getCableCurrents(nodes, edges);
+    const graph = buildConductionGraph(nodes, edges);
+
+    expect(graph.cables.length).toBeGreaterThan(0);
+    for (const cable of graph.cables) {
+      expect(cable.currentExplanation).toBeDefined();
+      expect(cable.currentExplanation).toBe(currentModel.byEdgeId.get(cable.edgeId));
+    }
+  });
+
+  it('teilt das gecachte Strommodell über wiederholte buildConductionGraph-Aufrufe hinweg', () => {
+    const { nodes, edges } = healthyDcPlan();
+
+    const first = buildConductionGraph(nodes, edges);
+    const second = buildConductionGraph(nodes, edges);
+
+    expect(first.cables.length).toBeGreaterThan(0);
+    for (const cable of first.cables) {
+      const repeated = second.cableById.get(cable.edgeId);
+      expect(cable.currentExplanation).toBeDefined();
+      expect(repeated?.currentExplanation).toBe(cable.currentExplanation);
+    }
+  });
+
+  it('teilt den Cache bei explizitem options.systemVoltageV und isoliert ihn vom Standardlauf', () => {
+    const { nodes, edges } = healthyDcPlan();
+
+    const overrideGraph = buildConductionGraph(nodes, edges, { systemVoltageV: 24 });
+    const overrideModel = getCableCurrents(nodes, edges, 24);
+    const defaultModel = getCableCurrents(nodes, edges);
+
+    expect(overrideGraph.systemVoltageV).toBe(24);
+    expect(overrideGraph.cables.length).toBeGreaterThan(0);
+    for (const cable of overrideGraph.cables) {
+      expect(cable.currentExplanation).toBeDefined();
+      expect(cable.currentExplanation).toBe(overrideModel.byEdgeId.get(cable.edgeId));
+      expect(cable.currentExplanation).not.toBe(defaultModel.byEdgeId.get(cable.edgeId));
+    }
   });
 });
