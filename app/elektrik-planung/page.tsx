@@ -18,6 +18,7 @@ import { PageShell } from '@/components/brand/PageShell';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
+import { ResponsiveTableFrame } from '@/components/seo/ResponsiveTableFrame';
 import { formatCrossSectionRange } from '@/lib/ampacityFormat';
 import {
   FUSE_MAX_UNPROTECTED_LENGTH_M,
@@ -157,7 +158,7 @@ export default function ElektrikPlanung() {
                   Leitfähigkeit des Leiters, für Kupfer {COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C
                 </dd>
               </div>
-              <div className="border-t border-rule pt-2">
+              <div className="border-t border-rule pt-2 md:col-span-2">
                 <dt className="font-mono text-ink">ΔU</dt>
                 <dd className="text-ink-soft">zulässiger Spannungsfall in Volt</dd>
               </div>
@@ -187,11 +188,11 @@ export default function ElektrikPlanung() {
               Leiter den Strom thermisch tragen. Die Tabelle nennt die Werte des Modells für Kupfer,
               Verlegeart B2, 30 °C und zwei belastete Adern — ohne Häufung mehrerer Leitungen.
             </p>
-            <div
-              className="mt-4 overflow-x-auto border border-rule bg-bone focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
+            <ResponsiveTableFrame
+              className="mt-4"
               role="region"
-              aria-labelledby="belastbarkeit-titel"
-              tabIndex={0}
+              ariaLabelledBy="belastbarkeit-titel"
+              caption="Normquerschnitte nach DIN VDE 0298-4 (Verlegeart B2)"
             >
               <table className="w-full border-collapse text-md">
                 <caption className="sr-only">
@@ -199,7 +200,10 @@ export default function ElektrikPlanung() {
                 </caption>
                 <thead>
                   <tr className="border-b border-rule-strong text-left">
-                    <th scope="col" className="px-3 py-2 font-medium text-ink">
+                    <th
+                      scope="col"
+                      className="sticky left-0 z-1 border-r border-rule bg-bone px-3 py-2 font-medium text-ink md:static md:border-r-0"
+                    >
                       Querschnitt
                     </th>
                     <th scope="col" className="px-3 py-2 font-medium text-ink">
@@ -218,20 +222,24 @@ export default function ElektrikPlanung() {
                     <tr key={size} className="border-b border-rule last:border-b-0">
                       <th
                         scope="row"
-                        className="px-3 py-2 text-left font-mono font-normal text-ink tabular-nums"
+                        className="sticky left-0 z-1 border-r border-rule bg-bone px-3 py-2 text-left font-mono font-normal whitespace-nowrap text-ink tabular-nums md:static md:border-r-0"
                       >
                         {size.toFixed(1).replace('.', ',')} mm²
                       </th>
-                      <td className="px-3 py-2 font-mono tabular-nums">{VDE_AMPACITY[size] ?? '—'} A</td>
-                      <td className="px-3 py-2 font-mono tabular-nums">
+                      <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">
+                        {VDE_AMPACITY[size] ?? '—'} A
+                      </td>
+                      <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">
                         {designAmpacity(size).toFixed(1).replace('.', ',')} A
                       </td>
-                      <td className="px-3 py-2 font-mono tabular-nums">{FUSE_MAP[size] ?? '—'} A</td>
+                      <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">
+                        {FUSE_MAP[size] ?? '—'} A
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableFrame>
             <p className="mt-3 text-base text-ink-soft">
               Die Design-Belastbarkeit ist der Tabellenwert mit dem Derating 0,7; sie deckt
               Umgebungstemperaturen über 30 °C und Bündelung pauschal ab. Die letzte Spalte ist die größte

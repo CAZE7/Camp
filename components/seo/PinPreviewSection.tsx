@@ -37,10 +37,11 @@ export function PinPreviewSection({
       <HeadingTag id="merkkarte-titel" className="h2 border-b border-rule pb-3">
         {heading}
       </HeadingTag>
-      <div className={isMulti ? 'mt-5 grid gap-6 sm:grid-cols-2 lg:max-w-2xl' : 'mt-5 max-w-xs'}>
+      <div className={isMulti ? 'mt-5 grid gap-6 sm:grid-cols-2 lg:max-w-2xl' : 'mt-5'}>
         {pins.map((pin) => {
           const pinSrc = `${SITE_BASE_PATH}/pins/${pin.filename}`;
           const pinterestUrl = buildPinterestSaveUrl(pin);
+          const actionLayoutClass = isMulti ? 'flex-1 gap-1.5' : 'gap-1.5';
 
           return (
             <PinImage
@@ -49,6 +50,11 @@ export function PinPreviewSection({
               alt={pin.alt}
               width={PIN_WIDTH}
               height={PIN_HEIGHT}
+              layout={isMulti ? 'vertical' : 'split'}
+              eyebrow={isMulti ? undefined : pin.eyebrow}
+              title={isMulti ? undefined : pin.title}
+              subtitle={isMulti ? undefined : pin.subtitle}
+              meta={isMulti ? undefined : `${PIN_WIDTH} × ${PIN_HEIGHT} px PNG`}
               caption={pin.caption}
               pinDescription={pin.pinDescription}
               actions={
@@ -58,7 +64,7 @@ export function PinPreviewSection({
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`Auf Pinterest merken: ${pin.title}`}
-                    className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'flex-1 gap-1.5')}
+                    className={cn(buttonVariants({ variant: 'default', size: 'sm' }), actionLayoutClass)}
                   >
                     <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
                     Auf Pinterest merken
@@ -67,7 +73,7 @@ export function PinPreviewSection({
                     href={pinSrc}
                     download={pin.filename}
                     aria-label={`PNG herunterladen: ${pin.title}`}
-                    className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'flex-1 gap-1.5')}
+                    className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), actionLayoutClass)}
                   >
                     <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
                     PNG herunterladen
