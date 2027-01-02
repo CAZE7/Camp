@@ -163,3 +163,86 @@ test.describe('Startseite: Einstieg bleibt ohne Scrollen erreichbar', () => {
     });
   }
 });
+
+test.describe('Dach-Planer Mobil (390×844): Warnstreifen, Klemmung, Übergabe & Onboarding', () => {
+  test('zeigt Warnstreifen über der Fußleiste, klemmt neue Module in der Safe Zone, wählt sie aus und hält Übergabe eindeutig', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+    const dock = page.getByTestId('dach-mobile-dock');
+    await expect(dock).toBeVisible({ timeout: 30_000 });
+    await expectNoHorizontalOverflow(page);
+
+    // Keine doppelte Übergabe-Karte unterhalb des Docks
+    await expect(page.getByTestId('dach-handoff-card')).toHaveCount(0);
+
+    // Dritter Dock-Button trägt explizites Verb „Übernehmen“ + Wattzahl
+    const handoffBtn = dock.getByRole('button', { name: /Übernehmen\s*200 W/i });
+    await expect(handoffBtn).toBeVisible();
+
+    // 5 Solarpanels hinzufügen — alle bleiben innerhalb der Safe Zone (0 Kantenübertritte),
+    // und das zuletzt hinzugefügte Modul ist sofort ausgewählt.
+    for (let i = 0; i < 5; i += 1) {
+      await dock.getByRole('button', { name: /Bauteile/i }).click();
+      const sheet = page.getByTestId('dach-mobile-sheet');
+      await expect(sheet).toBeVisible();
+      await sheet.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+      await expect(sheet).toBeHidden();
+    }
+
+    // Warnstreifen liegt sichtbar über der mobilen Fußleiste im Viewport
+    const warningStrip = page.getByTestId('dach-mobile-warning-strip');
+    await expect(warningStrip).toBeVisible();
+    await expect(warningStrip).toContainText(/Überlappung/i);
+    await expect(warningStrip).not.toContainText(/Safe Zone/i);
+
+    const stripBox = await warningStrip.boundingBox();
+    expect(stripBox).not.toBeNull();
+    expect(stripBox!.y + stripBox!.height).toBeLessThanOrEqual(844);
+
+    // Warnstreifen öffnet Hinweise-Tab im Bottom-Sheet ohne Kantenübertritt-Meldungen
+    await warningStrip.click();
+    const warningsSheet = page.getByTestId('dach-mobile-sheet');
+    await expect(warningsSheet).toBeVisible();
+    await expect(warningsSheet.getByRole('alert')).toHaveCount(1);
+    await expect(warningsSheet.getByText(/ragt .* über die/i)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(warningsSheet).toBeHidden();
+
+    // Neu hinzugefügtes Modul ist automatisch ausgewählt -> „Anpassen“ öffnet direkt den Editor
+    await dock.getByRole('button', { name: /Anpassen/i }).click();
+    const editorSheet = page.getByTestId('dach-mobile-sheet');
+    await expect(editorSheet.getByText('Solarpanel anpassen')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // „Übernehmen“ öffnet die einzige DachHandoffCard im Sheet
+    await dock.getByRole('button', { name: /Übernehmen\s*1200 W/i }).click();
+    await expect(page.getByTestId('dach-handoff-card')).toHaveCount(1);
+    await expect(page.getByTestId('dach-handoff-transfer-roof')).toBeVisible();
+  });
+
+  test('merkt sich geschlossene Anleitung über ein Neuladen hinweg', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      if (!window.localStorage.getItem('elektroplaner-dach-v1')) {
+        window.localStorage.setItem(
+          'elektroplaner-dach-v1',
+          JSON.stringify({ version: 1, selectedVehicleId: 'ducato-l1h1', nodes: [] })
+        );
+      }
+    });
+
+    await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+    const dismissBtn = page.getByRole('button', { name: 'Anleitung schließen' });
+    await expect(dismissBtn).toBeVisible({ timeout: 30_000 });
+    await dismissBtn.click();
+    await expect(dismissBtn).toBeHidden();
+
+    await page.reload({ waitUntil: 'load' });
+    await expect(page.getByTestId('dach-mobile-dock')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Anleitung schließen' })).toHaveCount(0);
+  });
+});
