@@ -6,7 +6,11 @@ import DachPlanerPage from './page';
 import DachPlanerInner from './DachPlanerInner';
 import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
-import { DACH_PLANER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
+import {
+  DACH_ONBOARDING_DISMISSED_KEY,
+  DACH_PLANER_STORAGE_KEY,
+  PLANNER_STORAGE_KEY,
+} from '@/lib/storageKeys';
 
 const { screenToFlowPositionMock, zoomInMock, zoomOutMock, fitViewMock, rfStoreSetStateMock, rfMockState } =
   vi.hoisted(() => ({
@@ -601,11 +605,12 @@ describe('DachPlanerPage', () => {
       const dock = screen.getByTestId('dach-mobile-dock');
       expect(dock).toBeInTheDocument();
       expect(dock.className).toContain('flex-col-reverse');
-      expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+      // No duplicate DachHandoffCard below the dock; handoff lives exclusively in the handoff sheet
+      expect(screen.queryByTestId('dach-handoff-card')).not.toBeInTheDocument();
 
       const componentsBtn = screen.getByRole('button', { name: /Bauteile/i });
       const editorBtn = screen.getByRole('button', { name: /Anpassen/i });
-      const handoffBtn = screen.getByRole('button', { name: /200 W/i });
+      const handoffBtn = screen.getByRole('button', { name: /Übernehmen\s*200 W/i });
 
       // Collapsed buttons expose aria-expanded="false" without dangling aria-controls
       for (const btn of [componentsBtn, editorBtn, handoffBtn]) {
@@ -687,13 +692,111 @@ describe('DachPlanerPage', () => {
       expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');
       expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
-      // Closing handoff sheet restores canvas and controls
+      // Closing handoff sheet restores canvas and controls and unmounts the single handoff card
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(canvasWrapper).not.toHaveAttribute('inert');
       expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
       expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
+      expect(screen.queryByTestId('dach-handoff-card')).not.toBeInTheDocument();
     } finally {
       matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('surfaces active roof warnings in the sticky mobile dock and opens them in the warnings sheet tab', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Initially no warnings -> warning strip is absent
+      expect(screen.queryByTestId('dach-mobile-warning-strip')).not.toBeInTheDocument();
+
+      // Add a second solar panel -> overlaps solar-1 inside safe zone
+      fireEvent.click(screen.getByRole('button', { name: /Bauteile/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }));
+
+      const warningStrip = screen.getByTestId('dach-mobile-warning-strip');
+      expect(warningStrip).toBeInTheDocument();
+      expect(warningStrip).toHaveAttribute('aria-expanded', 'false');
+      expect(warningStrip).toHaveTextContent(/2 Hinweise · Überlappung/i);
+      expect(screen.getByTestId('dach-mobile-warning-count')).toHaveTextContent('2');
+
+      // Alerts are not rendered below the dock before opening the warnings sheet
+      expect(screen.queryAllByRole('alert')).toHaveLength(0);
+
+      // Tapping the warning strip opens the warnings tab in dach-mobile-sheet
+      fireEvent.click(warningStrip);
+      const sheet = screen.getByTestId('dach-mobile-sheet');
+      expect(sheet).toBeInTheDocument();
+      expect(warningStrip).toHaveAttribute('aria-expanded', 'true');
+      expect(warningStrip).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+      expect(within(sheet).getAllByText(/überlappt sich mit einem anderen Element/i)).toHaveLength(2);
+
+      // Escape closes the warnings sheet and returns focus to the warning strip
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(warningStrip);
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('clamps repeated addNode placements inside SAFE_MARGINS and auto-selects each newly added node', () => {
+    render(<DachPlanerPage />);
+
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+
+    // Add 5 panels on default Ducato L1H1 (140 x 267 cm -> safe X: [10..270], safe Y: [30..524])
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(addSolarBtn);
+    }
+
+    const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
+    expect(solarNodes).toHaveLength(6);
+
+    // Every single panel must stay strictly within SAFE_MARGINS (zero overrun warnings)
+    expect(solarNodes.every((n) => !n.data?.isInvalid)).toBe(true);
+    expect(screen.queryByText(/ragt .* über die/i)).not.toBeInTheDocument();
+
+    // Only the most recently added panel is selected, so the editor is immediately active for it
+    const selectedNodes = rfMockState.latestNodes.filter((n) => n.selected);
+    expect(selectedNodes).toHaveLength(1);
+    expect(selectedNodes[0]?.id).toBe(solarNodes[solarNodes.length - 1]?.id);
+    expect(screen.getByText('Solarpanel anpassen')).toBeInTheDocument();
+  });
+
+  it('never inverts clamped addNode coordinates on narrow roofs', () => {
+    render(<DachPlanerPage />);
+
+    // Select a narrower vehicle (VW T6 KR: 125 x 245 cm -> roofWidthPx = 250, safeMaxX = 240, safeMinX = 10)
+    const selectTrigger = screen.getByRole('combobox', { name: 'Fahrzeug Modell' });
+    fireEvent.change(selectTrigger, { target: { value: 'vw-t6-kr' } });
+
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.click(addSolarBtn);
+    }
+
+    const addedSolars = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar' && n.id !== 'solar-1');
+    expect(addedSolars).toHaveLength(4);
+    for (const node of addedSolars) {
+      expect(node.position.x).toBeGreaterThanOrEqual(10);
+      expect(node.position.y).toBeGreaterThanOrEqual(30);
+      expect(node.position.x + 200).toBeLessThanOrEqual(240);
+      expect(node.data?.isInvalid).toBe(false);
     }
   });
 
@@ -1436,5 +1539,38 @@ describe('DachPlanerInner — Fokus-Übergabe beim Schließen der Anleitung', ()
 
     expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(addSolarButton);
+  });
+
+  it('merkt sich das Schließen der Anleitung dauerhaft in localStorage über Neuladen hinweg', () => {
+    const { unmount } = render(<DachPlanerPage />);
+
+    const dismissButton = screen.getByRole('button', { name: 'Anleitung schließen' });
+    fireEvent.click(dismissButton);
+
+    expect(window.localStorage.getItem(DACH_ONBOARDING_DISMISSED_KEY)).toBe('1');
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+
+    unmount();
+
+    // Remount with empty roof -> onboarding banner stays hidden
+    render(<DachPlanerPage />);
+    expect(screen.queryByRole('button', { name: 'Anleitung schließen' })).not.toBeInTheDocument();
+  });
+
+  it('rendert normal weiter, wenn localStorage beim Lesen oder Schreiben wirft', () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+
+    try {
+      expect(() => render(<DachPlanerPage />)).not.toThrow();
+      expect(screen.getByRole('combobox', { name: 'Fahrzeug Modell' })).toBeInTheDocument();
+    } finally {
+      getItemSpy.mockRestore();
+      setItemSpy.mockRestore();
+    }
   });
 });
