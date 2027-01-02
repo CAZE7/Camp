@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  clearCableRoutes,
+  getSettledCableRouteLengths,
+  publishCableRoutes,
+} from '../../edges/utils/cableRouteStore';
+import type { PathResult } from '../../edges/utils/pathfinding';
 import { buildPlanExportSnapshot, type PlanExportStateInput } from './planExportSnapshot';
 import { verificationReportFor, verificationSummary } from './verificationWarnings';
 
@@ -17,6 +23,9 @@ function makeBaseState(overrides: Partial<PlanExportStateInput> = {}): PlanExpor
 }
 
 describe('buildPlanExportSnapshot', () => {
+  afterEach(() => {
+    clearCableRoutes();
+  });
   it('handles an empty plan consistently', () => {
     const snapshot = buildPlanExportSnapshot(makeBaseState(), null);
 
@@ -368,5 +377,83 @@ describe('buildPlanExportSnapshot', () => {
     expect(summerPinnedJan.metrics.dailyConsumptionWh).toBeGreaterThan(
       summerJune.metrics.dailyConsumptionWh ?? 0
     );
+  });
+
+  it('uses settled routed lengths so planFingerprintHash matches live verificationReportFor', () => {
+    const state = makeBaseState({
+      nodes: [
+        {
+          id: 'bat1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            role: 'house',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12,
+          },
+        },
+        {
+          id: 'load1',
+          type: 'consumer',
+          position: { x: 450, y: 0 },
+          data: { label: 'Kühlbox', watts: 120, hours: 8 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-plus',
+          source: 'bat1',
+          target: 'load1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 4, length: 1.5, lengthIsAssumption: true, fuseSize: 15, fuseType: 'ato' },
+        },
+        {
+          id: 'e-minus',
+          source: 'load1',
+          target: 'bat1',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { crossSection: 4, length: 1.5, lengthIsAssumption: true },
+        },
+      ],
+    });
+    const makeRoute = (length: number): PathResult => ({
+      path: `M 0 0 L ${length} 0`,
+      labelX: length / 2,
+      labelY: 0,
+      offsetX: 0,
+      offsetY: 0,
+      waypoints: [
+        { x: 0, y: 0 },
+        { x: length, y: 0 },
+      ],
+      length,
+      bends: 0,
+      crossings: 0,
+      usedSearch: 'catalog',
+      fallbackHitsObstacles: false,
+      tightMarginUsed: false,
+      locked: false,
+    });
+    publishCableRoutes(
+      new Map<string, PathResult>([
+        ['e-plus', makeRoute(450)],
+        ['e-minus', makeRoute(450)],
+      ])
+    );
+
+    const liveSummary = verificationSummary(
+      verificationReportFor(state.nodes, state.edges, getSettledCableRouteLengths())
+    );
+    const snapshot = buildPlanExportSnapshot(state, {
+      verificationSummary: liveSummary,
+      domainWarnings: [],
+    });
+
+    expect(snapshot.summary?.planFingerprintHash).toBe(liveSummary.planFingerprintHash);
+    expect(snapshot.planFingerprint).toBe(liveSummary.planFingerprintHash);
   });
 });

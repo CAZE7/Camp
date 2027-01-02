@@ -10,7 +10,8 @@ import {
   type AutoFixPlan,
 } from '../../../lib/verify/autoFixPlan';
 import type { Node } from '../../../lib/domain/graph';
-import type { PlanEdge } from '../../../lib/verify/graph';
+import type { PlanEdge, RouteLengthPxByEdgeId } from '../../../lib/verify/graph';
+import { useSettledCableRouteLengths } from '../../edges/utils/cableRouteStore';
 import type { ValidationWarning } from './useLiveValidation';
 import { PLANNER_VERIFICATION_OPTIONS } from '../utils/verificationWarnings';
 import { isUnverifiedFinding } from '../utils/unverifiedFinding';
@@ -29,6 +30,7 @@ export interface AutoFixReviewContext {
   plan: AutoFixPlan;
   nodes: readonly Node[];
   edges: readonly PlanEdge[];
+  routeLengthPxByEdgeId?: RouteLengthPxByEdgeId;
 }
 
 export interface UseAutoFixReviewResult {
@@ -47,6 +49,7 @@ export function useAutoFixReview({ warnings, active }: UseAutoFixReviewOptions):
   const capabilities = usePlannerStore(selectPlannerCapabilities);
   const canRunAutoFix = capabilities.canRunAutoFix;
   const electricalRevision = usePlannerStore((state) => state.electricalRevision);
+  const routeLengthPxByEdgeId = useSettledCableRouteLengths();
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Wenn die aktive Ansicht
   // `canRunAutoFix` verliert (z. B. Wechsel in Einlinien-, Stromkreise-,
@@ -79,10 +82,25 @@ export function useAutoFixReview({ warnings, active }: UseAutoFixReviewOptions):
     const nodes = state.nodes ?? [];
     const edges = state.edges ?? [];
     if (nodes.length === 0 || edges.length === 0) return null;
-    const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
-    return { plan, nodes, edges };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `electricalRevision` erfasst alle elektrischen Graph-Änderungen; verhindert Neuberechnung beim Ziehen.
-  }, [active, effectiveAutoFixOpen, canRunAutoFix, hasCandidateFixableViolation, electricalRevision]);
+    const plan = computeAutoFixPlan(nodes, edges, {
+      ...PLANNER_VERIFICATION_OPTIONS,
+      ...(routeLengthPxByEdgeId.size > 0 ? { routeLengthPxByEdgeId } : {}),
+    });
+    return {
+      plan,
+      nodes,
+      edges,
+      ...(routeLengthPxByEdgeId.size > 0 ? { routeLengthPxByEdgeId } : {}),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `electricalRevision` erfasst alle elektrischen Graph-Änderungen; `routeLengthPxByEdgeId` aktualisiert erst nach Abschluss des Ziehens.
+  }, [
+    active,
+    effectiveAutoFixOpen,
+    canRunAutoFix,
+    hasCandidateFixableViolation,
+    electricalRevision,
+    routeLengthPxByEdgeId,
+  ]);
 
   const canOpenAutoFixReview =
     canRunAutoFix && autoFixContext !== null && autoFixContext.plan.edgeDiffs.length > 0;

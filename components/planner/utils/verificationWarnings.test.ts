@@ -338,4 +338,77 @@ describe('verificationSummary — Prüfkatalog und angewandte Prüfungen sind ve
     expect(teilweis).toBeDefined();
     expect(teilweis?.ruleCount).toBeGreaterThan(teilweis?.appliedCount ?? 0);
   });
+
+  it('reicht routeLengthPxByEdgeId an verifyPlan durch und meldet VDR-001 bei 1,5m-Annahme mit 450px-Route', () => {
+    const nodes = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+        },
+      },
+      {
+        id: 'load1',
+        type: 'consumer',
+        position: { x: 450, y: 0 },
+        data: { label: 'Kühlbox', watts: 120, hours: 8 },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-plus',
+        source: 'bat1',
+        target: 'load1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          crossSection: 4,
+          length: 1.5,
+          lengthIsAssumption: true,
+          fuseSize: 15,
+          fuseType: 'ato' as const,
+        },
+      },
+      {
+        id: 'e-minus',
+        source: 'load1',
+        target: 'bat1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 4, length: 1.5, lengthIsAssumption: true },
+      },
+    ];
+
+    const withoutRoutes = verificationReportFor(nodes as never, edges as never);
+    const withEmptyRoutes = verificationReportFor(nodes as never, edges as never, new Map());
+    expect(withEmptyRoutes.certificate.planFingerprintHash).toBe(
+      withoutRoutes.certificate.planFingerprintHash
+    );
+    expect(
+      withoutRoutes.events.some((ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION')
+    ).toBe(false);
+
+    const withRoutedLengths = verificationReportFor(
+      nodes as never,
+      edges as never,
+      new Map<string, number>([
+        ['e-plus', 450],
+        ['e-minus', 450],
+      ])
+    );
+    expect(
+      withRoutedLengths.events.some(
+        (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.kind === 'VIOLATION'
+      )
+    ).toBe(true);
+    expect(withRoutedLengths.certificate.planFingerprintHash).not.toBe(
+      withoutRoutes.certificate.planFingerprintHash
+    );
+  });
 });

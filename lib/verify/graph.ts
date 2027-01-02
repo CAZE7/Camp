@@ -625,11 +625,14 @@ function lookupRoutedLengthPx(
 
 /**
  * Löst die Kabellänge (m) und das Annahme-Flag auf:
- *   1. Explizite `edge.data.length` gewinnt immer.
- *   2. Geroutete Länge aus `routeLengthPxByEdgeId` / `PX_PER_METER` (`lengthIsAssumption: true`).
- *   3. Euklidischer Abstand zwischen endlichen, verschiedenen Knotenpositionen / `PX_PER_METER`
+ *   1. Explizite `edge.data.length` (`lengthIsAssumption !== true`) gewinnt immer.
+ *   2. Planungsannahme (`edge.data.length` mit `lengthIsAssumption === true`):
+ *      konservatives Maximum aus gespeicherter Länge und gerouteter Länge aus
+ *      `routeLengthPxByEdgeId` / `PX_PER_METER` (`lengthIsAssumption: true`).
+ *   3. Geroutete Länge aus `routeLengthPxByEdgeId` / `PX_PER_METER` (`lengthIsAssumption: true`).
+ *   4. Euklidischer Abstand zwischen endlichen, verschiedenen Knotenpositionen / `PX_PER_METER`
  *      (`lengthIsAssumption: true`).
- *   4. Andernfalls `null` (Regel M — `UNVERIFIABLE`, keine 0-m-Erfindung).
+ *   5. Andernfalls `null` (Regel M — `UNVERIFIABLE`, keine 0-m-Erfindung).
  */
 function resolveCableLengthForGraph(
   edgeId: string,
@@ -639,14 +642,21 @@ function resolveCableLengthForGraph(
   routeLengthPxByEdgeId: RouteLengthPxByEdgeId | undefined
 ): { lengthM: number | null; lengthIsAssumption: boolean } {
   const explicit = parseQuantity(data?.length, meters);
+  const routedPx = lookupRoutedLengthPx(routeLengthPxByEdgeId, edgeId);
   if (explicit !== null) {
+    const storedM = toNumber(explicit);
+    if (data?.lengthIsAssumption === true) {
+      return {
+        lengthM: routedPx !== undefined ? Math.max(storedM, routedPx / PX_PER_METER) : storedM,
+        lengthIsAssumption: true,
+      };
+    }
     return {
-      lengthM: toNumber(explicit),
-      lengthIsAssumption: data?.lengthIsAssumption === true,
+      lengthM: storedM,
+      lengthIsAssumption: false,
     };
   }
 
-  const routedPx = lookupRoutedLengthPx(routeLengthPxByEdgeId, edgeId);
   if (routedPx !== undefined) {
     return {
       lengthM: routedPx / PX_PER_METER,

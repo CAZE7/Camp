@@ -2173,3 +2173,109 @@ export function performAutoWiring(
   const prunedNodes = pruneConduitNodes(currentNodes, allEdges);
   return { nodes: prunedNodes, edges: allEdges, report: conflicts.report() };
 }
+
+/**
+ * Re-sizes cable cross-sections and coordinated fuses after ELK layout + cable routing
+ * so that AutoWired edges carrying `lengthIsAssumption: true` satisfy cumulative
+ * voltage-drop budgets under the unified `Math.max(stored, routed)` length rule.
+ *
+ * Preserves node positions, edge topology, edge IDs, and explicit stored lengths.
+ * Returns the original `edges` reference if no edge sizing changes.
+ */
+export function resizeAutoWiredEdgesForRoutedLengths(
+  nodes: readonly Node[],
+  edges: readonly CableEdge[],
+  routeLengthPxByEdgeId: ReadonlyMap<string, number>
+): CableEdge[] {
+  if (edges.length === 0 || routeLengthPxByEdgeId.size === 0) {
+    return edges as CableEdge[];
+  }
+  const hasAssumedAutoEdge = edges.some(
+    (edge) => isAutoWiredEdge(edge) && edge.data?.lengthIsAssumption === true
+  );
+  if (!hasAssumedAutoEdge) {
+    return edges as CableEdge[];
+  }
+
+  const clonedEdges: CableEdge[] = edges.map((edge) => ({
+    ...edge,
+    data: edge.data ? { ...edge.data } : {},
+  }));
+  const previousCrossSectionsByEdgeId = new Map<string, number>();
+  const previousFuseSizesByEdgeId = new Map<string, number>();
+  for (const edge of edges) {
+    if (typeof edge.data?.crossSection === 'number' && Number.isFinite(edge.data.crossSection)) {
+      previousCrossSectionsByEdgeId.set(edge.id, edge.data.crossSection);
+    }
+    if (typeof edge.data?.fuseSize === 'number' && Number.isFinite(edge.data.fuseSize)) {
+      previousFuseSizesByEdgeId.set(edge.id, edge.data.fuseSize);
+    }
+  }
+
+  const nodeList = nodes as Node[];
+  const nodeMap = new Map(nodeList.map((node) => [node.id, node]));
+  const sysVoltage = getSystemVoltage(nodeList);
+  const allDcEdges = clonedEdges.filter((edge) => !isAcEdge(edge, nodeMap));
+
+  sizeDcEdges(
+    allDcEdges,
+    nodeList,
+    clonedEdges,
+    sysVoltage,
+    nodeMap,
+    previousCrossSectionsByEdgeId,
+    routeLengthPxByEdgeId
+  );
+  applyFuseSizes(
+    allDcEdges,
+    nodeList,
+    sysVoltage,
+    nodeMap,
+    clonedEdges,
+    previousFuseSizesByEdgeId,
+    previousCrossSectionsByEdgeId
+  );
+  markInfeasibleSizing(allDcEdges, nodeList, sysVoltage, clonedEdges);
+  applyFuseTypes(allDcEdges, nodeList, sysVoltage, clonedEdges);
+  sizeAcEdges(clonedEdges, nodeList, previousCrossSectionsByEdgeId, routeLengthPxByEdgeId);
+
+  let anyChanged = false;
+  const result = edges.map((original, index) => {
+    const next = clonedEdges[index]!;
+    const prevCs = original.data?.crossSection;
+    const nextCs = next.data?.crossSection;
+    const prevFuse = original.data?.fuseSize;
+    const nextFuse = next.data?.fuseSize;
+    const prevFuseType = original.data?.fuseType;
+    const nextFuseType = next.data?.fuseType;
+    const prevDropWarn = original.data?.dropWarning;
+    const nextDropWarn = next.data?.dropWarning;
+    const prevFuseWarn = original.data?.fuseWarning;
+    const nextFuseWarn = next.data?.fuseWarning;
+    if (
+      prevCs === nextCs &&
+      prevFuse === nextFuse &&
+      prevFuseType === nextFuseType &&
+      prevDropWarn === nextDropWarn &&
+      prevFuseWarn === nextFuseWarn
+    ) {
+      return original;
+    }
+    // Never downgrade an existing cross-section during post-layout routed-length refinement.
+    if (typeof prevCs === 'number' && typeof nextCs === 'number' && nextCs < prevCs && next.data) {
+      next.data.crossSection = prevCs;
+      if (
+        prevFuse === nextFuse &&
+        prevFuseType === nextFuseType &&
+        prevDropWarn === nextDropWarn &&
+        prevFuseWarn === nextFuseWarn
+      ) {
+        return original;
+      }
+    }
+    anyChanged = true;
+    return next;
+  });
+
+  return anyChanged ? result : (edges as CableEdge[]);
+}

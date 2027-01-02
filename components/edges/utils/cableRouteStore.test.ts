@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Position, ReactFlowProvider, useStoreApi, type Edge, type Node } from '@xyflow/react';
 import {
@@ -11,11 +11,14 @@ import {
   edgeTopologySignature,
   getCableRoute,
   getCableRouteFinalValidation,
+  getSettledCableRouteLengths,
   nodeLayoutSignature,
   publishCableRoutes,
   publishCableRouteFinalValidation,
   requestCableRouteOptimization,
   ROUTE_THROTTLE_MS,
+  setCableRouteDragActive,
+  useSettledCableRouteLengths,
   type CableRouteSignatureSelectorState,
 } from './cableRouteStore';
 import { ROUTING_DEBUG_GLOBAL } from './routingDebug';
@@ -738,5 +741,94 @@ describe('createCableRouteSignatureSelector Memoisierung', () => {
       cleanup();
       clearCableRoutes();
     }
+  });
+});
+
+describe('getSettledCableRouteLengths / useSettledCableRouteLengths', () => {
+  afterEach(() => {
+    cleanup();
+    clearCableRoutes();
+  });
+
+  const makeRoute = (length: number): PathResult => ({
+    path: `M 0 0 L ${length} 0`,
+    labelX: length / 2,
+    labelY: 0,
+    offsetX: 0,
+    offsetY: 0,
+    waypoints: [
+      { x: 0, y: 0 },
+      { x: length, y: 0 },
+    ],
+    length,
+    bends: 0,
+    crossings: 0,
+    usedSearch: 'catalog',
+    fallbackHitsObstacles: false,
+    tightMarginUsed: false,
+    locked: false,
+  });
+
+  it('filtert positive endliche Längen und benachrichtigt nur bei tatsächlicher Änderung', () => {
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useSettledCableRouteLengths();
+    });
+
+    expect(result.current.size).toBe(0);
+    const initialRenders = renders;
+
+    act(() => {
+      publishCableRoutes(
+        new Map<string, PathResult>([
+          ['e1', makeRoute(450)],
+          ['e-zero', makeRoute(0)],
+          ['e-neg', makeRoute(-20)],
+          ['e-nan', makeRoute(Number.NaN)],
+        ])
+      );
+    });
+
+    expect(result.current.size).toBe(1);
+    expect(result.current.get('e1')).toBe(450);
+    expect(getSettledCableRouteLengths().get('e1')).toBe(450);
+    expect(renders).toBe(initialRenders + 1);
+
+    // Identische Längen lösen keinen erneuten Render aus
+    const snapshotBefore = result.current;
+    act(() => {
+      publishCableRoutes(new Map<string, PathResult>([['e1', makeRoute(450)]]));
+    });
+    expect(renders).toBe(initialRenders + 1);
+    expect(result.current).toBe(snapshotBefore);
+  });
+
+  it('unterdrückt Updates während eines aktiven Drags und liefert nach Drag-Ende den Endstand', () => {
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useSettledCableRouteLengths();
+    });
+
+    act(() => {
+      publishCableRoutes(new Map<string, PathResult>([['e1', makeRoute(150)]]));
+    });
+    expect(result.current.get('e1')).toBe(150);
+    const rendersBeforeDrag = renders;
+
+    act(() => {
+      setCableRouteDragActive(true);
+      publishCableRoutes(new Map<string, PathResult>([['e1', makeRoute(300)]]));
+      publishCableRoutes(new Map<string, PathResult>([['e1', makeRoute(450)]]));
+    });
+    expect(renders).toBe(rendersBeforeDrag);
+    expect(result.current.get('e1')).toBe(150);
+
+    act(() => {
+      setCableRouteDragActive(false);
+    });
+    expect(renders).toBe(rendersBeforeDrag + 1);
+    expect(result.current.get('e1')).toBe(450);
   });
 });

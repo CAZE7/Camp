@@ -5,7 +5,8 @@ import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardList } from 'lucide-
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import type { Node } from '../../../lib/domain/graph';
-import type { PlanEdge } from '../../../lib/verify/graph';
+import type { PlanEdge, RouteLengthPxByEdgeId } from '../../../lib/verify/graph';
+import { useSettledCableRouteLengths } from '../../edges/utils/cableRouteStore';
 import {
   simulateAutoFixSelection,
   type AutoFixEdgeDiff,
@@ -22,6 +23,7 @@ export interface AutoFixReviewDialogProps {
   plan: AutoFixPlan | null;
   nodes: readonly Node[];
   edges: readonly PlanEdge[];
+  routeLengthPxByEdgeId?: RouteLengthPxByEdgeId;
   canMutatePlan: boolean;
   onApply: (patches: readonly AutoFixEdgePatch[]) => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
@@ -82,11 +84,14 @@ export function AutoFixReviewDialog({
   plan,
   nodes,
   edges,
+  routeLengthPxByEdgeId,
   canMutatePlan,
   onApply,
   returnFocusRef,
 }: AutoFixReviewDialogProps) {
   const idPrefix = useId();
+  const settledRouteLengths = useSettledCableRouteLengths();
+  const effectiveRouteLengths = routeLengthPxByEdgeId ?? settledRouteLengths;
   const planSignature = plan
     ? `${plan.initialSummary.certificateHash}:${plan.edgeDiffs.map((diff) => diff.edgeId).join(',')}`
     : '';
@@ -117,14 +122,15 @@ export function AutoFixReviewDialog({
         remainingManualItems: plan.remainingManualItems,
       };
     }
-    return simulateAutoFixSelection(
-      nodes,
-      edges,
-      plan.edgeDiffs,
-      selectedEdgeIds,
-      PLANNER_VERIFICATION_OPTIONS
-    );
-  }, [plan, deselectedEdgeIds.size, nodes, edges, selectedEdgeIds]);
+    const hasRouteLengths =
+      effectiveRouteLengths instanceof Map
+        ? effectiveRouteLengths.size > 0
+        : Object.keys(effectiveRouteLengths).length > 0;
+    return simulateAutoFixSelection(nodes, edges, plan.edgeDiffs, selectedEdgeIds, {
+      ...PLANNER_VERIFICATION_OPTIONS,
+      ...(hasRouteLengths ? { routeLengthPxByEdgeId: effectiveRouteLengths } : {}),
+    });
+  }, [plan, deselectedEdgeIds.size, nodes, edges, selectedEdgeIds, effectiveRouteLengths]);
 
   if (!open || !plan || !activeSimulation) {
     return null;

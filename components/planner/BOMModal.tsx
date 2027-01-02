@@ -9,6 +9,7 @@ import { WATER_VERIFICATION_SCOPE_SHORT } from '../../lib/water/verificationScop
 import type { PlanView } from '../../store/slices/types';
 import { Check, ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
 import { dispatchPlannerEvent } from './hooks/usePlannerActions';
+import { getSettledCableRouteLengths } from '../edges/utils/cableRouteStore';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useSharedPlannerValidation } from './hooks/usePlannerValidation';
 import {
@@ -298,7 +299,8 @@ export function BOMModal() {
       if (snapshot.viewMode === 'water') {
         return true;
       }
-      const hash = verificationReportFor(state.nodes, state.edges).certificate.planFingerprintHash;
+      const hash = verificationReportFor(state.nodes, state.edges, getSettledCableRouteLengths()).certificate
+        .planFingerprintHash;
       return snapshot.assessment.planFingerprintHash === hash;
     };
 

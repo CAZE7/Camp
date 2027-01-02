@@ -15,6 +15,7 @@ import {
   type RoutingStatusView,
 } from '../ui/routingStatusView';
 import type { VerificationReport } from '../../../lib/verify';
+import { useSettledCableRouteLengths } from '../../edges/utils/cableRouteStore';
 
 export interface PlannerFindingCounts {
   /** Planbefunde (`domainWarnings`) nach Schweregrad. */
@@ -170,11 +171,13 @@ export function useComputePlannerValidation(): PlannerValidationState {
   const waterWarning = usePlannerStore((state) => state.waterWarning);
   const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
   const autoWireReport = usePlannerStore((state) => state.autoWireReport);
+  const routeLengthPxByEdgeId = useSettledCableRouteLengths();
 
   const verificationReport = useVerificationReport(
     nodes,
     edges,
-    electricalRevision
+    electricalRevision,
+    routeLengthPxByEdgeId
   ) as VerificationReport | null;
   const summary = useMemo(
     () => (verificationReport ? verificationSummary(verificationReport) : EMPTY_VERIFICATION_SUMMARY),
@@ -189,7 +192,8 @@ export function useComputePlannerValidation(): PlannerValidationState {
     edges,
     verificationReport ?? undefined,
     autoWireReport,
-    electricalRevision
+    electricalRevision,
+    routeLengthPxByEdgeId
   );
   const routingStatus = useRoutingStatusView();
   const domainWarnings = useMemo(

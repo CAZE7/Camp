@@ -814,6 +814,7 @@ function PhoneCheckView({
         plan={autoFixContext?.plan ?? null}
         nodes={autoFixContext?.nodes ?? []}
         edges={autoFixContext?.edges ?? []}
+        routeLengthPxByEdgeId={autoFixContext?.routeLengthPxByEdgeId}
         canMutatePlan={canRunAutoFix}
         onApply={handleApplyAutoFix}
         returnFocusRef={autoFixTriggerRef}

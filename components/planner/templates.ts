@@ -2,7 +2,7 @@ import { type Node, type Edge } from '@xyflow/react';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
-import { performAutoWiring } from '../../lib/autoWire';
+import { performAutoWiring, resizeAutoWiredEdgesForRoutedLengths } from '../../lib/autoWire';
 import { ELECTROBLOCK_DEFAULTS } from '../../lib/domain/electroblock';
 import { DEFAULT_EBL_RETROFIT_CONFIG, EBL_MODELS } from '../../lib/eblRetrofit';
 import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
@@ -2384,6 +2384,37 @@ function topologyAndDataFingerprint(
 type StarterStructuredPlan = { nodes: Node[]; edges: Edge<CableEdgeData>[] };
 let cachedStarterWired: StarterStructuredPlan | null = null;
 let cachedStarterStructured: StarterStructuredPlan | null = null;
+const rememberedStarterEdgeFingerprints = new Set<string>();
+type StarterRouteLengthProvider = (
+  nodes: readonly Node[],
+  edges: readonly Edge<CableEdgeData>[]
+) => ReadonlyMap<string, number>;
+let starterRouteLengthProvider: StarterRouteLengthProvider | null = null;
+
+export function registerStarterRouteLengthProvider(provider: StarterRouteLengthProvider): void {
+  starterRouteLengthProvider = provider;
+}
+
+export function computeStarterRouteLengthsPx(
+  nodes: readonly Node[],
+  edges: readonly Edge<CableEdgeData>[]
+): ReadonlyMap<string, number> {
+  return starterRouteLengthProvider ? starterRouteLengthProvider(nodes, edges) : new Map();
+}
+
+export function rememberStarterAutoLayoutEdges(
+  edges: readonly {
+    id: string;
+    source?: string;
+    target?: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    data?: unknown;
+  }[]
+): void {
+  const wired = getStarterWiredPlan();
+  rememberedStarterEdgeFingerprints.add(topologyAndDataFingerprint(wired.nodes, edges));
+}
 
 function getStarterWiredPlan(): StarterStructuredPlan {
   if (!cachedStarterWired) {
@@ -2409,7 +2440,9 @@ export async function buildStructuredStarterPlan(): Promise<StarterStructuredPla
   });
   const layout = await applyAdvancedLayout(sized, source.edges, 'LR');
   const anchoredNodes = stampStarterAutoLayoutAnchor(layout.nodes);
-  cachedStarterStructured = { nodes: anchoredNodes, edges: layout.edges };
+  const routeLengthsPx = computeStarterRouteLengthsPx(anchoredNodes, layout.edges);
+  const sizedEdges = resizeAutoWiredEdgesForRoutedLengths(anchoredNodes, layout.edges, routeLengthsPx);
+  cachedStarterStructured = { nodes: anchoredNodes, edges: sizedEdges };
   return cachedStarterStructured;
 }
 
@@ -2473,7 +2506,6 @@ function hasAnchoredStarterAutoLayout(
   }[],
   wired: StarterStructuredPlan
 ): boolean {
-  if (topologyAndDataFingerprint(nodes, edges) !== wiredTopologyFingerprint(wired)) return false;
   for (const node of nodes) {
     if (!node.position || !node.data || typeof node.data !== 'object') return false;
     const record = node.data as Record<string, unknown>;
@@ -2488,7 +2520,27 @@ function hasAnchoredStarterAutoLayout(
       return false;
     }
   }
-  return true;
+  const actualFingerprint = topologyAndDataFingerprint(nodes, edges);
+  if (actualFingerprint === wiredTopologyFingerprint(wired)) return true;
+  if (rememberedStarterEdgeFingerprints.has(actualFingerprint)) return true;
+  if (
+    cachedStarterStructured &&
+    actualFingerprint === topologyAndDataFingerprint(wired.nodes, cachedStarterStructured.edges)
+  ) {
+    return true;
+  }
+  if (!starterRouteLengthProvider) return false;
+  const routedNodes = nodes.map((node) => {
+    const existing = node as Node;
+    const size = getNodeLayoutSize(existing);
+    return {
+      ...existing,
+      measured: existing.measured ?? { width: size.width, height: size.height },
+    };
+  });
+  const routeLengthsPx = starterRouteLengthProvider(routedNodes, wired.edges);
+  const resizedWiredEdges = resizeAutoWiredEdgesForRoutedLengths(routedNodes, wired.edges, routeLengthsPx);
+  return actualFingerprint === topologyAndDataFingerprint(wired.nodes, resizedWiredEdges);
 }
 
 /**

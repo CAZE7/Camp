@@ -2498,6 +2498,68 @@ describe('lib/verify/autoFixPlan', () => {
     ).toEqual([]);
   });
 
+  it('erzeugt Querschnitts-Upgrade für 12V/120W/4mm²-AutoWire-Kreis mit 1,5m-Annahme und 450px-Route', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        internalResistance: 5,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 4,
+        length: 1.5,
+        lengthIsAssumption: true,
+        fuseSize: 15,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', {
+        crossSection: 4,
+        length: 1.5,
+        lengthIsAssumption: true,
+      }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+    const routeLengthPxByEdgeId = new Map<string, number>([
+      ['e-plus', 450],
+      ['e-minus', 450],
+    ]);
+
+    const plan = computeAutoFixPlan(nodes, edges, { ...PRACTICE_OPTIONS, routeLengthPxByEdgeId });
+    const upgraded = plan.edgeDiffs.filter(
+      (diff) =>
+        (diff.edgeId === 'e-plus' || diff.edgeId === 'e-minus') &&
+        typeof diff.proposed.crossSection === 'number' &&
+        diff.proposed.crossSection > 4
+    );
+    expect(upgraded.length).toBeGreaterThan(0);
+    expect(
+      plan.simulatedReport.events.filter(
+        (ev) =>
+          ev.kind === 'VIOLATION' &&
+          (ev.ruleId === 'VDR-001-voltage-drop-edge' || ev.ruleId === 'VDR-002-voltage-drop-path')
+      )
+    ).toEqual([]);
+
+    // Teilauswahl ohne Patches behält die VDR-Verletzung unter den gerouteten Längen bei.
+    const deselected = simulateAutoFixSelection(nodes, edges, plan.edgeDiffs, new Set<string>(), {
+      ...PRACTICE_OPTIONS,
+      routeLengthPxByEdgeId,
+    });
+    expect(
+      deselected.simulatedReport.events.some(
+        (ev) => ev.kind === 'VIOLATION' && ev.ruleId === 'VDR-001-voltage-drop-edge'
+      )
+    ).toBe(true);
+  });
+
   it('stuft auf einer parallelen Batteriebank Hauptstrang-Sicherung und Querschnitt bei nachgelagerter Selektivitätslücke hoch und konvergiert', () => {
     const nodes: Node[] = [
       fixtureNode('b1', 'battery', {

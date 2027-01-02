@@ -24,6 +24,7 @@ import {
 } from '../../../lib/autoWire/primitives'; // AUTO-003
 import { isHouseBattery, reachesHouseBattery } from '../../../lib/autoWire/validation'; // TOPO-002
 import type { VerificationReport } from '../../../lib/verify';
+import type { RouteLengthPxByEdgeId } from '../../../lib/verify/graph';
 
 import { isAcConverterNodeType } from '../../../lib/domain/acConverter';
 import { getSystemVoltage } from '../utils/voltage';
@@ -211,14 +212,15 @@ function nodeField(node: { data?: unknown } | undefined, field: string, fallback
 export function useVerificationReport(
   nodes: Node[],
   edges: Edge<CableEdgeData>[],
-  electricalRevision?: number
+  electricalRevision?: number,
+  routeLengthPxByEdgeId?: RouteLengthPxByEdgeId
 ): VerificationReport {
   const nodesKey = electricalRevision === undefined ? nodes : electricalRevision;
   const edgesKey = electricalRevision === undefined ? edges : electricalRevision;
   return useMemo(
-    () => verificationReportFor(nodes, edges),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- When electricalRevision is provided, it tracks all electrical graph mutations so position-only array replacements do not re-run verifyPlan.
-    [nodesKey, edgesKey]
+    () => verificationReportFor(nodes, edges, routeLengthPxByEdgeId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- When electricalRevision is provided, it tracks all electrical graph mutations so position-only array replacements do not re-run verifyPlan; settled routeLengthPxByEdgeId triggers re-verification once routing settles.
+    [nodesKey, edgesKey, routeLengthPxByEdgeId]
   );
 }
 
@@ -252,7 +254,8 @@ export function useLiveValidation(
   edges: Edge<CableEdgeData>[],
   report?: VerificationReport,
   autoWireReport?: AutoWireReport | null,
-  electricalRevision?: number
+  electricalRevision?: number,
+  routeLengthPxByEdgeId?: RouteLengthPxByEdgeId
 ): ValidationWarning[] {
   // Quelle ist der vom globalen Router publizierte Final-Report (nicht der
   // Kanten-Tooltip und nicht der separate PlannerError-Store).
@@ -264,7 +267,9 @@ export function useLiveValidation(
 
     // Die Engine-Befunde stehen vorn: Sie tragen die Norm-/Datenblatt-Herkunft
     // und formulieren ihre Abhilfe selbst.
-    const warnings: ValidationWarning[] = verificationWarnings(report ?? verificationReportFor(nodes, edges));
+    const warnings: ValidationWarning[] = verificationWarnings(
+      report ?? verificationReportFor(nodes, edges, routeLengthPxByEdgeId)
+    );
 
     // Single-pass node classification and indexing O(N) to avoid 8x nodes.filter scans
     const nodeMap = new Map<string, Node>();
@@ -1833,8 +1838,8 @@ export function useLiveValidation(
     }
 
     return warnings;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- When electricalRevision is provided, it tracks all electrical graph mutations so position-only array replacements do not re-run validation.
-  }, [nodesKey, edgesKey, report, autoWireReport, routingReport]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- When electricalRevision is provided, it tracks all electrical graph mutations so position-only array replacements do not re-run validation; settled routeLengthPxByEdgeId triggers recomputation once routing settles.
+  }, [nodesKey, edgesKey, report, autoWireReport, routingReport, routeLengthPxByEdgeId]);
 }
 
 /**

@@ -83,11 +83,25 @@ export type PointOf = (nodeId: string) => PlanningPoint | undefined;
  */
 
 export const planningLength = (
-  edge: { source: string; target: string; data?: CableEdgeData | undefined },
-  pointOf: PointOf
+  edge: { id?: string; source: string; target: string; data?: CableEdgeData | undefined },
+  pointOf: PointOf,
+  routeLengthPxByEdgeId?: ReadonlyMap<string, number>
 ): Meters | undefined => {
   const stored = parseQuantity(edge.data?.length, meters);
-  if (stored !== null) return stored;
+  const rawRoutedPx = edge.id !== undefined ? routeLengthPxByEdgeId?.get(edge.id) : undefined;
+  const routed =
+    typeof rawRoutedPx === 'number' && Number.isFinite(rawRoutedPx) && rawRoutedPx > 0
+      ? meters(rawRoutedPx / PX_PER_METER)
+      : null;
+
+  if (stored !== null) {
+    if (edge.data?.lengthIsAssumption === true && routed !== null) {
+      return meters(Math.max(stored, routed));
+    }
+    return stored;
+  }
+
+  if (routed !== null) return routed;
 
   const a = pointOf(edge.source);
   const b = pointOf(edge.target);
