@@ -4,6 +4,8 @@ import {
   computeBatteryStats,
   defaultPresetForSeason,
   getSolarYieldPreset,
+  MANUAL_YIELD_MAX_KWH_PER_KWP_DAY,
+  MANUAL_YIELD_MIN_KWH_PER_KWP_DAY,
   SOLAR_YIELD_PRESETS,
   solarFactorForPreset,
 } from './energyBalance';
@@ -215,6 +217,41 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.assumptions.isManualYield).toBe(true);
     expect(result.assumptions.yieldKwhPerKwpDay).toBe(3.5);
     expect(result.recharge.solarWh).toBeCloseTo(332.5, 2);
+  });
+
+  it('akzeptiert manuelle Erträge im Bereich 0–10 und ignoriert Werte außerhalb der Grenzen', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 20, hours: 5 } },
+    ];
+
+    expect(MANUAL_YIELD_MIN_KWH_PER_KWP_DAY).toBe(0);
+    expect(MANUAL_YIELD_MAX_KWH_PER_KWP_DAY).toBe(10);
+
+    for (const validYield of [MANUAL_YIELD_MIN_KWH_PER_KWP_DAY, MANUAL_YIELD_MAX_KWH_PER_KWP_DAY]) {
+      const result = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        calculatedSolarWatts: 100,
+        scenario: { regionId: 'central_europe', month: 6, manualYieldKwhPerKwpDay: validYield },
+      });
+      expect(result.assumptions.isManualYield).toBe(true);
+      expect(result.assumptions.yieldKwhPerKwpDay).toBe(validYield);
+    }
+
+    const fallbackYield = getMonthlyFlatRoofYield('central_europe', 6);
+    for (const invalidYield of [-0.1, 10.1, 15, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = calculateEnergyBalance({
+        nodes,
+        edges: emptyEdges,
+        systemVoltage: 12.8,
+        calculatedSolarWatts: 100,
+        scenario: { regionId: 'central_europe', month: 6, manualYieldKwhPerKwpDay: invalidYield },
+      });
+      expect(result.assumptions.isManualYield).toBe(false);
+      expect(result.assumptions.yieldKwhPerKwpDay).toBe(fallbackYield);
+    }
   });
 
   it('liefert no_consumption statt unendlicher Autarkie bei Tagesverbrauch 0', () => {
