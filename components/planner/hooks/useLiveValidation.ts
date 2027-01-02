@@ -157,13 +157,6 @@ export interface ValidationWarningDetails {
   }[];
 }
 
-/** Reihenfolge der Schwere für die Sortierung in der Warn-Zentrale. */
-export const SEVERITY_ORDER: Record<ValidationWarning['type'], number> = {
-  critical: 0,
-  warning: 1,
-  info: 2,
-};
-
 /**
  * AUDIT T1 — Nutzertext ohne `[object Object]`.
  *

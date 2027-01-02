@@ -540,7 +540,7 @@ export function CableRouteSync() {
 
     if (routingDebugEnabled()) {
       const state = store.getState();
-      const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
+      const all: RoutableNode[] = [...state.nodeLookup.values()];
       const edgeRefs = state.edges as RouteEdgeRef[];
       const snapshot = createRoutingTraceSnapshot(all, edgeRefs, routingSignature);
       const change = describeRoutingStateChange(previousTraceSnapshotRef.current, snapshot);
@@ -577,7 +577,7 @@ export function CableRouteSync() {
       const startedAt = Date.now();
       const state = store.getState();
       // InternalNodes tragen die vom Router konsumierten Maße und Handle-Bounds.
-      const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
+      const all: RoutableNode[] = [...state.nodeLookup.values()];
       const { routable: nodes } = collectRoutableNodes(all);
       const edgeRefs = state.edges as RouteEdgeRef[];
       const nodeSignature = nodeLayoutSignature(nodes);
@@ -645,7 +645,7 @@ export function CableRouteSync() {
     const optimize = () => {
       runnerRef.current?.cancel();
       const state = store.getState();
-      const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
+      const all: RoutableNode[] = [...state.nodeLookup.values()];
       const { routable: nodes } = collectRoutableNodes(all);
       const edgeRefs = state.edges as RouteEdgeRef[];
       if (edgeRefs.length === 0) return;

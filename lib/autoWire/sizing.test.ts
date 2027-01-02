@@ -2195,4 +2195,266 @@ describe('Multi-String-PV-Dimensionierung und Sicherungsboden in AutoWire', () =
       expect(customDc.data?.fuseSize).toBeGreaterThanOrEqual(30);
     });
   });
+
+  describe('Domänenisolierter kumulierter Spannungsfall (AC_230V & DC_12V)', () => {
+    it('dimensioniert 2-Hop-230V-AC-Pfad (shorePower → transferSwitch → consumer230v) kumuliert auf ≤ 2,0 % (VDR-002)', () => {
+      const nodes: Node[] = [
+        n('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        n('ts', 'transferSwitch', { label: 'NVS', interlocked: true }),
+        n('load', 'consumer230v', { label: 'Induktion', watts: 3200 }),
+      ];
+      // Jeweils 15 m bei ~13,9 A: einzeln würde 2,5 mm² (~2,98 V / 1,30 %) reichen,
+      // kumuliert wären es ~2,59 % (> 2,0 %, VDR-002 FAIL, analog Probe 1A).
+      const edges: CableEdge[] = [
+        {
+          id: 'e-ac-1',
+          source: 'shore',
+          target: 'ts',
+          sourceHandle: 'ac_out',
+          targetHandle: 'ac_shore_in',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 15,
+            crossSection: 2.5,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+        {
+          id: 'e-ac-2',
+          source: 'ts',
+          target: 'load',
+          sourceHandle: 'ac_out',
+          targetHandle: 'ac_in',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 15,
+            crossSection: 2.5,
+            acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ];
+
+      sizeAcEdges(edges, nodes);
+
+      // Mindestens eine Kante wurde über 2,5 mm² angehoben, damit der Gesamtpfad ≤ 2,0 % liegt.
+      expect((edges[0]!.data?.crossSection ?? 0) > 2.5 || (edges[1]!.data?.crossSection ?? 0) > 2.5).toBe(
+        true
+      );
+      expect(edges[0]!.data?.dropWarning).not.toBe(true);
+      expect(edges[1]!.data?.dropWarning).not.toBe(true);
+
+      const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+      const upstreamAtTs = relevantCumulativeDrop('ts', nodeMap, edges, nodes, volts(230), 'AC_230V');
+      const ownHop2 = edgeVoltageDrop(
+        modelCurrentOf(nodes, edges, 'e-ac-2'),
+        meters(15),
+        edgeCrossSection(edges[1]!)
+      );
+      expect(((Number(upstreamAtTs) + Number(ownHop2)) / 230) * 100).toBeLessThanOrEqual(2.0);
+
+      const report = verifyPlan({
+        nodes,
+        edges,
+        options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+      });
+      const vdr002Violations = report.events.filter(
+        (ev) => ev.ruleId === 'VDR-002-voltage-drop-path' && ev.kind === 'VIOLATION'
+      );
+      expect(vdr002Violations).toHaveLength(0);
+    });
+
+    it('setzt dropWarning bei unlösbarem AC-Pfad (MAX_CROSS_SECTION) und räumt es bei kürzerem Pfad wieder ab', () => {
+      const nodes: Node[] = [
+        n('shore', 'shorePower', { label: 'Landstrom', rating: 32, hasRcd: true }),
+        n('ts', 'transferSwitch', { label: 'NVS', interlocked: true }),
+        n('load', 'consumer230v', { label: 'Heizung', watts: 6900 }), // 30 A
+      ];
+      // Extreme Länge (500 m + 500 m): selbst bei 185 mm² ~5,59 V > 4,6 V
+      const edges: CableEdge[] = [
+        {
+          id: 'e-ac-long-1',
+          source: 'shore',
+          target: 'ts',
+          sourceHandle: 'ac_out',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V', length: 500, crossSection: 2.5 },
+        },
+        {
+          id: 'e-ac-long-2',
+          source: 'ts',
+          target: 'load',
+          sourceHandle: 'ac_out',
+          targetHandle: 'ac_in',
+          data: { edgeDomain: 'AC_230V', length: 500, crossSection: 2.5 },
+        },
+      ];
+
+      sizeAcEdges(edges, nodes);
+      expect(edges[0]!.data?.crossSection).toBe(185);
+      expect(edges[1]!.data?.crossSection).toBe(185);
+      expect(edges[0]!.data?.dropWarning).toBe(true);
+      expect(edges[1]!.data?.dropWarning).toBe(true);
+
+      // Plan verkürzen → neu dimensionieren: bestehender Querschnitt wird nie verkleinert,
+      // aber dropWarning wird auf false zurückgesetzt.
+      edges[0]!.data!.length = 5;
+      edges[1]!.data!.length = 5;
+      sizeAcEdges(edges, nodes);
+      expect(edges[0]!.data?.crossSection).toBe(185);
+      expect(edges[0]!.data?.dropWarning).toBe(false);
+      expect(edges[1]!.data?.dropWarning).toBe(false);
+    });
+
+    it('invalidiert veraltetes manufacturerIzA und koordiniert Landstrom-Sicherung nach kumulierter AC-Hochdimensionierung', () => {
+      const nodes: Node[] = [
+        n('shore', 'shorePower', { label: 'Landstrom 16A', rating: 16 }),
+        n('ts', 'transferSwitch', { label: 'NVS', interlocked: true }),
+        n('load', 'consumer230v', { label: 'Boiler', watts: 3200 }),
+      ];
+      const edges: CableEdge[] = [
+        {
+          id: 'e-ac-ds-1',
+          source: 'shore',
+          target: 'ts',
+          sourceHandle: 'ac_out',
+          targetHandle: 'ac_shore_in',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 25,
+            crossSection: 2.5,
+            installationCondition: 'datasheet',
+            manufacturerIzA: 24,
+          },
+        },
+        {
+          id: 'e-ac-ds-2',
+          source: 'ts',
+          target: 'load',
+          sourceHandle: 'ac_out',
+          targetHandle: 'ac_in',
+          data: { edgeDomain: 'AC_230V', length: 25, crossSection: 2.5 },
+        },
+      ];
+
+      sizeAcEdges(edges, nodes);
+      expect(edges[0]!.data?.crossSection).toBeGreaterThan(2.5);
+      expect(edges[0]!.data?.manufacturerIzA).toBeUndefined();
+      expect(edges[0]!.data?.fuseSize).toBe(16);
+    });
+
+    it('schließt ungestempelte AC-Eingangskanten an Kombi-Wechselrichtern aus buildIncomingDcEdges/sizeDcEdges aus', () => {
+      const nodes: Node[] = [
+        n('bat', 'battery', {
+          label: 'LiFePO4 48V',
+          nominalVoltage: 51.2,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+        n('shore', 'shorePower', { label: 'Landstrom', rating: 16 }),
+        n('inv', 'inverter', {
+          label: 'MultiPlus 3000',
+          watts: 3000,
+          continuousPower: 3000,
+          hasTransferSwitch: true,
+        }),
+        n('acload', 'consumer230v', { label: 'Kaffeemaschine', watts: 2300 }),
+      ];
+      // Ungestempelte AC-Zuleitung (ohne edgeDomain) mit hohem eigenem Spannungsfall (~2,7 V)
+      const unstampedAcIn: CableEdge = {
+        id: 'e-ac-in-unstamped',
+        source: 'shore',
+        target: 'inv',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { length: 15, crossSection: 1.5 },
+      };
+      const dcPlus: CableEdge = {
+        id: 'e-dc-plus',
+        source: 'bat',
+        target: 'inv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5 },
+      };
+      const dcMinus: CableEdge = {
+        id: 'e-dc-minus',
+        source: 'inv',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5 },
+      };
+      const acOut: CableEdge = {
+        id: 'e-ac-out',
+        source: 'inv',
+        target: 'acload',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      };
+      const allEdges = [unstampedAcIn, dcPlus, dcMinus, acOut];
+
+      sizeDcEdges([dcPlus, dcMinus], nodes, allEdges, volts(51.2));
+
+      // Ohne AC-Leak bleibt die kurze 0,5-m-DC-Leitung realistisch (≤ 35 mm², nicht auf 185 mm² aufgebläht).
+      expect(dcPlus.data?.crossSection).toBeLessThanOrEqual(35);
+      expect(dcMinus.data?.crossSection).toBeLessThanOrEqual(35);
+    });
+
+    it('erhält DC-Spannungsfall-Prüfung am Wechselrichter-Eingang und startet AC-Ausgänge an inverter/powerstation/shorePower bei 0 V', () => {
+      const nodes: Node[] = [
+        n('bat', 'battery', { label: '48V Bank', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' }),
+        n('bus', 'busbar', { label: 'Plus-Schiene', polarity: 'positive' }),
+        n('inv', 'inverter', { label: 'WR 3000W', watts: 3000, continuousPower: 3000 }),
+        n('ps', 'powerstation', { label: 'Powerstation', watts: 2000 }),
+        n('acload', 'consumer230v', { label: 'Steckdose', watts: 1500 }),
+      ];
+      const dcHop1: CableEdge = {
+        id: 'e-dc-1',
+        source: 'bat',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 4, crossSection: 10 },
+      };
+      const dcHop2: CableEdge = {
+        id: 'e-dc-2',
+        source: 'bus',
+        target: 'inv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 4, crossSection: 10 },
+      };
+      const dcMinus: CableEdge = {
+        id: 'e-dc-m',
+        source: 'inv',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 8, crossSection: 10 },
+      };
+      const acOut: CableEdge = {
+        id: 'e-ac-out',
+        source: 'inv',
+        target: 'acload',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      };
+      const allEdges = [dcHop1, dcHop2, dcMinus, acOut];
+      const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+
+      // Vor sizeDcEdges: DC-Drop am Inverter ist deutlich > 0 V, AC-Drop am Inverter & Powerstation ist strikt 0 V.
+      expect(
+        Number(relevantCumulativeDrop('inv', nodeMap, allEdges, nodes, volts(51.2), 'DC_12V'))
+      ).toBeGreaterThan(1);
+      expect(Number(relevantCumulativeDrop('inv', nodeMap, allEdges, nodes, volts(230), 'AC_230V'))).toBe(0);
+      expect(Number(relevantCumulativeDrop('ps', nodeMap, allEdges, nodes, volts(230), 'AC_230V'))).toBe(0);
+
+      // sizeDcEdges dimensioniert die DC-Zuleitung zum Inverter weiterhin gegen das DC-Budget.
+      sizeDcEdges([dcHop1, dcHop2, dcMinus], nodes, allEdges, volts(51.2));
+      expect(dcHop1.data?.crossSection).toBeGreaterThan(10);
+      expect(dcHop2.data?.crossSection).toBeGreaterThan(10);
+    });
+  });
 });

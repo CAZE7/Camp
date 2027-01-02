@@ -111,6 +111,7 @@ export {
   sizeDcEdges,
   applyFuseSizes,
   sizeAcEdges,
+  type VoltageDropDomain,
 } from './autoWire/sizing';
 export {
   resolvePowerstationDcDistribution,

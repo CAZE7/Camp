@@ -15,7 +15,7 @@
  * `HARDWARE_PRESETS`.
  */
 
-/** Alle 17 kanonischen Hersteller im Hardware-Preset-Katalog in deterministischer Reihenfolge. */
+/** Alle 18 kanonischen Hersteller im Hardware-Preset-Katalog in deterministischer Reihenfolge. */
 export const HARDWARE_PRESET_MANUFACTURERS = [
   'Victron Energy',
   'Renogy',
@@ -28,6 +28,7 @@ export const HARDWARE_PRESET_MANUFACTURERS = [
   'Liontron',
   'Supervolt',
   'Blue Sea Systems',
+  'Littelfuse',
   'Mennekes',
   'Schaudt / Lippert',
   'CBE',

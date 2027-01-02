@@ -2176,7 +2176,7 @@ describe('checkCapabilityParity', () => {
 
   it('meldet veraltete Hardware-Preset-Anzahlen und akzeptiert den aktuellen Katalogstand sowie unbeteiligte Zahlen', () => {
     const stalePresets = [
-      '<p>Interaktiver Elektroplaner: 105 Hardware-Presets, 40 Prüfregeln.</p>',
+      `<p>Interaktiver Elektroplaner: ${HARDWARE_PRESETS.length + 2} Hardware-Presets, 40 Prüfregeln.</p>`,
       '<p>Katalog mit 99 Hardware-Presets und Stückliste.</p>',
     ].join('\n');
 

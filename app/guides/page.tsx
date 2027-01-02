@@ -125,9 +125,7 @@ export default function GuidesOverview() {
                     href={item.href}
                     className="node-card group flex h-full items-start gap-3 rounded p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-rule bg-surface-raised text-ink">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </span>
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-ink" aria-hidden="true" />
                     <span className="min-w-0">
                       <span className="block text-sm font-semibold text-ink">{item.title}</span>
                       <span className="mt-1 block text-sm leading-relaxed text-ink-soft">{item.body}</span>

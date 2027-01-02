@@ -12,19 +12,9 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '@/lib/utils';
-import {
-  useRovingRadioGroup,
-  type RovingRadioOption,
-  type UseRovingRadioGroupOptions,
-  type UseRovingRadioGroupResult,
-} from './useRovingRadioGroup';
+import { useRovingRadioGroup, type RovingRadioOption } from './useRovingRadioGroup';
 
-export {
-  useRovingRadioGroup,
-  type RovingRadioOption,
-  type UseRovingRadioGroupOptions,
-  type UseRovingRadioGroupResult,
-};
+export { useRovingRadioGroup };
 
 type RadioValue = string | number;
 

@@ -214,32 +214,6 @@ function computeBaseDashboardMetrics(
   };
 }
 
-/**
- * Memoisierte Basis-Kennzahlen (Verbrauch, Peukert-Batteriebank, Autarkie,
- * Solar, Ladezeit), gekeyt auf `electricalRevision`, `season`,
- * `calculatedSolarWatts` und `solarPresetId`.
- */
-export function getMemoizedBaseDashboardMetrics(
-  nodes: Node[],
-  edges: Edge[],
-  waterNodes: Node[],
-  season: 'summer' | 'winter',
-  calculatedSolarWatts: number,
-  solarPresetId: SolarYieldPresetId,
-  electricalRevision?: number
-): BaseDashboardMetricsResult {
-  const solarFactor = resolveSolarFactor(season, { solarPresetId });
-  return getMemoizedBaseDashboardMetricsInternal(
-    nodes,
-    edges,
-    waterNodes,
-    season,
-    calculatedSolarWatts,
-    solarFactor,
-    electricalRevision
-  ).metrics;
-}
-
 function getMemoizedBaseDashboardMetricsInternal(
   nodes: Node[],
   edges: Edge[],

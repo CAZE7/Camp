@@ -34,7 +34,6 @@ export type RoutingConnection = {
     lockedWaypoints?: Point[];
   } | null;
 };
-export type RoutingSnapshot = { nodes: RoutingNode[]; edges: RoutingConnection[] };
 
 /** One source for solver and final-validator port directions. */
 export function portOutward(position: PortSide = 'right'): Point {

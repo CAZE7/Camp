@@ -58,7 +58,21 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
   });
 
   it('hält Hersteller, Knotentypen und Labels exakt synchron mit lib/domain/hardwarePresetMetadata', () => {
-    expect(HARDWARE_PRESETS).toHaveLength(103);
+    expect(HARDWARE_PRESETS).toHaveLength(105);
+
+    const gpvPresets = HARDWARE_PRESETS.filter(
+      (preset) => preset.type === 'fuse' && preset.data.fuseType === 'gpv'
+    );
+    expect(gpvPresets.map((preset) => preset.id)).toEqual([
+      'littelfuse-spf-15a-gpv',
+      'littelfuse-spf-30a-gpv',
+    ]);
+    for (const preset of gpvPresets) {
+      expect(preset.manufacturer).toBe('Littelfuse');
+      expect(preset.supportedVoltages).toEqual([12, 24, 48]);
+      expect(preset.data.fuseMaxVoltageV).toBe(1_000);
+      expect(preset.data.fuseBreakingCapacity).toBe(10_000);
+    }
 
     const liveManufacturers = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.manufacturer));
     const canonicalManufacturers = new Set<string>(HARDWARE_PRESET_MANUFACTURERS);

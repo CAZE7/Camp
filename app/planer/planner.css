@@ -43,7 +43,7 @@
     border-radius: 4px;
     background: var(--surface-panel);
     color: var(--text-high);
-    box-shadow: 0 8px 24px var(--scrim-soft);
+    box-shadow: var(--cad-shadow-overlay);
   }
   .shortcut-overlay__row {
     display: flex;

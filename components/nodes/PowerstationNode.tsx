@@ -11,7 +11,7 @@ import { ElectricTerminal } from './ElectricTerminal';
 import { rcdBadgeToneClass } from './rcdBadgeStyle';
 import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
 import { DEFAULT_SYSTEM_VOLTAGE } from '../../lib/vde-standards';
-import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
+import { evaluateAcConverterOverload } from '../../lib/inverterSizing';
 import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 
 function positiveNumber(value: unknown): number | null {
@@ -40,7 +40,13 @@ const PowerstationNode = function ({
   const designators = useContext(DesignatorContext);
   const nodes = useNodes<Node<CommonNodeData>>();
 
-  const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
+  const overloadStats = useMemo(() => evaluateAcConverterOverload({ data }, nodes), [data, nodes]);
+  const isSurgeOnlyWarning = !overloadStats.isOverloaded && overloadStats.isSurgeOverloaded;
+  const overloadCardClass = overloadStats.isOverloaded
+    ? 'node-card--error de-node-card--error bg-warn-critical-bg'
+    : isSurgeOnlyWarning
+      ? 'node-card--warning de-node-card--warning bg-warn-warning-bg'
+      : '';
 
   const capacityWh = positiveNumber(data.capacityWh);
   const continuousPower = overloadStats.continuousPower;
@@ -62,7 +68,7 @@ const PowerstationNode = function ({
     <div
       data-selected={selected || undefined}
       data-multiport-handles="true"
-      className={`node-card de-node-card custom-drag-handle w-64 p-3 ${overloadStats.isOverloaded ? 'node-card--error de-node-card--error bg-warn-critical-bg' : ''} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
+      className={`node-card de-node-card custom-drag-handle w-64 p-3 ${overloadCardClass} ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="powerstation" dinCode={resolvedDesignator(designators, id, data)} />
 
@@ -243,14 +249,21 @@ const PowerstationNode = function ({
         </div>
       </div>
 
-      {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null ? (
         <div
           className="mt-2 rounded bg-destructive p-1 text-center text-xs leading-tight font-bold text-on-signal"
           title={`Gleichzeitig ausgewählt: ${overloadStats.selectedWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
         >
           Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
         </div>
-      )}
+      ) : isSurgeOnlyWarning && overloadStats.surgePower !== null ? (
+        <div
+          className="mt-2 rounded bg-warn p-1 text-center text-xs leading-tight font-bold text-on-signal"
+          title={`Anlaufspitze: ${Math.round(overloadStats.peakSurgeWatts)} W · Spitzenleistung: ${Math.round(overloadStats.surgePower)} W`}
+        >
+          Anlaufspitze zu hoch! Spitzenleistung überschritten.
+        </div>
+      ) : null}
     </div>
   );
 };

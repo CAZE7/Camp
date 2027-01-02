@@ -9,7 +9,7 @@ import { formatWireId } from '../../lib/domain/terminals';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { getCableCurrents, type CableCurrentModel } from '../../lib/electricalGraph/currentFlow';
 import type { DcVoltageIsland, DcVoltageIslandModel } from '../../lib/electricalGraph/dcVoltageIslands';
-import { relevantCumulativeDrop } from '../../lib/autoWire';
+import { relevantCumulativeDrop, type VoltageDropDomain } from '../../lib/autoWire';
 
 /**
  * Graph-interne Hilfsstrukturen des Planner-Stores (M6-5).
@@ -373,18 +373,27 @@ export function resolveDcVoltageForElement(
  * Einmal pro Knoten und Revision berechnet, danach O(1) ohne erneuten
  * Signatur- oder Spannungs-Scan.
  */
-export function getSnapshotCumulativeDrop(snapshot: ElectricalSnapshot, nodeId: string): Volts {
-  const cached = snapshot.cumulativeDropByNodeId.get(nodeId);
+export function getSnapshotCumulativeDrop(
+  snapshot: ElectricalSnapshot,
+  nodeId: string,
+  domain: VoltageDropDomain = 'DC_12V'
+): Volts {
+  const cacheKey = `${domain}:${nodeId}`;
+  const cached = snapshot.cumulativeDropByNodeId.get(cacheKey);
   if (cached !== undefined) return cached;
-  const resolvedVoltage = resolveDcVoltageForElement(snapshot, { nodeId }) ?? snapshot.dcSystemVoltage;
+  const resolvedVoltage =
+    domain === 'AC_230V'
+      ? volts(230)
+      : (resolveDcVoltageForElement(snapshot, { nodeId }) ?? snapshot.dcSystemVoltage);
   const value = relevantCumulativeDrop(
     nodeId,
     snapshot.nodesMap,
     snapshot.edges,
     snapshot.nodes,
-    resolvedVoltage
+    resolvedVoltage,
+    domain
   );
-  snapshot.cumulativeDropByNodeId.set(nodeId, value);
+  snapshot.cumulativeDropByNodeId.set(cacheKey, value);
   return value;
 }
 

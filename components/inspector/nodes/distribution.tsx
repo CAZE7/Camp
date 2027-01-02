@@ -49,6 +49,11 @@ export function FusedBusbarInspector({
     onUpdateNodeData?.(node.id, { [`slot${slot}${field}`]: value });
   };
 
+  const railRatingValue =
+    typeof node.data?.rating === 'number' && Number.isFinite(node.data.rating) && node.data.rating > 0
+      ? node.data.rating
+      : '';
+
   return (
     <div className="space-y-3">
       <p className="insp-note">
@@ -64,9 +69,12 @@ export function FusedBusbarInspector({
             isFloat
             min="1"
             max={getNumericFieldBounds('fusedBusbar', 'rating')?.max}
-            value={node.data?.rating ?? 1000}
+            allowEmpty
+            value={railRatingValue}
+            placeholder="z. B. 1000 (Datenblatt)"
             rules={buildSchemaRules('fusedBusbar', 'rating', 'A', { strictlyPositive: true })}
             onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { rating: undefined })}
           />
         </div>
       </InspectorSection>
@@ -237,7 +245,7 @@ export function FuseInspector({
           <InspectorField
             controlId={`${node.id}-fuseType`}
             label="Sicherungs-Bauform"
-            help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Standard-ATO/MIDI/MEGA/ANL bis 32 V DC; MRBF bis 58 V; Class T bis 160 V). Ohne Bauform oder Datenblattwert bleibt die Kurzschluss-Prüfung offen."
+            help="DC-Spannungsfestigkeit und Abschaltvermögen der Bauform nach Hersteller-Datenblatt (Standard-ATO/MIDI/MEGA/ANL bis 32 V DC; MRBF bis 58 V; Class T bis 160 V; gPV 10×38 mm bis 1 000 V DC / 10 kA für PV-Stränge 1–30 A). Ohne Bauform oder Datenblattwert bleibt die Kurzschluss-Prüfung offen."
             afterHelp={
               isUnderRated && selectedFuseType && effectiveMaxV !== null && systemVoltage !== undefined ? (
                 <p className="mt-1 text-xs text-destructive" role="alert">
@@ -273,7 +281,7 @@ export function FuseInspector({
           <InspectorNumberField
             id={`${node.id}-i2A`}
             label="Prüfstrom I₂ (A, Datenblatt, optional)"
-            help="Konventioneller Auslösestrom I₂ laut Produktdatenblatt (IEC 60364-4-43). Leer = Produktnorm der Bauform (ATO und Class T belegt)."
+            help="Konventioneller Auslösestrom I₂ laut Produktdatenblatt (IEC 60364-4-43). Leer = Produktnorm der Bauform (ATO, gPV und Class T belegt)."
             isFloat
             min="0"
             allowEmpty
