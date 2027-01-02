@@ -183,6 +183,14 @@ export function normalizeCustomPresetFormData(
     }
   }
 
+  if (type === 'busbar' && out.fused !== true) {
+    delete out.fuseSlots;
+    delete out.branchFuseRating;
+    delete out.fuseType;
+    delete out.fuseMaxVoltageV;
+    delete out.fuseBreakingCapacity;
+  }
+
   return out;
 }
 
@@ -258,6 +266,14 @@ export function synchronizeCustomPresetSaveData(
     }
   }
 
+  if (type === 'busbar' && out.fused !== true) {
+    delete out.fuseSlots;
+    delete out.branchFuseRating;
+    delete out.fuseType;
+    delete out.fuseMaxVoltageV;
+    delete out.fuseBreakingCapacity;
+  }
+
   return out;
 }
 
@@ -296,15 +312,19 @@ export function prepareCustomPresetSaveData(
   };
 }
 
-const CUSTOM_PRESET_FIELD_LABELS: Readonly<Record<string, string>> = {
+export const CUSTOM_PRESET_FIELD_LABELS: Readonly<Record<string, string>> = {
   capacity: 'Kapazität (Ah)',
   capacityWh: 'Kapazität (Wh)',
   chemistry: 'Zellchemie',
   nominalVoltage: 'Nennspannung (V)',
   systemVoltageV: 'Nennspannung (V)',
+  hasInternalBms: 'Internes BMS vorhanden',
+  hasExternalBms: 'Externes BMS vorhanden',
   bmsContinuousDischarge: 'BMS Dauerentladung (A)',
   bmsPeakDischarge: 'BMS Peak-Entladung (A)',
   bmsContinuousCharge: 'BMS Dauer-Ladestrom (A)',
+  internalResistance: 'Innenwiderstand (mΩ)',
+  peukertExponent: 'Peukert-Exponent (k)',
   amps: 'Strom (A)',
   maxPvVoltage: 'Max. PV-Spannung (V)',
   maxPvIsc: 'Max. PV-Isc (A)',
@@ -314,27 +334,61 @@ const CUSTOM_PRESET_FIELD_LABELS: Readonly<Record<string, string>> = {
   outputVoltageV: 'Ausgangsspannung (V)',
   startupVoltageOffset: 'Startspannungs-Offset (V)',
   controlSignal: 'Steuersignal',
+  dplusRequirement: 'D+-Anforderung',
   watts: 'Leistung (W)',
+  voltage: 'Spannung (V)',
   vmp: 'Vmp (V)',
   voc: 'Voc (V)',
   isc: 'Isc (A)',
+  tempCoefficient: 'Temp.-Koeffizient Voc (%/K)',
   continuousPower: 'Dauerleistung (W)',
   surgePower: 'Spitzenleistung (W)',
   idleWatts: 'Leerlaufverbrauch (W)',
   chargerAmps: 'Integrierter Lader (A)',
   chargerEfficiency: 'Lade-Wirkungsgrad (%)',
+  hasTransferSwitch: 'Integrierte Netzvorrangschaltung (ATS)',
   transferSwitchAmps: 'Transferschalter (A)',
   acInputLimitAmps: 'AC-Eingangslimit (A)',
   rating: 'Nennstrom (A)',
   role: 'Polarität / Rolle',
+  fused: 'Integrierte Sicherungen',
+  fuseSlots: 'Sicherungsplätze',
+  branchFuseRating: 'Abgangssicherung (A)',
   fuseType: 'Bauform',
+  i2A: 'Prüfstrom I₂ (A)',
+  fuseMaxVoltageV: 'Max. DC-Spannung (V)',
+  fuseBreakingCapacity: 'Abschaltvermögen (A)',
   systemForm: 'Netzform',
+  acCurrentA: 'AC-Strom (A)',
+  prospectiveIkA: 'Prospektiver Kurzschlussstrom Ik (A)',
   neutralEarthBond: 'Netzform / N-PE',
+  hasRcd: 'FI-Schutzschalter (RCD)',
   rcdType: 'FI-Typ',
+  rcdProofNoSmoothDc: 'Herstellernachweis: keine glatten Gleichfehlerströme',
+  interlocked: 'Gegenseitig verriegelt',
+  eblModel: 'EBL-Modell',
+  hasInternalShunt: 'Interner Shunt',
+  hasInternalTrennrelais: 'Internes Trennrelais',
+  kind: 'Wasserart',
+  flowRateLpm: 'Fördermenge (L/min)',
+  cutoffPressureBar: 'Abschaltdruck (bar)',
+  dailyDutyMinutes: 'Laufzeit (min/Tag)',
+  slot1FuseType: 'Abgang F1 Sicherungsbauform',
+  slot2FuseType: 'Abgang F2 Sicherungsbauform',
+  slot3FuseType: 'Abgang F3 Sicherungsbauform',
+  slot4FuseType: 'Abgang F4 Sicherungsbauform',
   slot1Rating: 'Abgang F1 Strom (A)',
   slot2Rating: 'Abgang F2 Strom (A)',
   slot3Rating: 'Abgang F3 Strom (A)',
   slot4Rating: 'Abgang F4 Strom (A)',
+  slot1MaxVoltageV: 'Abgang F1 Max. DC-Spannung (V)',
+  slot2MaxVoltageV: 'Abgang F2 Max. DC-Spannung (V)',
+  slot3MaxVoltageV: 'Abgang F3 Max. DC-Spannung (V)',
+  slot4MaxVoltageV: 'Abgang F4 Max. DC-Spannung (V)',
+  slot1BreakingCapacityA: 'Abgang F1 Abschaltvermögen (A)',
+  slot2BreakingCapacityA: 'Abgang F2 Abschaltvermögen (A)',
+  slot3BreakingCapacityA: 'Abgang F3 Abschaltvermögen (A)',
+  slot4BreakingCapacityA: 'Abgang F4 Abschaltvermögen (A)',
 };
 
 function formatSchemaBound(value: number): string {
@@ -458,6 +512,10 @@ function cleanDataRecord(
   return out;
 }
 
+function formatBreakingCapacity(amps: number): string {
+  return amps >= 1000 && amps % 1000 === 0 ? `${amps / 1000} kA` : `${amps} A`;
+}
+
 export function deriveSpecsSummary(
   type: CustomPresetNodeType,
   data: Record<string, unknown>,
@@ -517,9 +575,44 @@ export function deriveSpecsSummary(
       if (rating) parts.push(`${rating} A`);
       const slots = [1, 2, 3, 4].filter((i) => num(`slot${i}Rating`) !== null).length;
       if (slots > 0) parts.push(`${slots}× Sicherung`);
+      const slotMaxVoltages = [1, 2, 3, 4]
+        .map((i) => num(`slot${i}MaxVoltageV`))
+        .filter((v): v is number => v !== null);
+      if (slotMaxVoltages.length > 0) {
+        parts.push(`max. ${Math.min(...slotMaxVoltages)} V DC`);
+      }
+      const slotBreakingCapacities = [1, 2, 3, 4]
+        .map((i) => num(`slot${i}BreakingCapacityA`))
+        .filter((v): v is number => v !== null);
+      if (slotBreakingCapacities.length > 0) {
+        parts.push(`${formatBreakingCapacity(Math.min(...slotBreakingCapacities))} AIC`);
+      }
       break;
     }
-    case 'busbar':
+    case 'busbar': {
+      const rating = num('rating');
+      if (rating) parts.push(`${rating} A`);
+      if (data.fused === true) {
+        const fuseSlots = num('fuseSlots');
+        const branchRating = num('branchFuseRating');
+        const ftype = str('fuseType');
+        const maxV = num('fuseMaxVoltageV');
+        const breakingA = num('fuseBreakingCapacity');
+        if (fuseSlots && ftype) {
+          parts.push(`${fuseSlots}× ${ftype}`);
+        } else if (fuseSlots) {
+          parts.push(`${fuseSlots}× Sicherung`);
+        } else if (ftype) {
+          parts.push(ftype);
+        } else {
+          parts.push('Abgesichert');
+        }
+        if (branchRating) parts.push(`${branchRating} A Abgang`);
+        if (maxV) parts.push(`max. ${maxV} V DC`);
+        if (breakingA) parts.push(`${formatBreakingCapacity(breakingA)} AIC`);
+      }
+      break;
+    }
     case 'shunt':
     case 'mainSwitch': {
       const rating = num('rating');
@@ -529,8 +622,12 @@ export function deriveSpecsSummary(
     case 'fuse': {
       const rating = num('rating');
       const ftype = str('fuseType');
+      const maxV = num('fuseMaxVoltageV');
+      const breakingA = num('fuseBreakingCapacity');
       if (rating) parts.push(`${rating} A`);
       if (ftype) parts.push(ftype);
+      if (maxV) parts.push(`max. ${maxV} V DC`);
+      if (breakingA) parts.push(`${formatBreakingCapacity(breakingA)} AIC`);
       break;
     }
     case 'electroblock': {
@@ -548,6 +645,7 @@ export function deriveSpecsSummary(
     case 'shorePower': {
       const rating = num('rating');
       const systemForm = str('systemForm');
+      const prospectiveIkA = num('prospectiveIkA');
       if (rating) parts.push(`${rating} A`);
       parts.push('230 V AC');
       if (systemForm) parts.push(systemForm);
@@ -555,6 +653,7 @@ export function deriveSpecsSummary(
         const rcdType = str('rcdType');
         parts.push(rcdType ? `FI/LS Typ ${rcdType}` : 'FI/LS');
       }
+      if (prospectiveIkA) parts.push(`Ik ${formatBreakingCapacity(prospectiveIkA)}`);
       break;
     }
     case 'powerstation': {

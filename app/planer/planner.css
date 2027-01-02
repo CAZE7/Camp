@@ -432,43 +432,6 @@
     top: var(--multiport-handle-top) !important;
   }
 
-  /* Das Bibliotheks-Attributionsziel bleibt sichtbar und erhält auf schmalen
-     Geräten die WCAG-Mindesthöhe, statt als 13-px-Link nicht treffbar zu sein. */
-  .react-flow__attribution a {
-    display: inline-flex;
-    min-height: 44px;
-    align-items: center;
-  }
-  @media (max-width: 767px) {
-    /* History-Leiste links und Zoomleiste rechts belegen beide Ecken unten.
-       Die Bibliotheks-Attribution sitzt deshalb im freien oberen rechten
-       Canvas-Bereich, ohne die Modus-/Ansichtstasten zu überlagern. */
-    .react-flow__attribution {
-      top: 4rem !important;
-      right: 0 !important;
-      bottom: auto !important;
-      left: auto !important;
-    }
-  }
-
-  /* In der Handy-Hülle (`[data-phone-shell="true"]` — unter 768 px UND im
-     flachen Querformat) gibt es im Canvas weder History-Leiste noch Zoomleiste;
-     beide sitzen in der Werkzeugzone UNTER dem Canvas. Unten rechts ist der
-     Canvas frei, während `top: 4rem` mitten durch eingefügte Bauteilkarten und
-     deren Anschlüsse lief. */
-  .planner-shell[data-phone-shell='true'] .react-flow__attribution {
-    top: auto !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    left: auto !important;
-  }
-  .planner-shell[data-phone-shell='true']:has([data-testid='phone-controls-sheet']) .react-flow__attribution {
-    top: 0 !important;
-    right: 0 !important;
-    bottom: auto !important;
-    left: auto !important;
-  }
-
   /* D-4: 12-px-Anschluss, Hover vergrößert auf 14 px und färbt akzentuiert. */
   .react-flow__handle > div {
     width: 12px !important;
@@ -768,18 +731,6 @@
 }
 .planner-shell .react-flow__controls-button svg {
   fill: currentColor;
-}
-
-/* Die React-Flow-Attribution bleibt (Lizenz), aber dezent: kein weißer
-   Kasten auf dunkler Fläche. */
-.planner-shell .react-flow__attribution {
-  background: transparent;
-}
-.planner-shell .react-flow__attribution a {
-  color: var(--text-low);
-}
-.planner-shell .react-flow__attribution a:hover {
-  color: var(--oxide);
 }
 
 /* D-4: MiniMap im Werkzeug-Stil — Panel-Fläche, 1-px-Linie, Radius 4.
@@ -5389,10 +5340,4 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   border-radius: 4px;
   background: var(--surface-raised);
   box-shadow: none;
-}
-.planner-shell .react-flow__attribution {
-  background: transparent;
-  color: var(--text-low);
-  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.75rem; /* 12 px — Lesbarkeits-Untergrenze */
 }

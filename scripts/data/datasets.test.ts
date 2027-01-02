@@ -77,6 +77,12 @@ import {
   type PlannerCapabilityId,
 } from '../../lib/seo/plannerCapabilities';
 import { VEHICLE_TEMPLATE_IDS, toolDeepLinkById } from '../../lib/seo/toolDeepLinks';
+import {
+  BATTERY_REFERENCE_VOLTAGE_V,
+  BATTERY_RI_MILLIOHM_AT_100AH,
+  FUSE_SPECS,
+  FUSE_TYPE_LABELS,
+} from '../../lib/shortCircuit';
 import { siteUrl } from '../../lib/site';
 import {
   DEFAULT_SOLAR_REGION_ID,
@@ -539,13 +545,29 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(DECLARABLE_BANK_TOPOLOGIES).toEqual(['single', 'series', 'parallel', 'series-parallel']);
   });
 
-  it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {
+  it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/shortCircuit.ts, lib/materials.ts und sizeCable() überein', () => {
     const dataset = buildCableSizingTablesDataset('abc1234');
     expect(dataset.constants.VDE_SIZES).toEqual(VDE_SIZES);
     expect(dataset.constants.VDE_AMPACITY).toEqual(VDE_AMPACITY);
     expect(dataset.constants.DERATE_FACTOR).toBe(DERATE_FACTOR);
     expect(dataset.constants.FUSE_MAP).toEqual(FUSE_MAP);
     expect(dataset.constants.STANDARD_FUSE_SIZES).toEqual(STANDARD_FUSE_SIZES);
+    expect(dataset.constants.FUSE_SPECS).toEqual(FUSE_SPECS);
+    expect(dataset.constants.FUSE_SPECS.mrbf.breakingCapacityByVoltage).toEqual([
+      { maxVolts: 16, capacity: 10_000 },
+      { maxVolts: 32, capacity: 5_000 },
+      { maxVolts: 58, capacity: 2_000 },
+    ]);
+    expect(dataset.constants.FUSE_SPECS.mrbf).not.toBe(FUSE_SPECS.mrbf);
+    expect(dataset.constants.FUSE_SPECS.mrbf.breakingCapacityByVoltage).not.toBe(
+      FUSE_SPECS.mrbf.breakingCapacityByVoltage
+    );
+    expect(dataset.constants.FUSE_SPECS.mrbf.breakingCapacityByVoltage[0]).not.toBe(
+      FUSE_SPECS.mrbf.breakingCapacityByVoltage[0]
+    );
+    expect(dataset.constants.FUSE_TYPE_LABELS).toEqual(FUSE_TYPE_LABELS);
+    expect(dataset.constants.BATTERY_RI_MILLIOHM_AT_100AH).toEqual(BATTERY_RI_MILLIOHM_AT_100AH);
+    expect(dataset.constants.BATTERY_REFERENCE_VOLTAGE_V).toEqual(BATTERY_REFERENCE_VOLTAGE_V);
     expect(dataset.constants.VDE_GROUP_FACTORS).toEqual(VDE_GROUP_FACTORS);
     expect(dataset.constants.COPPER_CONDUCTIVITY_MS_PER_MM2).toBe(COPPER_CONDUCTIVITY_MS_PER_MM2);
     expect(dataset.constants.SYSTEM_VOLTAGES).toEqual([...SYSTEM_VOLTAGES]);
@@ -560,6 +582,55 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expect(sample?.crossSectionMm2).toBe(live.crossSectionMm2);
       expect(sample?.fuseA).toBe(live.fuseA);
       expect(sample?.maxFuseA).toBe(live.maxFuseA);
+    }
+  });
+
+  it('Parität: jeder fuseType aus templates.json und hardware-presets.json ist in cable-sizing-tables.json definiert', () => {
+    const cableDataset = buildCableSizingTablesDataset('abc1234');
+    const templatesDataset = buildTemplatesDataset('abc1234');
+    const presetsDataset = buildHardwarePresetsDataset('abc1234');
+
+    const fuseTypeKeyPattern = /^(?:fuseType|slot\d+FuseType)$/;
+    const referencedFuseTypes = new Set<string>();
+    const templateEdgeRefs: string[] = [];
+    const templateNodeRefs: string[] = [];
+    const presetRefs: string[] = [];
+
+    for (const template of templatesDataset.templates) {
+      for (const edge of template.edges) {
+        if (typeof edge.fuseType === 'string' && edge.fuseType.length > 0) {
+          referencedFuseTypes.add(edge.fuseType);
+          templateEdgeRefs.push(edge.fuseType);
+        }
+      }
+      for (const node of template.nodes) {
+        for (const [key, value] of Object.entries(node)) {
+          if (fuseTypeKeyPattern.test(key) && typeof value === 'string' && value.length > 0) {
+            referencedFuseTypes.add(value);
+            templateNodeRefs.push(value);
+          }
+        }
+      }
+    }
+
+    for (const preset of presetsDataset.presets) {
+      for (const [key, value] of Object.entries(preset.data as Record<string, unknown>)) {
+        if (fuseTypeKeyPattern.test(key) && typeof value === 'string' && value.length > 0) {
+          referencedFuseTypes.add(value);
+          presetRefs.push(value);
+        }
+      }
+    }
+
+    expect(templateEdgeRefs.length).toBeGreaterThan(0);
+    expect(templateNodeRefs.length).toBeGreaterThan(0);
+    expect(presetRefs.length).toBeGreaterThan(0);
+
+    const specKeys = new Set(Object.keys(cableDataset.constants.FUSE_SPECS));
+    const labelKeys = new Set(Object.keys(cableDataset.constants.FUSE_TYPE_LABELS));
+    for (const fuseType of referencedFuseTypes) {
+      expect(specKeys.has(fuseType), `Fehlender FUSE_SPECS-Eintrag für "${fuseType}"`).toBe(true);
+      expect(labelKeys.has(fuseType), `Fehlender FUSE_TYPE_LABELS-Eintrag für "${fuseType}"`).toBe(true);
     }
   });
 

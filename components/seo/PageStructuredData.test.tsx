@@ -200,4 +200,43 @@ describe('PageStructuredData', () => {
       unmount();
     }
   });
+
+  it('nimmt BreadcrumbList und ItemList nicht in WebPage.hasPart bzw. CollectionPage.hasPart auf', () => {
+    const planerPage = pageByPath('/planer/')!;
+    const { container: planerContainer, unmount: unmountPlaner } = render(
+      <PageStructuredData
+        path="/planer/"
+        breadcrumbItems={[
+          { name: 'Startseite', path: '/' },
+          { name: planerPage.h1, path: planerPage.path },
+        ]}
+      />
+    );
+    const planerGraph = JSON.parse(
+      planerContainer.querySelector('script[type="application/ld+json"]')!.textContent ?? '{}'
+    ) as { '@graph': Array<Record<string, unknown>> };
+    const planerWebPage = planerGraph['@graph'].find((node) => node['@type'] === 'WebPage');
+    expect(planerWebPage?.['breadcrumb']).toEqual({ '@id': `${siteUrl('/planer/')}#breadcrumb` });
+    expect(planerWebPage?.['hasPart']).toEqual([{ '@id': `${siteUrl('/planer/')}#webapplication` }]);
+    unmountPlaner();
+
+    const guidesPage = pageByPath('/guides/')!;
+    const { container: guidesContainer } = render(
+      <PageStructuredData
+        path="/guides/"
+        breadcrumbItems={[
+          { name: 'Startseite', path: '/' },
+          { name: guidesPage.h1, path: guidesPage.path },
+        ]}
+        collectionItems={[{ name: 'Camper Ausbauguide', path: '/guides/camper-ausbauguide/' }]}
+      />
+    );
+    const guidesGraph = JSON.parse(
+      guidesContainer.querySelector('script[type="application/ld+json"]')!.textContent ?? '{}'
+    ) as { '@graph': Array<Record<string, unknown>> };
+    const guidesPageNode = guidesGraph['@graph'].find((node) => node['@type'] === 'CollectionPage');
+    expect(guidesPageNode?.['breadcrumb']).toEqual({ '@id': `${siteUrl('/guides/')}#breadcrumb` });
+    expect(guidesPageNode?.['mainEntity']).toEqual({ '@id': `${siteUrl('/guides/')}#itemlist` });
+    expect(guidesPageNode?.['hasPart']).toBeUndefined();
+  });
 });

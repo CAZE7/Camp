@@ -261,14 +261,18 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
     expect(portPositions.get('minus')).toBe('80%');
   });
 
-  it('gibt dem React-Flow-Attributionslink auf kleinen Displays 44 px Zielhöhe', () => {
-    let minHeight: string | undefined;
-    ast.walkRules(/^\.react-flow__attribution a$/, (rule) => {
-      rule.walkDecls('min-height', (decl) => {
-        minHeight = decl.value;
-      });
+  it('blendet die React-Flow-Attribution auf /planer/ per proOptions aus und hält planner.css frei von Altregeln', () => {
+    const attributionRules: string[] = [];
+    ast.walkRules((rule) => {
+      if (rule.selector.includes('.react-flow__attribution')) {
+        attributionRules.push(rule.selector);
+      }
     });
-    expect(minHeight).toBe('44px');
+    expect(attributionRules).toEqual([]);
+
+    const flowCanvasSrc = readFileSync(resolve(process.cwd(), 'components/planner/FlowCanvas.tsx'), 'utf8');
+    expect(flowCanvasSrc).toMatch(/hideAttribution\s*:\s*true/);
+    expect(flowCanvasSrc).toMatch(/<ReactFlow[\s\S]*?proOptions=/);
   });
 });
 

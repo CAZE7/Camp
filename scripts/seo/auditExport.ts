@@ -78,6 +78,7 @@ import {
   checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
+  checkStructuredDataGraphConsistency,
   checkUnexpandedTemplateTokens,
   checkUnlinkedSourceNorms,
   exportFileCandidates,
@@ -134,9 +135,9 @@ const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
   '/camper-elektrik/ladebooster/': 695 * 1024,
   /**
    * `/elektrik-planung/` bettet `KabelquerschnittRechner` direkt ohne `SeoPage`
-   * ein: gemessen ~700,0 KiB.
+   * ein: gemessen ~710,3 KiB (inkl. fokus-sicherem `busy`-Zustand in `Button`).
    */
-  '/elektrik-planung/': 710 * 1024,
+  '/elektrik-planung/': 715 * 1024,
   '/tools/heizung/': 900 * 1024,
   '/tools/dach/': 1100 * 1024,
   '/ki-assistent/': 700 * 1024,
@@ -251,6 +252,7 @@ function main(): void {
 
   const titles = new Map<string, string>();
   const descriptions = new Map<string, string>();
+  const exportedHtmlPages: Array<{ file: string; html: string }> = [];
 
   const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
   const expectedLlmsFullHref = `${SITE_BASE_PATH}/llms-full.txt`;
@@ -375,6 +377,7 @@ function main(): void {
         ...(entry && !isCanonical ? { forbidDateModified: true } : {}),
       })
     );
+    exportedHtmlPages.push({ file: page, html });
     if (isCanonical && entry.contentRevision) {
       findings.push(...checkContentRevisionTime(page, html, entry.contentRevision));
     }
@@ -469,6 +472,8 @@ function main(): void {
       });
     } else descriptions.set(description, path);
   }
+
+  findings.push(...checkStructuredDataGraphConsistency(exportedHtmlPages));
 
   const sitemapFile = join(OUT, 'sitemap.xml');
   const sitemapPaths: string[] = [];

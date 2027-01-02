@@ -245,10 +245,11 @@ describe('DachPlanerPage', () => {
   it('renders without crashing', async () => {
     render(<DachPlanerPage />);
 
-    // Check header — im HAUPTBEREICH suchen, nicht im ganzen Dokument: Der
-    // Fuß verlinkt denselben Titel („Dach-Planer"), `findByText` fände sonst
-    // zwei Treffer und bricht ab.
-    expect(await within(screen.getByRole('main')).findByText(/Dach-Planer/)).toBeInTheDocument();
+    // Check header — H1 im HAUPTBEREICH prüfen, da Fußzeile und Merkkarte
+    // denselben Namen („Dach-Planer") tragen.
+    expect(
+      await within(screen.getByRole('main')).findByRole('heading', { level: 1, name: /Dach-Planer/ })
+    ).toBeInTheDocument();
 
     // Check standard layout
     expect(screen.getByText('Fahrzeug Modell')).toBeInTheDocument();
@@ -1344,9 +1345,16 @@ describe('Dach-Planer solar target banner and shortfall handoff', () => {
       expect(screen.getByTestId('dach-solar-target-progress-text')).toHaveTextContent('400 / 400 Wp (100 %)');
       expect(screen.queryByTestId('dach-solar-shortfall-notice')).not.toBeInTheDocument();
 
-      // Dismissing hides the banner
-      fireEvent.click(screen.getByTestId('dach-dismiss-target-banner'));
+      // Dismissing hides the banner and restores focus to #dach-vehicle-select
+      const dismissButton = screen.getByTestId('dach-dismiss-target-banner');
+      dismissButton.focus();
+      expect(document.activeElement).toBe(dismissButton);
+
+      fireEvent.click(dismissButton);
       expect(screen.queryByTestId('dach-solar-target-banner')).not.toBeInTheDocument();
+      const vehicleSelect = document.getElementById('dach-vehicle-select');
+      expect(vehicleSelect).toBeInTheDocument();
+      expect(document.activeElement).toBe(vehicleSelect);
     } finally {
       restore();
     }
@@ -1397,18 +1405,96 @@ describe('Dach-Planer solar target banner and shortfall handoff', () => {
       expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
       expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
 
-      // Clicking "Module aufs Dach setzen" opens inline confirmation without overwriting yet
-      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
-      expect(screen.getByTestId('dach-replace-solar-confirm')).toBeInTheDocument();
+      const expectedPrompt =
+        'Vorhandene Solarmodule durch 2 × 200 Wp ersetzen? Dachfenster bleiben erhalten.';
+      const placeButton = screen.getByTestId('dach-place-target-panels');
+      const liveRegion = screen.getByTestId('dach-status-announcement');
+
+      // Clicking "Module aufs Dach setzen" opens inline confirmation with role="alert" and live announcement
+      fireEvent.click(placeButton);
+      const confirmBanner = screen.getByTestId('dach-replace-solar-confirm');
+      expect(confirmBanner).toBeInTheDocument();
+      expect(confirmBanner).toHaveAttribute('role', 'alert');
+      expect(liveRegion).toHaveTextContent(expectedPrompt);
       expect(rfMockState.latestNodes.some((n) => n.id === 'custom-solar-1')).toBe(true);
 
-      // Confirming replaces solar panels while preserving existing roof window
-      fireEvent.click(screen.getByTestId('dach-replace-solar-confirm-btn'));
+      // Canceling restores focus to dach-place-target-panels and updates live region so reopening re-announces
+      const cancelButton = screen.getByTestId('dach-replace-solar-cancel');
+      cancelButton.focus();
+      expect(document.activeElement).toBe(cancelButton);
+      fireEvent.click(cancelButton);
+
       expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(placeButton);
+      expect(liveRegion).toHaveTextContent('Ersetzen der Solarmodule abgebrochen.');
+
+      // Reopening re-announces the confirmation prompt
+      fireEvent.click(placeButton);
+      expect(screen.getByTestId('dach-replace-solar-confirm')).toHaveAttribute('role', 'alert');
+      expect(liveRegion).toHaveTextContent(expectedPrompt);
+
+      // Confirming replaces solar panels while preserving existing roof window and restores focus
+      const confirmButton = screen.getByTestId('dach-replace-solar-confirm-btn');
+      confirmButton.focus();
+      expect(document.activeElement).toBe(confirmButton);
+      fireEvent.click(confirmButton);
+
+      expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(placeButton);
       expect(rfMockState.latestNodes.some((n) => n.id === 'custom-window-1')).toBe(true);
       const solarNodes = rfMockState.latestNodes.filter((n) => n.type === 'roofSolar');
       expect(solarNodes).toHaveLength(2);
       expect(solarNodes.every((n) => !n.data?.isInvalid && !n.data?.isOverlapping)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not steal focus from #dach-vehicle-select when vehicle change closes replace confirmation', () => {
+    window.localStorage.setItem(
+      DACH_PLANER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        selectedVehicleId: 'ducato-l2h2',
+        nodes: [
+          {
+            id: 'custom-solar-1',
+            type: 'roofSolar',
+            position: { x: 40, y: 120 },
+            width: 200,
+            height: 120,
+            data: { label: 'Bestandsmodul', watts: 150, width: 100, height: 60 },
+          },
+        ],
+      })
+    );
+
+    const { restore } = mockSolarStore({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 2500,
+      },
+    });
+
+    try {
+      render(<DachPlanerPage />);
+
+      fireEvent.click(screen.getByTestId('dach-place-target-panels'));
+      expect(screen.getByTestId('dach-replace-solar-confirm')).toBeInTheDocument();
+
+      const vehicleSelect = document.getElementById('dach-vehicle-select') as HTMLSelectElement;
+      expect(vehicleSelect).toBeInTheDocument();
+      vehicleSelect.focus();
+      expect(document.activeElement).toBe(vehicleSelect);
+
+      fireEvent.change(vehicleSelect, { target: { value: 'vw-t6-kr' } });
+
+      expect(screen.queryByTestId('dach-replace-solar-confirm')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(vehicleSelect);
     } finally {
       restore();
     }

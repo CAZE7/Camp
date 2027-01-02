@@ -39,7 +39,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - **Titel:** Camper-Schaltplan Beispiele: 8 Vorlagen | 12V-Planer
 - **Beschreibung:** 8 fertige Camper-Schaltplan-Vorlagen (12, 24 und 48 V, 230 V NVS & EBL) – mit Sicherungen, Querschnitten und direktem Planer-Link.
 - **Thema:** Schaltplan-Beispiele
-- **Stand:** 2026-12
+- **Stand:** 2027-01
 
 Hier findest du 8 vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer — vom Wochenend-Camper mit 100 Ah AGM über 12-V-, 24-V- und 48-V-Autark-Setups bis zu 230 V mit Netzvorrangschaltung und EBL-Nachrüstung. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.
 
@@ -54,6 +54,19 @@ Hier findest du 8 vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer
 - [Powerstation Hybrid](https://12v-planer.de/beispiele/powerstation-hybrid/)
 
 ### Alle 8 Vorlagen
+
+*Vorlagen im Direktvergleich*
+
+| Vorlage | Spannung | Batterie | Solar | 230 V / WR | Tagesbedarf | Bauteile / Leitungen | Planer |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [Wochenend-Camper](https://12v-planer.de/beispiele/wochenend-camper/) | 12 V | 100 Ah AGM | Ohne Solar | Ohne 230 V | 512 Wh/Tag | 6 Bauteile / 5 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=wochenende) |
+| [Autarker Kastenwagen](https://12v-planer.de/beispiele/autarker-kastenwagen/) | 12 V | 100 Ah LiFePO4 | 200 W | 500 W WR | 880 Wh/Tag | 15 Bauteile / 15 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=kastenwagen) |
+| [Großes Autark-Setup](https://12v-planer.de/beispiele/grosses-autark-setup/) | 12 V | 200 Ah LiFePO4 | 400 W | 600 W WR | 1.010 Wh/Tag | 15 Bauteile / 15 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=autark) |
+| [Autark 24 V](https://12v-planer.de/beispiele/autark-24v/) | 24 V | 200 Ah LiFePO4 | 400 W | 1.200 W WR | 1.260 Wh/Tag | 16 Bauteile / 16 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=autark-24v) |
+| [Expedition 48 V](https://12v-planer.de/beispiele/expedition-48v/) | 48 V | 100 Ah LiFePO4 | 800 W | 2.000 W WR | 1.660 Wh/Tag | 16 Bauteile / 16 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=autark-48v) |
+| [230 V mit Netzvorrangschaltung](https://12v-planer.de/beispiele/netzvorrangschaltung-230v/) | 12 V | 200 Ah LiFePO4 | Ohne Solar | 600 W WR | 500 Wh/Tag | 9 Bauteile / 11 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=nvs-230v) |
+| [EBL-Nachrüstung](https://12v-planer.de/beispiele/ebl-nachruestung/) | 12 V | 200 Ah LiFePO4 | 200 W | Landstrom (EBL) | 780 Wh/Tag | 15 Bauteile / 14 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=ebl-retrofit) |
+| [Powerstation Hybrid](https://12v-planer.de/beispiele/powerstation-hybrid/) | 12 V | 2.048 Wh LiFePO4 | 200 W | 2.400 W WR | 810 Wh/Tag | 9 Bauteile / 13 Leitungen | [Öffnen](https://12v-planer.de/planer/?template=powerstation-hybrid) |
 
 #### Wochenend-Camper
 
@@ -85,7 +98,7 @@ Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronic
 
 #### Powerstation Hybrid
 
-Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800-W-Alternator-Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang. [Zur Detailseite](https://12v-planer.de/beispiele/powerstation-hybrid/). [Zum Ratgeber Powerstation vs. Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/). [Im Planer öffnen](https://12v-planer.de/planer/?template=powerstation-hybrid).
+Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max, 2.400 W AC-Wechselrichter) mit 200 W Solar, 800-W-Alternator-Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang. [Zur Detailseite](https://12v-planer.de/beispiele/powerstation-hybrid/). [Zum Ratgeber Powerstation vs. Festverbau](https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/). [Im Planer öffnen](https://12v-planer.de/planer/?template=powerstation-hybrid).
 
 ### So nutzt du die Beispiele
 

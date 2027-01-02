@@ -2594,6 +2594,46 @@ describe('Planer CAD-Token-Wächter (Radius ≤ 4 px, keine Pillen, tokenisierte
     ).toEqual([]);
   });
 
+  it('components/planner verwendet keine dekorativen border-l-4 Akzentbalken', () => {
+    const BORDER_L4_RE = /\bborder-l-4\b/g;
+    const files = walkTsxFiles('components/planner');
+    const offenders: string[] = [];
+
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        for (const match of text.matchAll(BORDER_L4_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt dekoratives ${match[0]}`);
+        }
+      });
+    }
+
+    expect(
+      offenders,
+      `Dekorative border-l-4 Akzentbalken in components/planner (nutze flachen 1-px-Rahmen mit Semantik-Token):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
+  it('components/planner/ui und components/inspector verwenden kein rounded-lg (Standard: rounded = 4 px)', () => {
+    const ROUNDED_LG_RE = /\brounded-lg\b/g;
+    const files = [...walkTsxFiles('components/planner/ui'), ...walkTsxFiles('components/inspector')];
+    const offenders: string[] = [];
+
+    for (const file of files) {
+      visitStringLiterals(file, (text, node, sf) => {
+        for (const match of text.matchAll(ROUNDED_LG_RE)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          offenders.push(`${file}:${line + 1} nutzt ${match[0]} statt rounded`);
+        }
+      });
+    }
+
+    expect(
+      offenders,
+      `Verbliebene rounded-lg-Klassen in components/planner/ui oder components/inspector (nutze rounded):\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
+
   it('ExpertPanelDrawer.tsx nutzt kein bg-ink/text-bone auf dem Sticky-Header', () => {
     const file = 'components/planner/ExpertPanelDrawer.tsx';
     const src = readFileSync(resolve(process.cwd(), file), 'utf8');

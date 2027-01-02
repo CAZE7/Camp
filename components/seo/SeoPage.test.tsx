@@ -315,6 +315,37 @@ describe('SeoPage', () => {
     );
   });
 
+  it('nimmt BreadcrumbList und ItemList nicht in hasPart auf, verknüpft sie aber über breadcrumb bzw. mainEntity', () => {
+    const standardGraph = jsonLdFor(SEITE, [
+      {
+        '@type': 'ItemList',
+        '@id': `${siteUrl(SEITE.path)}#itemlist`,
+        name: 'Vergleichsliste',
+        itemListElement: [],
+      },
+    ]);
+    const standardWebPage = standardGraph['@graph'].find((node) => node['@type'] === 'WebPage');
+    expect(standardWebPage?.['breadcrumb']).toEqual({ '@id': `${siteUrl(SEITE.path)}#breadcrumb` });
+    expect(standardWebPage?.['mainEntity']).toEqual({ '@id': `${siteUrl(SEITE.path)}#article` });
+    expect(standardWebPage?.['hasPart']).toEqual([{ '@id': `${siteUrl(SEITE.path)}#article` }]);
+
+    const collectionPage: SeoPageContent = {
+      ...SEITE,
+      path: '/beispiele-test/',
+      slug: 'beispiele-test',
+      collection: [{ name: 'Beispiel 1', path: '/camper-elektrik/' }],
+    };
+    const collectionGraph = jsonLdFor(collectionPage);
+    const collectionNode = collectionGraph['@graph'].find((node) => node['@type'] === 'CollectionPage');
+    expect(collectionNode?.['breadcrumb']).toEqual({
+      '@id': `${siteUrl(collectionPage.path)}#breadcrumb`,
+    });
+    expect(collectionNode?.['mainEntity']).toEqual({
+      '@id': `${siteUrl(collectionPage.path)}#itemlist`,
+    });
+    expect(collectionNode?.['hasPart']).toBeUndefined();
+  });
+
   it('rendert auf zugeordneten Seiten eine 1000×1500-Merkkarte mit lazy-loading und data-pin-description', () => {
     const mappedPage: SeoPageContent = {
       ...SEITE,
@@ -596,5 +627,42 @@ describe('SeoPage', () => {
     expect(header).not.toBeNull();
     expect(header!.querySelector('a[rel="author"]')).toBeNull();
     expect(header!.querySelector('time')).toBeNull();
+  });
+
+  it('zeigt mobilen Wisch-Hinweis und fixierte erste Tabellenspalte bei SeoPage-Tabellen', () => {
+    const { container } = render(<SeoPage page={SEITE} />);
+
+    expect(screen.getByText('Wischen für alle Spalten')).toBeInTheDocument();
+    const firstHeader = container.querySelector('thead th');
+    const firstCell = container.querySelector('tbody td');
+    expect(firstHeader).toHaveClass('sticky', 'left-0', 'bg-bone');
+    expect(firstCell).toHaveClass('sticky', 'left-0', 'bg-bone');
+  });
+
+  it('passt das Weiter-im-Thema-Raster an gerade, durch 3 teilbare und ungerade Link-Zahlen an', () => {
+    const mkRelated = (count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        href: `/thema-${idx + 1}/`,
+        label: `Thema ${idx + 1}`,
+      }));
+
+    const { rerender } = render(<SeoPage page={{ ...SEITE, related: mkRelated(3) }} />);
+    const listThree = screen.getByRole('heading', { name: 'Weiter im Thema' }).nextElementSibling;
+    expect(listThree).toHaveClass('md:grid-cols-3');
+    expect(listThree).not.toHaveClass('md:grid-cols-2');
+
+    rerender(<SeoPage page={{ ...SEITE, related: mkRelated(5) }} />);
+    const listFive = screen.getByRole('heading', { name: 'Weiter im Thema' }).nextElementSibling;
+    expect(listFive).toHaveClass('md:grid-cols-2');
+    expect(listFive?.querySelectorAll('li')[4]).toHaveClass('last:odd:md:col-span-2');
+
+    rerender(<SeoPage page={{ ...SEITE, related: mkRelated(4) }} />);
+    const listFour = screen.getByRole('heading', { name: 'Weiter im Thema' }).nextElementSibling;
+    expect(listFour).toHaveClass('md:grid-cols-2');
+
+    rerender(<SeoPage page={{ ...SEITE, related: mkRelated(1) }} />);
+    const listOne = screen.getByRole('heading', { name: 'Weiter im Thema' }).nextElementSibling;
+    expect(listOne).not.toHaveClass('md:grid-cols-2');
+    expect(listOne).not.toHaveClass('md:grid-cols-3');
   });
 });

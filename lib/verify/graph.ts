@@ -43,12 +43,8 @@ import { resolveSolarEdgeFuseContext, solarArrayTopologyOf, solarDropBasisVoltag
 import { safeText } from '../safeText';
 import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
 import { resolveEffectiveCableLengthM } from './physics';
-import {
-  getBaseBatteryVoltage,
-  getHandleDomain,
-  getSystemVoltage,
-  isStarterBatteryNode,
-} from '../vde-standards';
+import { getBaseBatteryVoltage, getHandleDomain, isStarterBatteryNode } from '../vde-standards';
+import { isBusbarFused } from '../domain/connectionPolicy';
 import {
   FUSED_BUSBAR_ALL_HANDLES,
   FUSED_BUSBAR_MINUS_HANDLES,
@@ -553,7 +549,7 @@ function busbarBranchFusePlacement(
 ): ProtectionPlacement | null {
   if (isAc || sourceNode.type !== 'busbar' || from.polarity !== 'positive') return null;
   const sourceData = sourceNode.data as Record<string, unknown> | undefined;
-  if (sourceData?.fused !== true) return null;
+  if (!sourceData || !isBusbarFused(sourceData)) return null;
   const rating = numberField(sourceData, 'branchFuseRating');
   const variant = sourceData.fuseType;
   const repoVariant: FuseType | null = isFuseType(variant) ? variant : null;
@@ -688,19 +684,7 @@ export function buildConductionGraph(
   edges: readonly PlanEdge[],
   options: BuildGraphOptions = {}
 ): ConductionGraph {
-  const nodeList: Node[] = [...nodes];
-  const edgeList: PlanEdge[] = [...edges];
-  const nodeById = new Map(nodeList.map((node) => [node.id, node]));
-  const systemVoltageV = options.systemVoltageV ?? toNumber(getSystemVoltage(nodeList));
-  const batteryBanks = deriveBatteryBanks(nodeList, getBaseBatteryVoltage(nodeList));
-  const dcVoltageIslands = resolveDcVoltageIslands(nodeList, edgeList, {
-    batteryBanks,
-    systemVoltageOverrideV: options.systemVoltageV,
-    fallbackVoltageV: systemVoltageV,
-  });
-  const batteryNodes = new Map(
-    nodeList.filter((node) => node.type === 'battery').map((node) => [node.id, node])
-  );
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
 
   // EINE Stromrechnung pro Planlauf (topologieabhängig, gecacht) — alle
   // Kanten-Ströme des Graphen kommen aus diesem Modell.
@@ -708,8 +692,18 @@ export function buildConductionGraph(
   // weitergegeben; im Normalbetrieb bleibt der Cache-Key auf `null`, damit
   // Engine, Edge-Label und Live-Validierung dieselbe Rechnung teilen (das
   // Modell löst die Spannung selbst aus den Knoten auf — eine Quelle).
-  const currentModel = getCableCurrents(nodeList, edgeList, options.systemVoltageV);
-  const solarTopology = solarArrayTopologyOf(nodeList, edgeList);
+  const currentModel = getCableCurrents(nodes, edges, options.systemVoltageV);
+  const systemVoltageV = currentModel.systemVoltageV;
+  const batteryBanks = deriveBatteryBanks(nodes, getBaseBatteryVoltage(nodes));
+  const dcVoltageIslands = resolveDcVoltageIslands(nodes, edges, {
+    batteryBanks,
+    systemVoltageOverrideV: options.systemVoltageV,
+    fallbackVoltageV: systemVoltageV,
+  });
+  const batteryNodes = new Map(
+    nodes.filter((node) => node.type === 'battery').map((node) => [node.id, node])
+  );
+  const solarTopology = solarArrayTopologyOf(nodes, edges);
 
   const componentPorts = new Map<string, PortRef[]>();
   const components = new Map<string, CircuitComponent>();
@@ -817,8 +811,8 @@ export function buildConductionGraph(
           ? explainedSolarVoltage
           : toNumber(
               solarDropBasisVoltageOf({
-                nodes: nodeList,
-                edges: edgeList,
+                nodes,
+                edges,
                 edge,
                 topology: solarTopology,
               })
@@ -827,7 +821,7 @@ export function buildConductionGraph(
 
     const solarFuseContext =
       carrier === 'solar'
-        ? resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology, nodeList, edgeList)
+        ? resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology, nodes, edges)
         : undefined;
 
     let cableProtections: ProtectionPlacement[];
@@ -927,7 +921,7 @@ export function buildConductionGraph(
   // solchem Knoten ein und dieselbe Domäne haben, gilt die Domäne der
   // Kabel (ein 230-V-Verteiler über eine Schiene ist AC). Gemischte
   // Anschlüsse bleiben DC — dann meldet SYN-004 die echte Kreuzung.
-  for (const node of nodeList) {
+  for (const node of nodes) {
     const behavior = componentBehavior(node);
     if (
       behavior.kind !== 'PASSIVE' &&
@@ -952,7 +946,7 @@ export function buildConductionGraph(
     }
   }
 
-  for (const node of nodeList) {
+  for (const node of nodes) {
     components.set(node.id, {
       nodeId: node.id,
       nodeType: node.type ?? '',
@@ -962,7 +956,7 @@ export function buildConductionGraph(
     });
   }
 
-  const shunts: ShuntModel[] = nodeList
+  const shunts: ShuntModel[] = nodes
     .filter((node) => node.type === 'shunt')
     .map((node) => ({
       nodeId: node.id,
@@ -970,7 +964,7 @@ export function buildConductionGraph(
       loadSide: shuntSides.get(node.id)?.loadSide ?? null,
     }));
 
-  const electroblocks: ElectroblockModel[] = nodeList
+  const electroblocks: ElectroblockModel[] = nodes
     .filter((node) => node.type === 'electroblock')
     .map((node) => {
       const data = node.data as Record<string, unknown> | undefined;
@@ -996,7 +990,7 @@ export function buildConductionGraph(
       };
     });
 
-  const ac = buildAcSystem(nodeList, edgeList);
+  const ac = buildAcSystem(nodes, edges);
 
   return {
     components,

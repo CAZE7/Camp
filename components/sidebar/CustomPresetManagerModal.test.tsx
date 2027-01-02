@@ -5,6 +5,10 @@ import { ConfirmDialogHost } from '../ui/ConfirmDialog';
 import { resetCustomPresetsCacheForTests } from './useCustomPresets';
 import { CUSTOM_PRESETS_STORAGE_KEY } from '../../lib/storageKeys';
 import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
+import {
+  PRESET_MANAGED_KEYS_BY_TYPE,
+  type HardwarePresetNodeType,
+} from '../../lib/domain/hardwarePresetMetadata';
 
 describe('CustomPresetManagerModal', () => {
   beforeEach(() => {
@@ -1138,5 +1142,398 @@ describe('CustomPresetManagerModal', () => {
     }>;
     expect(storedAfterCheck[0]?.data.hasRcd).toBe(true);
     expect(storedAfterCheck[0]?.data.rcdType).toBe('A');
+  });
+
+  it('saves, reloads, duplicates, and summarizes 48 V fuse and fusedBusbar custom presets with DC protection ratings', () => {
+    const { unmount } = render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // 48 V MEGA fuse preset
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fuse' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'MEGA 48V 125A' } });
+    fireEvent.change(screen.getByTestId('custom-preset-manufacturer'), { target: { value: 'Littelfuse' } });
+    fireEvent.change(screen.getByTestId('custom-preset-model'), { target: { value: 'MEGA 58V 125A' } });
+    fireEvent.change(screen.getByLabelText('Nennstrom (A)'), { target: { value: '125' } });
+    fireEvent.change(screen.getByLabelText('Bauform'), { target: { value: 'mega' } });
+    fireEvent.change(screen.getByLabelText('Max. DC-Spannung (V)'), { target: { value: '58' } });
+    fireEvent.change(screen.getByLabelText('Abschaltvermögen (A)'), { target: { value: '2000' } });
+    fireEvent.change(screen.getByLabelText('Prüfstrom I₂ (A)'), { target: { value: '160' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // 48 V fusedBusbar preset (Victron Lynx 48V style)
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fusedBusbar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Lynx 48V Eigenbau' } });
+    fireEvent.change(screen.getByLabelText('Sammelschienen-Dauerstrom (A)'), { target: { value: '1000' } });
+    for (const slotNum of [1, 2, 3, 4] as const) {
+      fireEvent.change(screen.getByLabelText(`Abgang F${slotNum} Strom in A`), { target: { value: '125' } });
+      fireEvent.change(screen.getByLabelText(`Abgang F${slotNum} Sicherungsbauform`), {
+        target: { value: 'mega' },
+      });
+      fireEvent.change(screen.getByLabelText(`Abgang F${slotNum} Max. DC-Spannung (V)`), {
+        target: { value: '58' },
+      });
+      fireEvent.change(screen.getByLabelText(`Abgang F${slotNum} Abschaltvermögen (A)`), {
+        target: { value: '2000' },
+      });
+    }
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      type: string;
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(2);
+
+    const savedFuse = stored.find((p) => p.type === 'fuse');
+    expect(savedFuse?.data).toMatchObject({
+      rating: 125,
+      fuseType: 'mega',
+      fuseMaxVoltageV: 58,
+      fuseBreakingCapacity: 2000,
+      i2A: 160,
+    });
+    expect(savedFuse?.specsSummary).toContain('max. 58 V DC');
+    expect(savedFuse?.specsSummary).toContain('2 kA AIC');
+
+    const savedDist = stored.find((p) => p.type === 'fusedBusbar');
+    expect(savedDist?.data).toMatchObject({
+      rating: 1000,
+      slot1MaxVoltageV: 58,
+      slot1BreakingCapacityA: 2000,
+      slot4MaxVoltageV: 58,
+      slot4BreakingCapacityA: 2000,
+    });
+    expect(savedDist?.specsSummary).toContain('max. 58 V DC');
+    expect(savedDist?.specsSummary).toContain('2 kA AIC');
+
+    // Reload modal and confirm all DC protection fields rehydrate
+    unmount();
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+    const listbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    fireEvent.click(within(listbox).getByRole('option', { name: /MEGA 48V 125A/ }));
+    expect(screen.getByLabelText('Max. DC-Spannung (V)')).toHaveValue('58');
+    expect(screen.getByLabelText('Abschaltvermögen (A)')).toHaveValue('2000');
+    expect(screen.getByLabelText('Prüfstrom I₂ (A)')).toHaveValue('160');
+
+    fireEvent.click(within(listbox).getByRole('option', { name: /Lynx 48V Eigenbau/ }));
+    expect(screen.getByLabelText('Abgang F1 Max. DC-Spannung (V)')).toHaveValue('58');
+    expect(screen.getByLabelText('Abgang F4 Abschaltvermögen (A)')).toHaveValue('2000');
+  });
+
+  it('reveals integrated busbar fuse fields when checked and clears them before saving when unchecked', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'busbar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'ST Blade 6-fach' } });
+    fireEvent.change(screen.getByLabelText('Maximaler Dauerstrom (A)'), { target: { value: '100' } });
+
+    expect(screen.queryByLabelText('Sicherungsplätze')).not.toBeInTheDocument();
+
+    const fusedToggle = screen.getByLabelText('Integrierte Sicherungen') as HTMLInputElement;
+    fireEvent.click(fusedToggle);
+    expect(fusedToggle).toBeChecked();
+
+    fireEvent.change(screen.getByLabelText('Sicherungsplätze'), { target: { value: '6' } });
+    fireEvent.change(screen.getByLabelText('Abgangssicherung (A)'), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText('Sicherungs-Bauform'), { target: { value: 'ato' } });
+    fireEvent.change(screen.getByLabelText('Max. DC-Spannung (V)'), { target: { value: '32' } });
+    fireEvent.change(screen.getByLabelText('Abschaltvermögen (A)'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const storedFused = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(storedFused[0]?.data).toMatchObject({
+      fused: true,
+      fuseSlots: 6,
+      branchFuseRating: 15,
+      fuseType: 'ato',
+      fuseMaxVoltageV: 32,
+      fuseBreakingCapacity: 1000,
+    });
+    expect(storedFused[0]?.specsSummary).toContain('6× ato');
+    expect(storedFused[0]?.specsSummary).toContain('15 A Abgang');
+    expect(storedFused[0]?.specsSummary).toContain('max. 32 V DC');
+    expect(storedFused[0]?.specsSummary).toContain('1 kA AIC');
+
+    // Unchecking fused clears all dependent fuse fields before saving
+    fireEvent.click(fusedToggle);
+    expect(screen.queryByLabelText('Sicherungsplätze')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const storedUnfused = JSON.parse(
+      window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]'
+    ) as Array<{
+      data: Record<string, unknown>;
+    }>;
+    expect(storedUnfused[0]?.data.fused).toBe(false);
+    for (const key of [
+      'fuseSlots',
+      'branchFuseRating',
+      'fuseType',
+      'fuseMaxVoltageV',
+      'fuseBreakingCapacity',
+    ]) {
+      expect(storedUnfused[0]?.data).not.toHaveProperty(key);
+    }
+  });
+
+  it('persists advanced datasheet fields for battery, solar, inverter, and shorePower and shows German validation errors', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // Battery advanced datasheet fields + validation error
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'LiFePO4 280Ah Pro' } });
+    fireEvent.change(screen.getByLabelText('Innenwiderstand (mΩ)'), { target: { value: '3,5' } });
+    fireEvent.change(screen.getByLabelText('Peukert-Exponent (k)'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Peukert-Exponent \(k\)/);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Technischer Wert');
+
+    fireEvent.change(screen.getByLabelText('Peukert-Exponent (k)'), { target: { value: '1,05' } });
+    fireEvent.click(screen.getByLabelText('Internes BMS vorhanden'));
+    fireEvent.click(screen.getByLabelText('Externes BMS vorhanden'));
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Solar tempCoefficient (% / K UI -> 1 / K stored)
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'solar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: '200Wp Schindel' } });
+    fireEvent.change(screen.getByLabelText('Temp.-Koeffizient Voc (%/K)'), { target: { value: '0.5' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Temp\.-Koeffizient Voc \(%\/K\)/);
+
+    fireEvent.change(screen.getByLabelText('Temp.-Koeffizient Voc (%/K)'), { target: { value: '-0,35' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Inverter chargerEfficiency & acInputLimitAmps
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'inverter' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'MultiPlus 12/3000' } });
+    fireEvent.change(screen.getByLabelText('Lade-Wirkungsgrad (%)'), { target: { value: '88' } });
+    fireEvent.change(screen.getByLabelText('AC-Eingangslimit (A)'), { target: { value: '16' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // ShorePower prospectiveIkA + validation error
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'shorePower' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'CEE 16A Camping' } });
+    fireEvent.change(screen.getByLabelText('Prospektiver Kurzschlussstrom Ik (A)'), {
+      target: { value: '500000' },
+    });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Prospektiver Kurzschlussstrom Ik \(A\)/);
+
+    fireEvent.change(screen.getByLabelText('Prospektiver Kurzschlussstrom Ik (A)'), {
+      target: { value: '6000' },
+    });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      type: string;
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(4);
+    expect(stored.find((p) => p.type === 'battery')?.data).toMatchObject({
+      internalResistance: 3.5,
+      peukertExponent: 1.05,
+      hasInternalBms: true,
+      hasExternalBms: true,
+    });
+    expect(stored.find((p) => p.type === 'solar')?.data.tempCoefficient).toBe(-0.0035);
+    expect(stored.find((p) => p.type === 'inverter')?.data).toMatchObject({
+      chargerEfficiency: 88,
+      acInputLimitAmps: 16,
+    });
+    const savedShore = stored.find((p) => p.type === 'shorePower');
+    expect(savedShore?.data.prospectiveIkA).toBe(6000);
+    expect(savedShore?.specsSummary).toContain('Ik 6 kA');
+  });
+
+  it('enforces modal control parity for every non-aliased key in PRESET_MANAGED_KEYS_BY_TYPE', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // Explicit allowlist for derived alias keys (and non-electric pump hydraulic metadata
+    // outside the 7 electrical forms refactored in this modal).
+    const DERIVED_ALIAS_KEYS_BY_TYPE: Partial<Record<HardwarePresetNodeType, ReadonlySet<string>>> = {
+      dcdcCharger: new Set(['dplusRequirement']),
+      solar: new Set(['voltage']),
+      inverter: new Set(['watts', 'systemVoltageV', 'hasTransferSwitch']),
+      electroblock: new Set(['eblModel']),
+      shorePower: new Set(['acCurrentA']),
+      powerstation: new Set(['watts']),
+      pump: new Set(['kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes']),
+    };
+
+    const CONTROL_LABEL_BY_TYPE_AND_KEY: Record<HardwarePresetNodeType, Record<string, string>> = {
+      battery: {
+        capacity: 'Kapazität (Ah)',
+        chemistry: 'Zellchemie',
+        nominalVoltage: 'Nennspannung (V)',
+        hasInternalBms: 'Internes BMS vorhanden',
+        hasExternalBms: 'Externes BMS vorhanden',
+        bmsContinuousDischarge: 'BMS Dauerentladung (A)',
+        bmsPeakDischarge: 'BMS Peak-Entladung (A)',
+        bmsContinuousCharge: 'BMS Dauer-Ladestrom (A)',
+        internalResistance: 'Innenwiderstand (mΩ)',
+        peukertExponent: 'Peukert-Exponent (k)',
+      },
+      mpptController: {
+        amps: 'Ladestrom (A)',
+        efficiency: 'Wirkungsgrad (%)',
+        maxPvVoltage: 'Max. PV-Spannung (V)',
+        maxPvIsc: 'Max. PV-Isc (A)',
+        startupVoltageOffset: 'Startspannungs-Offset (V)',
+      },
+      dcdcCharger: {
+        amps: 'Ladestrom (A)',
+        efficiency: 'Wirkungsgrad (%)',
+        outputVoltageV: 'Ausgangsspannung (V)',
+        controlSignal: 'Steuersignal',
+      },
+      acBatteryCharger: {
+        amps: 'Ladestrom (A)',
+        efficiency: 'Wirkungsgrad (%)',
+      },
+      solar: {
+        watts: 'Leistung (Wp)',
+        vmp: 'Vmp (V)',
+        amps: 'Imp (A)',
+        voc: 'Voc (V)',
+        isc: 'Isc (A)',
+        tempCoefficient: 'Temp.-Koeffizient Voc (%/K)',
+      },
+      inverter: {
+        nominalVoltage: 'Nennspannung (V)',
+        continuousPower: 'Dauerleistung (W)',
+        idleWatts: 'Leerlaufverbrauch (W)',
+        surgePower: 'Spitzenleistung (W)',
+        efficiency: 'Wirkungsgrad (%)',
+        chargerAmps: 'Integrierter Lader (A)',
+        chargerEfficiency: 'Lade-Wirkungsgrad (%)',
+        transferSwitchAmps: 'Transferschalter (A)',
+        acInputLimitAmps: 'AC-Eingangslimit (A)',
+        hasRcd: 'Integrierter FI-Schutzschalter (RCD)',
+        rcdType: 'FI-Typ',
+        rcdProofNoSmoothDc: 'Herstellernachweis: keine glatten Gleichfehlerströme',
+        neutralEarthBond: 'Netzform / N-PE',
+      },
+      pump: {
+        watts: 'Leistung (W)',
+      },
+      electroblock: {
+        amps: 'Ladestrom (A)',
+        efficiency: 'Wirkungsgrad (%)',
+        hasInternalShunt: 'Interner Shunt',
+        hasInternalTrennrelais: 'Internes Trennrelais',
+      },
+      fusedBusbar: {
+        rating: 'Sammelschienen-Dauerstrom (A)',
+        slot1FuseType: 'Abgang F1 Sicherungsbauform',
+        slot1Rating: 'Abgang F1 Strom in A',
+        slot1MaxVoltageV: 'Abgang F1 Max. DC-Spannung (V)',
+        slot1BreakingCapacityA: 'Abgang F1 Abschaltvermögen (A)',
+        slot2FuseType: 'Abgang F2 Sicherungsbauform',
+        slot2Rating: 'Abgang F2 Strom in A',
+        slot2MaxVoltageV: 'Abgang F2 Max. DC-Spannung (V)',
+        slot2BreakingCapacityA: 'Abgang F2 Abschaltvermögen (A)',
+        slot3FuseType: 'Abgang F3 Sicherungsbauform',
+        slot3Rating: 'Abgang F3 Strom in A',
+        slot3MaxVoltageV: 'Abgang F3 Max. DC-Spannung (V)',
+        slot3BreakingCapacityA: 'Abgang F3 Abschaltvermögen (A)',
+        slot4FuseType: 'Abgang F4 Sicherungsbauform',
+        slot4Rating: 'Abgang F4 Strom in A',
+        slot4MaxVoltageV: 'Abgang F4 Max. DC-Spannung (V)',
+        slot4BreakingCapacityA: 'Abgang F4 Abschaltvermögen (A)',
+      },
+      busbar: {
+        role: 'Polarität / Rolle',
+        rating: 'Maximaler Dauerstrom (A)',
+        fused: 'Integrierte Sicherungen',
+        fuseSlots: 'Sicherungsplätze',
+        branchFuseRating: 'Abgangssicherung (A)',
+        fuseType: 'Sicherungs-Bauform',
+        fuseMaxVoltageV: 'Max. DC-Spannung (V)',
+        fuseBreakingCapacity: 'Abschaltvermögen (A)',
+      },
+      shunt: {
+        rating: 'Maximaler Dauerstrom (A)',
+      },
+      mainSwitch: {
+        rating: 'Maximaler Dauerstrom (A)',
+      },
+      fuse: {
+        rating: 'Nennstrom (A)',
+        fuseType: 'Bauform',
+        i2A: 'Prüfstrom I₂ (A)',
+        fuseMaxVoltageV: 'Max. DC-Spannung (V)',
+        fuseBreakingCapacity: 'Abschaltvermögen (A)',
+      },
+      transferSwitch: {
+        interlocked: 'Gegenseitig verriegelt',
+        transferSwitchAmps: 'Nennstrom (A)',
+      },
+      shorePower: {
+        hasRcd: 'Mit FI/LS (RCD)',
+        rcdType: 'FI-Typ',
+        rating: 'Nennstrom (A)',
+        systemForm: 'Netzform',
+        prospectiveIkA: 'Prospektiver Kurzschlussstrom Ik (A)',
+      },
+      powerstation: {
+        capacityWh: 'Kapazität (Wh)',
+        chemistry: 'Zellchemie',
+        nominalVoltage: 'Nennspannung (V)',
+        continuousPower: '230-V-Dauerleistung (W)',
+        surgePower: 'Spitzenleistung (W)',
+        idleWatts: 'Eigenverbrauch AC (W)',
+        efficiency: 'WR-Wirkungsgrad (%)',
+        maxPvVoltage: 'Max. PV-Spannung (V)',
+        maxPvIsc: 'Max. PV-Isc (A)',
+        maxDcInAmps: 'Max. DC-Eingang (A)',
+        maxDcOutAmps: 'Max. DC-Ausgang (A)',
+        neutralEarthBond: 'Netzform / N-PE',
+        hasRcd: 'Integrierter FI-Schutzschalter (RCD)',
+        rcdType: 'FI-Typ',
+        rcdProofNoSmoothDc: 'Herstellernachweis: keine glatten Gleichfehlerströme',
+        hasTransferSwitch: 'Integrierter AC-Bypass / USV',
+        transferSwitchAmps: 'Transferschalter (A)',
+        acInputLimitAmps: 'AC-Eingangslimit (A)',
+        chargerAmps: 'Integrierter Ladestrom (A)',
+        chargerEfficiency: 'Lade-Wirkungsgrad (%)',
+      },
+    };
+
+    const typeSelect = screen.getByTestId('custom-preset-type');
+
+    for (const [nodeType, managedKeys] of Object.entries(PRESET_MANAGED_KEYS_BY_TYPE) as Array<
+      [HardwarePresetNodeType, readonly string[]]
+    >) {
+      fireEvent.change(typeSelect, { target: { value: nodeType } });
+
+      // Enable conditional gates so dependent controls are rendered for verification
+      if (nodeType === 'busbar') {
+        fireEvent.click(screen.getByLabelText('Integrierte Sicherungen'));
+      }
+      if (nodeType === 'shorePower') {
+        fireEvent.click(screen.getByLabelText('Mit FI/LS (RCD)'));
+      }
+      if (nodeType === 'inverter' || nodeType === 'powerstation') {
+        fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
+      }
+
+      const allowlist = DERIVED_ALIAS_KEYS_BY_TYPE[nodeType];
+      for (const key of managedKeys) {
+        if (allowlist?.has(key)) continue;
+        const expectedLabel = CONTROL_LABEL_BY_TYPE_AND_KEY[nodeType]?.[key];
+        expect(expectedLabel, `Missing modal control mapping for ${nodeType}.${key}`).toBeTruthy();
+        expect(
+          screen.getByLabelText(expectedLabel!),
+          `Expected modal control for ${nodeType}.${key} (${expectedLabel})`
+        ).toBeInTheDocument();
+      }
+    }
   });
 });

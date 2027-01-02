@@ -54,7 +54,7 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
       description: PAGE_DESCRIPTION,
       ...(contentRevision ? { dateModified: contentRevision } : {}),
       mainEntityId: applicationId,
-      hasPartIds: [applicationId, faqId, breadcrumbId],
+      hasPartIds: [applicationId, faqId],
       breadcrumbId,
       images: webPageImages,
     }),

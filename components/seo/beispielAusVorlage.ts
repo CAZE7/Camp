@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
+import { isBusbarFused } from '@/lib/domain/connectionPolicy';
 import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
 import type { ContentTable, SeoPageContent } from '@/lib/seo/types';
 
@@ -220,7 +221,7 @@ function bauteilWert(node: Node): string {
       return `${de(reqNum(data, 'rating', where))} A${rcd}${form}`;
     }
     case 'busbar': {
-      if (data.fused === true && typeof data.rating === 'number' && typeof data.fuseType === 'string') {
+      if (isBusbarFused(data) && typeof data.rating === 'number' && typeof data.fuseType === 'string') {
         return `${de(data.rating)} A ${fuseTypeLabel(data.fuseType)}`;
       }
       return 'Sammelschiene';
@@ -480,12 +481,74 @@ export function beispielVorlageIdForPath(path: string): BeispielVorlageId | unde
   return BEISPIEL_TEMPLATE_BY_PATH.get(path);
 }
 
+function formatSolarKennwert(solarWatts: number | null): string {
+  return solarWatts !== null ? `${de(solarWatts)} W` : 'Ohne Solar';
+}
+
+function formatAcInverterKennwert(
+  kennwerte: Pick<VorlagenKennwerte, 'inverterWatts' | 'has230v' | 'isEbl'>
+): string {
+  if (kennwerte.inverterWatts !== null) return `${de(kennwerte.inverterWatts)} W WR`;
+  if (kennwerte.isEbl) return 'Landstrom (EBL)';
+  if (kennwerte.has230v) return 'Landstrom';
+  return 'Ohne 230 V';
+}
+
+/** Erzeugt die Direktvergleichs-Tabelle aller Vorlagen für `/beispiele/` aus dem Graphen. */
+export function vorlagenVergleichsTabelle(): ContentTable {
+  const rows: string[][] = PLANNER_TEMPLATES.map((template) => {
+    if (!template.detailPath) {
+      throw new Error(`Planer-Vorlage "${template.id}" hat keinen detailPath.`);
+    }
+    if (!isBeispielVorlageId(template.id)) {
+      throw new Error(`Planer-Vorlage "${template.id}" für ${template.detailPath} fehlt in TEMPLATES_DICT.`);
+    }
+    const k = vorlagenKennwerte(template.id);
+    return [
+      `[${template.label}](${template.detailPath})`,
+      `${k.systemVoltage} V`,
+      k.batterySummary,
+      formatSolarKennwert(k.solarWatts),
+      formatAcInverterKennwert(k),
+      `${de(k.dailyEnergyWh)} Wh/Tag`,
+      `${k.componentCount} Bauteile / ${k.cableCount} Leitungen`,
+      `[Öffnen](${template.href})`,
+    ];
+  });
+
+  return {
+    caption: 'Vorlagen im Direktvergleich',
+    head: [
+      'Vorlage',
+      'Spannung',
+      'Batterie',
+      'Solar',
+      '230 V / WR',
+      'Tagesbedarf',
+      'Bauteile / Leitungen',
+      'Planer',
+    ],
+    rows,
+  };
+}
+
 /**
- * Hydriert eine Beispiel-Detailseite anhand ihres `page.path` über
- * `PLANNER_TEMPLATES.detailPath`. Alle anderen Seiten werden unverändert
- * zurückgegeben.
+ * Hydriert die Beispiel-Übersicht `/beispiele/` (Vergleichstabelle aller Vorlagen)
+ * sowie Beispiel-Detailseiten anhand ihres `page.path` über `PLANNER_TEMPLATES.detailPath`.
+ * Alle anderen Seiten werden unverändert zurückgegeben.
  */
 export function hydrateBeispielPage(page: SeoPageContent): SeoPageContent {
+  if (page.path === '/beispiele/') {
+    const vergleich = vorlagenVergleichsTabelle();
+    return {
+      ...page,
+      sections: page.sections.map((section) =>
+        section.id === 'karten' && section.table
+          ? { ...section, table: { ...section.table, rows: vergleich.rows } }
+          : section
+      ),
+    };
+  }
   const templateId = beispielVorlageIdForPath(page.path);
   return templateId ? mitVorlagenTabellen(page, templateId) : page;
 }
