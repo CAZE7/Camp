@@ -155,7 +155,7 @@ export const KUEHLSCHRANK_12V_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.7,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'kompressor-vs-absorber',
@@ -439,7 +439,7 @@ export const KUEHLSCHRANK_12V_CONTENT: SeoPageContent = {
     },
   ],
   assumptions: [
-    'Alle berechneten Querschnitte, Spannungsfälle und Sicherungen gelten für 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.',
+    'Alle berechneten Querschnitte, Spannungsfälle und Sicherungen gelten für 12 V Nennspannung, Kupfer (κ ≈ 47,76 m/(Ω·mm²) bei 70 °C Betriebstemperatur), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.',
     'Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.',
     'Die genannten Batteriewächter-Schwellen (10,4 / 11,1 / 11,8 V) und Anlaufstromfaktoren (3× bis 5×) sind typische Praxis-Richtwerte, keine gerätespezifischen Messwerte.',
   ],

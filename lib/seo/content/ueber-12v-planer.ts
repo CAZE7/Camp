@@ -14,7 +14,11 @@
  */
 
 import { FUSE_BREAKING_CAPACITY_A, FUSE_TYPE_LABELS } from '@/lib/shortCircuit';
-import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '@/lib/materials';
+import {
+  COPPER_CONDUCTIVITY_70C_MS_PER_MM2,
+  COPPER_OPERATING_TEMPERATURE_C,
+  COPPER_RESISTIVITY_70C_OHM_MM2_PER_M,
+} from '@/lib/materials';
 import { VDE_GROUP_FACTORS_MAX_N } from '@/lib/electrical';
 
 import type { SeoPageContent } from '../types';
@@ -38,7 +42,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
-  contentRevision: '2026-12',
+  contentRevision: '2027-01',
   sections: [
     {
       id: 'projekt',
@@ -54,7 +58,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
       heading: 'Wie gerechnet wird',
       list: {
         items: [
-          `Spannungsfall über die Kupfer-Leitfähigkeit κ = ${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C (Kehrwert von ρ = ${COPPER_RESISTIVITY_OHM_MM2_PER_M.toLocaleString('de-DE')} Ω·mm²/m, der in den Branchentabellen übliche Verlegepraxis-Wert).`,
+          `Spannungsfall über die Kupfer-Leitfähigkeit κ ≈ ${COPPER_CONDUCTIVITY_70C_MS_PER_MM2.toFixed(2).replace('.', ',')} m/(Ω·mm²) bei ${COPPER_OPERATING_TEMPERATURE_C} °C Betriebstemperatur (Kehrwert von ρ(70 °C) = ${COPPER_RESISTIVITY_70C_OHM_MM2_PER_M.toLocaleString('de-DE', { maximumFractionDigits: 8 })} Ω·mm²/m, konservativ an der PVC-Grenzleitertemperatur).`,
           'Querschnittsbemessung in beide Richtungen: A = I · 2L / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine vorhandene Leitung. Es gibt keinen zweiten Rechenweg.',
           'Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C, zwei belastete Adern) mit einem dokumentierten Derating von 0,7 als Modellannahme für Bündelung und höhere Umgebungstemperatur.',
           `Sicherungen nach der Kette I_B ≤ I_n ≤ I_z: Die größte zulässige Sicherung folgt der belastbaren Leitung, nicht dem Verbraucher. Bündel bis ${VDE_GROUP_FACTORS_MAX_N} Stromkreise werden über Häufungsfaktoren des Modells abgebildet.`,

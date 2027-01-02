@@ -30,10 +30,34 @@ const buttonVariants = cva(
   }
 );
 
-export type ButtonProps = React.ComponentProps<'button'> & VariantProps<typeof buttonVariants>;
+export type ButtonProps = React.ComponentProps<'button'> &
+  VariantProps<typeof buttonVariants> & {
+    busy?: boolean;
+  };
 
-function Button({ className, variant, size, ...props }: ButtonProps) {
-  return <button className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+function Button({
+  className,
+  variant,
+  size,
+  busy,
+  disabled,
+  onClick,
+  'aria-disabled': ariaDisabled,
+  'aria-busy': ariaBusy,
+  ...props
+}: ButtonProps) {
+  const isBusy = Boolean(busy) && !disabled;
+
+  return (
+    <button
+      className={cn(buttonVariants({ variant, size, className }))}
+      disabled={disabled}
+      aria-disabled={isBusy ? true : ariaDisabled}
+      aria-busy={isBusy ? true : ariaBusy}
+      onClick={busy || disabled ? (event) => event.preventDefault() : onClick}
+      {...props}
+    />
+  );
 }
 
 export { Button, buttonVariants };

@@ -1,18 +1,17 @@
 'use client';
 import React, { useContext, useEffect, useMemo, useRef } from 'react';
-import { Position, useEdges, useNodes, useUpdateNodeInternals, type Node } from '@xyflow/react';
-import { type InverterNodeData, type PlannerFlowNode, type PlannerNodeProps } from './types';
+import { Position, useUpdateNodeInternals } from '@xyflow/react';
+import { useShallow } from 'zustand/react/shallow';
+import { type InverterNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { InlineNodeInput } from './InlineNodeInput';
-import { type CommonNodeData } from './types';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
 import { evaluateNodeRcdBadgeStatus } from '../../lib/acProtection';
-import { evaluateAcConverterOverload } from '../../lib/inverterSizing';
-import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
-import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
+import { evaluateAcConverterOverload, type AcConsumerNodeInput } from '../../lib/inverterSizing';
+import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 import {
   ElectricTerminal,
   TERMINAL_TOP_CENTER,
@@ -20,6 +19,13 @@ import {
   TERMINAL_TOP_DUAL_PLUS,
 } from './ElectricTerminal';
 import { rcdBadgeToneClass } from './rcdBadgeStyle';
+import {
+  getElectricalSnapshot,
+  resolveDcVoltageForElement,
+  usePlannerStore,
+} from '../../store/usePlannerStore';
+
+const EMPTY_CONSUMERS: readonly AcConsumerNodeInput[] = [];
 
 function positiveFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
@@ -29,30 +35,85 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
   const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
-
-  // v12: `useNodes` ist über den NODE-Typ generisch, nicht über die Datenform.
-  const nodes = useNodes<Node<CommonNodeData>>();
-  const edges = useEdges();
   const updateNodeInternals = useUpdateNodeInternals();
-  const dcIslandModel = useDcIslandVoltage(nodes as readonly PlannerFlowNode[], edges);
+
   const configuredDcVoltage =
     positiveFiniteNumber(data.nominalVoltage) ?? positiveFiniteNumber(data.systemVoltageV);
-  const dcInputVoltage = useMemo(() => {
-    if (configuredDcVoltage !== null) return configuredDcVoltage;
-    const islandDisplayVoltage = resolveInspectorNodeDcDisplayVoltage(
-      id,
-      dcIslandModel,
-      nodes as readonly PlannerFlowNode[]
-    );
-    if (islandDisplayVoltage !== undefined) return islandDisplayVoltage;
-    const hasAssignedIsland =
-      dcIslandModel.islandIdByNodeId.has(id) || dcIslandModel.converterOutputIslandId.has(id);
-    return hasAssignedIsland ? undefined : getDisplaySystemVoltage(nodes);
-  }, [configuredDcVoltage, id, dcIslandModel, nodes]);
 
-  const overloadStats = useMemo(() => evaluateAcConverterOverload({ data }, nodes), [data, nodes]);
-  const isSurgeOnlyWarning = !overloadStats.isOverloaded && overloadStats.isSurgeOverloaded;
-  const overloadCardClass = overloadStats.isOverloaded
+  const uniqueConcurrentDeviceIds = useMemo(() => {
+    const raw = data.concurrentDevices;
+    if (!Array.isArray(raw) || raw.length === 0) return [] as readonly string[];
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const deviceId = raw[i];
+      if (typeof deviceId === 'string' && !seen.has(deviceId)) {
+        seen.add(deviceId);
+        ids.push(deviceId);
+      }
+    }
+    return ids;
+  }, [data.concurrentDevices]);
+
+  const {
+    dcInputVoltage,
+    hasConnectedAcInEdge,
+    isOverloaded,
+    selectedWatts,
+    continuousPower,
+    isSurgeOverloaded,
+    peakSurgeWatts,
+    surgePower,
+  } = usePlannerStore(
+    useShallow((state) => {
+      const snapshot = getElectricalSnapshot(state);
+
+      let resolvedDcInputVoltage: number | undefined;
+      if (configuredDcVoltage !== null) {
+        resolvedDcInputVoltage = configuredDcVoltage;
+      } else {
+        const islandVoltage = resolveDcVoltageForElement(snapshot, { nodeId: id });
+        if (islandVoltage !== undefined) {
+          resolvedDcInputVoltage = normalizeDisplayVoltage(Number(islandVoltage));
+        } else {
+          const hasAssignedIsland =
+            snapshot.dcVoltageIslands.islandIdByNodeId.has(id) ||
+            snapshot.dcVoltageIslands.converterOutputIslandId.has(id);
+          resolvedDcInputVoltage = hasAssignedIsland
+            ? undefined
+            : normalizeDisplayVoltage(Number(snapshot.dcSystemVoltage));
+        }
+      }
+
+      let selectedConsumers: readonly AcConsumerNodeInput[] = EMPTY_CONSUMERS;
+      if (uniqueConcurrentDeviceIds.length > 0) {
+        const matched: AcConsumerNodeInput[] = [];
+        for (let i = 0; i < uniqueConcurrentDeviceIds.length; i++) {
+          const node = snapshot.nodesMap.get(uniqueConcurrentDeviceIds[i]!);
+          if (node && node.type === 'consumer230v') {
+            matched.push(node as AcConsumerNodeInput);
+          }
+        }
+        selectedConsumers = matched;
+      }
+
+      const overload = evaluateAcConverterOverload({ data }, selectedConsumers);
+
+      return {
+        dcInputVoltage: resolvedDcInputVoltage,
+        hasConnectedAcInEdge: snapshot.acInConnectedTargetIds.has(id),
+        isOverloaded: overload.isOverloaded,
+        selectedWatts: overload.selectedWatts,
+        continuousPower: overload.continuousPower,
+        isSurgeOverloaded: overload.isSurgeOverloaded,
+        peakSurgeWatts: overload.peakSurgeWatts,
+        surgePower: overload.surgePower,
+      };
+    })
+  );
+
+  const isSurgeOnlyWarning = !isOverloaded && isSurgeOverloaded;
+  const overloadCardClass = isOverloaded
     ? 'node-card--error de-node-card--error bg-warn-critical-bg'
     : isSurgeOnlyWarning
       ? 'node-card--warning de-node-card--warning bg-warn-warning-bg'
@@ -70,10 +131,6 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
       : 0;
   const isCombi = chargerAmps > 0 || data.hasTransferSwitch === true;
   const resolvedEfficiency = resolveConverterEfficiency('inverter', data.efficiency);
-  const hasConnectedAcInEdge = useMemo(
-    () => edges.some((edge) => edge.target === id && edge.targetHandle === 'ac_in'),
-    [edges, id]
-  );
   const showAcIn = isCombi || hasConnectedAcInEdge;
 
   const prevShowAcInRef = useRef(showAcIn);
@@ -138,9 +195,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
         {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
-        {overloadStats.continuousPower !== null && (
-          <div>Leistung: {formatNumberDe(overloadStats.continuousPower)} W</div>
-        )}
+        {continuousPower !== null && <div>Leistung: {formatNumberDe(continuousPower)} W</div>}
         <div
           data-testid="inverter-rcd-badge"
           data-rcd-status={rcdBadge.status}
@@ -150,20 +205,20 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       </div>
 
-      {overloadStats.isOverloaded && overloadStats.continuousPower !== null ? (
+      {isOverloaded && continuousPower !== null ? (
         // AUD-005: Der Badge rechnete mit der AUSWAHL „gleichzeitige Nutzung",
         // sprach aber von „angeschlossenen" Geräten. Kabel und Schutz werden
         // für die volle Insel ausgelegt — der Text trennt das jetzt sauber.
         <div
           className="mt-2 rounded bg-destructive p-1 text-center text-xs leading-tight font-bold text-on-signal"
-          title={`Gleichzeitig ausgewählt: ${overloadStats.selectedWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
+          title={`Gleichzeitig ausgewählt: ${selectedWatts} W · Dauerleistung: ${continuousPower} W`}
         >
           Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
         </div>
-      ) : isSurgeOnlyWarning && overloadStats.surgePower !== null ? (
+      ) : isSurgeOnlyWarning && surgePower !== null ? (
         <div
           className="mt-2 rounded bg-warn p-1 text-center text-xs leading-tight font-bold text-on-signal"
-          title={`Anlaufspitze: ${Math.round(overloadStats.peakSurgeWatts)} W · Spitzenleistung: ${Math.round(overloadStats.surgePower)} W`}
+          title={`Anlaufspitze: ${Math.round(peakSurgeWatts)} W · Spitzenleistung: ${Math.round(surgePower)} W`}
         >
           Anlaufspitze zu hoch! Spitzenleistung überschritten.
         </div>

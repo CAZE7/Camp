@@ -21,15 +21,32 @@ import { asDivProps, type MockHandleProps } from '../../test-helpers/reactflowMo
 const mockUpdateNodeData = vi.fn();
 let mockReadOnlyShare = false;
 
-vi.mock('../../store/usePlannerStore', () => ({
-  usePlannerStore: vi.fn(
-    (selector: (state: { updateNodeData: typeof mockUpdateNodeData; readOnlyShare: boolean }) => unknown) =>
-      selector({
-        updateNodeData: mockUpdateNodeData,
-        readOnlyShare: mockReadOnlyShare,
-      })
-  ),
-}));
+vi.mock('../../store/usePlannerStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../store/usePlannerStore')>();
+  return {
+    ...actual,
+    usePlannerStore: vi.fn(
+      (
+        selector: (state: {
+          updateNodeData: typeof mockUpdateNodeData;
+          readOnlyShare: boolean;
+          nodes: never[];
+          edges: never[];
+          waterNodes: never[];
+          electricalRevision: number;
+        }) => unknown
+      ) =>
+        selector({
+          updateNodeData: mockUpdateNodeData,
+          readOnlyShare: mockReadOnlyShare,
+          nodes: [],
+          edges: [],
+          waterNodes: [],
+          electricalRevision: 0,
+        })
+    ),
+  };
+});
 
 vi.mock('@xyflow/react', async () => {
   const actual = await vi.importActual('@xyflow/react');
