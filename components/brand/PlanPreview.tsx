@@ -89,10 +89,10 @@ export function PlanPreview({ className }: { className?: string }) {
   const inverterEdge = getEdgeCallout('e-busbar-inv-plus');
 
   return (
-    <figure className={cn('rounded border border-rule bg-surface-panel p-3', className)}>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <figure className={cn('flex flex-col gap-2.5', className)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-rule pt-2.5 text-xs">
         <span className="font-mono font-medium text-ink">Vorlage: Autarker Kastenwagen</span>
-        <span className="font-mono text-ink-soft">
+        <span className="font-mono text-ink-soft tabular-nums">
           {specs.systemVoltage} V · {specs.batterySummary} · {de(solarWatts)} W Solar
         </span>
       </div>

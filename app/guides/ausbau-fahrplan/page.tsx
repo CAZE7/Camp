@@ -37,24 +37,26 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
       </div>
     </div>
 
-    <div className="mb-8">
-      <h3 className="kicker mb-3 text-ink">Werkzeug & Material</h3>
-      <ul className="list-disc space-y-1 pl-5 text-ink-soft">
-        {step.werkzeugMaterial.map((item, index) => (
-          <li key={index}>{item}</li>
-        ))}
-      </ul>
-    </div>
+    <div className="mb-8 grid grid-cols-1 gap-8 border-t border-rule pt-6 lg:grid-cols-[minmax(0,0.38fr)_minmax(0,0.62fr)] lg:gap-8">
+      <div className="lg:border-r lg:border-rule lg:pr-6">
+        <h3 className="kicker mb-3 text-ink">Werkzeug & Material</h3>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-ink-soft">
+          {step.werkzeugMaterial.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      </div>
 
-    <div className="mb-8">
-      <h3 className="kicker mb-3 text-ink">Schritt für Schritt</h3>
-      <ol className="list-decimal space-y-2 pl-5 text-ink-soft marker:font-medium marker:text-ink">
-        {step.schrittFuerSchritt.map((item, index) => (
-          <li key={index} className="pl-1">
-            {item}
-          </li>
-        ))}
-      </ol>
+      <div>
+        <h3 className="kicker mb-3 text-ink">Schritt für Schritt</h3>
+        <ol className="list-decimal space-y-2 pl-5 text-ink-soft marker:font-mono marker:font-medium marker:text-ink">
+          {step.schrittFuerSchritt.map((item, index) => (
+            <li key={index} className="pl-1">
+              {item}
+            </li>
+          ))}
+        </ol>
+      </div>
     </div>
 
     {step.zusatzInfo && (
@@ -93,9 +95,9 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
     </div>
 
     {step.kaufhilfe && (
-      <div className="border border-rule bg-bone p-5 print:break-inside-avoid">
+      <div className="border-t border-rule pt-4 print:break-inside-avoid">
         <h3 className="kicker mb-2 text-ink">Kaufhilfe</h3>
-        <p className="text-sm text-ink-soft">{step.kaufhilfe}</p>
+        <p className="text-sm leading-relaxed text-ink-soft">{step.kaufhilfe}</p>
       </div>
     )}
 
@@ -171,7 +173,12 @@ export default function AusbauFahrplanPage() {
 
         <div className="min-w-0 flex-1 md:pl-5 print:pl-0">
           <header className="border-b border-rule pb-6">
-            <p className="kicker">Leitfaden Reihenfolge</p>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="kicker">Leitfaden Reihenfolge</p>
+              <p className="caption-xs font-mono text-ink-soft tabular-nums">
+                {AUSBAU_FAHRPLAN_STEPS.length} Gewerke · Planung bis Küche
+              </p>
+            </div>
             <h1 className="h1 mt-4">{PAGE.h1}</h1>
             <p className="prose-measure mt-5 text-base leading-relaxed text-ink-soft md:text-lg">
               {AUSBAU_FAHRPLAN_LEAD}
