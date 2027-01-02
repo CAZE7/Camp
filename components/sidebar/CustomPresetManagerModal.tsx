@@ -951,7 +951,7 @@ function CustomPresetManagerModalContent({
               )}
 
               {form.type === 'dcdcCharger' && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <NumberField
                     id="cpm-dcdc-amps"
                     label="Ladestrom (A)"
@@ -959,6 +959,14 @@ function CustomPresetManagerModalContent({
                     bounds={getNumericFieldBounds('dcdcCharger', 'amps')}
                     error={fieldErrors.amps}
                     onChange={(v) => updateDataField('amps', v)}
+                  />
+                  <NumberField
+                    id="cpm-dcdc-outputVoltageV"
+                    label="Ausgangsspannung (V)"
+                    value={numValue(form.data, 'outputVoltageV')}
+                    bounds={getNumericFieldBounds('dcdcCharger', 'outputVoltageV')}
+                    error={fieldErrors.outputVoltageV}
+                    onChange={(v) => updateDataField('outputVoltageV', v)}
                   />
                   <NumberField
                     id="cpm-dcdc-eff"
