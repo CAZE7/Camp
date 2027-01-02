@@ -2660,6 +2660,82 @@ describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leis
     fb.unmount();
   });
 
+  it('zeigt fehlenden oder nicht-positiven fusedBusbar.rating im FusedBusbarInspector leer, akzeptiert 1000, lehnt 0 ab und erlaubt Leeren', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-unset',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Sicherungsverteiler ohne Angabe',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const busbarRating = screen.getByLabelText(/Sammelschienen-Dauerstrom \(A\)/i) as HTMLInputElement;
+    expect(busbarRating.value).toBe('');
+    expect(busbarRating).toHaveAttribute('placeholder', 'z. B. 1000 (Datenblatt)');
+
+    // 0 must fail strictlyPositive and not emit a patch
+    fireEvent.focus(busbarRating);
+    fireEvent.change(busbarRating, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(busbarRating).toHaveAttribute('aria-invalid', 'true');
+
+    // Entering 1000 directly commits { rating: 1000 }
+    fireEvent.change(busbarRating, { target: { value: '1000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledTimes(1);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-unset', { rating: 1000 });
+    expect(busbarRating).not.toHaveAttribute('aria-invalid', 'true');
+
+    // Clearing the field emits { rating: undefined } and stays empty
+    fireEvent.change(busbarRating, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledTimes(2);
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('fb-unset', { rating: undefined });
+    expect(busbarRating).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.blur(busbarRating);
+    expect(busbarRating.value).toBe('');
+
+    // Non-positive / NaN corrupt saved values also display as empty
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-unset',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Sicherungsverteiler mit 0',
+            rating: 0,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(busbarRating.value).toBe('');
+
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-unset',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Sicherungsverteiler mit NaN',
+            rating: Number.NaN,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(busbarRating.value).toBe('');
+    fb.unmount();
+  });
+
   it('zeigt 48-V-Spannungsgrenzen, formatierte Slot-Header und Inline-Warnungen in FusedBusbarInspector und abgesicherter Busbar', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
 
