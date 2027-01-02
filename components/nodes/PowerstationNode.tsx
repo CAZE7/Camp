@@ -25,10 +25,6 @@ function netFormLabel(bond: unknown): string {
   return 'Netzform?';
 }
 
-function handleTopStyle(top: string): React.CSSProperties {
-  return { '--multiport-handle-top': top } as React.CSSProperties;
-}
-
 const PowerstationNode = function ({
   id,
   data,
@@ -116,7 +112,6 @@ const PowerstationNode = function ({
             position={Position.Left}
             id="pv_plus"
             top="50%"
-            style={handleTopStyle('50%')}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -125,7 +120,6 @@ const PowerstationNode = function ({
             position={Position.Right}
             id="dc_out_plus"
             top="50%"
-            style={handleTopStyle('50%')}
             pinLabel={`${dcOutVoltageClass}V+`}
             accessibleLabel={`${dcOutVoltageClass}V Out Plus – DC-Ausgang`}
             isConnectable={isConnectable}
@@ -148,7 +142,6 @@ const PowerstationNode = function ({
             position={Position.Left}
             id="pv_minus"
             top="50%"
-            style={handleTopStyle('50%')}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -157,7 +150,6 @@ const PowerstationNode = function ({
             position={Position.Right}
             id="dc_out_minus"
             top="50%"
-            style={handleTopStyle('50%')}
             pinLabel={`${dcOutVoltageClass}V−`}
             accessibleLabel={`${dcOutVoltageClass}V Out Minus – DC-Ausgang`}
             isConnectable={isConnectable}
@@ -178,7 +170,6 @@ const PowerstationNode = function ({
             position={Position.Left}
             id="dc_in_plus"
             top="50%"
-            style={handleTopStyle('50%')}
             isConnectable={isConnectable}
           />
         </div>
@@ -197,7 +188,6 @@ const PowerstationNode = function ({
             position={Position.Left}
             id="dc_in_minus"
             top="50%"
-            style={handleTopStyle('50%')}
             isConnectable={isConnectable}
           />
         </div>
@@ -218,7 +208,6 @@ const PowerstationNode = function ({
             position={Position.Left}
             id="ac_in"
             top="50%"
-            style={handleTopStyle('50%')}
             isConnectable={isConnectable}
           />
           <ElectricTerminal
@@ -227,7 +216,6 @@ const PowerstationNode = function ({
             position={Position.Right}
             id="ac_out"
             top="50%"
-            style={handleTopStyle('50%')}
             isConnectable={isConnectable}
           />
         </div>

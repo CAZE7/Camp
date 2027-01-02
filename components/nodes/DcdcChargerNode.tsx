@@ -3,7 +3,7 @@ import React from 'react';
 import { Position } from '@xyflow/react';
 import { type DcdcChargerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
-import { ElectricTerminal } from './ElectricTerminal';
+import { ElectricTerminal, TERMINAL_TOP_DUAL_MINUS, TERMINAL_TOP_DUAL_PLUS } from './ElectricTerminal';
 import { formatNumberDe } from './formatNumber';
 import { isDcdcControlSignal, type DcdcControlSignal } from '../../lib/alternator';
 
@@ -54,7 +54,7 @@ const DcdcChargerNode = function ({
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -62,7 +62,7 @@ const DcdcChargerNode = function ({
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -70,7 +70,7 @@ const DcdcChargerNode = function ({
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -78,7 +78,7 @@ const DcdcChargerNode = function ({
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
     </ChargerNodeShell>

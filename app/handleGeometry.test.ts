@@ -227,7 +227,7 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
     expect(insets).toEqual(expectedInsets);
   });
 
-  it('legt den transparenten Trefferbereich außerhalb ab und lässt Plus/Minus getrennt', () => {
+  it('legt den transparenten Trefferbereich außerhalb ab und überlässt vertikale Handle-Positionen dem JSX', () => {
     const expectedTransforms: Record<(typeof HANDLE_SIDES)[number], string> = {
       left: 'translate(-100%, -50%)',
       right: 'translate(100%, -50%)',
@@ -244,21 +244,27 @@ describe('React-Flow-Handles (S-1 / RF 12)', () => {
     }
     expect(transforms).toEqual(expectedTransforms);
 
-    const portPositions = new Map<string, string>();
+    const blanketTopOverrides: string[] = [];
     ast.walkRules((rule) => {
-      if (rule.selector === ".react-flow__handle[data-handleid*='plus']") {
-        rule.walkDecls('top', (decl) => {
-          portPositions.set('plus', decl.value);
-        });
+      if (
+        !rule.selector.includes("data-handleid*='plus'") &&
+        !rule.selector.includes('data-handleid*="plus"') &&
+        !rule.selector.includes("data-handleid*='minus'") &&
+        !rule.selector.includes('data-handleid*="minus"')
+      ) {
+        return;
       }
-      if (rule.selector === ".react-flow__handle[data-handleid*='minus']") {
-        rule.walkDecls('top', (decl) => {
-          portPositions.set('minus', decl.value);
-        });
-      }
+      rule.walkDecls('top', (decl) => {
+        blanketTopOverrides.push(
+          `${rule.selector} { ${decl.prop}: ${decl.value}${decl.important ? ' !important' : ''} }`
+        );
+      });
     });
-    expect(portPositions.get('plus')).toBe('20%');
-    expect(portPositions.get('minus')).toBe('80%');
+    expect(
+      blanketTopOverrides,
+      `Globale CSS-top-Regeln auf plus/minus-Handles überschreiben Inline-Positionen (z. B. 50 % auf einpoligen/AC-Karten):\n${blanketTopOverrides.join('\n')}`
+    ).toEqual([]);
+    expect(css).not.toContain('--multiport-handle-top');
   });
 
   it('blendet die React-Flow-Attribution auf /planer/ per proOptions aus und hält planner.css frei von Altregeln', () => {

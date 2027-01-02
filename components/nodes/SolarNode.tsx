@@ -7,7 +7,7 @@ import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
-import { ElectricTerminal } from './ElectricTerminal';
+import { ElectricTerminal, TERMINAL_TOP_DUAL_MINUS, TERMINAL_TOP_DUAL_PLUS } from './ElectricTerminal';
 import { buildSolarElectricPatch } from '../../lib/solar';
 
 const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<SolarNodeData>) {
@@ -106,7 +106,7 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -114,7 +114,7 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -122,7 +122,7 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -130,7 +130,7 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
     </div>

@@ -7,7 +7,7 @@ import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
-import { ElectricTerminal } from './ElectricTerminal';
+import { ElectricTerminal, TERMINAL_TOP_DUAL_MINUS, TERMINAL_TOP_DUAL_PLUS } from './ElectricTerminal';
 
 const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<ConsumerNodeData>) {
   const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
@@ -87,7 +87,7 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -95,7 +95,7 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -103,7 +103,7 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -111,7 +111,7 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
     </div>

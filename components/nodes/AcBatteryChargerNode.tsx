@@ -3,7 +3,12 @@ import React from 'react';
 import { Position } from '@xyflow/react';
 import { type AcBatteryChargerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
-import { ElectricTerminal } from './ElectricTerminal';
+import {
+  ElectricTerminal,
+  TERMINAL_TOP_CENTER,
+  TERMINAL_TOP_DUAL_MINUS,
+  TERMINAL_TOP_DUAL_PLUS,
+} from './ElectricTerminal';
 
 const AcBatteryChargerNode = function ({
   id,
@@ -24,7 +29,7 @@ const AcBatteryChargerNode = function ({
         type="target"
         position={Position.Left}
         id="ac_in"
-        top="50%"
+        top={TERMINAL_TOP_CENTER}
         title="230 V AC Eingang"
         isConnectable={isConnectable}
       />
@@ -33,7 +38,7 @@ const AcBatteryChargerNode = function ({
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -41,7 +46,7 @@ const AcBatteryChargerNode = function ({
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
     </ChargerNodeShell>

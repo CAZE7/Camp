@@ -51,7 +51,7 @@ describe('PowerstationNode', () => {
       const handle = portBand?.querySelector<HTMLElement>(`.react-flow__handle[data-handleid="${handleId}"]`);
       expect(handle, `missing handle ${handleId}`).not.toBeNull();
       expect(handle?.style.top).toBe('50%');
-      expect(handle?.style.getPropertyValue('--multiport-handle-top')).toBe('50%');
+      expect(handle?.style.getPropertyValue('--multiport-handle-top')).toBe('');
       const label = portBand?.querySelector<HTMLElement>(`[data-port-label="${handleId}"]`);
       expect(label, `missing port label ${handleId}`).not.toBeNull();
       expect(handle?.parentElement).toBe(label?.parentElement);

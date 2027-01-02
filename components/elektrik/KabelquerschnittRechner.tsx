@@ -23,7 +23,7 @@ import {
   serializeCableSizingQuery,
   useLocationSearch,
   useSyncCalculatorQuery,
-} from '@/components/rechner/queryParams';
+} from '@/components/rechner/cableSizingQueryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { useLastValidCalculation } from '@/components/rechner/useLastValidCalculation';
 import { formatMaxCrossSectionLabel } from '@/lib/ampacityFormat';

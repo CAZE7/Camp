@@ -5,6 +5,11 @@ import { handleDomain, type HandleDomainValue, type HandleType } from '../../lib
 import { parseFusedBusbarSlotHandle } from '../../lib/domain/fusedBusbar';
 import { SchematicTerminal } from './SchematicTerminal';
 
+/** Standard-Vertikalpositionen für elektrische Klemmen (Single Source of Truth im JSX). */
+export const TERMINAL_TOP_DUAL_PLUS = '20%';
+export const TERMINAL_TOP_DUAL_MINUS = '80%';
+export const TERMINAL_TOP_CENTER = '50%';
+
 /**
  * Leitet die CSS-Signalfarbe des Anschlusspunkts aus der zentralen
  * Domänen-Autorität (`handleDomain`) und der Polung ab.

@@ -10,7 +10,7 @@ import { formatNumberDe } from './formatNumber';
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry } from '../../lib/peukert';
 import { isStarterBatteryLabel } from '../../lib/vde-standards';
-import { ElectricTerminal } from './ElectricTerminal';
+import { ElectricTerminal, TERMINAL_TOP_DUAL_MINUS, TERMINAL_TOP_DUAL_PLUS } from './ElectricTerminal';
 
 const BATTERY_INLINE_OPTIONS = {
   enumFields: { chemistry: BATTERY_CHEMISTRIES },
@@ -172,7 +172,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="source"
         position={Position.Right}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -180,7 +180,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="source"
         position={Position.Right}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -188,7 +188,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="target"
         position={Position.Left}
         id="plus"
-        top="30%"
+        top={TERMINAL_TOP_DUAL_PLUS}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -196,7 +196,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
         type="target"
         position={Position.Left}
         id="minus"
-        top="70%"
+        top={TERMINAL_TOP_DUAL_MINUS}
         isConnectable={isConnectable}
       />
     </div>
