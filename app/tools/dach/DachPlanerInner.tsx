@@ -211,18 +211,26 @@ function DachPlanerCanvas() {
     trackDachUsed();
   }, [placeSolarTargetPanels, selectedVehicleId, solarTarget]);
 
+  const replaceConfirmPrompt = solarTargetProgress
+    ? `Vorhandene Solarmodule durch ${solarTargetProgress.panelCount} × ${solarTargetProgress.panelWatts} Wp ersetzen? Dachfenster bleiben erhalten.`
+    : '';
+
   const handleRequestPlaceSolarTarget = useCallback(() => {
     if (!solarTarget) return;
     if (hasCustomSolarLayout) {
       setConfirmReplaceOpen(true);
+      if (replaceConfirmPrompt) {
+        setStatusAnnouncement(replaceConfirmPrompt);
+      }
       return;
     }
     executePlaceSolarTarget();
-  }, [executePlaceSolarTarget, hasCustomSolarLayout, solarTarget]);
+  }, [executePlaceSolarTarget, hasCustomSolarLayout, replaceConfirmPrompt, solarTarget]);
 
   const { screenToFlowPosition } = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const desktopSidebarRef = useRef<HTMLElement>(null);
+  const placeTargetPanelsButtonRef = useRef<HTMLButtonElement>(null);
   const nextNodeSeqRef = useRef(0);
   const pendingDeleteFocusRef = useRef<{ nextNodeId: string | null } | null>(null);
   const [deleteFocusSeq, setDeleteFocusSeq] = useState(0);
@@ -528,20 +536,50 @@ function DachPlanerCanvas() {
     }
   }, [deleteFocusSeq, isCompactViewport]);
 
+  const resolveVehicleSelectReturnFocus = useCallback((): HTMLElement | null => {
+    if (typeof document !== 'undefined') {
+      const vehicleSelect = document.getElementById('dach-vehicle-select');
+      if (vehicleSelect instanceof HTMLElement && !vehicleSelect.hasAttribute('disabled')) {
+        return vehicleSelect;
+      }
+    }
+    return desktopSidebarRef.current;
+  }, []);
+
+  const { triggerRef: dismissSolarTargetButtonRef, wrapAction: wrapDismissSolarTargetAction } =
+    useUnmountFocusHandoff<HTMLButtonElement>({
+      visible: showSolarTargetBanner,
+      resolveReturnFocus: resolveVehicleSelectReturnFocus,
+    });
+  const handleDismissSolarTarget = wrapDismissSolarTargetAction(() => {
+    if (!solarTarget) return;
+    setDismissedSolarUpdatedAt(solarTarget.updatedAt);
+    setConfirmReplaceOpen(false);
+  });
+
+  const { triggerRef: replaceSolarConfirmRef, wrapAction: wrapReplaceSolarConfirmAction } =
+    useUnmountFocusHandoff<HTMLDivElement>({
+      visible: showSolarTargetBanner && confirmReplaceOpen,
+      resolveReturnFocus: () => {
+        const placeButton = placeTargetPanelsButtonRef.current;
+        if (placeButton?.isConnected && !placeButton.hasAttribute('disabled')) {
+          return placeButton;
+        }
+        return resolveVehicleSelectReturnFocus();
+      },
+    });
+  const handleCancelReplaceSolar = wrapReplaceSolarConfirmAction(() => {
+    setConfirmReplaceOpen(false);
+    setStatusAnnouncement('Ersetzen der Solarmodule abgebrochen.');
+  });
+  const handleConfirmReplaceSolar = wrapReplaceSolarConfirmAction(executePlaceSolarTarget);
+
   const isMobileSheetOpen = isCompactViewport && activeMobileSheet !== null;
   const showOnboardingBanner = onboardingOpen && placementCount === 0;
   const { triggerRef: dismissOnboardingButtonRef, wrapAction: wrapDismissOnboardingAction } =
     useUnmountFocusHandoff<HTMLButtonElement>({
       visible: showOnboardingBanner,
-      resolveReturnFocus: () => {
-        if (typeof document !== 'undefined') {
-          const vehicleSelect = document.getElementById('dach-vehicle-select');
-          if (vehicleSelect instanceof HTMLElement && !vehicleSelect.hasAttribute('disabled')) {
-            return vehicleSelect;
-          }
-        }
-        return desktopSidebarRef.current;
-      },
+      resolveReturnFocus: resolveVehicleSelectReturnFocus,
     });
   const handleDismissOnboarding = wrapDismissOnboardingAction(() => {
     setOnboardingOpen(false);
@@ -786,6 +824,7 @@ function DachPlanerCanvas() {
 
               <div className="flex shrink-0 items-center gap-2">
                 <Button
+                  ref={placeTargetPanelsButtonRef}
                   type="button"
                   size="sm"
                   data-testid="dach-place-target-panels"
@@ -795,12 +834,10 @@ function DachPlanerCanvas() {
                   Module aufs Dach setzen
                 </Button>
                 <button
+                  ref={dismissSolarTargetButtonRef}
                   type="button"
                   data-testid="dach-dismiss-target-banner"
-                  onClick={() => {
-                    setDismissedSolarUpdatedAt(solarTarget.updatedAt);
-                    setConfirmReplaceOpen(false);
-                  }}
+                  onClick={handleDismissSolarTarget}
                   aria-label="Solarziel-Banner schließen"
                   className="flex h-11 w-11 shrink-0 items-center justify-center border border-control-border bg-surface-raised text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                 >
@@ -811,15 +848,14 @@ function DachPlanerCanvas() {
 
             {confirmReplaceOpen && (
               <div
+                ref={replaceSolarConfirmRef}
+                role="alert"
                 data-testid="dach-replace-solar-confirm"
                 className="warn-card warn-card-warning flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
               >
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    Vorhandene Solarmodule durch {solarTargetProgress.panelCount} ×{' '}
-                    {solarTargetProgress.panelWatts} Wp ersetzen? Dachfenster bleiben erhalten.
-                  </span>
+                  <span>{replaceConfirmPrompt}</span>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   <Button
@@ -827,7 +863,7 @@ function DachPlanerCanvas() {
                     size="sm"
                     variant="outline"
                     data-testid="dach-replace-solar-cancel"
-                    onClick={() => setConfirmReplaceOpen(false)}
+                    onClick={handleCancelReplaceSolar}
                     className="min-h-11 text-xs"
                   >
                     Abbrechen
@@ -836,7 +872,7 @@ function DachPlanerCanvas() {
                     type="button"
                     size="sm"
                     data-testid="dach-replace-solar-confirm-btn"
-                    onClick={executePlaceSolarTarget}
+                    onClick={handleConfirmReplaceSolar}
                     className="min-h-11 bg-copper text-xs font-medium text-on-signal hover:bg-copper/90"
                   >
                     Module ersetzen
