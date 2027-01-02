@@ -42,7 +42,7 @@ import { escapeXml, generateBoardPinsRssFeeds, generatePinsRssXml, generateRssXm
 import { AI_CRAWLER_USER_AGENTS, robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
-import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
+import { SITE_AUTHOR_PROFILE_PATH, SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
   expectedOgTypeFor,
@@ -304,6 +304,7 @@ function main(): void {
     const preview = entry
       ? previewImagesForPage(entry)
       : { openGraphImages: [DEFAULT_PREVIEW_IMAGE], twitterImage: DEFAULT_PREVIEW_IMAGE };
+    const expectedOgType = entry ? expectedOgTypeFor(entry) : 'website';
     findings.push(
       ...checkPage(page, html, {
         canonical,
@@ -325,7 +326,8 @@ function main(): void {
         expectedTwitterImage: siteUrl(preview.twitterImage.path),
         expectedTwitterImageAlt: preview.twitterImage.alt,
         expectedSocialSiteName: SITE_NAME,
-        expectedOgType: entry ? expectedOgTypeFor(entry) : 'website',
+        expectedOgType,
+        expectedArticleAuthor: expectedOgType === 'article' ? siteUrl(SITE_AUTHOR_PROFILE_PATH) : undefined,
         expectedH1: entry?.h1,
       })
     );

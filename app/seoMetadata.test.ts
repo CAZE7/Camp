@@ -10,7 +10,7 @@ import {
   previewImagesForPage as libPreviewImagesForPage,
   structuredDataImagesForPage,
 } from '@/lib/seo/previewImages';
-import { SITE_NAME, siteUrl } from '@/lib/site';
+import { SITE_AUTHOR_PROFILE_PATH, siteUrl } from '@/lib/site';
 
 import { metadataFor, metadataForPage, previewImagesForPage } from './seoMetadata';
 
@@ -92,7 +92,7 @@ describe('SEO-Metadaten und Inventar', () => {
         expect(isNormalizedContentRevision(openGraph?.publishedTime ?? ''), page.path).toBe(true);
         expect(openGraph?.publishedTime, page.path).toBe(expectedDate);
         expect(openGraph?.modifiedTime, page.path).toBe(expectedDate);
-        expect(openGraph?.authors, page.path).toEqual([SITE_NAME]);
+        expect(openGraph?.authors, page.path).toEqual([siteUrl(SITE_AUTHOR_PROFILE_PATH)]);
       } else {
         expect('publishedTime' in (openGraph ?? {}), page.path).toBe(false);
         expect('modifiedTime' in (openGraph ?? {}), page.path).toBe(false);

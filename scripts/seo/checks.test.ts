@@ -171,11 +171,65 @@ describe('checkPage', () => {
     expect(
       checkPage('f', SAUBERE_SEITE, { ...OPTIONS, expectedOgType: 'article' }).map((f) => f.rule)
     ).toContain('vorschaukarte');
+    const authorUrl = `${ORIGIN}${BASE}/ueber-12v-planer/#autor`;
     const articleHtml = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      `<meta property="og:type" content="article"/><meta property="article:author" content="${authorUrl}"/>`
+    );
+    expect(
+      checkPage('f', articleHtml, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      })
+    ).toEqual([]);
+  });
+
+  it('prüft article:author auf Artikel- und Nicht-Artikel-Seiten', () => {
+    const authorUrl = `${ORIGIN}${BASE}/ueber-12v-planer/#autor`;
+    const articleWithoutAuthor = SAUBERE_SEITE.replace(
       '<meta property="og:type" content="website"/>',
       '<meta property="og:type" content="article"/>'
     );
-    expect(checkPage('f', articleHtml, { ...OPTIONS, expectedOgType: 'article' })).toEqual([]);
+    expect(
+      checkPage('f', articleWithoutAuthor, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    const articleWithBrandAuthor = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      '<meta property="og:type" content="article"/><meta property="article:author" content="12V-Planer"/>'
+    );
+    expect(
+      checkPage('f', articleWithBrandAuthor, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    const articleWithDuplicateAuthor = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      `<meta property="og:type" content="article"/><meta property="article:author" content="${authorUrl}"/><meta property="article:author" content="${authorUrl}"/>`
+    );
+    expect(
+      checkPage('f', articleWithDuplicateAuthor, {
+        ...OPTIONS,
+        expectedOgType: 'article',
+        expectedArticleAuthor: authorUrl,
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    const websiteWithArticleAuthor = SAUBERE_SEITE.replace(
+      '<meta property="og:type" content="website"/>',
+      `<meta property="og:type" content="website"/><meta property="article:author" content="${authorUrl}"/>`
+    );
+    expect(
+      checkPage('f', websiteWithArticleAuthor, { ...OPTIONS, expectedOgType: 'website' }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
   });
 
   it('prüft mehrere og:image-Einträge deterministisch samt HTTPS/Basis-Pfad und genau einem twitter:image', () => {
