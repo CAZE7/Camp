@@ -113,8 +113,40 @@ function CustomPresetManagerModalContent({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
   const mobileListTabRef = useRef<HTMLButtonElement>(null);
+  const mobileBackRef = useRef<HTMLButtonElement>(null);
+  const listPaneRef = useRef<HTMLDivElement>(null);
+  const labelInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const pendingDeleteFocusRef = useRef<{ type: 'option'; id: string } | { type: 'new' } | null>(null);
+  const pendingEditorFocusRafRef = useRef<number | null>(null);
+
+  const cancelPendingEditorFocus = () => {
+    if (pendingEditorFocusRafRef.current !== null) {
+      window.cancelAnimationFrame(pendingEditorFocusRafRef.current);
+      pendingEditorFocusRafRef.current = null;
+    }
+  };
+
+  useEffect(() => () => cancelPendingEditorFocus(), []);
+
+  const scheduleMobileEditorFocus = () => {
+    cancelPendingEditorFocus();
+    pendingEditorFocusRafRef.current = window.requestAnimationFrame(() => {
+      pendingEditorFocusRafRef.current = null;
+      const isNarrowViewport =
+        (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches) ||
+        (listPaneRef.current !== null && window.getComputedStyle(listPaneRef.current).display === 'none');
+      if (!isNarrowViewport) return;
+
+      const labelInput = labelInputRef.current;
+      if (labelInput) {
+        labelInput.focus();
+      }
+      if (!labelInput || document.activeElement !== labelInput) {
+        mobileBackRef.current?.focus();
+      }
+    });
+  };
 
   const selectedRecord = useMemo(
     () => (selectedId ? (presets.find((p) => p.id === selectedId) ?? null) : null),
@@ -144,12 +176,16 @@ function CustomPresetManagerModalContent({
   }, [filteredPresets, focusedPresetId, selectedId]);
 
   const selectRecord = (record: CustomHardwarePreset) => {
+    const transitioningToEditor = mobileView === 'list';
     setSelectedId(record.id);
     setFocusedPresetId(record.id);
     setForm(formFromRecord(record));
     setFieldErrors({});
     setFeedback(null);
     setMobileView('editor');
+    if (transitioningToEditor) {
+      scheduleMobileEditorFocus();
+    }
   };
 
   const handleOptionKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -176,12 +212,16 @@ function CustomPresetManagerModalContent({
   };
 
   const startNew = () => {
+    const transitioningToEditor = mobileView === 'list';
     setSelectedId(null);
     setFocusedPresetId(null);
     setForm(createEmptyForm('battery'));
     setFieldErrors({});
     setFeedback(null);
     setMobileView('editor');
+    if (transitioningToEditor) {
+      scheduleMobileEditorFocus();
+    }
   };
 
   const updateDataFields = (patch: Record<string, unknown>) => {
@@ -241,7 +281,10 @@ function CustomPresetManagerModalContent({
     event.preventDefault();
     const label = form.label.trim();
     if (!label) {
-      setFeedback({ tone: 'error', text: 'Bitte eine Bezeichnung für das Modell angeben.' });
+      const errorText = 'Bitte eine Bezeichnung für das Modell angeben.';
+      setFieldErrors((prev) => ({ ...prev, label: errorText }));
+      setFeedback({ tone: 'error', text: errorText });
+      labelInputRef.current?.focus();
       return;
     }
 
@@ -319,10 +362,12 @@ function CustomPresetManagerModalContent({
 
     if (nextPreset) {
       pendingDeleteFocusRef.current = { type: 'option', id: nextPreset.id };
+      cancelPendingEditorFocus();
       setMobileView('list');
     } else {
       pendingDeleteFocusRef.current = { type: 'new' };
       if (presets.length > 1) {
+        cancelPendingEditorFocus();
         setMobileView('list');
       }
     }
@@ -504,9 +549,11 @@ function CustomPresetManagerModalContent({
       >
         {mobileView === 'editor' ? (
           <button
+            ref={mobileBackRef}
             type="button"
             data-testid="custom-preset-mobile-back"
             onClick={() => {
+              cancelPendingEditorFocus();
               setMobileView('list');
               window.requestAnimationFrame(() => {
                 mobileListTabRef.current?.focus();
@@ -530,7 +577,10 @@ function CustomPresetManagerModalContent({
             type="button"
             aria-pressed={mobileView === 'list'}
             data-testid="custom-preset-mobile-tab-list"
-            onClick={() => setMobileView('list')}
+            onClick={() => {
+              cancelPendingEditorFocus();
+              setMobileView('list');
+            }}
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               mobileView === 'list'
@@ -561,6 +611,7 @@ function CustomPresetManagerModalContent({
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[280px_1fr]">
         {/* Left List */}
         <div
+          ref={listPaneRef}
           data-testid="custom-preset-list-pane"
           className={cn(
             'min-h-0 flex-col bg-muted/20 md:flex md:border-r md:border-border',
@@ -708,15 +759,36 @@ function CustomPresetManagerModalContent({
                   Bezeichnung *
                 </label>
                 <input
+                  ref={labelInputRef}
                   id="cpm-label"
                   type="text"
                   required
                   data-testid="custom-preset-label"
+                  aria-invalid={fieldErrors.label ? 'true' : undefined}
+                  aria-describedby={fieldErrors.label ? 'cpm-label-error' : undefined}
                   value={form.label}
-                  onChange={(e) => setForm((prev) => ({ ...prev, label: e.target.value }))}
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, label: e.target.value }));
+                    setFieldErrors((prev) => {
+                      if (!('label' in prev)) return prev;
+                      const next = { ...prev };
+                      delete next.label;
+                      return next;
+                    });
+                  }}
                   placeholder="z. B. Meine 280Ah LiFePO4"
-                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                  className={cn(
+                    'h-10 rounded border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:outline-none',
+                    fieldErrors.label
+                      ? 'border-destructive focus:border-destructive focus:ring-destructive'
+                      : 'border-control-border focus:ring-ring'
+                  )}
                 />
+                {fieldErrors.label && (
+                  <p id="cpm-label-error" className="mt-1 text-xs font-medium text-destructive">
+                    {fieldErrors.label}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col">

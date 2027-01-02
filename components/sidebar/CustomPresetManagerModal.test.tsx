@@ -1536,4 +1536,168 @@ describe('CustomPresetManagerModal', () => {
       }
     }
   });
+
+  it('moves focus into #cpm-label on narrow viewports (< 768px) after clicking custom-preset-new and custom-preset-item', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    const matchMediaMock = vi.fn((query: string): MediaQueryList => ({
+      matches: query === '(max-width: 767px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }));
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: matchMediaMock,
+    });
+
+    try {
+      render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+      // Create one preset so we can switch between list and editor
+      fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Mobil Akku 200Ah' } });
+      fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+      // Return to list view
+      fireEvent.click(screen.getByTestId('custom-preset-mobile-back'));
+      const newBtn = screen.getByTestId('custom-preset-new');
+      act(() => {
+        newBtn.focus();
+      });
+      fireEvent.click(newBtn);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('custom-preset-label')).toHaveFocus();
+      });
+
+      // Return to list view and open the saved preset item
+      fireEvent.click(screen.getByTestId('custom-preset-mobile-back'));
+      const savedOption = within(
+        screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' })
+      ).getByRole('option', { name: /Mobil Akku 200Ah/ });
+      act(() => {
+        savedOption.focus();
+      });
+      fireEvent.click(savedOption);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('custom-preset-label')).toHaveFocus();
+      });
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, 'matchMedia', originalDescriptor);
+      } else {
+        Reflect.deleteProperty(window, 'matchMedia');
+      }
+    }
+  });
+
+  it('preserves focus on desktop viewports (>= 768px) when clicking custom-preset-new or custom-preset-item', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    const matchMediaMock = vi.fn((query: string): MediaQueryList => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }));
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: matchMediaMock,
+    });
+
+    try {
+      const { rerender } = render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+      fireEvent.change(screen.getByTestId('custom-preset-label'), {
+        target: { value: 'Desktop Akku 100Ah' },
+      });
+      fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+      // Reopen so initial mobileView starts at 'list'
+      rerender(<CustomPresetManagerModal open={false} onClose={() => {}} />);
+      rerender(<CustomPresetManagerModal open onClose={() => {}} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('custom-preset-import-btn')).toHaveFocus();
+      });
+
+      const savedOption = within(
+        screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' })
+      ).getByRole('option', { name: /Desktop Akku 100Ah/ });
+      act(() => {
+        savedOption.focus();
+      });
+      fireEvent.click(savedOption);
+
+      // Flush animation frame and verify focus did not jump to #cpm-label
+      await act(async () => {
+        await new Promise((resolve) => window.requestAnimationFrame(resolve));
+      });
+      expect(savedOption).toHaveFocus();
+      expect(screen.getByTestId('custom-preset-label')).not.toHaveFocus();
+
+      // Switch mobileView back to 'list' via tab and click "Neues Modell"
+      fireEvent.click(screen.getByTestId('custom-preset-mobile-tab-list'));
+      const newBtn = screen.getByTestId('custom-preset-new');
+      act(() => {
+        newBtn.focus();
+      });
+      fireEvent.click(newBtn);
+
+      await act(async () => {
+        await new Promise((resolve) => window.requestAnimationFrame(resolve));
+      });
+      expect(newBtn).toHaveFocus();
+      expect(screen.getByTestId('custom-preset-label')).not.toHaveFocus();
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, 'matchMedia', originalDescriptor);
+      } else {
+        Reflect.deleteProperty(window, 'matchMedia');
+      }
+    }
+  });
+
+  it('links inline validation error to #cpm-label on empty submit, focuses it, and clears error on input', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const labelInput = screen.getByTestId('custom-preset-label');
+    const saveBtn = screen.getByTestId('custom-preset-save');
+
+    expect(labelInput).not.toHaveAttribute('aria-invalid');
+    expect(labelInput).not.toHaveAttribute('aria-describedby');
+    expect(document.getElementById('cpm-label-error')).not.toBeInTheDocument();
+
+    act(() => {
+      saveBtn.focus();
+    });
+    fireEvent.click(saveBtn);
+
+    expect(labelInput).toHaveAttribute('aria-invalid', 'true');
+    expect(labelInput).toHaveAttribute('aria-describedby', 'cpm-label-error');
+    expect(labelInput).toHaveClass('border-destructive');
+    expect(labelInput).toHaveFocus();
+
+    const inlineError = document.getElementById('cpm-label-error');
+    expect(inlineError).toBeInTheDocument();
+    expect(inlineError).toHaveTextContent('Bitte eine Bezeichnung für das Modell angeben.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte eine Bezeichnung für das Modell angeben.');
+
+    // Editing the label clears the inline field error and restores normal border styling
+    fireEvent.change(labelInput, { target: { value: 'Neue Batterie' } });
+    expect(labelInput).not.toHaveAttribute('aria-invalid');
+    expect(labelInput).not.toHaveAttribute('aria-describedby');
+    expect(labelInput).toHaveClass('border-control-border');
+    expect(labelInput).not.toHaveClass('border-destructive');
+    expect(document.getElementById('cpm-label-error')).not.toBeInTheDocument();
+  });
 });
