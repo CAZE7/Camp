@@ -526,11 +526,11 @@ export function buildBeispielSchaltplan(templateId: BeispielVorlageId): Schaltpl
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  for (const node of rawNodes) {
-    minX = Math.min(minX, node.x);
-    minY = Math.min(minY, node.y);
-    maxX = Math.max(maxX, node.x + node.width);
-    maxY = Math.max(maxY, node.y + node.height);
+  for (const block of rawNodes) {
+    minX = Math.min(minX, block.x);
+    minY = Math.min(minY, block.y);
+    maxX = Math.max(maxX, block.x + block.width);
+    maxY = Math.max(maxY, block.y + block.height);
   }
   for (const edge of rawEdges) {
     for (const pt of edge.points) {

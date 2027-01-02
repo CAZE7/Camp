@@ -140,13 +140,13 @@ export function BeispielSchaltplanVorschau({
 
             {/* Technische Bauteil-Blöcke */}
             <g>
-              {geometry.nodes.map((node) => (
-                <g key={node.id} data-node-id={node.id}>
+              {geometry.nodes.map((block) => (
+                <g key={block.id} data-node-id={block.id}>
                   <rect
-                    x={node.x}
-                    y={node.y}
-                    width={node.width}
-                    height={node.height}
+                    x={block.x}
+                    y={block.y}
+                    width={block.width}
+                    height={block.height}
                     rx={3}
                     ry={3}
                     fill="var(--surface-raised)"
@@ -154,31 +154,31 @@ export function BeispielSchaltplanVorschau({
                     strokeWidth={1.25}
                   />
                   <line
-                    x1={node.x + 1}
-                    y1={node.y + 26}
-                    x2={node.x + node.width - 1}
-                    y2={node.y + 26}
+                    x1={block.x + 1}
+                    y1={block.y + 26}
+                    x2={block.x + block.width - 1}
+                    y2={block.y + 26}
                     stroke="var(--rule)"
                     strokeWidth={1}
                   />
                   <text
-                    x={node.x + 10}
-                    y={node.y + 18}
+                    x={block.x + 10}
+                    y={block.y + 18}
                     fill="var(--text-high)"
                     fontSize={12}
                     fontWeight={600}
                     fontFamily="var(--font-sans)"
                   >
-                    {node.label}
+                    {block.label}
                   </text>
                   <text
-                    x={node.x + 10}
-                    y={node.y + 43}
+                    x={block.x + 10}
+                    y={block.y + 43}
                     fill="var(--text-med)"
                     fontSize={12}
                     fontFamily="var(--font-mono)"
                   >
-                    {node.rating}
+                    {block.rating}
                   </text>
                 </g>
               ))}
