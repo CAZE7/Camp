@@ -1,23 +1,15 @@
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
+import { formatLiveRegionMessage } from '../../../lib/planner/liveRegionMessage';
 import { requestConfirm } from '../../ui/ConfirmDialog';
+
+export { formatLiveRegionMessage };
 
 export type PlannerEditCommand = 'undo' | 'redo' | 'duplicate' | 'copy' | 'paste';
 
 export interface ExecutePlannerEditCommandOptions {
   onFeedback?: (message: { type: 'info'; message: string }) => void;
-}
-
-const REPEAT_MARKER = '\u00A0';
-
-/**
- * Garantiert bei direkt aufeinanderfolgenden identischen Meldungen eine echte
- * DOM-Textänderung, damit Screenreader (NVDA, VoiceOver, JAWS) auch wiederholte
- * Aktionen wie mehrfaches Strg+Z oder Strg+V erneut vorlesen.
- */
-export function formatLiveRegionMessage(baseMessage: string, currentMessage?: string | null): string {
-  return currentMessage === baseMessage ? `${baseMessage}${REPEAT_MARKER}` : baseMessage;
 }
 
 function formatComponentCount(count: number): string {
@@ -167,6 +159,11 @@ function countExpandedSingleLineEdges(state: ReturnType<typeof usePlannerStore.g
   return expanded.size;
 }
 
+function resolvePlannerCanvasFocusTarget(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]');
+}
+
 /**
  * Gemeinsamer Lösch-Helfer für `Bearbeiten -> Auswahl löschen` und die
  * `Entf`/`Backspace`-Taste. Liest vor und nach dem Dialog frischen Store-State,
@@ -182,14 +179,26 @@ export async function confirmDeleteSelection(): Promise<boolean> {
   const expandedEdges = countExpandedSingleLineEdges(current);
   const bundledConductorCount = expandedEdges > current.selectedEdges.length ? expandedEdges : undefined;
   const confirmed = await requestConfirm(
-    formatDeleteSelectionConfirmMessage(totalSelected, bundledConductorCount)
+    formatDeleteSelectionConfirmMessage(totalSelected, bundledConductorCount),
+    { returnFocusOnConfirm: resolvePlannerCanvasFocusTarget }
   );
   if (!confirmed) return false;
 
   const latest = usePlannerStore.getState();
   if (!selectPlannerCapabilities(latest).canEditGraphElements) return false;
-  if (latest.selectedNodes.length === 0 && latest.selectedEdges.length === 0) return false;
+  const selectedBefore = latest.selectedNodes.length + latest.selectedEdges.length;
+  if (selectedBefore === 0) return false;
 
   latest.deleteSelected();
+
+  const after = usePlannerStore.getState();
+  const removedCount = selectedBefore - (after.selectedNodes.length + after.selectedEdges.length);
+  if (removedCount > 0) {
+    const baseMessage = removedCount === 1 ? '1 Element gelöscht.' : `${removedCount} Elemente gelöscht.`;
+    after.setPlannerMessage?.({
+      type: 'info',
+      message: formatLiveRegionMessage(baseMessage, after.plannerMessage?.message),
+    });
+  }
   return true;
 }

@@ -18,6 +18,7 @@ import {
   type DistributeMode,
   type SnappedPosition,
 } from '../../../lib/planner/alignDistribute';
+import { formatLiveRegionMessage } from '../../../lib/planner/liveRegionMessage';
 import { selectPlannerCapabilities } from '../../plannerCapabilities';
 import { sameElements, withHistory } from '../graphInternals';
 import type { GraphSlice } from '../graphSlice';
@@ -151,12 +152,27 @@ function commitClonedNodes(state: PlannerState, sources: readonly PlannerFlowNod
   });
 }
 
+const ALIGN_STATUS_LABEL: Record<AlignMode, string> = {
+  left: 'links ausgerichtet',
+  centerX: 'horizontal zentriert',
+  right: 'rechts ausgerichtet',
+  top: 'oben ausgerichtet',
+  centerY: 'vertikal zentriert',
+  bottom: 'unten ausgerichtet',
+};
+
+const DISTRIBUTE_STATUS_LABEL: Record<DistributeMode, string> = {
+  horizontal: 'horizontal verteilt',
+  vertical: 'vertikal verteilt',
+};
+
 function applyArrangedPositions(
   current: PlannerState,
   set: Parameters<PlannerSlice<SelectionClipboardSlice>>[0],
   isWater: boolean,
   domainNodes: PlannerFlowNode[],
-  targets: Map<string, SnappedPosition>
+  targets: Map<string, SnappedPosition>,
+  actionLabel: string
 ): void {
   if (targets.size === 0) return;
 
@@ -172,6 +188,7 @@ function applyArrangedPositions(
   }
 
   const blocked = new Map<string, { edge: Edge<CableEdgeData>; nodeId: string }>();
+  const blockedNodeIds = new Set<string>();
   const movedPositions = new Map<string, SnappedPosition>();
 
   for (const node of domainNodes) {
@@ -180,6 +197,7 @@ function applyArrangedPositions(
     if (target.x === node.position.x && target.y === node.position.y) continue;
     const protectingEdges = lockedByNode.get(node.id) ?? [];
     if (protectingEdges.length > 0) {
+      blockedNodeIds.add(node.id);
       for (const edge of protectingEdges) {
         blocked.set(edge.id, { edge, nodeId: node.id });
       }
@@ -194,6 +212,10 @@ function applyArrangedPositions(
 
   if (movedPositions.size === 0) return;
 
+  const arrangedCount = targets.size - blockedNodeIds.size;
+  const countLabel = arrangedCount === 1 ? '1 Bauteil' : `${arrangedCount} Bauteile`;
+  const baseMessage = `${countLabel} ${actionLabel}.`;
+
   set((state) => {
     const activeNodes = isWater ? state.waterNodes : state.nodes;
     const nextNodes = activeNodes.map((node) => {
@@ -203,11 +225,15 @@ function applyArrangedPositions(
     });
     const updatedById = new Map(nextNodes.map((node) => [node.id, node]));
     const nextSelectedNodes = state.selectedNodes.map((node) => updatedById.get(node.id) ?? node);
+    const plannerMessage = {
+      type: 'info' as const,
+      message: formatLiveRegionMessage(baseMessage, state.plannerMessage?.message),
+    };
     return withHistory(
       state,
       isWater
-        ? { waterNodes: nextNodes, selectedNodes: nextSelectedNodes }
-        : { nodes: nextNodes, selectedNodes: nextSelectedNodes }
+        ? { waterNodes: nextNodes, selectedNodes: nextSelectedNodes, plannerMessage }
+        : { nodes: nextNodes, selectedNodes: nextSelectedNodes, plannerMessage }
     );
   });
 }
@@ -496,7 +522,7 @@ export const createSelectionClipboardSlice: PlannerSlice<SelectionClipboardSlice
       };
     });
     const targets = computeAlignedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
-    applyArrangedPositions(current, set, isWater, domainNodes, targets);
+    applyArrangedPositions(current, set, isWater, domainNodes, targets, ALIGN_STATUS_LABEL[mode]);
   },
   distributeSelectedNodes: (mode: DistributeMode) => {
     const current = get();
@@ -521,6 +547,6 @@ export const createSelectionClipboardSlice: PlannerSlice<SelectionClipboardSlice
       };
     });
     const targets = computeDistributedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
-    applyArrangedPositions(current, set, isWater, domainNodes, targets);
+    applyArrangedPositions(current, set, isWater, domainNodes, targets, DISTRIBUTE_STATUS_LABEL[mode]);
   },
 });
