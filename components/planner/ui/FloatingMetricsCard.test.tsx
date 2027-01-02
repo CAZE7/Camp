@@ -318,8 +318,12 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
     fireEvent.click(toggle);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    const manualToggle = screen.getByRole('button', { name: 'Manuell' });
+    const manualPanelId = manualToggle.getAttribute('aria-controls');
+    expect(manualPanelId).toBeTruthy();
+    fireEvent.click(manualToggle);
     const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
+    expect(manualInput.closest(`#${CSS.escape(manualPanelId!)}`)).not.toBeNull();
 
     expect(manualInput).toHaveAttribute('id', 'eb-manual-yield');
     expect(manualInput).toHaveAttribute('type', 'text');
@@ -328,41 +332,56 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(manualInput).not.toHaveAttribute('max');
     expect(manualInput).not.toHaveAttribute('step');
     expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(manualInput).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     // Deutsches Dezimalkomma wird akzeptiert
     fireEvent.change(manualInput, { target: { value: '3,5' } });
     expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(manualInput).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent('Manuell');
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('3,50 kWh/kWp/Tag · Manuell');
 
     // Zwischeneingabe mit abschließendem Komma bleibt gültig (3)
     fireEvent.change(manualInput, { target: { value: '3,' } });
     expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent('Manuell');
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('3,00 kWh/kWp/Tag · Manuell');
 
     // Grenzwerte 0 und 10 sind gültig
     fireEvent.change(manualInput, { target: { value: '0' } });
     expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent('Manuell');
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,00 kWh/kWp/Tag · Manuell');
 
     fireEvent.change(manualInput, { target: { value: '10' } });
     expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent('Manuell');
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('10,00 kWh/kWp/Tag · Manuell');
 
-    // Werte oberhalb von 10, negative Werte und nicht-numerische Eingaben setzen aria-invalid und fallen auf Region/Monat zurück
+    // Werte oberhalb von 10, negative Werte und nicht-numerische Eingaben setzen aria-invalid,
+    // rendern eine verknüpfte role="alert"-Fehlermeldung mit gültigem Bereich und fallen auf Region/Monat zurück
     for (const invalidValue of ['10,1', '15', '-2', 'abc']) {
       fireEvent.change(manualInput, { target: { value: invalidValue } });
       expect(manualInput).toHaveAttribute('aria-invalid', 'true');
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveClass('text-signal');
+      expect(alert).toHaveTextContent(/0.*10.*kWh\/kWp\/Tag/);
+      expect(alert.id).toBeTruthy();
+      expect(manualInput).toHaveAttribute('aria-describedby', alert.id);
       expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
       expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('4,20 kWh/kWp/Tag · Juni · Flachdach');
     }
 
-    // Leeren entfernt aria-invalid und behält den Regions-Fallback
+    // Leeren entfernt aria-invalid, aria-describedby sowie role="alert" und behält den Regions-Fallback
     fireEvent.change(manualInput, { target: { value: '' } });
     expect(manualInput).not.toHaveAttribute('aria-invalid');
+    expect(manualInput).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
   });
 
@@ -399,8 +418,10 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.getByText('Ladebooster')).toBeInTheDocument();
     expect(screen.getByText('5-Tage-Verlauf (Ladezustand)')).toBeInTheDocument();
 
-    // Rechenannahmen-Disclosure ist standardmäßig eingeklappt
+    // Rechenannahmen-Disclosure ist standardmäßig eingeklappt und mit aria-controls verknüpft
     const disclosure = screen.getByRole('button', { name: 'Rechenannahmen' });
+    const assumptionsPanelId = disclosure.getAttribute('aria-controls');
+    expect(assumptionsPanelId).toBeTruthy();
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('eb-assumptions')).not.toBeInTheDocument();
 
@@ -408,6 +429,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute('aria-expanded', 'true');
     const assumptions = screen.getByTestId('eb-assumptions');
+    expect(assumptions).toHaveAttribute('id', assumptionsPanelId!);
     expect(assumptions).toHaveTextContent('Entladegrenze');
     expect(assumptions).toHaveTextContent('Ladefaktor');
     expect(assumptions).toHaveTextContent('1,15');
@@ -569,12 +591,15 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     const resetButton = screen.getByRole('button', { name: /Zurücksetzen/i });
     expect(resetButton).toBeInTheDocument();
 
-    // Reset klicken → zurück zum Gerätewert (3,5 h/Tag)
+    // Reset fokussiert klicken → zurück zum Gerätewert (3,5 h/Tag) und Fokus landet auf dem Landstrom-Slider
+    resetButton.focus();
+    expect(document.activeElement).toBe(resetButton);
     fireEvent.click(resetButton);
     expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
     expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
     expect(shoreSlider).toHaveAttribute('aria-valuetext', '3,5 Stunden pro Tag, Gerätewert');
     expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(shoreSlider);
   });
 
   it('schließt das Desktop-Popover per Escape mit Fokusrückgabe und per Außenklick, bleibt aber bei offenem Modal und im Mobile-Modus offen', () => {
@@ -753,11 +778,15 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(unpinBtn).toHaveTextContent('März fixiert ×');
     expect(unpinBtn).toHaveAccessibleName(/^März fixiert/);
 
-    // Klick auf die Lösen-Pille setzt energyBalanceMonth auf null (zurück zu Juni).
+    // Klick auf die fokussierte Lösen-Pille setzt energyBalanceMonth auf null (zurück zu Juni)
+    // und übergibt den Fokus sauber an den aktiven Monatsbalken (nicht an document.body).
+    unpinBtn.focus();
+    expect(document.activeElement).toBe(unpinBtn);
     fireEvent.click(unpinBtn);
     expect(useOverrideStore.getState().energyBalanceMonth).toBeNull();
     expect(screen.queryByTestId('eb-unpin-month')).not.toBeInTheDocument();
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/Juni/);
+    expect(document.activeElement).toBe(screen.getByTestId('eb-month-6'));
 
     // Erneutes Fixieren auf März und zweiter Klick auf denselben Balken hebt die Fixierung wieder auf.
     fireEvent.click(screen.getByTestId('eb-month-3'));
