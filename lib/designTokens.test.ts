@@ -2221,14 +2221,11 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
     return out;
   };
 
-  it('components/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML-Elementen', () => {
+  it('components/ verwendet keine Tailwind-Schriftgrößen unter 12 px auf HTML- oder SVG-Elementen', () => {
     // Explizite Ausnahmen:
-    // 1. SVG-<text>/<tspan>-Elemente (z. B. `LiveEblSchematicPreview` in
-    //    `components/planner/EblRetrofitWizard.tsx`) arbeiten in SVG-viewBox-Koordinaten.
-    // 2. Interne Blueprint-Doku unter `components/design-system/` (s. `walkGuardedComponentFiles`).
-    // 3. Kompakte 12-Monats-Balkendiagramm-Achsenbeschriftungen (`100 %` und Monatsinitialen)
+    // 1. Interne Blueprint-Doku unter `components/design-system/` (s. `walkGuardedComponentFiles`).
+    // 2. Kompakte 12-Monats-Balkendiagramm-Achsenbeschriftungen (`100 %` und Monatsinitialen)
     //    innerhalb `data-testid="solar-monthly-coverage"` in `components/rechner/SolaranlageRechner.tsx`.
-    const SVG_TEXT_TAGS = new Set(['text', 'tspan']);
     const SOLAR_CHART_FILE = 'components/rechner/SolaranlageRechner.tsx';
     const SOLAR_CHART_TEST_ID = 'solar-monthly-coverage';
     const ARBITRARY_FONT_SIZE_RE = /\btext-\[(\d+(?:\.\d+)?)(px|rem)\]/g;
@@ -2265,26 +2262,24 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
 
         if (!nextExempt && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
           const tagName = node.tagName.getText(sf);
-          if (!SVG_TEXT_TAGS.has(tagName)) {
-            for (const prop of node.attributes.properties) {
-              const targetExpr =
-                ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer
-                  ? prop.initializer
-                  : ts.isJsxSpreadAttribute(prop)
-                    ? prop.expression
-                    : null;
-              if (!targetExpr) continue;
+          for (const prop of node.attributes.properties) {
+            const targetExpr =
+              ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer
+                ? prop.initializer
+                : ts.isJsxSpreadAttribute(prop)
+                  ? prop.expression
+                  : null;
+            if (!targetExpr) continue;
 
-              for (const strNode of collectStringNodes(targetExpr)) {
-                const text = strNode.getText(sf);
-                for (const match of text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
-                  const value = Number.parseFloat(match[1] ?? '');
-                  const unit = match[2];
-                  const px = unit === 'rem' ? value * 16 : value;
-                  if (Number.isFinite(px) && px < 12) {
-                    const { line } = sf.getLineAndCharacterOfPosition(strNode.getStart(sf));
-                    offenders.push(`${file}:${line + 1} <${tagName}> nutzt ${match[0]} (${px}px < 12px)`);
-                  }
+            for (const strNode of collectStringNodes(targetExpr)) {
+              const text = strNode.getText(sf);
+              for (const match of text.matchAll(ARBITRARY_FONT_SIZE_RE)) {
+                const value = Number.parseFloat(match[1] ?? '');
+                const unit = match[2];
+                const px = unit === 'rem' ? value * 16 : value;
+                if (Number.isFinite(px) && px < 12) {
+                  const { line } = sf.getLineAndCharacterOfPosition(strNode.getStart(sf));
+                  offenders.push(`${file}:${line + 1} <${tagName}> nutzt ${match[0]} (${px}px < 12px)`);
                 }
               }
             }
@@ -2297,7 +2292,7 @@ describe('Typografie-Untergrenze (≥ 12 px) & Ladebooster-Radius-Grenze (≤ 4 
 
     expect(
       offenders,
-      `HTML-Elemente mit Schriftgröße < 12px in components/:\n${offenders.join('\n')}`
+      `HTML-/SVG-Elemente mit Schriftgröße < 12px in components/:\n${offenders.join('\n')}`
     ).toEqual([]);
   });
 
