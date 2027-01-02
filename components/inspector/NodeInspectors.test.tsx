@@ -2059,6 +2059,61 @@ describe('BatteryInspector & ChargerInspector — Lichtmaschine, Euro 6 D+ & Ein
     expect(onUpdateNodeData).toHaveBeenCalledWith('bat-starter', { smartAlternator: true });
   });
 
+  it('löscht Bank-Felder beim Wechsel von Aufbaubatterie zu Starterbatterie und Lichtmaschinen-Felder beim Wechsel zurück', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const bankedHouseBattery: InspectorNode<'battery'> = {
+      id: 'bat-1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Aufbaubatterie 1',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'Aufbau',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      },
+    };
+    const starterWithAlternator: InspectorNode<'battery'> = {
+      id: 'bat-2',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 95,
+        chemistry: 'AGM',
+        alternatorAmps: 150,
+        vehicleBaseLoadAmps: 25,
+        smartAlternator: true,
+      },
+    };
+
+    const { rerender } = render(
+      <BatteryInspector node={bankedHouseBattery} onUpdateNodeData={onUpdateNodeData} />
+    );
+    fireEvent.change(screen.getByLabelText(/Rolle im Verbund/i), { target: { value: 'starter' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-1', {
+      role: 'starter',
+      bankId: undefined,
+      bankTopology: undefined,
+      bankSeries: undefined,
+      bankParallel: undefined,
+    });
+
+    onUpdateNodeData.mockClear();
+    rerender(<BatteryInspector node={starterWithAlternator} onUpdateNodeData={onUpdateNodeData} />);
+    fireEvent.change(screen.getByLabelText(/Rolle im Verbund/i), { target: { value: 'house' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-2', {
+      role: 'house',
+      alternatorAmps: undefined,
+      vehicleBaseLoadAmps: undefined,
+      smartAlternator: undefined,
+    });
+  });
+
   it('zeigt Steuersignal, dplusRequirement und getrennte Ein-/Ausgangsströme im ChargerInspector (dcdcCharger)', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     const starterNode = {

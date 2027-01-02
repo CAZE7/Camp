@@ -232,4 +232,49 @@ describe('lib/electricalGraph/houseBankCapacity', () => {
     expect(at24v.usableCapacityAh).toBeCloseTo(135, 4);
     expect(at24v.hasMixedVoltages).toBe(true);
   });
+
+  it('bewahrt Kapazität und primaryHouseBank der verbleibenden Aufbaubatterien, wenn ein Bank-Mitglied zur Starterbatterie wird', () => {
+    // Altplan / Namens-Heuristik: Starterbatterie trägt noch die alte bankId der Aufbaubank.
+    const nodesWithStaleBankId: Node[] = [
+      mkBattery('b1', {
+        role: 'starter',
+        label: 'Starterbatterie',
+        bankId: 'Aufbau',
+        bankTopology: 'parallel',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+      }),
+      mkBattery('b2', { bankId: 'Aufbau', bankTopology: 'parallel', capacity: 100 }),
+      mkBattery('b3', { bankId: 'Aufbau', bankTopology: 'parallel', capacity: 100 }),
+    ];
+
+    const bankModel = batteryBank.deriveBatteryBanks(nodesWithStaleBankId);
+    expect(batteryBank.primaryHouseBank(bankModel)?.id).toBe('Aufbau');
+
+    const summary = summarizeHouseBankCapacity(nodesWithStaleBankId, { bankModel });
+    expect(summary.houseBankCount).toBe(1);
+    expect(summary.nominalCapacityAh).toBe(200);
+    expect(summary.usableCapacityAh).toBeCloseTo(180, 4);
+    expect(summary.totalParallelStrings).toBe(2);
+    expect(summary.batterySummary).toBe('200 Ah LiFePO4');
+
+    // Auch bei nur einer verbleibenden Aufbaubatterie bleibt die Kapazität erhalten (nicht 0 Ah).
+    const singleRemainingHouse: Node[] = [
+      mkBattery('b1', {
+        role: 'starter',
+        label: 'Starterbatterie',
+        bankId: 'Aufbau',
+        bankTopology: 'parallel',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+      }),
+      mkBattery('b2', { bankId: 'Aufbau', bankTopology: 'parallel', capacity: 150 }),
+    ];
+    const singleSummary = summarizeHouseBankCapacity(singleRemainingHouse);
+    expect(singleSummary.houseBankCount).toBe(1);
+    expect(singleSummary.nominalCapacityAh).toBe(150);
+    expect(singleSummary.batterySummary).toBe('150 Ah LiFePO4');
+  });
 });
