@@ -135,9 +135,9 @@ const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
   '/camper-elektrik/ladebooster/': 695 * 1024,
   /**
    * `/elektrik-planung/` bettet `KabelquerschnittRechner` direkt ohne `SeoPage`
-   * ein: gemessen ~700,0 KiB.
+   * ein: gemessen ~710,1 KiB (nach Workshop-Sheet-Umbau in #1375).
    */
-  '/elektrik-planung/': 710 * 1024,
+  '/elektrik-planung/': 720 * 1024,
   '/tools/heizung/': 900 * 1024,
   '/tools/dach/': 1100 * 1024,
   '/ki-assistent/': 700 * 1024,
