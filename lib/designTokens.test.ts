@@ -2971,4 +2971,101 @@ describe('Rechner-Typografie, Klemmen-Pins & globale Schatten-Wächter', () => {
     expect(foundAnalyticsConsent, '.analytics-consent fehlt in app/globals.css').toBe(true);
     expect(offenders, `Rohe Drop-Shadows in app/globals.css:\n${offenders.join('\n')}`).toEqual([]);
   });
+
+  it('app/ und components/ verwenden keine dekorativen "//"-Trenner in .kicker-Elementen oder kicker-Props', () => {
+    const DOUBLE_SLASH_RE = /(?:^|[^:])\/\//;
+
+    const collectStringChunks = (expr: ts.Node, out: Array<{ text: string; node: ts.Node }>): void => {
+      if (
+        ts.isStringLiteral(expr) ||
+        ts.isNoSubstitutionTemplateLiteral(expr) ||
+        ts.isTemplateHead(expr) ||
+        ts.isTemplateMiddle(expr) ||
+        ts.isTemplateTail(expr)
+      ) {
+        out.push({ text: expr.text, node: expr });
+      }
+      ts.forEachChild(expr, (child) => collectStringChunks(child, out));
+    };
+
+    const hasKickerClassToken = (opening: ts.JsxOpeningElement, sf: ts.SourceFile): boolean => {
+      for (const prop of opening.attributes.properties) {
+        if (!ts.isJsxAttribute(prop) || prop.name.getText(sf) !== 'className' || !prop.initializer) {
+          continue;
+        }
+        const chunks: Array<{ text: string; node: ts.Node }> = [];
+        collectStringChunks(prop.initializer, chunks);
+        if (chunks.some((chunk) => chunk.text.split(/\s+/).includes('kicker'))) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const checkJsxChildrenForDoubleSlash = (
+      children: ts.NodeArray<ts.JsxChild>,
+      file: string,
+      sf: ts.SourceFile,
+      offenders: string[]
+    ): void => {
+      for (const child of children) {
+        if (ts.isJsxText(child)) {
+          const text = child.getText(sf);
+          if (DOUBLE_SLASH_RE.test(text)) {
+            const { line } = sf.getLineAndCharacterOfPosition(child.getStart(sf));
+            offenders.push(`${file}:${line + 1} nutzt "//" im .kicker-Text "${text.trim()}"`);
+          }
+        } else if (ts.isJsxExpression(child) && child.expression) {
+          const chunks: Array<{ text: string; node: ts.Node }> = [];
+          collectStringChunks(child.expression, chunks);
+          for (const chunk of chunks) {
+            if (DOUBLE_SLASH_RE.test(chunk.text)) {
+              const { line } = sf.getLineAndCharacterOfPosition(chunk.node.getStart(sf));
+              offenders.push(`${file}:${line + 1} nutzt "//" im .kicker-Ausdruck "${chunk.text.trim()}"`);
+            }
+          }
+        } else if (ts.isJsxElement(child)) {
+          checkJsxChildrenForDoubleSlash(child.children, file, sf, offenders);
+        } else if (ts.isJsxFragment(child)) {
+          checkJsxChildrenForDoubleSlash(child.children, file, sf, offenders);
+        }
+      }
+    };
+
+    const files = [...walkProductionTsxFiles('app'), ...walkProductionTsxFiles('components')];
+    const offenders: string[] = [];
+
+    for (const file of files) {
+      const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+      const sf = ts.createSourceFile(
+        file,
+        src,
+        ts.ScriptTarget.Latest,
+        true,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+
+      const visit = (node: ts.Node) => {
+        if (ts.isJsxAttribute(node) && node.name.getText(sf) === 'kicker' && node.initializer) {
+          const chunks: Array<{ text: string; node: ts.Node }> = [];
+          collectStringChunks(node.initializer, chunks);
+          for (const chunk of chunks) {
+            if (DOUBLE_SLASH_RE.test(chunk.text)) {
+              const { line } = sf.getLineAndCharacterOfPosition(chunk.node.getStart(sf));
+              offenders.push(`${file}:${line + 1} nutzt "//" im kicker-Prop "${chunk.text.trim()}"`);
+            }
+          }
+        } else if (ts.isJsxElement(node) && hasKickerClassToken(node.openingElement, sf)) {
+          checkJsxChildrenForDoubleSlash(node.children, file, sf, offenders);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
+    expect(
+      offenders,
+      `Dekorative "//"-Trenner in .kicker-Elementen oder kicker-Props:\n${offenders.join('\n')}`
+    ).toEqual([]);
+  });
 });

@@ -19,8 +19,14 @@ describe('TopicIndex', () => {
       const items = list.querySelectorAll('li');
       if (items.length > 1) {
         expect(list).toHaveClass('md:grid-cols-2');
+        for (const item of items) {
+          expect(item).toHaveClass('md:last:odd:col-span-2');
+        }
       } else {
         expect(list).not.toHaveClass('md:grid-cols-2');
+        for (const item of items) {
+          expect(item).not.toHaveClass('md:last:odd:col-span-2');
+        }
       }
     }
   });

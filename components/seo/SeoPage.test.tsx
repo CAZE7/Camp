@@ -186,6 +186,48 @@ describe('SeoPage', () => {
     expect(time).toHaveTextContent('2026-10');
   });
 
+  it('passt die Desktop-Spaltenzahl im TrustBlock an 1, 2 oder 3 befüllte Blöcke an', () => {
+    const einBlock: SeoPageContent = {
+      ...SEITE,
+      limits: ['Keine Fachplanung.'],
+    };
+    const { rerender } = render(<SeoPage page={einBlock} />);
+    const gridOne = screen.getByRole('heading', {
+      name: 'Grundlage, Annahmen und Grenzen',
+    }).nextElementSibling;
+    expect(gridOne).not.toBeNull();
+    expect(gridOne).toHaveClass('mt-4', 'grid', 'gap-8');
+    expect(gridOne).not.toHaveClass('md:grid-cols-2');
+    expect(gridOne).not.toHaveClass('md:grid-cols-3');
+
+    const zweiBloecke: SeoPageContent = {
+      ...SEITE,
+      assumptions: ['Verlegeart B2 bei 30 °C.'],
+      limits: ['Keine Fachplanung.'],
+    };
+    rerender(<SeoPage page={zweiBloecke} />);
+    const gridTwo = screen.getByRole('heading', {
+      name: 'Grundlage, Annahmen und Grenzen',
+    }).nextElementSibling;
+    expect(gridTwo).not.toBeNull();
+    expect(gridTwo).toHaveClass('mt-4', 'grid', 'gap-8', 'md:grid-cols-2');
+    expect(gridTwo).not.toHaveClass('md:grid-cols-3');
+
+    const dreiBloecke: SeoPageContent = {
+      ...SEITE,
+      sources: [{ label: 'DIN VDE 0298-4', detail: 'Strombelastbarkeit' }],
+      assumptions: ['Verlegeart B2 bei 30 °C.'],
+      limits: ['Keine Fachplanung.'],
+    };
+    rerender(<SeoPage page={dreiBloecke} />);
+    const gridThree = screen.getByRole('heading', {
+      name: 'Grundlage, Annahmen und Grenzen',
+    }).nextElementSibling;
+    expect(gridThree).not.toBeNull();
+    expect(gridThree).toHaveClass('mt-4', 'grid', 'gap-8', 'md:grid-cols-3');
+    expect(gridThree).not.toHaveClass('md:grid-cols-2');
+  });
+
   it('gibt datePublished, dateModified, image, WebPage.image, WebPage.hasPart und author im JSON-LD normiert aus', () => {
     const graph = jsonLdFor(SEITE);
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');

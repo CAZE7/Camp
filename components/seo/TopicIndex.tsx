@@ -42,7 +42,10 @@ export function TopicIndex({ topicId }: { topicId: string }) {
                 }
               >
                 {group.entries.map((page) => (
-                  <li key={page.path} className={isMultiColumn ? 'border-b border-rule' : undefined}>
+                  <li
+                    key={page.path}
+                    className={isMultiColumn ? 'border-b border-rule md:last:odd:col-span-2' : undefined}
+                  >
                     <Link
                       href={page.path}
                       className="group flex h-full min-h-11 flex-col justify-center py-2.5 transition-colors hover:bg-surface-panel/60 focus-visible:ring-2 focus-visible:ring-oxide focus-visible:outline-none focus-visible:ring-inset"
