@@ -214,18 +214,26 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
     expect(screen.getByRole('dialog', { name: 'Projekte' })).toBeInTheDocument();
     expect(screen.getByTestId(`project-rename-${firstId}`)).toHaveFocus();
 
-    // Leerer Titel zeigt Validierungsfehler und hält Fokus im Formular
+    // Leerer Titel zeigt Validierungsfehler, verknüpft Input per ARIA und hält Fokus im Formular
     fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
     const emptyInput = screen.getByTestId(`project-rename-input-${firstId}`);
+    expect(emptyInput).toHaveAttribute('aria-invalid', 'false');
+    expect(emptyInput).not.toHaveAttribute('aria-describedby');
     emptyInput.focus();
     fireEvent.change(emptyInput, { target: { value: '   ' } });
     fireEvent.submit(emptyInput.closest('form')!);
-    expect(screen.getByRole('alert')).toHaveTextContent('Bitte gib einen Projektnamen ein.');
+    const emptyAlert = screen.getByRole('alert');
+    expect(emptyAlert).toHaveTextContent('Bitte gib einen Projektnamen ein.');
+    expect(emptyAlert).toHaveAttribute('id', `rename-error-${firstId}`);
+    expect(emptyInput).toHaveAttribute('aria-invalid', 'true');
+    expect(emptyInput).toHaveAttribute('aria-describedby', `rename-error-${firstId}`);
     expect(emptyInput.closest('form')?.contains(document.activeElement)).toBe(true);
     expect(screen.queryByTestId(`project-rename-${firstId}`)).not.toBeInTheDocument();
 
     // Speichern per Enter-Submit stellt Fokus auf den Umbenennen-Button mit aktualisiertem Label wieder her
     fireEvent.change(emptyInput, { target: { value: '24V Ausbau' } });
+    expect(emptyInput).toHaveAttribute('aria-invalid', 'false');
+    expect(emptyInput).not.toHaveAttribute('aria-describedby');
     fireEvent.submit(emptyInput.closest('form')!);
     const restoredButton = screen.getByTestId(`project-rename-${firstId}`);
     expect(restoredButton).toHaveFocus();
@@ -487,13 +495,24 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
 
       fireEvent.click(screen.getByTestId(`project-rename-${firstId}`));
       const input = screen.getByTestId(`project-rename-input-${firstId}`);
+      expect(input).toHaveAttribute('aria-invalid', 'false');
+      expect(input).not.toHaveAttribute('aria-describedby');
       fireEvent.change(input, { target: { value: 'Blockierter Name' } });
       fireEvent.submit(input.closest('form')!);
 
       const alert = screen.getByRole('alert');
       expect(alert).toHaveTextContent('Projekt „Mein Plan“ konnte nicht umbenannt werden.');
+      expect(alert).toHaveAttribute('id', `rename-error-${firstId}`);
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(input).toHaveAttribute('aria-describedby', `rename-error-${firstId}`);
       // Eingabefeld bleibt offen, damit der Nutzer abbrechen oder korrigieren kann
       expect(screen.getByTestId(`project-rename-input-${firstId}`)).toBeInTheDocument();
+
+      // Beim Tippen werden Fehlerstatus und aria-describedby zurückgesetzt
+      fireEvent.change(input, { target: { value: 'Korrigierter Name' } });
+      expect(input).toHaveAttribute('aria-invalid', 'false');
+      expect(input).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     } finally {
       useProjectLibraryStore.setState({ renameProject: origRename });
     }

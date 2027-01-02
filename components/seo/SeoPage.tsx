@@ -75,16 +75,12 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: isCollection ? 'CollectionPage' : 'WebPage',
-      mainEntityId: isCollection ? itemListId : (applicationId ?? articleId),
+      mainEntityId: isCollection ? itemListId : (applicationId ?? articleId ?? itemListId),
       images: webPageImages,
       hasPartIds: [
         ...(applicationId ? [applicationId] : []),
         ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
-        pageNodeId(page.path, 'breadcrumb'),
-        ...(itemListId || extraNodes.some((node) => node['@type'] === 'ItemList')
-          ? [pageNodeId(page.path, 'itemlist')]
-          : []),
       ],
     }),
     breadcrumbNode({ path: page.path, items: breadcrumb }),
